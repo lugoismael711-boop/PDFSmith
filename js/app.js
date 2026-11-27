@@ -368,6 +368,7 @@
     if (!opts.keepAnnots) state.origBytes = work !== bytes ? bytes : null;
     state.fileName = name || state.fileName;
     state.textCache = {};
+    contentIndex.clear();
     state.draft = null;
     state.drag = null;
 
@@ -681,10 +682,11 @@
         annots: svgEl('g', { class: 'l-annots' }),
         sel: svgEl('g', { class: 'l-sel' }),
         draft: svgEl('g', { class: 'l-draft' }),
+        snap: svgEl('g', { class: 'l-snap snap-mark' }),
         hl: svgEl('g'),
         hlDraft: svgEl('g'),
       };
-      svg.append(layers.search, layers.annots, layers.sel, layers.draft);
+      svg.append(layers.search, layers.annots, layers.sel, layers.draft, layers.snap);
       hl.append(layers.hl, layers.hlDraft);
       const lab = document.createElement('div');
       lab.className = 'page-label';
@@ -853,15 +855,21 @@
       viewer.scrollLeft = el.offsetLeft + anchor.pt[0] * s - fx;
       viewer.scrollTop = el.offsetTop + anchor.pt[1] * s - fy;
     }
-    const sel = $('#zoom-select');
-    if (state.zoomMode) sel.value = state.zoomMode;
-    else {
-      const match = [...sel.options].find((o) => Math.abs(+o.value - s) < 1e-3);
-      const custom = sel.querySelector('[value=custom]');
-      if (match) sel.value = match.value;
+    updateZoomUI();
+  }
+
+  function updateZoomUI() {
+    const s = state.scale;
+    for (const sel of $$('.zoom-select')) {
+      if (state.zoomMode) sel.value = state.zoomMode;
       else {
-        custom.textContent = Math.round(s * 100) + '%';
-        sel.value = 'custom';
+        const match = [...sel.options].find((o) => Math.abs(+o.value - s) < 1e-3);
+        const custom = sel.querySelector('[value=custom]');
+        if (match) sel.value = match.value;
+        else {
+          custom.textContent = Math.round(s * 100) + '%';
+          sel.value = 'custom';
+        }
       }
     }
     $('#st-zoom').textContent = Math.round(s * 100) + '%';
@@ -894,16 +902,22 @@
     state.viewMode = mode === 'single' ? 'single' : 'continuous';
     store.set('pe:viewMode', state.viewMode);
     pagesEl.classList.toggle('single', state.viewMode === 'single');
-    const b = $('[data-action=view-mode]');
-    b.classList.toggle('active', state.viewMode === 'single');
-    b.innerHTML = `<i data-icon="${state.viewMode === 'single' ? 'continuous' : 'singlepage'}"></i>`;
-    b.title = state.viewMode === 'single' ? 'Switch to continuous scrolling' : 'Switch to single page view';
-    PE.icons.hydrate(b);
+    updateViewModeButtons();
     if (!state.pages.length) return;
     showOnly(state.current);
     if (state.zoomMode) setZoom(state.zoomMode, null, true);
     goToPage(state.current, true);
     if (!quiet) toast(state.viewMode === 'single' ? 'Single page view — use ‹ › or Page Up/Down to change pages' : 'Continuous scrolling');
+  }
+
+  function updateViewModeButtons() {
+    const single = state.viewMode === 'single';
+    for (const b of $$('[data-action=view-mode]')) {
+      const lbl = b.querySelector('.lbl');
+      b.innerHTML = `<i data-icon="${single ? 'continuous' : 'singlepage'}"></i>` + (lbl ? `<span class="lbl">${single ? 'Continuous' : 'Single Page'}</span>` : '');
+      b.title = single ? 'Switch to continuous scrolling' : 'Switch to single page view';
+      PE.icons.hydrate(b);
+    }
   }
 
   // single page view: scrolling past the end of a page turns the page
@@ -935,12 +949,11 @@
   const panelPrefs = store.get('pe:panels', { left: true, right: true });
   function setPanel(side, open, remember) {
     $('#app').classList.toggle('hide-' + side, !open);
-    $(`[data-action=toggle-${side}]`).classList.toggle('active', open);
     if (open && narrow()) {
       const other = side === 'left' ? 'right' : 'left';
       $('#app').classList.add('hide-' + other);
-      $(`[data-action=toggle-${other}]`).classList.remove('active');
     }
+    updateToggleButtons();
     if (remember && !narrow()) {
       panelPrefs[side] = open;
       store.set('pe:panels', panelPrefs);
@@ -1092,8 +1105,30 @@
     restore(state.redo.pop());
   }
   function updateUndoButtons() {
-    $('[data-action=undo]').disabled = !state.undo.length;
-    $('[data-action=redo]').disabled = !state.redo.length;
+    $$('[data-action=undo]').forEach((b) => (b.disabled = !state.undo.length));
+    $$('[data-action=redo]').forEach((b) => (b.disabled = !state.redo.length));
+  }
+
+  /** Light up on/off buttons (every copy in the ribbon). */
+  function updateToggleButtons() {
+    const root = document.documentElement;
+    const on = {
+      'toggle-left': !$('#app').classList.contains('hide-left'),
+      'toggle-right': !$('#app').classList.contains('hide-right'),
+      'toggle-markups': !$('#markups').classList.contains('collapsed'),
+      'snap-markup': !!(state.snap && state.snap.markup),
+      'snap-drawing': !!(state.snap && state.snap.drawing),
+      'repeat-tool': state.repeatTool !== false,
+      labels: !!(PE.ribbon && PE.ribbon.labels),
+      theme: root.dataset.theme === 'dark' || (!root.dataset.theme && matchMedia('(prefers-color-scheme: dark)').matches),
+    };
+    for (const [k, v] of Object.entries(on)) {
+      $$(`[data-action="${k}"]`).forEach((b) => {
+        if (b.closest('.menu')) return;
+        b.classList.toggle('active', v);
+        b.setAttribute('aria-pressed', v ? 'true' : 'false');
+      });
+    }
   }
 
   let saveTimer = null;
@@ -1148,6 +1183,7 @@
   function setTool(t) {
     if (state.draft && state.draft.type !== t) finishDraft();
     if (t !== 'dimension') closeInlineEditor(true);
+    renderSnap(null);
     state.tool = t;
     state.preset = null;
     if (document.querySelector('#chest .chest-item.active')) highlightChest();
@@ -1220,6 +1256,22 @@
     changed([a.page]);
   }
 
+  /** A markup just drawn with a tool: with Repeat Tool off, go back to Select (like Bluebeam). */
+  function place(a) {
+    commit(a);
+    afterPlace(a);
+    return a;
+  }
+  function afterPlace(a) {
+    if (state.repeatTool !== false || !a) return;
+    if (state.inlineEditor && state.inlineEditor.a === a) {
+      state.revertAfterEdit = a.id; // wait until the dimension value is typed
+      return;
+    }
+    setTool('select');
+    select(a.id);
+  }
+
   function cancelDraft() {
     state.draft = null;
     renderDraft();
@@ -1240,14 +1292,14 @@
       if (pts.length < MIN_POINTS[d.type]) return;
       d.points = pts;
       if (d.type === 'cutout') return addCutout(d);
-      commit(newMarkup(d));
+      place(newMarkup(d));
     }
   }
 
   async function finishDrag(d, p) {
     const tiny = G.dist(d.points[0], p) < 3 / state.scale;
     if (d.type === 'pen' || d.type === 'highlight') {
-      commit(newMarkup(d));
+      place(newMarkup(d));
       return;
     }
     if (d.type === 'text') {
@@ -1256,8 +1308,7 @@
       if (!r || !r.t.trim()) return;
       d.text = r.t;
       fitTextBox(d);
-      const a = newMarkup(d);
-      commit(a);
+      place(newMarkup(d));
       return;
     }
     if (d.type === 'callout') {
@@ -1271,7 +1322,7 @@
       if (!r || !r.t.trim()) return;
       d.text = r.t;
       fitTextBox(d);
-      commit(newMarkup(d));
+      place(newMarkup(d));
       return;
     }
     if (tiny && !d.clickMode) {
@@ -1287,6 +1338,7 @@
     const a = newMarkup(d);
     commit(a);
     if (a.type === 'dimension') openInlineEditor(a, true);
+    afterPlace(a);
   }
 
   /** Grow a text/callout box so its text fits. */
@@ -1314,7 +1366,7 @@
     const sub = `${state.author} · ${date}`;
     const w = Math.max(G.textWidth(text.toUpperCase(), fs, true), G.textWidth(sub, fs * 0.42)) + 30;
     const h = fs * 2.3;
-    commit(newMarkup({ type: 'stamp', page: i, points: [[p[0] - w / 2, p[1] - h / 2], [p[0] + w / 2, p[1] + h / 2]], style: s, text, subtext: sub }));
+    place(newMarkup({ type: 'stamp', page: i, points: [[p[0] - w / 2, p[1] - h / 2], [p[0] + w / 2, p[1] + h / 2]], style: s, text, subtext: sub }));
   }
 
   /* ---------------- dimension value: type it right on the line ---------------- */
@@ -1347,10 +1399,16 @@
       const v = save ? inp.value.trim() : before;
       inp.remove();
       state.inlineEditor = null;
-      if (v === before) return;
-      if (!fresh) pushUndo();
-      a.text = v;
-      changed([a.page]);
+      if (v !== before) {
+        if (!fresh) pushUndo();
+        a.text = v;
+        changed([a.page]);
+      }
+      if (state.revertAfterEdit === a.id) {
+        state.revertAfterEdit = null;
+        setTool('select');
+        select(a.id);
+      }
     };
     inp.addEventListener('keydown', (e) => {
       e.stopPropagation();
@@ -1470,9 +1528,12 @@
       return;
     }
     if (e.button !== 0) return;
-    const p = pagePoint(e, i);
+    let p = pagePoint(e, i);
     const t = state.tool;
     capture(svg, e.pointerId);
+    const sp = snapAt(i, p, e);
+    const snapped = !!sp;
+    if (sp) p = sp;
 
     if (t === 'select') {
       const a = selected();
@@ -1509,7 +1570,7 @@
         const dd = state.draft;
         if (t === 'count') dd.points.push(p);
         else {
-          const last = e.shiftKey ? constrain(dd.points[dd.points.length - 2], p) : p;
+          const last = e.shiftKey && !snapped ? constrain(dd.points[dd.points.length - 2], p) : p;
           dd.points[dd.points.length - 1] = last;
           dd.points.push(last.slice());
         }
@@ -1532,7 +1593,7 @@
     }
     if (DRAG_TOOLS.has(t)) {
       if (d && d.clickMode && d.page === i) {
-        const end = e.shiftKey ? constrain(d.points[0], p, BOX_TOOLS.has(d.type)) : p;
+        const end = e.shiftKey && !snapped ? constrain(d.points[0], p, BOX_TOOLS.has(d.type)) : p;
         d.points[1] = end;
         state.draft = null;
         renderDraft();
@@ -1542,6 +1603,7 @@
           const a = newMarkup(d);
           commit(a);
           if (a.type === 'dimension') state.pendingEditor = { id: a.id, pointerId: e.pointerId };
+          afterPlace(a);
         }
         return;
       }
@@ -1594,7 +1656,9 @@
       }
       const a = dg.a;
       let q = p;
-      if (e.shiftKey && a.points.length === 2) q = constrain(a.points[1 - dg.k], p, BOX_TOOLS.has(a.type) || a.type === 'stamp');
+      const sq = a.type === 'pen' || a.type === 'highlight' ? null : snapAt(dg.page, p, e, a.id);
+      if (sq) q = sq;
+      else if (e.shiftKey && a.points.length === 2) q = constrain(a.points[1 - dg.k], p, BOX_TOOLS.has(a.type) || a.type === 'stamp');
       a.points[dg.k] = q;
       renderAnnots(a.page);
       renderSel();
@@ -1616,13 +1680,14 @@
       } else if (d.type === 'count') {
         return;
       } else if (MULTI_TOOLS.has(d.type)) {
-        d.points[d.points.length - 1] = e.shiftKey ? constrain(d.points[d.points.length - 2], p) : p;
+        d.points[d.points.length - 1] = snapAt(pgI, p, e) || (e.shiftKey ? constrain(d.points[d.points.length - 2], p) : p);
       } else {
-        d.points[1] = e.shiftKey ? constrain(d.points[0], p, BOX_TOOLS.has(d.type)) : p;
+        d.points[1] = snapAt(pgI, p, e) || (e.shiftKey ? constrain(d.points[0], p, BOX_TOOLS.has(d.type)) : p);
       }
       renderDraft();
       return;
     }
+    if (!dg && !NO_SNAP_TOOLS.has(state.tool)) snapAt(pgI, p, e);
     if (state.tool === 'select' && !dg) {
       const hit = hitAt(pgI, p);
       state.pages[pgI].svg.style.cursor = hit ? 'move' : '';
@@ -1644,6 +1709,7 @@
     if (dg && dg.pointerId != null && e.pointerId !== dg.pointerId) return;
     state.drag = null;
     viewer.classList.remove('panning');
+    if (dg && (dg.kind === 'handle' || dg.kind === 'draw')) renderSnap(null);
     if (!dg) return;
     if (dg.kind === 'erase') {
       if (dg.undone) changed([dg.page]);
@@ -1670,6 +1736,251 @@
       const p = d.points[d.points.length - 1];
       finishDrag(d, p);
     }
+  }
+
+  /* ---------------- snapping (to markups and to the drawing's own lines) ---------------- */
+  state.snap = store.get('pe:snap', { markup: true, drawing: true });
+  state.repeatTool = store.get('pe:repeat', true);
+  const SNAP_PX = 10;
+  const NO_SNAP_TOOLS = new Set(['pen', 'highlight', 'eraser', 'count', 'stamp', 'text', 'select', 'pan']);
+  const CELL = 16;
+  const cellKey = (gx, gy) => (gx + 4096) * 8192 + (gy + 4096);
+  const contentIndex = new Map(); // page -> line segments of the PDF drawing, bucketed in a grid
+  let altDown = false;
+  window.addEventListener('keydown', (e) => e.key === 'Alt' && (altDown = true));
+  window.addEventListener('keyup', (e) => e.key === 'Alt' && (altDown = false));
+  window.addEventListener('blur', () => (altDown = false));
+
+  function toggleSnap(kind) {
+    state.snap = { ...state.snap, [kind]: !state.snap[kind] };
+    store.set('pe:snap', state.snap);
+    updateToggleButtons();
+    const name = kind === 'markup' ? 'Snap to markups' : 'Snap to drawing';
+    toast(`${name} ${state.snap[kind] ? 'on' : 'off'}${state.snap[kind] ? ' — hold Alt to pause' : ''}`);
+  }
+
+  /** Read the page's vector linework (walls, grid lines, dimensions…) once, for snapping. */
+  async function buildContentIndex(i) {
+    const entry = { ready: false, n: 0 };
+    contentIndex.set(i, entry);
+    try {
+      const pg = state.pages[i];
+      const ops = await pg.pdfPage.getOperatorList();
+      const O = pdfjsLib.OPS, U = pdfjsLib.Util;
+      let m = pg.vp.transform.slice();
+      const stack = [];
+      const segs = [];
+      const LIMIT = 4 * 500000;
+      let cx = 0, cy = 0, sx = 0, sy = 0;
+      const tp = (x, y) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
+      const seg = (a, b) => {
+        if (Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) > 0.05) segs.push(a[0], a[1], b[0], b[1]);
+      };
+      const bez = (p0, p1, p2, p3) => {
+        let prev = p0;
+        for (let t = 0.25; t <= 1.0001; t += 0.25) {
+          const u = 1 - t;
+          const q = [u * u * u * p0[0] + 3 * u * u * t * p1[0] + 3 * u * t * t * p2[0] + t * t * t * p3[0],
+            u * u * u * p0[1] + 3 * u * u * t * p1[1] + 3 * u * t * t * p2[1] + t * t * t * p3[1]];
+          seg(prev, q);
+          prev = q;
+        }
+      };
+      for (let k = 0; k < ops.fnArray.length && segs.length < LIMIT; k++) {
+        const fn = ops.fnArray[k], args = ops.argsArray[k];
+        if (fn === O.save) stack.push(m);
+        else if (fn === O.restore) m = stack.pop() || m;
+        else if (fn === O.transform) m = U.transform(m, args);
+        else if (fn === O.paintFormXObjectBegin) {
+          stack.push(m);
+          if (args && args[0]) m = U.transform(m, args[0]);
+        } else if (fn === O.paintFormXObjectEnd) m = stack.pop() || m;
+        else if (fn === O.constructPath) {
+          const pops = args[0], c = args[1];
+          let j = 0;
+          for (const op of pops) {
+            if (op === O.moveTo) {
+              [cx, cy] = tp(c[j], c[j + 1]);
+              sx = cx; sy = cy; j += 2;
+            } else if (op === O.lineTo) {
+              const q = tp(c[j], c[j + 1]);
+              j += 2;
+              seg([cx, cy], q);
+              [cx, cy] = q;
+            } else if (op === O.curveTo) {
+              const p1 = tp(c[j], c[j + 1]), p2 = tp(c[j + 2], c[j + 3]), p3 = tp(c[j + 4], c[j + 5]);
+              j += 6;
+              bez([cx, cy], p1, p2, p3);
+              [cx, cy] = p3;
+            } else if (op === O.curveTo2) {
+              const p2 = tp(c[j], c[j + 1]), p3 = tp(c[j + 2], c[j + 3]);
+              j += 4;
+              bez([cx, cy], [cx, cy], p2, p3);
+              [cx, cy] = p3;
+            } else if (op === O.curveTo3) {
+              const p1 = tp(c[j], c[j + 1]), p3 = tp(c[j + 2], c[j + 3]);
+              j += 4;
+              bez([cx, cy], p1, p3, p3);
+              [cx, cy] = p3;
+            } else if (op === O.closePath) {
+              seg([cx, cy], [sx, sy]);
+              cx = sx; cy = sy;
+            } else if (op === O.rectangle) {
+              const x = c[j], y = c[j + 1], w = c[j + 2], h = c[j + 3];
+              j += 4;
+              const a = tp(x, y), b = tp(x + w, y), d = tp(x + w, y + h), e2 = tp(x, y + h);
+              seg(a, b); seg(b, d); seg(d, e2); seg(e2, a);
+              [cx, cy] = a;
+              sx = a[0]; sy = a[1];
+            }
+          }
+        }
+      }
+      const S = new Float32Array(segs);
+      const n = S.length / 4;
+      const grid = new Map();
+      const add = (key, k) => {
+        let a = grid.get(key);
+        if (!a) grid.set(key, (a = []));
+        if (a[a.length - 1] !== k) a.push(k);
+      };
+      for (let k = 0; k < n; k++) {
+        const x1 = S[4 * k], y1 = S[4 * k + 1], x2 = S[4 * k + 2], y2 = S[4 * k + 3];
+        const steps = Math.max(1, Math.ceil(Math.hypot(x2 - x1, y2 - y1) / (CELL / 2)));
+        let last = -1;
+        for (let t = 0; t <= steps; t++) {
+          const key = cellKey(Math.floor((x1 + ((x2 - x1) * t) / steps) / CELL), Math.floor((y1 + ((y2 - y1) * t) / steps) / CELL));
+          if (key !== last) add(key, k);
+          last = key;
+        }
+      }
+      Object.assign(entry, { ready: true, S, grid, n });
+    } catch (e) {
+      console.warn('Snap to drawing is not available on this page', e);
+      entry.ready = true;
+    }
+    return entry;
+  }
+
+  /** Line segments (and points, as zero-length segments) other points can snap to on a markup. */
+  function markupSnapSegs(a) {
+    const P = a.points || [];
+    const out = [];
+    const chain = (pts, closed) => {
+      for (let k = 1; k < pts.length; k++) out.push([pts[k - 1][0], pts[k - 1][1], pts[k][0], pts[k][1]]);
+      if (closed && pts.length > 2) out.push([pts[pts.length - 1][0], pts[pts.length - 1][1], pts[0][0], pts[0][1]]);
+    };
+    const box = (p0, p1) => {
+      const r = G.rectFrom(p0, p1);
+      chain([[r.x, r.y], [r.x + r.w, r.y], [r.x + r.w, r.y + r.h], [r.x, r.y + r.h]], true);
+      return r;
+    };
+    const pt = (q) => out.push([q[0], q[1], q[0], q[1]]);
+    switch (a.type) {
+      case 'pen':
+      case 'highlight':
+        if (P.length) { pt(P[0]); pt(P[P.length - 1]); }
+        break;
+      case 'count':
+        P.forEach(pt);
+        break;
+      case 'rect': case 'cloud': case 'text': case 'stamp':
+        if (P[1]) box(P[0], P[1]);
+        break;
+      case 'ellipse':
+        if (P[1]) {
+          const r = G.rectFrom(P[0], P[1]);
+          [[r.x + r.w / 2, r.y], [r.x + r.w, r.y + r.h / 2], [r.x + r.w / 2, r.y + r.h], [r.x, r.y + r.h / 2], [r.x + r.w / 2, r.y + r.h / 2]].forEach(pt);
+        }
+        break;
+      case 'callout':
+        pt(P[0]);
+        if (P[2]) box(P[1], P[2]);
+        break;
+      case 'diameter':
+        if (P[1]) { chain(P.slice(0, 2)); pt([(P[0][0] + P[1][0]) / 2, (P[0][1] + P[1][1]) / 2]); }
+        break;
+      case 'polygon': case 'polycloud': case 'area': case 'volume': case 'perimeter':
+        chain(P, true);
+        (a.holes || []).forEach((h) => chain(h, true));
+        break;
+      default:
+        chain(P, false);
+    }
+    return out;
+  }
+
+  /** Nearest end point within reach (preferred), else nearest point on a line. */
+  function findSnap(i, p, tol, excludeId) {
+    let end = null, edge = null;
+    const test = (x1, y1, x2, y2, src) => {
+      const d1 = Math.hypot(p[0] - x1, p[1] - y1);
+      if (d1 <= tol && (!end || d1 < end.d)) end = { pt: [x1, y1], d: d1, kind: 'end', src };
+      const d2 = Math.hypot(p[0] - x2, p[1] - y2);
+      if (d2 <= tol && (!end || d2 < end.d)) end = { pt: [x2, y2], d: d2, kind: 'end', src };
+      const dx = x2 - x1, dy = y2 - y1, L2 = dx * dx + dy * dy;
+      if (L2 < 1e-6) return;
+      const t = ((p[0] - x1) * dx + (p[1] - y1) * dy) / L2;
+      if (t <= 0 || t >= 1) return;
+      const q = [x1 + t * dx, y1 + t * dy];
+      const d = Math.hypot(p[0] - q[0], p[1] - q[1]);
+      if (d <= tol && (!edge || d < edge.d)) edge = { pt: q, d, kind: 'edge', src };
+    };
+    if (state.snap.markup) {
+      for (const a of state.annots) {
+        if (a.page !== i || a.id === excludeId) continue;
+        const b = geo(a).bbox;
+        if (p[0] < b.x - tol || p[0] > b.x + b.w + tol || p[1] < b.y - tol || p[1] > b.y + b.h + tol) continue;
+        for (const sg of markupSnapSegs(a)) test(sg[0], sg[1], sg[2], sg[3], 'markup');
+      }
+    }
+    if (state.snap.drawing) {
+      const ci = contentIndex.get(i);
+      if (!ci) buildContentIndex(i);
+      else if (ci.ready && ci.n) {
+        const seen = new Set();
+        const gx0 = Math.floor((p[0] - tol) / CELL), gx1 = Math.floor((p[0] + tol) / CELL);
+        const gy0 = Math.floor((p[1] - tol) / CELL), gy1 = Math.floor((p[1] + tol) / CELL);
+        for (let gx = gx0; gx <= gx1; gx++) {
+          for (let gy = gy0; gy <= gy1; gy++) {
+            const list = ci.grid.get(cellKey(gx, gy));
+            if (!list) continue;
+            for (const k of list) {
+              if (seen.has(k)) continue;
+              seen.add(k);
+              test(ci.S[4 * k], ci.S[4 * k + 1], ci.S[4 * k + 2], ci.S[4 * k + 3], 'drawing');
+            }
+          }
+        }
+      }
+    }
+    return end || edge;
+  }
+
+  let snapShownOn = null;
+  function renderSnap(s) {
+    if (snapShownOn != null && state.pages[snapShownOn] && state.pages[snapShownOn].layers) state.pages[snapShownOn].layers.snap.innerHTML = '';
+    snapShownOn = null;
+    if (!s) return;
+    const pg = state.pages[s.page];
+    if (!pg || !pg.layers) return;
+    const k = 1 / state.scale, r = 5 * k, c = s.src === 'markup' ? '#c51162' : '#00a152', [x, y] = s.pt;
+    pg.layers.snap.innerHTML = s.kind === 'end'
+      ? `<rect x="${x - r}" y="${y - r}" width="${2 * r}" height="${2 * r}" fill="none" stroke="${c}" stroke-width="${2 * k}"/>`
+      : `<path d="M${x - r} ${y - r}L${x + r} ${y + r}M${x - r} ${y + r}L${x + r} ${y - r}" stroke="${c}" stroke-width="${2 * k}"/>`;
+    snapShownOn = s.page;
+  }
+
+  /** Snapped point for the current tool, or null (and show/hide the snap marker). */
+  function snapAt(i, p, e, excludeId) {
+    const handleDrag = state.drag && state.drag.kind === 'handle';
+    if (altDown || (e && e.altKey) || (NO_SNAP_TOOLS.has(state.tool) && !handleDrag) || !(state.snap.markup || state.snap.drawing)) {
+      renderSnap(null);
+      return null;
+    }
+    const s = findSnap(i, p, SNAP_PX / state.scale, excludeId);
+    renderSnap(s ? { ...s, page: i } : null);
+    return s ? s.pt.slice() : null;
   }
 
   function coalesced(e) {
@@ -3027,6 +3338,17 @@
     'delete-page': () => pageOp('delete-page'),
     delete: deleteSelected,
     'add-cutout': startCutout,
+    labels: () => PE.ribbon.setLabels(!PE.ribbon.labels),
+    'fit-width': () => setZoom('fit-width'),
+    'fit-page': () => setZoom('fit-page'),
+    'snap-markup': () => toggleSnap('markup'),
+    'snap-drawing': () => toggleSnap('drawing'),
+    'repeat-tool': () => {
+      state.repeatTool = !state.repeatTool;
+      store.set('pe:repeat', state.repeatTool);
+      updateToggleButtons();
+      toast(state.repeatTool ? 'Repeat tool on — tools stay active for the next markup' : 'Repeat tool off — back to Select after each markup');
+    },
     'toggle-left': () => setPanel('left', !panelOpen('left'), true),
     'toggle-right': () => setPanel('right', !panelOpen('right'), true),
     'view-mode': () => setViewMode(state.viewMode === 'single' ? 'continuous' : 'single'),
@@ -3079,12 +3401,16 @@
     'to-chest': () => saveToChest(true),
     'save-chest': () => saveToChest(false),
     shortcuts: showShortcuts,
-    'toggle-markups': () => $('#markups').classList.toggle('collapsed'),
+    'toggle-markups': () => {
+      $('#markups').classList.toggle('collapsed');
+      updateToggleButtons();
+    },
     theme: () => {
       const root = document.documentElement;
       const dark = root.dataset.theme ? root.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
       root.dataset.theme = dark ? 'light' : 'dark';
       store.set('pe:theme', root.dataset.theme);
+      updateToggleButtons();
     },
     author: async () => {
       const r = await dialog({ title: 'Author name', fields: [{ name: 'n', label: 'Shown on new markups and stamps', value: state.author }] });
@@ -3135,8 +3461,9 @@
     if (e.target.files[0]) importJSON(e.target.files[0]);
     e.target.value = '';
   });
-  $('#zoom-select').addEventListener('change', (e) => {
-    if (e.target.value !== 'custom') setZoom(e.target.value.startsWith('fit') ? e.target.value : +e.target.value);
+  document.addEventListener('change', (e) => {
+    if (!e.target.matches('.zoom-select') || e.target.value === 'custom') return;
+    setZoom(e.target.value.startsWith('fit') ? e.target.value : +e.target.value);
   });
   $('#page-input').addEventListener('change', (e) => goToPage(Math.max(0, Math.min(state.pages.length - 1, (+e.target.value || 1) - 1))));
 
@@ -3272,6 +3599,14 @@
   /* ---------------- init ---------------- */
   const theme = store.get('pe:theme', null);
   if (theme) document.documentElement.dataset.theme = theme;
+  PE.ribbon.onBuild = () => {
+    $$('.tool').forEach((b) => b.classList.toggle('active', b.dataset.tool === state.tool));
+    updateUndoButtons();
+    updateToggleButtons();
+    updateViewModeButtons();
+    updateZoomUI();
+  };
+  PE.ribbon.init();
   PE.icons.hydrate();
   if (narrow()) {
     setPanel('left', false);

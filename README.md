@@ -43,6 +43,20 @@ npm start
 | **Saving** | **Ctrl+S** saves back into the PDF you opened, as Bluebeam does (Chrome and Edge; other browsers download a copy). **Ctrl+Shift+S** saves a copy elsewhere. Markups stay editable in Bluebeam Revu and Acrobat, with author, subject, comments, status and measurement scale. A dot next to the file name shows unsaved changes. Recent files reopen with one click. **⋯ → Share PDF** sends the file through the system share menu, and **Save flattened copy** burns markups into the page. Work also auto-saves in the browser |
 | **Bluebeam round trip** | Opening a PDF turns the markups already in it into editable markups, whether they came from this app, Bluebeam Revu or Acrobat. That covers clouds, shapes, lines and arrows, pen strokes, text boxes, callouts, and length, polylength, area and perimeter measurements. Replies become part of the comment, review status (Accepted, Rejected…) carries over, and the measurement scale is picked up. Markups saved from this app come back exactly as they were unless someone changed them elsewhere, in which case the changes are kept. Links, form fields and markup types the app doesn't have stay in the PDF untouched |
 
+## Ribbon, snapping and repeat
+
+- **Ribbon:** tools sit on Office-style tabs (**Home, Markup, Measure, View**), each with its icon
+  and name, grouped and captioned. The **Labels** button (top right, or View → Display) switches to
+  a compact icons-only toolbar and back. The app remembers your choice and your last tab.
+  Zoom and single-page view are also in the status bar at the bottom.
+- **Snap to Markup:** points you place jump to corners, endpoints and edges of existing markups.
+- **Snap to Drawing:** points jump to the PDF's own lines, such as wall corners, grid lines and line
+  ends, like Bluebeam's Snap to Content. Scanned drawings and photos have no lines to snap to.
+- A small square means an endpoint and an × means a point on a line (green for the drawing, pink
+  for a markup). Hold **Alt/Option** to place a point without snapping.
+- **Repeat Tool:** on (the default), a tool stays active so you can place the same markup again and
+  again. Off, the app goes back to Select after each markup and selects it, as in Bluebeam.
+
 ## Smart pens & touch screens
 
 Works with Apple Pencil (iPad), Surface Pen, Wacom and other styluses in Chrome, Edge and Safari.
