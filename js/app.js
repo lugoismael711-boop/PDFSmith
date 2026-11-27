@@ -151,7 +151,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.12';
+  const APP_VERSION = '1.13';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -436,7 +436,10 @@
 
     $('#page-count').textContent = pages.length;
     $('#page-input').max = pages.length;
-    if (!opts.keepAnnots) state.fileHandle = null;
+    if (!opts.keepAnnots) {
+      state.fileHandle = null;
+      state.projectId = null;
+    }
     updateTitle();
     buildPages();
     buildThumbs();
@@ -1138,6 +1141,7 @@
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => {
       if (!state.docKey) return;
+      if (state.projectId) projectsDB.patch(state.projectId, { markups: state.annots.length });
       if (!store.set('pe:doc:' + state.docKey, { annots: state.annots, scales: state.scales, imported: state.importedIds || [], importVersion: IMPORT_VERSION, name: state.fileName, t: Date.now() })) {
         toast('Browser storage is full — export your markups (.json) to keep them');
       }
@@ -2902,75 +2906,212 @@
   const canPick = 'showOpenFilePicker' in window;
   const PDF_TYPES = [{ description: 'PDF document', accept: { 'application/pdf': ['.pdf'] } }];
 
-  /** Recently opened files (file handles kept in IndexedDB so they can be reopened with one click). */
-  const recentDB = {
+  /* ---------------- recent projects (stored on this device — works on iPad too) ---------------- */
+  const MAX_PROJECTS = 15;
+  const MAX_PROJECT_BYTES = 400 * 1024 * 1024;
+  const projectsDB = {
     db: null,
     async open() {
       if (this.db) return this.db;
-      if (!('indexedDB' in window) || !canPick) return null;
+      if (!('indexedDB' in window)) return null;
       this.db = await new Promise((res, rej) => {
-        const r = indexedDB.open('ish-pdf-markup', 1);
-        r.onupgradeneeded = () => r.result.createObjectStore('recent', { keyPath: 'name' });
+        const r = indexedDB.open('ish-pdf-markup', 2);
+        r.onupgradeneeded = () => {
+          const db = r.result;
+          if (!db.objectStoreNames.contains('projects')) db.createObjectStore('projects', { keyPath: 'id' });
+          if (!db.objectStoreNames.contains('files')) db.createObjectStore('files', { keyPath: 'id' });
+        };
         r.onsuccess = () => res(r.result);
         r.onerror = () => rej(r.error);
       }).catch(() => null);
       return this.db;
     },
-    async run(mode, fn) {
+    async run(stores, mode, fn) {
       const db = await this.open();
       if (!db) return null;
       return new Promise((res) => {
-        let req;
         try {
-          const t = db.transaction('recent', mode);
-          req = fn(t.objectStore('recent'));
-          t.oncomplete = () => res(req ? req.result : null);
-          t.onerror = () => res(null);
+          const t = db.transaction(stores, mode);
+          const out = fn(t);
+          t.oncomplete = () => res(out && typeof out === 'object' && 'result' in out ? out.result : true);
+          t.onerror = t.onabort = () => res(null);
         } catch (e) {
-          res(null);
+          res(null); // e.g. storage full, or a file handle this browser can't store
         }
       });
     },
     async list() {
-      return ((await this.run('readonly', (st) => st.getAll())) || []).sort((a, b) => b.time - a.time);
+      return ((await this.run(['projects'], 'readonly', (t) => t.objectStore('projects').getAll())) || []).sort((x, y) => y.opened - x.opened);
     },
-    async add(handle) {
-      if (!handle) return;
-      await this.run('readwrite', (st) => st.put({ name: handle.name, handle, time: Date.now() }));
-      for (const x of (await this.list()).slice(12)) await this.remove(x.name);
-      renderRecent();
+    get(id) {
+      return this.run(['projects'], 'readonly', (t) => t.objectStore('projects').get(id));
     },
-    async remove(name) {
-      await this.run('readwrite', (st) => st.delete(name));
+    async file(id) {
+      const r = await this.run(['files'], 'readonly', (t) => t.objectStore('files').get(id));
+      return (r && r.blob) || null;
+    },
+    put(meta, blob) {
+      return this.run(['projects', 'files'], 'readwrite', (t) => {
+        t.objectStore('projects').put(meta);
+        if (blob) t.objectStore('files').put({ id: meta.id, blob });
+      });
+    },
+    async patch(id, fields) {
+      const m = id && (await this.get(id));
+      if (!m) return null;
+      Object.assign(m, fields);
+      let ok = await this.run(['projects'], 'readwrite', (t) => t.objectStore('projects').put(m));
+      if (!ok && m.handle) {
+        m.handle = null;
+        ok = await this.run(['projects'], 'readwrite', (t) => t.objectStore('projects').put(m));
+      }
+      return ok;
+    },
+    remove(id) {
+      return this.run(['projects', 'files'], 'readwrite', (t) => {
+        t.objectStore('projects').delete(id);
+        t.objectStore('files').delete(id);
+      });
     },
   };
 
-  async function renderRecent() {
-    const items = await recentDB.list();
-    const html = items
-      .map((r, k) => `<button class="recent-item" data-recent="${k}" title="Open ${esc(r.name)}"><i data-icon="file"></i><span class="grow">${esc(r.name)}</span><span class="muted small">${esc(new Date(r.time).toLocaleDateString())}</span></button>`)
-      .join('');
-    $('#recent').hidden = !items.length;
-    $('#recent-list').innerHTML = html;
-    $('#menu-recent').innerHTML = items.length ? '<div class="menu-label">Open recent</div>' + items.slice(0, 8).map((r, k) => `<button data-recent="${k}">${esc(r.name)}</button>`).join('') + '<hr />' : '';
-    PE.icons.hydrate($('#recent-list'));
-    renderRecent.items = items;
+  /** Keep the open PDF in Recent projects (the bytes whose fingerprint is state.docKey). */
+  async function rememberProject(bytes, handle) {
+    if (!state.doc || !bytes || state.fileName === 'Sample-A-101.pdf') return;
+    const id = state.docKey;
+    const old = await projectsDB.list();
+    const prev = old.find((p) => p.id === id);
+    const meta = {
+      id, name: state.fileName, size: bytes.length, pages: state.pages.length, markups: state.annots.length,
+      opened: Date.now(), thumb: (prev && prev.thumb) || null, handle: handle || null,
+    };
+    const blob = new Blob([bytes], { type: 'application/pdf' });
+    let ok = await projectsDB.put(meta, blob);
+    if (!ok && meta.handle) {
+      meta.handle = null;
+      ok = await projectsDB.put(meta, blob);
+    }
+    if (!ok) {
+      // storage full: make room by dropping the oldest projects, then try once more
+      for (const p of old.filter((p) => p.id !== id).slice(-3)) await projectsDB.remove(p.id);
+      ok = await projectsDB.put(meta, blob);
+    }
+    if (!ok) {
+      state.projectId = null;
+      return toast("This PDF is too large to keep in Recent projects on this device");
+    }
+    state.projectId = id;
+    // one entry per file name (an older copy of the same file is replaced)
+    for (const p of old) if (p.id !== id && p.name === meta.name) await projectsDB.remove(p.id);
+    await pruneProjects();
+    if (!meta.thumb) makeProjectThumb(id);
+    if (navigator.storage && navigator.storage.persist && !rememberProject.asked) {
+      rememberProject.asked = true;
+      navigator.storage.persist().catch(() => {});
+    }
+    renderProjects();
   }
 
-  async function openRecent(k) {
-    const r = (renderRecent.items || [])[k];
-    if (!r) return;
-    try {
-      let perm = await r.handle.queryPermission({ mode: 'readwrite' });
-      if (perm !== 'granted') perm = await r.handle.requestPermission({ mode: 'readwrite' });
-      if (perm !== 'granted' && (await r.handle.requestPermission({ mode: 'read' })) !== 'granted') return toast('Permission to open the file was not given');
-      await openFile(await r.handle.getFile(), r.handle);
-    } catch (e) {
-      console.warn(e);
-      toast(`Couldn't open ${r.name} — it may have been moved or deleted`);
-      await recentDB.remove(r.name);
-      renderRecent();
+  async function pruneProjects() {
+    let total = 0;
+    const list = await projectsDB.list();
+    for (let k = 0; k < list.length; k++) {
+      total += list[k].size || 0;
+      if (k > 0 && (k >= MAX_PROJECTS || total > MAX_PROJECT_BYTES)) await projectsDB.remove(list[k].id);
     }
+  }
+
+  async function makeProjectThumb(id) {
+    try {
+      const pg = state.pages[0];
+      const vp = pg.pdfPage.getViewport({ scale: 260 / pg.vp.width });
+      const c = document.createElement('canvas');
+      c.width = Math.round(vp.width);
+      c.height = Math.round(vp.height);
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0, 0, c.width, c.height);
+      await pg.pdfPage.render({ canvasContext: ctx, viewport: vp }).promise;
+      await projectsDB.patch(id, { thumb: c.toDataURL('image/jpeg', 0.72) });
+      renderProjects();
+    } catch (e) { /* thumbnail is optional */ }
+  }
+
+  function fmtWhen(t) {
+    const d = new Date(t), now = new Date();
+    const time = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    if (d.toDateString() === now.toDateString()) return `Today, ${time}`;
+    if (d.toDateString() === new Date(now - 86400000).toDateString()) return `Yesterday, ${time}`;
+    return d.toLocaleDateString([], { month: 'short', day: 'numeric', year: d.getFullYear() === now.getFullYear() ? undefined : 'numeric' });
+  }
+
+  async function renderProjects() {
+    const items = await projectsDB.list();
+    renderProjects.items = items;
+    const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+    $('#recent-list').innerHTML = items.length
+      ? items.map((p) => `<div class="proj-card${state.doc && p.id === state.projectId ? ' current' : ''}">` +
+          `<button class="proj-open" data-proj-open="${esc(p.id)}" title="Open ${esc(p.name)}">` +
+          `<div class="proj-thumb">${p.thumb ? `<img src="${p.thumb}" alt="" />` : '<i data-icon="file"></i>'}</div>` +
+          `<div class="proj-name">${esc(p.name)}</div>` +
+          `<div class="proj-meta">${plural(p.pages || 0, 'page')} · ${plural(p.markups || 0, 'markup')}</div>` +
+          `<div class="proj-date">${esc(fmtWhen(p.opened))}</div></button>` +
+          `<button class="proj-remove" data-proj-remove="${esc(p.id)}" title="Remove from recent projects" aria-label="Remove ${esc(p.name)}">×</button></div>`).join('')
+      : '<p class="muted small start-empty">No recent projects yet. PDFs you open will appear here, ready to pick up where you left off.</p>';
+    const total = items.reduce((n, p) => n + (p.size || 0), 0);
+    const size = total < 1048576 ? `${Math.max(1, Math.round(total / 1024))} KB` : `${(total / 1048576).toFixed(total > 10485760 ? 0 : 1)} MB`;
+    $('#recent-usage').textContent = items.length ? `${items.length} on this device · ${size}` : '';
+    $('#menu-recent').innerHTML = items.length
+      ? '<div class="menu-label">Recent projects</div>' + items.slice(0, 8).map((p) => `<button data-proj-open="${esc(p.id)}">${esc(p.name)}</button>`).join('') + '<button data-action="home">All projects…</button><hr />'
+      : '';
+    PE.icons.hydrate($('#recent-list'));
+  }
+
+  async function openProject(id) {
+    if (state.doc && state.projectId === id) return showStart(false);
+    const meta = await projectsDB.get(id);
+    if (!meta) return renderProjects();
+    if (state.doc && state.dirty && state.annots.length && !confirm(`You have unsaved changes in ${state.fileName}. Open ${meta.name} anyway?\n\n(Your markups stay in this browser and come back when you reopen it.)`)) return;
+    let bytes = null;
+    const blob = await projectsDB.file(id);
+    if (blob) bytes = new Uint8Array(await blob.arrayBuffer());
+    if (!bytes && meta.handle) {
+      try {
+        if ((await meta.handle.queryPermission({ mode: 'read' })) !== 'granted') await meta.handle.requestPermission({ mode: 'read' });
+        bytes = new Uint8Array(await (await meta.handle.getFile()).arrayBuffer());
+      } catch (e) { /* moved or deleted */ }
+    }
+    if (!bytes) {
+      toast(`${meta.name} is no longer stored on this device — open it again from Files`);
+      await projectsDB.remove(id);
+      return renderProjects();
+    }
+    state.zoomMode = 'fit-width';
+    const ok = await openBytes(bytes, meta.name);
+    if (!ok) return;
+    state.fileHandle = meta.handle || null;
+    state.savedInPlace = false;
+    state.projectId = state.docKey;
+    await projectsDB.patch(state.projectId, { opened: Date.now(), pages: state.pages.length, markups: state.annots.length });
+    updateTitle();
+    renderProjects();
+  }
+
+  async function removeProject(id) {
+    const meta = await projectsDB.get(id);
+    if (!meta || !confirm(`Remove "${meta.name}" from Recent projects on this device?\n\nThe file itself (and any saved copies) are not affected.`)) return;
+    await projectsDB.remove(id);
+    if (state.projectId === id) state.projectId = null;
+    renderProjects();
+  }
+
+  /** The start screen with recent projects; over the drawing when one is open. */
+  function showStart(show) {
+    if (show) renderProjects();
+    $('#drop-hint').hidden = !show && !!state.doc;
+    $('#drop-hint').classList.toggle('over-doc', !!state.doc);
+    $('#start-back').hidden = !state.doc;
+    if (state.doc) $('#start-back-name').textContent = state.fileName;
   }
 
   function updateTitle() {
@@ -2995,7 +3136,7 @@
     if (ok) {
       state.fileHandle = handle || null;
       state.savedInPlace = false;
-      if (handle) recentDB.add(handle);
+      rememberProject(buf, handle);
       updateTitle();
     }
   }
@@ -3060,7 +3201,7 @@
       await w.write(new Blob([out], { type: 'application/pdf' }));
       await w.close();
       state.savedInPlace = true;
-      recentDB.add(h);
+      projectsDB.patch(state.projectId, { handle: h });
       markSaved(h.name);
     } catch (e) {
       console.warn(e);
@@ -3085,7 +3226,7 @@
         state.fileHandle = h;
         state.savedInPlace = true;
         state.fileName = h.name;
-        recentDB.add(h);
+        projectsDB.patch(state.projectId, { handle: h, name: h.name }).then(renderProjects);
         return markSaved(h.name);
       } catch (e) {
         if (e && e.name === 'AbortError') return toast('Save cancelled');
@@ -3204,6 +3345,7 @@
     state.sel = null;
     state.dirty = true;
     await openBytes(bytes, state.fileName, { keepAnnots: true, keepPage: kind === 'insert-blank' ? i + 1 : i });
+    rememberProject(state.bytes, state.fileHandle);
   }
 
   function shiftScales(from, delta) {
@@ -3226,6 +3368,7 @@
       state.redo = [];
       state.dirty = true;
       await openBytes(bytes, state.fileName, { keepAnnots: true, keepPage: first });
+      rememberProject(state.bytes, state.fileHandle);
       toast(`Appended ${file.name}`);
     } catch (e) {
       console.error(e);
@@ -3234,9 +3377,9 @@
   }
 
   async function newBlank() {
-    const bytes = await PE.pdfio.newDocument();
+    const bytes = new Uint8Array(await PE.pdfio.newDocument());
     state.zoomMode = 'fit-width';
-    await openBytes(new Uint8Array(bytes), 'Untitled.pdf');
+    if (await openBytes(bytes, 'Untitled.pdf')) rememberProject(bytes, null);
   }
 
   /** A small floor plan drawn at 1/4" = 1'-0" for trying the measurement tools. */
@@ -3376,6 +3519,8 @@
     'delete-page': () => pageOp('delete-page'),
     delete: deleteSelected,
     'add-cutout': startCutout,
+    home: () => showStart(true),
+    'close-start': () => showStart(false),
     labels: () => PE.ribbon.setLabels(!PE.ribbon.labels),
     'fit-width': () => setZoom('fit-width'),
     'fit-page': () => setZoom('fit-page'),
@@ -3476,8 +3621,10 @@
       return;
     }
     $$('.menu').forEach((m) => (m.hidden = true));
-    const rc = e.target.closest('[data-recent]');
-    if (rc) return openRecent(+rc.dataset.recent);
+    const po = e.target.closest('[data-proj-open]');
+    if (po) return openProject(po.dataset.projOpen);
+    const pr = e.target.closest('[data-proj-remove]');
+    if (pr) return removeProject(pr.dataset.projRemove);
     if (b && ACTIONS[b.dataset.action]) ACTIONS[b.dataset.action]();
     const tb = e.target.closest('[data-tool], [data-tool-btn]');
     if (tb) setTool(tb.dataset.tool || tb.dataset.toolBtn);
@@ -3507,12 +3654,13 @@
 
   // drag & drop
   const hint = $('#drop-hint');
-  viewer.addEventListener('dragover', (e) => {
+  const dropZone = $('.viewer-wrap');
+  dropZone.addEventListener('dragover', (e) => {
     e.preventDefault();
     hint.classList.add('dragging');
   });
-  viewer.addEventListener('dragleave', () => hint.classList.remove('dragging'));
-  viewer.addEventListener('drop', async (e) => {
+  dropZone.addEventListener('dragleave', () => hint.classList.remove('dragging'));
+  dropZone.addEventListener('drop', async (e) => {
     e.preventDefault();
     hint.classList.remove('dragging');
     const files = [...e.dataTransfer.files];
@@ -3593,6 +3741,7 @@
       viewer.classList.add('tool-pan');
       return;
     }
+    if (e.key === 'Escape' && state.doc && !$('#drop-hint').hidden) return showStart(false);
     if (e.key === 'Escape') {
       if (state.draft) return cancelDraft();
       if (state.sel) return select(null);
@@ -3660,7 +3809,7 @@
   }
   setViewMode(store.get('pe:viewMode', 'continuous'), true);
   renderChest();
-  renderRecent();
+  renderProjects();
   updateFingerMenu();
   refreshAll();
   updateTitle();

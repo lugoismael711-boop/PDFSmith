@@ -33,6 +33,7 @@
     diameter: ['diameter', 'Diameter', 'Diameter / circle area (D)'],
     angle: ['angle', 'Angle', 'Angle – click 3 points (U)'],
     count: ['count', 'Count', 'Count (O) — click each item, Enter to finish'],
+    'action:home': ['home', 'Projects', 'Recent projects (start screen)'],
     'action:new': ['file', 'New', 'New blank document'],
     'action:open': ['open', 'Open', 'Open PDF (Ctrl+O)'],
     'action:save': ['save', 'Save', 'Save (Ctrl+S) — markups stay editable in Bluebeam/Acrobat'],
@@ -64,7 +65,7 @@
   const G = (caption, items, opts) => ({ caption, items, ...(opts || {}) });
   const TABS = {
     home: [
-      G('File', ['action:new', 'action:open', 'action:save', 'action:save-as']),
+      G('File', ['action:home', 'action:new', 'action:open', 'action:save']),
       G('Select', ['select', 'pan']),
       G('Markup', ['pen', 'highlight', 'eraser', 'text', 'callout', 'cloud', 'stamp']),
       G('Measure', ['dimension', 'length', 'area', 'count']),
@@ -167,7 +168,7 @@
     state.labels = read('pe:ribbonLabels', true);
     state.tab = read('pe:ribbonTab', 'home');
     if (!TABS[state.tab]) state.tab = 'home';
-    document.getElementById('rb-quick').innerHTML = ['action:open', 'action:save', 'action:undo', 'action:redo'].map((id) => buttonHTML(id, true)).join('');
+    document.getElementById('rb-quick').innerHTML = ['action:home', 'action:open', 'action:save', 'action:undo', 'action:redo'].map((id) => buttonHTML(id, true)).join('');
     document.getElementById('rb-right-tools').innerHTML = ['action:labels', 'action:theme', 'action:toggle-right'].map((id) => buttonHTML(id, true)).join('');
     document.getElementById('rb-tabs').addEventListener('click', (e) => {
       const b = e.target.closest('[data-rtab]');

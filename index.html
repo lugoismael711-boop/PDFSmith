@@ -87,24 +87,28 @@
 
       <!-- Viewer -->
       <section class="viewer-wrap">
-        <div id="viewer" tabindex="0">
-          <div id="drop-hint" class="drop-hint">
-            <div class="drop-card">
-              <div class="drop-icon"><i data-icon="open"></i></div>
-              <h2>Open a PDF to start marking up</h2>
-              <p>Drag a PDF here, or</p>
+        <div id="drop-hint" class="drop-hint">
+          <div class="start">
+            <div class="start-head">
+              <div>
+                <h2><span class="logo">◆</span> PDFSmith</h2>
+                <p class="muted">Pick up a recent project, open a PDF, or drag one here.</p>
+              </div>
               <div class="drop-actions">
                 <button class="btn primary" data-action="open">Open PDF…</button>
                 <button class="btn" data-action="new">New blank sheet</button>
                 <button class="btn" data-action="sample">Try a sample drawing</button>
               </div>
-              <div id="recent" class="recent" hidden>
-                <div class="menu-label">Recent files</div>
-                <div id="recent-list"></div>
-              </div>
-              <p class="muted small">Everything stays on your computer — files are never uploaded.</p>
             </div>
+            <button class="btn small start-back" id="start-back" data-action="close-start" hidden>← Back to <span id="start-back-name">drawing</span></button>
+            <div id="recent" class="recent">
+              <div class="start-sub">Recent projects <span class="muted small" id="recent-usage"></span></div>
+              <div id="recent-list" class="proj-grid"></div>
+            </div>
+            <p class="muted small start-foot">Projects are kept on this device only — files are never uploaded.</p>
           </div>
+        </div>
+        <div id="viewer" tabindex="0">
           <div id="pages"></div>
         </div>
       </section>
