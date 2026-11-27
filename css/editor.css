@@ -332,3 +332,6 @@ input.inline-edit::placeholder { color: #8a94a3; font-weight: 400; }
 .proj-meta, .proj-date { font-size: 11.5px; color: var(--muted); }
 .proj-remove { position: absolute; top: 4px; right: 4px; width: 28px; height: 28px; padding: 0; border-radius: 50%; border: 1px solid var(--border); background: var(--panel); color: var(--muted); font-size: 17px; line-height: 1; cursor: pointer; }
 .proj-remove:hover { color: var(--danger); border-color: var(--danger); }
+
+dialog ol.steps { margin: 8px 0 12px; padding-left: 22px; }
+dialog ol.steps li { margin: 4px 0; }

@@ -151,7 +151,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.13';
+  const APP_VERSION = '1.14';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -3181,9 +3181,56 @@
   }
 
   /** Ctrl+S: write back to the file that was opened (like Bluebeam); otherwise Save As. */
+  // iPad/iPhone: Safari can't write into a file, but iOS's own "Save to Files" can replace it
+  const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
+  /**
+   * Hand a finished file to the iPad share sheet. The PDF is built first, then one tap on
+   * the button opens the sheet (iOS only allows that straight from a tap).
+   */
+  async function shareFile(file, { title, html, button }) {
+    if (!(navigator.canShare && navigator.canShare({ files: [file] }))) return 'unsupported';
+    const go = await dialog({ title, html, ok: button });
+    if (!go) return 'cancelled';
+    try {
+      await navigator.share({ files: [file] });
+      return 'done';
+    } catch (e) {
+      if (e && e.name === 'AbortError') return 'cancelled';
+      console.warn(e);
+      return 'unsupported';
+    }
+  }
+
+  async function saveOnIOS() {
+    const out = await buildPdf(false);
+    if (!out) return;
+    const name = state.fileName; // exactly the original name, so Files offers to replace it
+    const file = new File([out], name, { type: 'application/pdf' });
+    const firstTime = !store.get('pe:iosSaveTip', false);
+    const res = await shareFile(file, {
+      title: `Save ${name}`,
+      button: 'Save to Files…',
+      html: `<p>Your markups are ready to save into <b>${esc(name)}</b>.</p>` +
+        (firstTime
+          ? `<ol class="steps"><li>Tap <b>Save to Files…</b>, then <b>Save to Files</b> in the iPad menu.</li><li>Go to the folder this PDF came from (Files usually opens it for you).</li><li>Tap <b>Save</b>, then <b>Replace</b>.</li></ol>`
+          : `<p class="muted small">Save to Files → the PDF's folder → Save → Replace.</p>`) +
+        `<p class="muted small">iPad doesn't let web apps write into files directly, so iPad's own Save to Files does it. Your markups are also kept in PDFSmith automatically.</p>`,
+    });
+    if (res === 'done') {
+      store.set('pe:iosSaveTip', true);
+      markSaved(name);
+    } else if (res === 'cancelled') toast('Not saved to a file — your markups are still kept in PDFSmith');
+    else {
+      download(file, name);
+      markSaved(name);
+    }
+  }
+
   async function save() {
     if (!state.doc) return toast('Open a PDF first');
     const h = state.fileHandle;
+    if ((!h || !h.createWritable) && isIOS && !window.showSaveFilePicker) return saveOnIOS();
     if (!h || !h.createWritable) return saveAs();
     if (!state.savedInPlace) {
       const ok = await dialog({
@@ -3248,14 +3295,13 @@
     if (!out) return;
     const name = suggestedName(false);
     const file = new File([out], name, { type: 'application/pdf' });
-    if (navigator.canShare && navigator.canShare({ files: [file] })) {
-      try {
-        await navigator.share({ files: [file], title: name });
-        return toast('Shared');
-      } catch (e) {
-        if (e && e.name === 'AbortError') return toast('Share cancelled');
-      }
-    }
+    const res = await shareFile(file, {
+      title: 'Share PDF',
+      button: 'Share…',
+      html: `<p><b>${esc(name)}</b> is ready to send by email, Teams, AirDrop or to another app.</p>`,
+    });
+    if (res === 'done') return toast('Shared');
+    if (res === 'cancelled') return toast('Share cancelled');
     download(file, name);
     toast('This browser has no share menu — the PDF was downloaded so you can email or upload it', 5000);
   }
