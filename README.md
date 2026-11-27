@@ -8,16 +8,14 @@ computer: files are never uploaded. Use it in any modern browser or as a desktop
 **In a browser (no install).** Open `index.html` in Chrome or Edge, or serve the folder:
 
 ```bash
-cd pdf-editor
 python3 -m http.server 8000     # then visit http://localhost:8000
 ```
 
-**Published link.** `.github/workflows/pdf-markup-pages.yml` publishes this folder to
-GitHub Pages at <https://lugoismael711-boop.github.io/Ish-Recorders/> whenever `pdf-editor/`
-changes on the `add-recorder-app` branch. One-time setup: repo **Settings → Pages → Source:
-GitHub Actions**.
+**Published link.** `.github/workflows/pages.yml` publishes the app to GitHub Pages at
+<https://lugoismael711-boop.github.io/pdfsmith/> on every push to `main`. One-time setup:
+repo **Settings → Pages → Source: GitHub Actions**.
 
-**Share it with your team.** You can also put the `pdf-editor` folder on any static web host (Vercel, Netlify,
+**Share it with your team.** You can also put this folder on any static web host (Vercel, Netlify,
 GitHub Pages, an internal web server). Everyone opens the link, and in Chrome or Edge they can
 click **Install app** to get a desktop app that works offline and opens PDFs from Explorer/Finder.
 PDFs are never uploaded; they stay on each person's computer.
@@ -25,7 +23,6 @@ PDFs are never uploaded; they stay on each person's computer.
 **Desktop app (Electron).**
 
 ```bash
-cd pdf-editor
 npm install
 npm start
 ```
