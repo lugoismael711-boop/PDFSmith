@@ -12,9 +12,9 @@ computer: files are never uploaded. Use it in any modern browser or as a desktop
 python3 -m http.server 8000     # then visit http://localhost:8000
 ```
 
-**Published link.** `.github/workflows/pages.yml` publishes the app to GitHub Pages at
-<https://lugoismael711-boop.github.io/pdfsmith/> on every push to `main`. One-time setup:
-repo **Settings → Pages → Source: GitHub Actions**.
+**Published link.** The app is live at <https://lugoismael711-boop.github.io/PDFSmith/>.
+GitHub Pages publishes it straight from the `main` branch (Settings → Pages → Deploy from a
+branch → `main` / root), so every push to `main` updates the site within a minute or two.
 
 **Share it with your team.** You can also put this folder on any static web host (Vercel, Netlify,
 GitHub Pages, an internal web server). Everyone opens the link, and in Chrome or Edge they can
