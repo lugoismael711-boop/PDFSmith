@@ -15,6 +15,7 @@
   <div id="app">
     <!-- Menu / main toolbar -->
     <header class="topbar">
+      <button class="tb tb-edge" data-action="toggle-left" title="Show/hide the Pages & Search panel ( [ )"><i data-icon="panelleft"></i></button>
       <div class="brand"><span class="logo">◆</span> PDFSmith</div>
       <div class="tb-group">
         <button class="tb" data-action="new" title="New blank document"><i data-icon="file"></i></button>
@@ -84,6 +85,7 @@
         <button class="tb tool" data-tool="count" title="Count (O) — click each item, Enter to finish"><i data-icon="count"></i></button>
       </div>
       <div class="tb-group right">
+        <button class="tb" data-action="view-mode" title="Single page / continuous scrolling"><i data-icon="singlepage"></i></button>
         <button class="tb" data-action="zoom-out" title="Zoom out (Ctrl -)"><i data-icon="minus"></i></button>
         <select id="zoom-select" title="Zoom">
           <option value="fit-width">Fit width</option>
@@ -100,6 +102,7 @@
         <button class="tb" data-action="zoom-in" title="Zoom in (Ctrl +)"><i data-icon="plus"></i></button>
         <button class="btn small primary" id="install-btn" data-action="install" title="Install as an app on this computer (works offline, opens PDFs)" hidden>Install app</button>
         <button class="tb" data-action="theme" title="Toggle light/dark"><i data-icon="theme"></i></button>
+        <button class="tb tb-edge" data-action="toggle-right" title="Show/hide the Properties & Tool Chest panel ( ] )"><i data-icon="panelright"></i></button>
       </div>
     </header>
 
@@ -281,7 +284,9 @@
     <footer class="statusbar">
       <span id="st-file">No document</span>
       <span class="sep"></span>
+      <button class="mini" data-action="prev-page" title="Previous page (Page Up)"><i data-icon="chevleft"></i></button>
       <span>Page <input id="page-input" type="number" min="1" value="1" /> / <span id="page-count">0</span></span>
+      <button class="mini" data-action="next-page" title="Next page (Page Down)"><i data-icon="chevright"></i></button>
       <span class="sep"></span>
       <span id="st-zoom">100%</span>
       <span class="sep"></span>

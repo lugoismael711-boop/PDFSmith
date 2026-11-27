@@ -438,6 +438,7 @@
     buildPages();
     buildThumbs();
     setZoom(state.zoomMode || state.scale, null, true);
+    state.current = -1; // force the page indicator and thumbnail highlight to refresh
     goToPage(Math.min(keepPage, pages.length - 1), true);
     refreshAll();
     return true;
@@ -815,11 +816,13 @@
 
   /* ---------------- zoom & navigation ---------------- */
   function maxPageWidth() {
+    if (state.viewMode === 'single' && state.pages[state.current]) return state.pages[state.current].vp.width;
     return Math.max(...state.pages.map((p) => p.vp.width), 1);
   }
 
   function pointAtClient(cx, cy) {
     for (const pg of state.pages) {
+      if (!pg.el.offsetParent) continue; // hidden in single page view
       const r = pg.el.getBoundingClientRect();
       if (cy >= r.top - 8 && cy <= r.bottom + 8) {
         return { page: pg.index, pt: [(cx - r.left) / state.scale, (cy - r.top) / state.scale] };
@@ -871,11 +874,82 @@
   function goToPage(i, instant) {
     const pg = state.pages[i];
     if (!pg) return;
+    if (state.viewMode === 'single') {
+      const changedPage = i !== state.current || !pg.el.classList.contains('current');
+      setCurrent(i);
+      if (changedPage && state.zoomMode) setZoom(state.zoomMode, null, true); // pages can differ in size
+      viewer.scrollTop = 0;
+      return;
+    }
     viewer.scrollTo({ top: pg.el.offsetTop - 18, behavior: instant ? 'auto' : 'smooth' });
     setCurrent(i);
   }
 
+  /** Single page view shows only the current page. */
+  function showOnly(i) {
+    for (const pg of state.pages) pg.el.classList.toggle('current', pg.index === i);
+  }
+
+  function setViewMode(mode, quiet) {
+    state.viewMode = mode === 'single' ? 'single' : 'continuous';
+    store.set('pe:viewMode', state.viewMode);
+    pagesEl.classList.toggle('single', state.viewMode === 'single');
+    const b = $('[data-action=view-mode]');
+    b.classList.toggle('active', state.viewMode === 'single');
+    b.innerHTML = `<i data-icon="${state.viewMode === 'single' ? 'continuous' : 'singlepage'}"></i>`;
+    b.title = state.viewMode === 'single' ? 'Switch to continuous scrolling' : 'Switch to single page view';
+    PE.icons.hydrate(b);
+    if (!state.pages.length) return;
+    showOnly(state.current);
+    if (state.zoomMode) setZoom(state.zoomMode, null, true);
+    goToPage(state.current, true);
+    if (!quiet) toast(state.viewMode === 'single' ? 'Single page view — use ‹ › or Page Up/Down to change pages' : 'Continuous scrolling');
+  }
+
+  // single page view: scrolling past the end of a page turns the page
+  let wheelAcc = 0, wheelLock = 0;
+  function wheelPage(e) {
+    const now = Date.now();
+    if (now < wheelLock) return;
+    const atBottom = viewer.scrollTop + viewer.clientHeight >= viewer.scrollHeight - 2;
+    const atTop = viewer.scrollTop <= 1;
+    if ((e.deltaY > 0 && !atBottom) || (e.deltaY < 0 && !atTop)) {
+      wheelAcc = 0;
+      return;
+    }
+    wheelAcc += e.deltaY;
+    if (wheelAcc > 160 && state.current < state.pages.length - 1) {
+      wheelAcc = 0;
+      wheelLock = now + 450;
+      goToPage(state.current + 1, true);
+    } else if (wheelAcc < -160 && state.current > 0) {
+      wheelAcc = 0;
+      wheelLock = now + 450;
+      goToPage(state.current - 1, true);
+      viewer.scrollTop = viewer.scrollHeight;
+    }
+  }
+
+  /* ---------------- side panels ---------------- */
+  const narrow = () => matchMedia('(max-width: 820px)').matches;
+  const panelPrefs = store.get('pe:panels', { left: true, right: true });
+  function setPanel(side, open, remember) {
+    $('#app').classList.toggle('hide-' + side, !open);
+    $(`[data-action=toggle-${side}]`).classList.toggle('active', open);
+    if (open && narrow()) {
+      const other = side === 'left' ? 'right' : 'left';
+      $('#app').classList.add('hide-' + other);
+      $(`[data-action=toggle-${other}]`).classList.remove('active');
+    }
+    if (remember && !narrow()) {
+      panelPrefs[side] = open;
+      store.set('pe:panels', panelPrefs);
+    }
+  }
+  const panelOpen = (side) => !$('#app').classList.contains('hide-' + side);
+
   function setCurrent(i) {
+    if (state.viewMode === 'single') showOnly(i);
     if (state.current === i && $('#page-input').value == i + 1) return;
     state.current = i;
     $('#page-input').value = i + 1;
@@ -895,6 +969,7 @@
     if (scrollRaf) return;
     scrollRaf = requestAnimationFrame(() => {
       scrollRaf = 0;
+      if (state.viewMode === 'single') return;
       const mid = viewer.scrollTop + viewer.clientHeight / 2;
       let cur = 0;
       for (const pg of state.pages) {
@@ -1755,7 +1830,11 @@
   viewer.addEventListener(
     'wheel',
     (e) => {
-      if (!(e.ctrlKey || e.metaKey) || !state.pages.length) return;
+      if (!state.pages.length) return;
+      if (!(e.ctrlKey || e.metaKey)) {
+        if (state.viewMode === 'single' && state.pages.length > 1) wheelPage(e);
+        return;
+      }
       e.preventDefault();
       const r = viewer.getBoundingClientRect();
       zoomBy(Math.exp(-e.deltaY * 0.0022), { x: e.clientX - r.left, y: e.clientY - r.top });
@@ -1841,6 +1920,7 @@
   function zoomToMarkup(a) {
     const pg = state.pages[a.page];
     if (!pg) return;
+    if (state.viewMode === 'single' && a.page !== state.current) goToPage(a.page, true);
     const b = geo(a).bbox;
     const cx = pg.el.offsetLeft + (b.x + b.w / 2) * state.scale;
     const cy = pg.el.offsetTop + (b.y + b.h / 2) * state.scale;
@@ -2442,6 +2522,7 @@
       div.innerHTML = `<span class="muted small">Page ${h.page + 1}</span><br>${esc(s.slice(Math.max(0, h.start - 30), h.start))}<b>${esc(s.substr(h.start, h.len))}</b>${esc(s.slice(h.start + h.len, h.start + h.len + 30))}`;
       div.addEventListener('click', () => {
         const pg = state.pages[h.page];
+        if (state.viewMode === 'single' && h.page !== state.current) goToPage(h.page, true);
         viewer.scrollTo({ left: pg.el.offsetLeft + rect.x * state.scale - viewer.clientWidth / 2, top: pg.el.offsetTop + rect.y * state.scale - viewer.clientHeight / 2, behavior: 'smooth' });
         const g = pg.layers.search;
         g.querySelectorAll('.cur').forEach((n) => n.classList.remove('cur'));
@@ -2899,6 +2980,8 @@
   function activateTab(name) {
     const btn = $(`.tab[data-tab="${name}"]`);
     const panel = btn.closest('.panel');
+    const side = panel.classList.contains('left') ? 'left' : 'right';
+    if (!panelOpen(side)) setPanel(side, true, true);
     $$('.tab', panel).forEach((t) => t.classList.toggle('active', t === btn));
     $$('.tab-body', panel).forEach((b) => (b.hidden = b.dataset.body !== name));
     if (name === 'search') setTimeout(() => $('#search-input').focus(), 0);
@@ -2913,7 +2996,7 @@
       ['Shift+A', 'Perimeter'], ['Shift+R / Shift+E', 'Area (polygon / rectangle)'], ['Shift+V', 'Volume'], ['D', 'Diameter'], ['U', 'Angle'], ['O', 'Count'], ['Enter / double-click', 'Finish polyline, area, count'],
       ['Shift+D', 'Dimension (type your own value)'], ['X', 'Eraser (or flip the pen to its eraser end)'], ['Two fingers', 'Pinch to zoom, drag to scroll'], ['Esc', 'Cancel / deselect'], ['Delete', 'Delete selected'], ['Arrows (+Shift)', 'Nudge selected'],
       ['Ctrl+Z / Ctrl+Y', 'Undo / Redo'], ['Ctrl+C / Ctrl+V / Ctrl+D', 'Copy / Paste / Duplicate'], ['Ctrl+S', 'Save'], ['Ctrl+Shift+S', 'Save As'],
-      ['Ctrl+O', 'Open'], ['Ctrl + wheel, Ctrl +/-', 'Zoom'], ['Ctrl+0', 'Fit width'], ['PgUp / PgDn', 'Previous / next page'],
+      ['Ctrl+O', 'Open'], ['[ / ]', 'Hide or show the left / right panel'], ['← / → (single page view)', 'Previous / next page'], ['Home / End', 'First / last page'], ['Ctrl + wheel, Ctrl +/-', 'Zoom'], ['Ctrl+0', 'Fit width'], ['PgUp / PgDn', 'Previous / next page'],
     ];
     dialog({ title: 'Keyboard shortcuts', cancel: false, html: `<table class="kbd-table">${rows.map(([k, v]) => `<tr><td><kbd>${esc(k)}</kbd></td><td>${esc(v)}</td></tr>`).join('')}</table>` });
   }
@@ -2944,6 +3027,11 @@
     'delete-page': () => pageOp('delete-page'),
     delete: deleteSelected,
     'add-cutout': startCutout,
+    'toggle-left': () => setPanel('left', !panelOpen('left'), true),
+    'toggle-right': () => setPanel('right', !panelOpen('right'), true),
+    'view-mode': () => setViewMode(state.viewMode === 'single' ? 'continuous' : 'single'),
+    'prev-page': () => goToPage(Math.max(0, state.current - 1)),
+    'next-page': () => goToPage(Math.min(state.pages.length - 1, state.current + 1)),
     'reload-markups': async () => {
       if (!state.doc) return toast('Open a PDF first');
       if (!confirm('Reload the markups saved in this PDF, exactly as they were drawn (for example in Bluebeam)?\n\nChanges made in PDFSmith since you opened it — and markups added here — will be discarded.')) return;
@@ -3071,9 +3159,20 @@
     openFile(files[k], handle && handle.kind === 'file' ? handle : null);
   });
 
-  window.addEventListener('resize', () => {
-    if (state.zoomMode) setZoom(state.zoomMode, null, true);
-  });
+  let fitRaf = 0;
+  new ResizeObserver(() => {
+    if (fitRaf) return;
+    fitRaf = requestAnimationFrame(() => {
+      fitRaf = 0;
+      if (state.zoomMode && state.pages.length) setZoom(state.zoomMode, null, true);
+    });
+  }).observe(viewer);
+  // small screens: tapping the drawing closes a panel that slid over it
+  viewer.addEventListener('pointerdown', () => {
+    if (!narrow()) return;
+    if (panelOpen('left')) setPanel('left', false);
+    if (panelOpen('right')) setPanel('right', false);
+  }, { capture: true });
   window.addEventListener('beforeunload', (e) => {
     if (state.dirty && state.annots.length) {
       e.preventDefault();
@@ -3147,6 +3246,14 @@
       const v = { ArrowLeft: [-s, 0], ArrowRight: [s, 0], ArrowUp: [0, -s], ArrowDown: [0, s] }[e.key];
       return nudge(v[0], v[1]);
     }
+    if (state.viewMode === 'single' && !state.draft && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
+      e.preventDefault();
+      return goToPage(Math.max(0, Math.min(state.pages.length - 1, state.current + (e.key === 'ArrowRight' ? 1 : -1))));
+    }
+    if (e.key === 'Home' && state.pages.length) { e.preventDefault(); return goToPage(0); }
+    if (e.key === 'End' && state.pages.length) { e.preventDefault(); return goToPage(state.pages.length - 1); }
+    if (e.key === '[') { e.preventDefault(); return ACTIONS['toggle-left'](); }
+    if (e.key === ']') { e.preventDefault(); return ACTIONS['toggle-right'](); }
     if (e.key === 'PageDown') { e.preventDefault(); return goToPage(Math.min(state.pages.length - 1, state.current + 1)); }
     if (e.key === 'PageUp') { e.preventDefault(); return goToPage(Math.max(0, state.current - 1)); }
     const combo = (e.shiftKey ? 'shift+' : '') + key;
@@ -3166,6 +3273,14 @@
   const theme = store.get('pe:theme', null);
   if (theme) document.documentElement.dataset.theme = theme;
   PE.icons.hydrate();
+  if (narrow()) {
+    setPanel('left', false);
+    setPanel('right', false);
+  } else {
+    setPanel('left', panelPrefs.left !== false);
+    setPanel('right', panelPrefs.right !== false);
+  }
+  setViewMode(store.get('pe:viewMode', 'continuous'), true);
   renderChest();
   renderRecent();
   updateFingerMenu();
