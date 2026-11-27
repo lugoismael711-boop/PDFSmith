@@ -12,6 +12,7 @@
     hand: '<path d="M8 12V6a1.5 1.5 0 013 0v5M11 11V4.5a1.5 1.5 0 013 0V11M14 11V6a1.5 1.5 0 013 0v7c0 4-2.5 7-6 7s-5-2-6.5-4.5L3 12.5a1.5 1.5 0 012.5-1.5L8 14"/>',
     pen: '<path d="M4 20l1-4L16 5l3 3L8 19z"/><path d="M14 7l3 3"/>',
     highlight: '<path d="M9 14l-3 3v3h3l3-3"/><path d="M9 14l7-9 3 3-7 9z"/><path d="M3 21h18" opacity=".5" stroke-width="3"/>',
+    eraser: '<path d="M16.5 3.5l4 4L10 18H6l-3-3z"/><path d="M11 9l4 4"/><path d="M10 21h11"/>',
     line: '<path d="M5 19L19 5"/>',
     arrow: '<path d="M5 19L19 5"/><path d="M10 5h9v9"/>',
     rect: '<rect x="4" y="6" width="16" height="12"/>',

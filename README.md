@@ -43,6 +43,21 @@ npm start
 | **Saving** | **Ctrl+S** saves back into the PDF you opened, as Bluebeam does (Chrome and Edge; other browsers download a copy). **Ctrl+Shift+S** saves a copy elsewhere. Markups stay editable in Bluebeam Revu and Acrobat, with author, subject, comments, status and measurement scale. A dot next to the file name shows unsaved changes. Recent files reopen with one click. **⋯ → Share PDF** sends the file through the system share menu, and **Save flattened copy** burns markups into the page. Work also auto-saves in the browser |
 | **Bluebeam round trip** | Opening a PDF turns the markups already in it into editable markups, whether they came from this app, Bluebeam Revu or Acrobat. That covers clouds, shapes, lines and arrows, pen strokes, text boxes, callouts, and length, polylength, area and perimeter measurements. Replies become part of the comment, review status (Accepted, Rejected…) carries over, and the measurement scale is picked up. Markups saved from this app come back exactly as they were unless someone changed them elsewhere, in which case the changes are kept. Links, form fields and markup types the app doesn't have stay in the PDF untouched |
 
+## Smart pens & touch screens
+
+Works with Apple Pencil (iPad), Surface Pen, Wacom and other styluses in Chrome, Edge and Safari.
+
+- **Natural ink:** the Pen tool follows pen pressure, so lines get thicker as you press harder.
+  Every pen sample is captured, so fast writing stays smooth. To turn pressure off, uncheck
+  **Properties → Pressure-sensitive**.
+- **Palm rejection:** after you first use a pen, fingers scroll and pinch to zoom instead of
+  drawing, and touches are ignored while the pen is on the screen. To change this, use
+  **⋯ → Fingers:** (auto / scroll & zoom only / draw like a pen).
+- **Erasing:** flip the pen to its eraser end to erase markups with any tool selected. Pens without
+  an eraser end, such as Apple Pencil, use the **Eraser** tool (X). Undo brings markups back.
+- **Barrel button:** hold it and drag to pan.
+- **Two fingers:** pinch to zoom and drag to scroll, on any device.
+
 ## Measuring tips
 
 1. Choose the sheet's scale in **Properties → Measurement scale**, such as `1/4" = 1'-0"`.

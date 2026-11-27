@@ -36,7 +36,7 @@
 
   /* ---------------- tools & defaults ---------------- */
   const DEFAULT_STYLES = {
-    pen: { stroke: '#e53935', width: 2, opacity: 1 },
+    pen: { stroke: '#e53935', width: 2, opacity: 1, pressure: true },
     highlight: { stroke: '#ffd600', width: 14, opacity: 0.5 },
     line: { stroke: '#e53935', width: 2, opacity: 1 },
     arrow: { stroke: '#e53935', width: 2, opacity: 1 },
@@ -61,7 +61,7 @@
     angle: { stroke: '#f4511e', width: 1.5, opacity: 1, fontSize: 10 },
     cutout: { stroke: '#d32f2f', width: 1, opacity: 1, dash: true },
   };
-  const TOOL_LABELS = { select: 'Select', pan: 'Pan', calibrate: 'Calibrate', ...G.TYPE_NAMES, arearect: 'Area (rectangle)', cutout: 'Cutout' };
+  const TOOL_LABELS = { select: 'Select', pan: 'Pan', calibrate: 'Calibrate', ...G.TYPE_NAMES, arearect: 'Area (rectangle)', cutout: 'Cutout', eraser: 'Eraser' };
   const DRAG_TOOLS = new Set(['pen', 'highlight', 'line', 'arrow', 'rect', 'ellipse', 'cloud', 'text', 'callout', 'length', 'calibrate', 'arearect', 'diameter']);
   const MULTI_TOOLS = new Set(['polycloud', 'polyline', 'polygon', 'polylength', 'perimeter', 'area', 'count', 'volume', 'angle', 'cutout']);
   const LINE_TOOLS = new Set(['line', 'arrow', 'length', 'calibrate', 'diameter']);
@@ -82,6 +82,7 @@
     drag: 'Drag to draw (or click start and end) · hold Shift to constrain',
     pen: 'Drag to draw freehand',
     stamp: 'Click to place stamp',
+    eraser: 'Drag over markups to erase them · the eraser end of a pen works with any tool',
   };
 
   const T = (name, tool, style, extra) => ({ name, tool, style: { ...DEFAULT_STYLES[tool], ...style }, ...(extra || {}) });
@@ -663,6 +664,7 @@
       Object.assign(pg, { el, canvas, svg, layers, renderedScale: null });
       svg.addEventListener('pointerdown', (e) => onPointerDown(e, i));
       svg.addEventListener('dblclick', (e) => onDblClick(e, i));
+      svg.addEventListener('contextmenu', (e) => e.preventDefault());
       pageObserver.observe(el);
       renderAnnots(i);
     });
@@ -1045,7 +1047,8 @@
     $$('.tool').forEach((b) => b.classList.toggle('active', b.dataset.tool === t));
     viewer.classList.toggle('tool-pan', t === 'pan');
     viewer.classList.toggle('tool-select', t === 'select');
-    viewer.classList.toggle('tool-draw', t !== 'pan' && t !== 'select');
+    viewer.classList.toggle('tool-draw', t !== 'pan' && t !== 'select' && t !== 'eraser');
+    viewer.classList.toggle('tool-eraser', t === 'eraser');
     if (t !== 'cutout') state.cutoutTarget = null;
     if (t !== 'select' && t !== 'cutout' && state.sel) {
       state.sel = null;
@@ -1089,7 +1092,8 @@
       id: uid(),
       type: d.type,
       page: d.page,
-      points: d.points.map((p) => [Math.round(p[0] * 100) / 100, Math.round(p[1] * 100) / 100]),
+      points: (d.type === 'pen' || d.type === 'highlight' ? G.simplify(d.points, 0.2 / state.scale) : d.points).map((p) =>
+        p.length > 2 ? [Math.round(p[0] * 100) / 100, Math.round(p[1] * 100) / 100, p[2]] : [Math.round(p[0] * 100) / 100, Math.round(p[1] * 100) / 100]),
       style: clone(d.style),
       subject: (preset && preset.subject) || G.TYPE_NAMES[d.type] || d.type,
       label: (preset && preset.label) || '',
@@ -1231,12 +1235,39 @@
 
   /* ---------------- pointer interaction ---------------- */
   function startPan(e) {
-    state.drag = { kind: 'pan', x: e.clientX, y: e.clientY, sl: viewer.scrollLeft, st: viewer.scrollTop };
+    state.drag = { kind: 'pan', x: e.clientX, y: e.clientY, sl: viewer.scrollLeft, st: viewer.scrollTop, pointerId: e.pointerId };
     viewer.classList.add('panning');
   }
 
-  function hitAt(i, p) {
-    const tol = 5 / state.scale;
+  function capture(el, id) {
+    try {
+      el.setPointerCapture(id);
+    } catch (err) { /* synthetic or already-released pointer */ }
+  }
+
+  /** Pen pressure (0–1) is kept as a 3rd value on freehand pen points. */
+  function withPressure(p, ev, type) {
+    if (type !== 'pen' || ev.pointerType !== 'pen') return p;
+    return [p[0], p[1], Math.round((ev.pressure > 0 ? ev.pressure : 0.5) * 100) / 100];
+  }
+
+  function eraseAt(i, p, dg, pointerType) {
+    const hit = hitAt(i, p, (pointerType === 'pen' ? 7 : 6) / state.scale);
+    if (!hit) return;
+    if (!dg.undone) {
+      pushUndo();
+      dg.undone = true;
+    }
+    state.annots = state.annots.filter((a) => a !== hit);
+    if (state.sel === hit.id) {
+      state.sel = null;
+      renderSel();
+    }
+    renderAnnots(i);
+  }
+
+  function hitAt(i, p, tolerance) {
+    const tol = tolerance || 5 / state.scale;
     for (let k = state.annots.length - 1; k >= 0; k--) {
       const a = state.annots[k];
       if (a.page !== i) continue;
@@ -1250,16 +1281,26 @@
     if (!state.pages.length) return;
     viewer.focus({ preventScroll: true });
     const svg = state.pages[i].svg;
-    if (e.button === 1 || state.spaceDown || state.tool === 'pan') {
+    const isPen = e.pointerType === 'pen';
+    const penEraser = isPen && (e.button === 5 || (e.buttons & 32) !== 0);
+    const barrel = isPen && e.button === 2;
+    if (e.button === 1 || barrel || state.spaceDown || state.tool === 'pan') {
       e.preventDefault();
       startPan(e);
-      svg.setPointerCapture(e.pointerId);
+      capture(svg, e.pointerId);
+      return;
+    }
+    if (penEraser || (state.tool === 'eraser' && e.button === 0)) {
+      e.preventDefault();
+      capture(svg, e.pointerId);
+      state.drag = { kind: 'erase', page: i, pointerId: e.pointerId, pointerType: e.pointerType, undone: false };
+      eraseAt(i, pagePoint(e, i), state.drag, e.pointerType);
       return;
     }
     if (e.button !== 0) return;
     const p = pagePoint(e, i);
     const t = state.tool;
-    svg.setPointerCapture(e.pointerId);
+    capture(svg, e.pointerId);
 
     if (t === 'select') {
       const a = selected();
@@ -1267,7 +1308,7 @@
         const hp = handlePoints(a);
         for (let k = 0; k < hp.length; k++) {
           if (G.dist(hp[k], p) <= 7 / state.scale) {
-            state.drag = { kind: 'handle', a, k, undone: false, page: i };
+            state.drag = { kind: 'handle', a, k, undone: false, page: i, pointerId: e.pointerId, pointerType: e.pointerType, orig: clone(a.points) };
             return;
           }
         }
@@ -1275,7 +1316,7 @@
       const hit = hitAt(i, p);
       if (hit) {
         select(hit.id);
-        state.drag = { kind: 'move', a: hit, start: p, orig: clone(hit.points), origHoles: hit.holes ? clone(hit.holes) : null, undone: false, page: i };
+        state.drag = { kind: 'move', a: hit, start: p, orig: clone(hit.points), origHoles: hit.holes ? clone(hit.holes) : null, undone: false, page: i, pointerId: e.pointerId, pointerType: e.pointerType };
       } else {
         select(null);
         startPan(e);
@@ -1327,15 +1368,20 @@
         else if (G.dist(d.points[0], d.points[1]) > 1 / state.scale) commit(newMarkup(d));
         return;
       }
-      const pts = t === 'pen' || t === 'highlight' ? [p] : [p, p.slice()];
+      const pts = t === 'pen' || t === 'highlight' ? [withPressure(p, e, t)] : [p, p.slice()];
       state.draft = { type: t, page: i, points: pts, style: clone(state.toolStyles[t]) };
-      state.drag = { kind: 'draw', page: i };
+      state.drag = { kind: 'draw', page: i, pointerId: e.pointerId, pointerType: e.pointerType };
       renderDraft();
     }
   }
 
   function onPointerMove(e) {
+    if (e.pointerType === 'touch' && touches.has(e.pointerId)) {
+      touches.set(e.pointerId, [e.clientX, e.clientY]);
+      if (state.gesture) return pinchMove();
+    }
     const dg = state.drag;
+    if (dg && dg.pointerId != null && e.pointerId !== dg.pointerId) return;
     if (dg && dg.kind === 'pan') {
       viewer.scrollLeft = dg.sl - (e.clientX - dg.x);
       viewer.scrollTop = dg.st - (e.clientY - dg.y);
@@ -1347,6 +1393,10 @@
     const p = pagePoint(e, pgI);
     updateCursorStatus(p, pgI);
 
+    if (dg && dg.kind === 'erase') {
+      for (const ev of coalesced(e)) eraseAt(dg.page, pagePoint(ev, dg.page), dg, dg.pointerType);
+      return;
+    }
     if (dg && dg.kind === 'move') {
       const dx = p[0] - dg.start[0], dy = p[1] - dg.start[1];
       if (!dg.undone) {
@@ -1354,7 +1404,7 @@
         pushUndo();
         dg.undone = true;
       }
-      dg.a.points = dg.orig.map((q) => [q[0] + dx, q[1] + dy]);
+      dg.a.points = dg.orig.map((q) => [q[0] + dx, q[1] + dy, ...q.slice(2)]);
       if (dg.origHoles) dg.a.holes = dg.origHoles.map((h) => h.map((q) => [q[0] + dx, q[1] + dy]));
       renderAnnots(dg.a.page);
       renderSel();
@@ -1377,8 +1427,14 @@
     if (d) {
       if (d.type === 'pen' || d.type === 'highlight') {
         if (dg && dg.kind === 'draw') {
-          const last = d.points[d.points.length - 1];
-          if (G.dist(last, p) * state.scale > 1.5) d.points.push(p);
+          // every sample the pen/mouse produced since the last frame, for smooth fast strokes
+          const minD = e.pointerType === 'pen' ? 0.6 : 1.2;
+          for (const ev of coalesced(e)) {
+            const q = withPressure(pagePoint(ev, pgI), ev, d.type);
+            const last = d.points[d.points.length - 1];
+            if (G.dist(last, q) * state.scale > minD) d.points.push(q);
+            else if (q.length > 2 && last.length > 2) last[2] = Math.max(last[2], q[2]);
+          }
         }
       } else if (d.type === 'count') {
         return;
@@ -1397,13 +1453,23 @@
   }
 
   function onPointerUp(e) {
+    if (e.pointerType === 'pen') penDown.delete(e.pointerId);
+    if (e.pointerType === 'touch') {
+      touches.delete(e.pointerId);
+      if (state.gesture && touches.size < 2) state.gesture = null;
+    }
     const dg = state.drag;
+    if (dg && dg.pointerId != null && e.pointerId !== dg.pointerId) return;
     state.drag = null;
     viewer.classList.remove('panning');
     if (!dg) return;
+    if (dg.kind === 'erase') {
+      if (dg.undone) changed([dg.page]);
+      return;
+    }
     if (dg.kind === 'move' || dg.kind === 'handle') {
       if (dg.undone) {
-        dg.a.points = dg.a.points.map((p) => [Math.round(p[0] * 100) / 100, Math.round(p[1] * 100) / 100]);
+        dg.a.points = dg.a.points.map((p) => [Math.round(p[0] * 100) / 100, Math.round(p[1] * 100) / 100, ...p.slice(2)]);
         changed([dg.a.page]);
       }
       return;
@@ -1417,6 +1483,122 @@
       finishDrag(d, p);
     }
   }
+
+  function coalesced(e) {
+    const list = e.getCoalescedEvents ? e.getCoalescedEvents() : null;
+    return list && list.length ? list : [e];
+  }
+
+  /* ---------------- pen & touch ---------------- */
+  // Fingers: 'auto' = draw until a pen is used, then scroll; 'scroll' = always scroll; 'draw' = always draw.
+  const touches = new Map();
+  const penDown = new Set();
+  state.fingerMode = store.get('pe:fingers', 'auto');
+  state.penSeen = store.get('pe:penSeen', false);
+  const fingersScroll = () => state.fingerMode === 'scroll' || (state.fingerMode === 'auto' && state.penSeen);
+  const FINGER_LABELS = {
+    auto: 'Fingers: draw until a pen is used (auto)',
+    scroll: 'Fingers: scroll & zoom only (pen draws)',
+    draw: 'Fingers: draw like a pen',
+  };
+  function updateFingerMenu() {
+    const b = $('[data-action=fingers]');
+    if (b) b.textContent = FINGER_LABELS[state.fingerMode] + (state.fingerMode === 'auto' && state.penSeen ? ' — pen found, fingers scroll' : '');
+  }
+  function notePen() {
+    if (state.penSeen) return;
+    state.penSeen = true;
+    store.set('pe:penSeen', true);
+    updateFingerMenu();
+    if (state.fingerMode === 'auto') toast('Pen detected — draw with the pen; use fingers to scroll and pinch to zoom', 5000);
+  }
+
+  function startPinch() {
+    const [a, b] = [...touches.values()];
+    const mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    state.gesture = { d0: Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, s0: state.scale, anchor: pointAtClient(mid[0], mid[1]), mid0: mid, sl: viewer.scrollLeft, st: viewer.scrollTop };
+  }
+  let pinchRaf = 0;
+  function pinchMove() {
+    if (pinchRaf) return;
+    pinchRaf = requestAnimationFrame(() => {
+      pinchRaf = 0;
+      const g = state.gesture;
+      if (!g || touches.size < 2) return;
+      const [a, b] = [...touches.values()];
+      const mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+      const d = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+      const s = Math.max(0.05, Math.min(16, (g.s0 * d) / g.d0));
+      if (state.pages.length && Math.abs(s - state.scale) > 1e-4) setZoom(s, null, true);
+      const vr = viewer.getBoundingClientRect();
+      if (g.anchor && state.pages[g.anchor.page]) {
+        const el = state.pages[g.anchor.page].el;
+        viewer.scrollLeft = el.offsetLeft + g.anchor.pt[0] * state.scale - (mid[0] - vr.left);
+        viewer.scrollTop = el.offsetTop + g.anchor.pt[1] * state.scale - (mid[1] - vr.top);
+      } else {
+        viewer.scrollLeft = g.sl - (mid[0] - g.mid0[0]);
+        viewer.scrollTop = g.st - (mid[1] - g.mid0[1]);
+      }
+    });
+  }
+
+  /** Abandon a touch drag (e.g. when a second finger lands to zoom). */
+  function abortTouchDrag() {
+    const dg = state.drag;
+    if (!dg || dg.pointerType !== 'touch') return;
+    if (dg.kind === 'draw') {
+      state.draft = null;
+      renderDraft();
+    } else if ((dg.kind === 'move' || dg.kind === 'handle') && dg.undone) {
+      state.undo.pop();
+      dg.a.points = dg.orig;
+      if (dg.origHoles) dg.a.holes = dg.origHoles;
+      renderAnnots(dg.a.page);
+      renderSel();
+      updateUndoButtons();
+    } else if (dg.kind === 'erase' && dg.undone) {
+      changed([dg.page]);
+    }
+    state.drag = null;
+    viewer.classList.remove('panning');
+  }
+
+  // Runs before the page handlers: palm rejection, finger scrolling and two-finger pinch zoom.
+  viewer.addEventListener(
+    'pointerdown',
+    (e) => {
+      if (e.pointerType === 'pen') {
+        penDown.add(e.pointerId);
+        notePen();
+        return;
+      }
+      if (e.pointerType !== 'touch') return;
+      if (penDown.size) {
+        // a hand resting on the screen while the pen is down
+        e.stopPropagation();
+        e.preventDefault();
+        return;
+      }
+      touches.set(e.pointerId, [e.clientX, e.clientY]);
+      if (touches.size >= 2) {
+        e.stopPropagation();
+        if (state.drag && state.drag.kind === 'pan') {
+          state.drag = null;
+          viewer.classList.remove('panning');
+        } else abortTouchDrag();
+        if (touches.size === 2) startPinch();
+        return;
+      }
+      const onPage = e.target.closest && e.target.closest('svg.overlay');
+      if (!onPage || fingersScroll() || !state.pages.length) {
+        e.stopPropagation();
+        capture(viewer, e.pointerId);
+        startPan(e);
+        state.drag.pointerType = 'touch';
+      }
+    },
+    { capture: true },
+  );
 
   function pageUnder(e) {
     for (const i of visible) {
@@ -1504,8 +1686,12 @@
   }
 
   function mapGeom(a, fn) {
-    a.points = a.points.map(fn);
-    if (a.holes) a.holes = a.holes.map((h) => h.map(fn));
+    const f = (p) => {
+      const q = fn(p);
+      return p.length > 2 ? [q[0], q[1], ...p.slice(2)] : q;
+    };
+    a.points = a.points.map(f);
+    if (a.holes) a.holes = a.holes.map((h) => h.map(f));
   }
 
   function startCutout() {
@@ -1552,7 +1738,7 @@
     stroke: $('#p-stroke'), fillOn: $('#p-fill-on'), fill: $('#p-fill'), width: $('#p-width'), opacity: $('#p-opacity'),
     fillOpacity: $('#p-fill-opacity'), font: $('#p-font'), dash: $('#p-dash'),
     subject: $('#p-subject'), text: $('#p-text'), comment: $('#p-comment'), status: $('#p-status'),
-    label: $('#p-label'), depth: $('#p-depth'),
+    label: $('#p-label'), depth: $('#p-depth'), pressure: $('#p-pressure'),
   };
 
   function propTarget() {
@@ -1593,6 +1779,8 @@
       showField(P.font, FONT_TYPES.has(tgt.type));
       showField(P.dash, !['text', 'stamp', 'count', 'highlight'].includes(tgt.type));
       showField(P.width, tgt.type !== 'calibrate');
+      $('#p-pressure-wrap').hidden = tgt.type !== 'pen';
+      P.pressure.checked = s.pressure !== false;
       const isVol = tgt.type === 'volume';
       $('#p-depth-wrap').hidden = !isVol;
       if (isVol && document.activeElement !== P.depth) {
@@ -1670,6 +1858,7 @@
     if (a && (a.type === 'text' || a.type === 'callout')) fitTextBox(a);
   }));
   P.dash.addEventListener('change', () => applyProp((s) => (s.dash = P.dash.checked)));
+  P.pressure.addEventListener('change', () => applyProp((s) => (s.pressure = P.pressure.checked)));
   P.subject.addEventListener('input', () => applyProp((s, a) => a && (a.subject = P.subject.value)));
   P.label.addEventListener('input', () => applyProp((s, a) => a && (a.label = P.label.value)));
   P.depth.addEventListener('change', () => {
@@ -2606,7 +2795,7 @@
       ['R', 'Rectangle'], ['E', 'Ellipse'], ['C / Shift+C', 'Cloud / Cloud+'], ['N', 'Polyline'], ['G', 'Polygon'],
       ['T', 'Text box'], ['Q', 'Callout'], ['S', 'Stamp'], ['K', 'Calibrate'], ['M / Shift+M', 'Length / Polylength'],
       ['Shift+A', 'Perimeter'], ['Shift+R / Shift+E', 'Area (polygon / rectangle)'], ['Shift+V', 'Volume'], ['D', 'Diameter'], ['U', 'Angle'], ['O', 'Count'], ['Enter / double-click', 'Finish polyline, area, count'],
-      ['Esc', 'Cancel / deselect'], ['Delete', 'Delete selected'], ['Arrows (+Shift)', 'Nudge selected'],
+      ['X', 'Eraser (or flip the pen to its eraser end)'], ['Two fingers', 'Pinch to zoom, drag to scroll'], ['Esc', 'Cancel / deselect'], ['Delete', 'Delete selected'], ['Arrows (+Shift)', 'Nudge selected'],
       ['Ctrl+Z / Ctrl+Y', 'Undo / Redo'], ['Ctrl+C / Ctrl+V / Ctrl+D', 'Copy / Paste / Duplicate'], ['Ctrl+S', 'Save'], ['Ctrl+Shift+S', 'Save As'],
       ['Ctrl+O', 'Open'], ['Ctrl + wheel, Ctrl +/-', 'Zoom'], ['Ctrl+0', 'Fit width'], ['PgUp / PgDn', 'Previous / next page'],
     ];
@@ -2639,6 +2828,13 @@
     'delete-page': () => pageOp('delete-page'),
     delete: deleteSelected,
     'add-cutout': startCutout,
+    fingers: () => {
+      const order = ['auto', 'scroll', 'draw'];
+      state.fingerMode = order[(order.indexOf(state.fingerMode) + 1) % order.length];
+      store.set('pe:fingers', state.fingerMode);
+      updateFingerMenu();
+      toast(FINGER_LABELS[state.fingerMode]);
+    },
     'clear-cutouts': () => {
       const a = selected();
       if (!a || !a.holes) return;
@@ -2745,7 +2941,7 @@
     v: 'select', h: 'pan', p: 'pen', i: 'highlight', l: 'line', a: 'arrow', r: 'rect', e: 'ellipse', c: 'cloud',
     n: 'polyline', g: 'polygon', t: 'text', q: 'callout', s: 'stamp', k: 'calibrate', m: 'length', o: 'count',
     'shift+c': 'polycloud', 'shift+m': 'polylength', 'shift+a': 'perimeter', 'shift+r': 'area',
-    'shift+e': 'arearect', 'shift+v': 'volume', d: 'diameter', u: 'angle',
+    'shift+e': 'arearect', 'shift+v': 'volume', d: 'diameter', u: 'angle', x: 'eraser',
   };
 
   document.addEventListener('keydown', (e) => {
@@ -2827,6 +3023,7 @@
   PE.icons.hydrate();
   renderChest();
   renderRecent();
+  updateFingerMenu();
   refreshAll();
   updateTitle();
   setTool('select');

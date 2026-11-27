@@ -106,6 +106,89 @@
   }
 
   /* ---------- path builders (commands: M L C Z) ---------- */
+  /** Smooth freehand line: quadratic curves through segment midpoints (as cubics). */
+  function smoothCmds(pts) {
+    if (pts.length < 3) return polyCmds(pts, false);
+    const c = [['M', pts[0][0], pts[0][1]]];
+    let cur = pts[0];
+    for (let i = 1; i < pts.length - 1; i++) {
+      const q = pts[i], m = [(q[0] + pts[i + 1][0]) / 2, (q[1] + pts[i + 1][1]) / 2];
+      c.push(['C', cur[0] + (2 / 3) * (q[0] - cur[0]), cur[1] + (2 / 3) * (q[1] - cur[1]), m[0] + (2 / 3) * (q[0] - m[0]), m[1] + (2 / 3) * (q[1] - m[1]), m[0], m[1]]);
+      cur = m;
+    }
+    const last = pts[pts.length - 1];
+    c.push(['L', last[0], last[1]]);
+    return c;
+  }
+
+  /**
+   * Pressure-sensitive ink: the outline of a stroke whose width follows pen
+   * pressure (3rd value of each point, 0–1). Returned as a closed polygon to fill.
+   */
+  function inkOutline(pts, width) {
+    let P = pts.map((q) => [q[0], q[1], q.length > 2 ? q[2] : 0.5]);
+    if (P.length > 2) {
+      const S = [P[0]];
+      for (let i = 1; i < P.length - 1; i++) {
+        const a = P[i - 1], b = P[i], c = P[i + 1];
+        S.push([(a[0] + 2 * b[0] + c[0]) / 4, (a[1] + 2 * b[1] + c[1]) / 4, (a[2] + 2 * b[2] + c[2]) / 4]);
+      }
+      S.push(P[P.length - 1]);
+      P = S;
+    }
+    const n = P.length;
+    const half = P.map((q) => Math.max(0.12, (width * (0.25 + 1.5 * Math.max(0, Math.min(1, q[2]))))) / 2);
+    if (n === 1 || polyLength(P) < 0.5) {
+      const r = half[0];
+      return { dot: [P[0][0], P[0][1], r] };
+    }
+    const L = [], R = [], dirs = [];
+    for (let i = 0; i < n; i++) {
+      const a = P[Math.max(0, i - 1)], b = P[Math.min(n - 1, i + 1)];
+      let dx = b[0] - a[0], dy = b[1] - a[1];
+      const len = Math.hypot(dx, dy) || 1;
+      dx /= len; dy /= len;
+      dirs.push([dx, dy]);
+      L.push([P[i][0] - dy * half[i], P[i][1] + dx * half[i]]);
+      R.push([P[i][0] + dy * half[i], P[i][1] - dx * half[i]]);
+    }
+    // round caps: half circles from one side to the other, through the stroke direction
+    const cap = (c, r, from, dir) => {
+      const a0 = Math.atan2(from[1] - c[1], from[0] - c[0]);
+      const fwd = Math.atan2(dir[1], dir[0]);
+      let diff = fwd - (a0 + Math.PI / 2);
+      diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+      const sgn = Math.abs(diff) < Math.PI / 2 ? 1 : -1;
+      const out = [];
+      for (let k = 1; k < 8; k++) out.push([c[0] + r * Math.cos(a0 + (sgn * Math.PI * k) / 8), c[1] + r * Math.sin(a0 + (sgn * Math.PI * k) / 8)]);
+      return out;
+    };
+    const end = cap(P[n - 1], half[n - 1], L[n - 1], dirs[n - 1]);
+    const start = cap(P[0], half[0], R[0], [-dirs[0][0], -dirs[0][1]]);
+    return { outline: [...L, ...end, ...R.reverse(), ...start] };
+  }
+
+  /** Ramer–Douglas–Peucker simplification (keeps extra values such as pressure). */
+  function simplify(pts, tol) {
+    if (pts.length < 3) return pts;
+    const keep = new Uint8Array(pts.length);
+    keep[0] = keep[pts.length - 1] = 1;
+    const stack = [[0, pts.length - 1]];
+    while (stack.length) {
+      const [a, b] = stack.pop();
+      let best = -1, bi = -1;
+      for (let i = a + 1; i < b; i++) {
+        const d = distToSeg(pts[i], pts[a], pts[b]);
+        if (d > best) { best = d; bi = i; }
+      }
+      if (best > tol) {
+        keep[bi] = 1;
+        stack.push([a, bi], [bi, b]);
+      }
+    }
+    return pts.filter((_, i) => keep[i]);
+  }
+
   function polyCmds(pts, closed) {
     const c = pts.map((p, i) => [i ? 'L' : 'M', p[0], p[1]]);
     if (closed) c.push(['Z']);
@@ -353,10 +436,16 @@
 
     switch (a.type) {
       case 'pen':
-      case 'highlight':
-        if (p.length === 1) paths.push({ ...base, fill: null, cmds: [['M', p[0][0], p[0][1]], ['L', p[0][0] + 0.01, p[0][1]]] });
-        else paths.push({ ...base, fill: null, cmds: polyCmds(p, false), blend: a.type === 'highlight' ? 'multiply' : null });
+      case 'highlight': {
+        const pressure = a.type === 'pen' && s.pressure !== false && p.some((q) => q.length > 2);
+        if (pressure) {
+          const ink = inkOutline(p, width || 1);
+          if (ink.dot) paths.push({ ...base, stroke: null, width: 0, dash: null, fill: stroke, fillOpacity: opacity, cmds: ellipseCmds({ x: ink.dot[0] - ink.dot[2], y: ink.dot[1] - ink.dot[2], w: ink.dot[2] * 2, h: ink.dot[2] * 2 }) });
+          else paths.push({ ...base, stroke: null, width: 0, dash: null, fill: stroke, fillOpacity: opacity, cmds: polyCmds(ink.outline, true) });
+        } else if (p.length === 1) paths.push({ ...base, fill: null, cmds: [['M', p[0][0], p[0][1]], ['L', p[0][0] + 0.01, p[0][1]]] });
+        else paths.push({ ...base, fill: null, cmds: smoothCmds(p), blend: a.type === 'highlight' ? 'multiply' : null });
         break;
+      }
       case 'line':
         paths.push({ ...base, fill: null, cmds: polyCmds(p.slice(0, 2), false) });
         break;
@@ -577,7 +666,7 @@
   };
 
   PE.geo = {
-    dist, bbox, rectFrom, polyLength, polyArea, centroid, distToSeg, pointInPoly, textWidth, wrapText,
+    dist, bbox, rectFrom, polyLength, polyArea, centroid, distToSeg, pointInPoly, textWidth, wrapText, simplify,
     shapeOps, markupBBox, hitTest, cmdsToD, flatten, measure, fmtLength, fmtArea, fmtVolume, fmtFtIn, parseLength, netArea,
     UNITS, SCALE_PRESETS, DEFAULT_SCALE, MEASURE_TYPES, TYPE_NAMES,
   };
