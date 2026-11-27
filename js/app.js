@@ -50,6 +50,7 @@
     callout: { stroke: '#e53935', width: 1, opacity: 1, fill: '#ffffff', fillOpacity: 1, fontSize: 11 },
     stamp: { stroke: '#2e7d32', width: 2, opacity: 0.9, fill: null, fillOpacity: 0.1, fontSize: 20 },
     calibrate: { stroke: '#ff6d00', width: 1.5, opacity: 1 },
+    dimension: { stroke: '#e53935', width: 1.5, opacity: 1, fontSize: 12 },
     length: { stroke: '#1e88e5', width: 1.5, opacity: 1, fontSize: 10 },
     polylength: { stroke: '#1e88e5', width: 1.5, opacity: 1, fontSize: 10 },
     perimeter: { stroke: '#00897b', width: 1.5, opacity: 1, fontSize: 10 },
@@ -62,12 +63,12 @@
     cutout: { stroke: '#d32f2f', width: 1, opacity: 1, dash: true },
   };
   const TOOL_LABELS = { select: 'Select', pan: 'Pan', calibrate: 'Calibrate', ...G.TYPE_NAMES, arearect: 'Area (rectangle)', cutout: 'Cutout', eraser: 'Eraser' };
-  const DRAG_TOOLS = new Set(['pen', 'highlight', 'line', 'arrow', 'rect', 'ellipse', 'cloud', 'text', 'callout', 'length', 'calibrate', 'arearect', 'diameter']);
+  const DRAG_TOOLS = new Set(['pen', 'highlight', 'line', 'arrow', 'rect', 'ellipse', 'cloud', 'text', 'callout', 'length', 'calibrate', 'arearect', 'diameter', 'dimension']);
   const MULTI_TOOLS = new Set(['polycloud', 'polyline', 'polygon', 'polylength', 'perimeter', 'area', 'count', 'volume', 'angle', 'cutout']);
-  const LINE_TOOLS = new Set(['line', 'arrow', 'length', 'calibrate', 'diameter']);
+  const LINE_TOOLS = new Set(['line', 'arrow', 'length', 'calibrate', 'diameter', 'dimension']);
   const BOX_TOOLS = new Set(['rect', 'ellipse', 'cloud', 'text', 'arearect']);
   const FILL_TYPES = new Set(['rect', 'ellipse', 'cloud', 'polycloud', 'polygon', 'text', 'callout', 'stamp', 'area', 'count', 'arearect', 'volume', 'diameter']);
-  const FONT_TYPES = new Set(['text', 'callout', 'stamp', 'length', 'polylength', 'perimeter', 'area', 'count', 'arearect', 'volume', 'diameter', 'angle']);
+  const FONT_TYPES = new Set(['dimension', 'text', 'callout', 'stamp', 'length', 'polylength', 'perimeter', 'area', 'count', 'arearect', 'volume', 'diameter', 'angle']);
   // tools that create a markup of a different type
   const TOOL_TYPE = { arearect: 'area' };
   const toolType = (t) => TOOL_TYPE[t] || t;
@@ -82,6 +83,7 @@
     drag: 'Drag to draw (or click start and end) · hold Shift to constrain',
     pen: 'Drag to draw freehand',
     stamp: 'Click to place stamp',
+    dimension: 'Draw the dimension line, then type its value — or press Done to leave it blank',
     eraser: 'Drag over markups to erase them · the eraser end of a pen works with any tool',
   };
 
@@ -488,6 +490,8 @@
         let pts = pairs(it.l).slice(0, 2);
         if (pts.length < 2) return [];
         if (it.it === 'LineDimension' || it.measure) return one('length', pts);
+        const bothArrows = /Arrow/.test(le[0] || '') && /Arrow/.test(le[1] || '');
+        if (it.cap || /dimension/i.test(it.subj || '') || bothArrows) return one('dimension', pts, { text: it.cap ? it.contents || '' : '', comment: it.cap ? '' : it.contents || '', style: { ...style, fontSize: 12 } });
         if (/Arrow/.test(le[1] || '')) return one('arrow', pts);
         if (/Arrow/.test(le[0] || '')) return one('arrow', [pts[1], pts[0]]);
         return one('line', pts);
@@ -729,6 +733,7 @@
   }
 
   function applyScale() {
+    closeInlineEditor(true);
     for (const pg of state.pages) {
       pg.el.style.width = pg.vp.width * state.scale + 'px';
       pg.el.style.height = pg.vp.height * state.scale + 'px';
@@ -1032,6 +1037,7 @@
   }
 
   function toolHint(t) {
+    if (t === 'dimension') return HINTS.dimension;
     if (t === 'count') return HINTS.count;
     if (MULTI_TOOLS.has(t)) return HINTS.multi;
     if (t === 'pen' || t === 'highlight') return HINTS.pen;
@@ -1041,6 +1047,7 @@
 
   function setTool(t) {
     if (state.draft && state.draft.type !== t) finishDraft();
+    if (t !== 'dimension') closeInlineEditor(true);
     state.tool = t;
     state.preset = null;
     if (document.querySelector('#chest .chest-item.active')) highlightChest();
@@ -1177,7 +1184,9 @@
     }
     if (G.dist(d.points[0], d.points[1]) < 1 / state.scale) return;
     if (d.type === 'calibrate') return calibrate(d);
-    commit(newMarkup(d));
+    const a = newMarkup(d);
+    commit(a);
+    if (a.type === 'dimension') openInlineEditor(a, true);
   }
 
   /** Grow a text/callout box so its text fits. */
@@ -1206,6 +1215,66 @@
     const w = Math.max(G.textWidth(text.toUpperCase(), fs, true), G.textWidth(sub, fs * 0.42)) + 30;
     const h = fs * 2.3;
     commit(newMarkup({ type: 'stamp', page: i, points: [[p[0] - w / 2, p[1] - h / 2], [p[0] + w / 2, p[1] + h / 2]], style: s, text, subtext: sub }));
+  }
+
+  /* ---------------- dimension value: type it right on the line ---------------- */
+  function closeInlineEditor(save) {
+    if (state.inlineEditor) state.inlineEditor.finish(save);
+  }
+
+  function openInlineEditor(a, fresh) {
+    closeInlineEditor(true);
+    const pg = state.pages[a.page];
+    if (!pg || !a.points[1]) return;
+    const mid = [(a.points[0][0] + a.points[1][0]) / 2, (a.points[0][1] + a.points[1][1]) / 2];
+    const inp = document.createElement('input');
+    inp.type = 'text';
+    inp.className = 'inline-edit';
+    inp.value = a.text || '';
+    inp.placeholder = 'Type value — or leave blank';
+    inp.setAttribute('enterkeyhint', 'done');
+    inp.setAttribute('autocomplete', 'off');
+    inp.setAttribute('autocapitalize', 'off');
+    inp.spellcheck = false;
+    inp.style.left = mid[0] * state.scale + 'px';
+    inp.style.top = mid[1] * state.scale + 'px';
+    inp.style.color = a.style.stroke || '#e53935';
+    const before = a.text || '';
+    let done = false;
+    const finish = (save) => {
+      if (done) return;
+      done = true;
+      const v = save ? inp.value.trim() : before;
+      inp.remove();
+      state.inlineEditor = null;
+      if (v === before) return;
+      if (!fresh) pushUndo();
+      a.text = v;
+      changed([a.page]);
+    };
+    inp.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        finish(true);
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        finish(false);
+      }
+    });
+    inp.addEventListener('blur', () => finish(true));
+    ['pointerdown', 'pointerup', 'dblclick'].forEach((t) => inp.addEventListener(t, (e) => e.stopPropagation()));
+    pg.el.append(inp);
+    state.inlineEditor = { a, finish };
+    inp.focus({ preventScroll: true });
+    inp.select();
+  }
+
+  function toDimension(a) {
+    a.type = 'dimension';
+    if (/^length( measurement)?$/i.test(a.subject || '')) a.subject = 'Dimension';
+    a.text = '';
+    a.style = { ...DEFAULT_STYLES.dimension, stroke: a.style.stroke, width: a.style.width, opacity: a.style.opacity, fontSize: a.style.fontSize || 12 };
   }
 
   async function calibrate(d) {
@@ -1280,6 +1349,8 @@
   function onPointerDown(e, i) {
     if (!state.pages.length) return;
     viewer.focus({ preventScroll: true });
+    // no emulated mouse events afterwards: on iPad they would steal focus from the value box
+    e.preventDefault();
     const svg = state.pages[i].svg;
     const isPen = e.pointerType === 'pen';
     const penEraser = isPen && (e.button === 5 || (e.buttons & 32) !== 0);
@@ -1315,8 +1386,9 @@
       }
       const hit = hitAt(i, p);
       if (hit) {
+        const wasSelected = state.sel === hit.id;
         select(hit.id);
-        state.drag = { kind: 'move', a: hit, start: p, orig: clone(hit.points), origHoles: hit.holes ? clone(hit.holes) : null, undone: false, page: i, pointerId: e.pointerId, pointerType: e.pointerType };
+        state.drag = { kind: 'move', wasSelected, a: hit, start: p, orig: clone(hit.points), origHoles: hit.holes ? clone(hit.holes) : null, undone: false, page: i, pointerId: e.pointerId, pointerType: e.pointerType };
       } else {
         select(null);
         startPan(e);
@@ -1365,7 +1437,11 @@
         renderDraft();
         setHint(toolHint(t));
         if (d.type === 'calibrate') calibrate(d);
-        else if (G.dist(d.points[0], d.points[1]) > 1 / state.scale) commit(newMarkup(d));
+        else if (G.dist(d.points[0], d.points[1]) > 1 / state.scale) {
+          const a = newMarkup(d);
+          commit(a);
+          if (a.type === 'dimension') state.pendingEditor = { id: a.id, pointerId: e.pointerId };
+        }
         return;
       }
       const pts = t === 'pen' || t === 'highlight' ? [withPressure(p, e, t)] : [p, p.slice()];
@@ -1453,6 +1529,11 @@
   }
 
   function onPointerUp(e) {
+    if (state.pendingEditor && state.pendingEditor.pointerId === e.pointerId) {
+      const a = state.annots.find((x) => x.id === state.pendingEditor.id);
+      state.pendingEditor = null;
+      if (a) openInlineEditor(a, true);
+    }
     if (e.pointerType === 'pen') penDown.delete(e.pointerId);
     if (e.pointerType === 'touch') {
       touches.delete(e.pointerId);
@@ -1466,6 +1547,11 @@
     if (dg.kind === 'erase') {
       if (dg.undone) changed([dg.page]);
       return;
+    }
+    if (dg.kind === 'move' && !dg.undone && dg.wasSelected && e.type === 'pointerup') {
+      // tap a selected markup again to edit its text
+      if (dg.a.type === 'dimension') return openInlineEditor(dg.a, false);
+      if (TEXT_TYPES.has(dg.a.type)) return editText(dg.a);
     }
     if (dg.kind === 'move' || dg.kind === 'handle') {
       if (dg.undone) {
@@ -1622,7 +1708,8 @@
     }
     if (state.tool !== 'select') return;
     const hit = hitAt(i, pagePoint(e, i));
-    if (hit && TEXT_TYPES.has(hit.type)) editText(hit);
+    if (hit && hit.type === 'dimension') openInlineEditor(hit, false);
+    else if (hit && TEXT_TYPES.has(hit.type)) editText(hit);
   }
 
   async function editText(a) {
@@ -1797,7 +1884,8 @@
       if (document.activeElement !== P.comment) P.comment.value = a.comment || '';
       if (document.activeElement !== P.text) P.text.value = a.text || '';
       P.status.value = a.status || '';
-      $('#p-text-wrap').hidden = !TEXT_TYPES.has(a.type);
+      $('#p-text-wrap').hidden = !(TEXT_TYPES.has(a.type) || a.type === 'dimension');
+      $('#to-dimension-row').hidden = a.type !== 'length';
       const m = G.measure(a, scaleFor(a.page));
       const mb = $('#p-measure');
       mb.hidden = !m;
@@ -1873,7 +1961,7 @@
   P.text.addEventListener('input', () => applyProp((s, a) => {
     if (!a) return;
     a.text = P.text.value;
-    if (a.type !== 'stamp') fitTextBox(a);
+    if (a.type === 'text' || a.type === 'callout') fitTextBox(a);
   }));
 
   $('#stamp-text').addEventListener('change', async (e) => {
@@ -2085,7 +2173,7 @@
         a.type === 'count' ? raw.count : null, a.type === 'angle' ? n4(raw.angle) : null,
         m ? scaleFor(a.page).name || scaleName(scaleFor(a.page)) : '',
         a.style.stroke || '', r.author, r.date ? new Date(r.date) : null, r.status, r.comment,
-        a.type === 'text' || a.type === 'callout' || a.type === 'stamp' ? a.text || '' : '',
+        a.type === 'text' || a.type === 'callout' || a.type === 'stamp' || a.type === 'dimension' ? a.text || '' : '',
       ];
     });
 
@@ -2795,7 +2883,7 @@
       ['R', 'Rectangle'], ['E', 'Ellipse'], ['C / Shift+C', 'Cloud / Cloud+'], ['N', 'Polyline'], ['G', 'Polygon'],
       ['T', 'Text box'], ['Q', 'Callout'], ['S', 'Stamp'], ['K', 'Calibrate'], ['M / Shift+M', 'Length / Polylength'],
       ['Shift+A', 'Perimeter'], ['Shift+R / Shift+E', 'Area (polygon / rectangle)'], ['Shift+V', 'Volume'], ['D', 'Diameter'], ['U', 'Angle'], ['O', 'Count'], ['Enter / double-click', 'Finish polyline, area, count'],
-      ['X', 'Eraser (or flip the pen to its eraser end)'], ['Two fingers', 'Pinch to zoom, drag to scroll'], ['Esc', 'Cancel / deselect'], ['Delete', 'Delete selected'], ['Arrows (+Shift)', 'Nudge selected'],
+      ['Shift+D', 'Dimension (type your own value)'], ['X', 'Eraser (or flip the pen to its eraser end)'], ['Two fingers', 'Pinch to zoom, drag to scroll'], ['Esc', 'Cancel / deselect'], ['Delete', 'Delete selected'], ['Arrows (+Shift)', 'Nudge selected'],
       ['Ctrl+Z / Ctrl+Y', 'Undo / Redo'], ['Ctrl+C / Ctrl+V / Ctrl+D', 'Copy / Paste / Duplicate'], ['Ctrl+S', 'Save'], ['Ctrl+Shift+S', 'Save As'],
       ['Ctrl+O', 'Open'], ['Ctrl + wheel, Ctrl +/-', 'Zoom'], ['Ctrl+0', 'Fit width'], ['PgUp / PgDn', 'Previous / next page'],
     ];
@@ -2828,6 +2916,23 @@
     'delete-page': () => pageOp('delete-page'),
     delete: deleteSelected,
     'add-cutout': startCutout,
+    'to-dimension': () => {
+      const a = selected();
+      if (!a || a.type !== 'length') return;
+      pushUndo();
+      toDimension(a);
+      changed([a.page]);
+      openInlineEditor(a, false);
+    },
+    'lengths-to-dimensions': () => {
+      const list = state.annots.filter((a) => a.type === 'length');
+      if (!list.length) return toast('There are no length measurements to convert');
+      if (!confirm(`Turn ${list.length} length measurement${list.length > 1 ? 's' : ''} into dimension${list.length > 1 ? 's' : ''} with no value? You can then tap each one to type a value.`)) return;
+      pushUndo();
+      list.forEach(toDimension);
+      changed();
+      toast(`Converted ${list.length} — tap a dimension twice to type its value (Undo reverts)`, 5000);
+    },
     fingers: () => {
       const order = ['auto', 'scroll', 'draw'];
       state.fingerMode = order[(order.indexOf(state.fingerMode) + 1) % order.length];
@@ -2941,7 +3046,7 @@
     v: 'select', h: 'pan', p: 'pen', i: 'highlight', l: 'line', a: 'arrow', r: 'rect', e: 'ellipse', c: 'cloud',
     n: 'polyline', g: 'polygon', t: 'text', q: 'callout', s: 'stamp', k: 'calibrate', m: 'length', o: 'count',
     'shift+c': 'polycloud', 'shift+m': 'polylength', 'shift+a': 'perimeter', 'shift+r': 'area',
-    'shift+e': 'arearect', 'shift+v': 'volume', d: 'diameter', u: 'angle', x: 'eraser',
+    'shift+e': 'arearect', 'shift+v': 'volume', d: 'diameter', u: 'angle', x: 'eraser', 'shift+d': 'dimension',
   };
 
   document.addEventListener('keydown', (e) => {

@@ -32,7 +32,7 @@ npm start
 | Area | What you get |
 | --- | --- |
 | **Viewing** | Continuous scroll, page thumbnails, fit width/page, Ctrl+wheel zoom around the cursor, pan (Space/H/middle mouse), light and dark themes |
-| **Markups** | Pen, highlighter, line, arrow, rectangle, ellipse, revision cloud, Cloud+ (polygon cloud), polyline, polygon, text box, callout, stamps (Approved, Approved as Noted, Revise & Resubmit, Rejected, custom…) |
+| **Markups** | Pen, highlighter, line, arrow, rectangle, ellipse, revision cloud, Cloud+ (polygon cloud), polyline, polygon, text box, callout, stamps (Approved, Approved as Noted, Revise & Resubmit, Rejected, custom…). **Dimension** (Shift+D) draws a dimension line with arrows: when you lift the pen, a box opens to type its value (such as `8'-6"`) or leave it blank. Tap a selected dimension again to change the value |
 | **Measurement** | Calibrate from a known dimension or pick a preset scale (architectural, engineering, metric), per page or all pages. Length, polylength, perimeter, area (polygon or rectangle), volume (area × depth, in cubic yards for imperial), diameter (with circle area), angle and count. Cutouts subtract openings from areas and volumes. Feet-inches output to 1/16" |
 | **Editing** | Select, move, reshape with vertex handles, nudge with arrow keys, copy/paste/duplicate, undo/redo, color, fill, line width, opacity, dash, font size |
 | **Markups list** | Sortable and filterable table with subject, sheet/page label, label, measurement, author, date, status and comment, plus live totals |
@@ -57,6 +57,15 @@ Works with Apple Pencil (iPad), Surface Pen, Wacom and other styluses in Chrome,
   an eraser end, such as Apple Pencil, use the **Eraser** tool (X). Undo brings markups back.
 - **Barrel button:** hold it and drag to pan.
 - **Two fingers:** pinch to zoom and drag to scroll, on any device.
+
+## Dimensions vs. measurements
+
+- **Dimension (Shift+D)** is for photos and anything without a reliable scale. You draw the line
+  and type whatever value you want, or nothing. It never calculates anything.
+- **Length (M)** calculates the distance from the sheet's scale, so it's for scaled drawings.
+- To turn length measurements you've already drawn into blank dimensions, use
+  **⋯ → Turn all length measurements into dimensions**. For a single one, select it and click
+  **Make it a dimension** in Properties.
 
 ## Measuring tips
 

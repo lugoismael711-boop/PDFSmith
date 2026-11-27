@@ -511,6 +511,19 @@
         if (sub) texts.push({ x: r.x + r.w / 2, y: r.y + r.h * 0.55 + fs * 0.6, text: sub, size: Math.max(6, fs * 0.42), color: stroke, align: 'center', opacity });
         break;
       }
+      case 'dimension': {
+        // Dimension line with arrows at both ends and a value you type (not measured).
+        const a0 = p[0], a1 = p[1] || p[0];
+        paths.push({ ...base, fill: null, cmds: polyCmds([a0, a1], false) });
+        if (dist(a0, a1) > 1) {
+          const size = Math.max(7, width * 4);
+          paths.push({ ...base, dash: null, fill: stroke, fillOpacity: opacity, cmds: arrowCmds(a1, a0, size) });
+          paths.push({ ...base, dash: null, fill: stroke, fillOpacity: opacity, cmds: arrowCmds(a0, a1, size) });
+        }
+        const txt = String(a.text || '').trim();
+        if (txt) label(texts, paths, (a0[0] + a1[0]) / 2, (a0[1] + a1[1]) / 2, txt, fs, stroke);
+        break;
+      }
       case 'length': {
         const a0 = p[0], a1 = p[1] || p[0];
         paths.push({ ...base, fill: null, cmds: polyCmds([a0, a1], false) });
@@ -662,7 +675,7 @@
     pen: 'Pen', highlight: 'Highlight', line: 'Line', arrow: 'Arrow', rect: 'Rectangle', ellipse: 'Ellipse',
     cloud: 'Cloud', polycloud: 'Cloud+', polyline: 'Polyline', polygon: 'Polygon', text: 'Text Box',
     callout: 'Callout', stamp: 'Stamp', length: 'Length', polylength: 'Polylength', perimeter: 'Perimeter',
-    area: 'Area', count: 'Count', volume: 'Volume', diameter: 'Diameter', angle: 'Angle',
+    area: 'Area', count: 'Count', volume: 'Volume', diameter: 'Diameter', angle: 'Angle', dimension: 'Dimension',
   };
 
   PE.geo = {

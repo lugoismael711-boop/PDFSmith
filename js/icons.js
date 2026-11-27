@@ -13,6 +13,7 @@
     pen: '<path d="M4 20l1-4L16 5l3 3L8 19z"/><path d="M14 7l3 3"/>',
     highlight: '<path d="M9 14l-3 3v3h3l3-3"/><path d="M9 14l7-9 3 3-7 9z"/><path d="M3 21h18" opacity=".5" stroke-width="3"/>',
     eraser: '<path d="M16.5 3.5l4 4L10 18H6l-3-3z"/><path d="M11 9l4 4"/><path d="M10 21h11"/>',
+    dimension: '<path d="M3 17h18"/><path d="M6.5 14L3 17l3.5 3M17.5 14L21 17l-3.5 3"/><rect x="7" y="5" width="10" height="6" rx="1"/>',
     line: '<path d="M5 19L19 5"/>',
     arrow: '<path d="M5 19L19 5"/><path d="M10 5h9v9"/>',
     rect: '<rect x="4" y="6" width="16" height="12"/>',

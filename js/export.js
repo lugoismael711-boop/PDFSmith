@@ -166,7 +166,7 @@
     pen: 'Ink', highlight: 'Ink', line: 'Line', arrow: 'Line', length: 'Line', rect: 'Square', ellipse: 'Circle',
     cloud: 'Polygon', polycloud: 'Polygon', polygon: 'Polygon', area: 'Polygon', polyline: 'PolyLine',
     polylength: 'PolyLine', perimeter: 'PolyLine', text: 'FreeText', callout: 'FreeText', stamp: 'Stamp', count: 'Circle',
-    volume: 'Polygon', diameter: 'Circle', angle: 'PolyLine',
+    volume: 'Polygon', diameter: 'Circle', angle: 'PolyLine', dimension: 'Line',
   };
 
   function measureDict(ctx, scale) {
@@ -292,6 +292,18 @@
           case 'highlight':
             d.InkList = [flat(pts)];
             break;
+          case 'dimension': {
+            // a line whose caption is the typed value (shown by Bluebeam and Acrobat)
+            d.L = flat(pts.slice(0, 2));
+            d.LE = [PDFName.of('ClosedArrow'), PDFName.of('ClosedArrow')];
+            const v = String(a.text || '').trim();
+            if (v) {
+              d.Cap = true;
+              d.CP = 'Inline';
+              contents = v;
+            }
+            break;
+          }
           case 'line':
           case 'arrow':
           case 'length':
@@ -467,6 +479,7 @@
         nm: strOf(look(d, 'NM')),
         created: strOf(look(d, 'CreationDate')) || strOf(look(d, 'M')),
         measure,
+        cap: (() => { const c = look(d, 'Cap'); return c instanceof PDFBool ? c.asBoolean() : false; })(),
         replies: [],
       };
       item.sigOk = !!(json && json.sig === sigOf(item.rect, item.contents, item.color, item.subj, item.author, item.ca));

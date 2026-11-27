@@ -238,3 +238,13 @@ kbd { background: var(--panel-2); border: 1px solid var(--border); border-radius
 .recent-item:hover { background: var(--tool-hover); border-color: var(--border); }
 .recent-item svg { width: 16px; height: 16px; color: var(--accent); }
 #st-file.unsaved::after { content: ' ●'; color: #f0883e; }
+
+/* ---------- dimension value box ---------- */
+input.inline-edit {
+  position: absolute; z-index: 5; transform: translate(-50%, -50%);
+  width: 190px; padding: 6px 10px; text-align: center;
+  font: 600 16px/1.2 system-ui, -apple-system, 'Segoe UI', sans-serif; /* 16px+ stops iPad zooming in */
+  background: #fff; border: 2px solid currentColor; border-radius: 8px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3); outline: none;
+}
+input.inline-edit::placeholder { color: #8a94a3; font-weight: 400; }
