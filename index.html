@@ -244,6 +244,8 @@
 
     <footer class="statusbar">
       <span id="st-file">No document</span>
+      <span id="st-net" class="st-pill offline" title="No internet connection — your work is kept on this device" hidden>Offline</span>
+      <button id="st-outbox" class="st-pill waiting" data-action="outbox" hidden>⏳ 1 save waiting</button>
       <span class="sep"></span>
       <button class="mini" data-action="prev-page" title="Previous page (Page Up)"><i data-icon="chevleft"></i></button>
       <span>Page <input id="page-input" type="number" min="1" value="1" /> / <span id="page-count">0</span></span>
@@ -288,6 +290,7 @@
   </dialog>
 
   <div id="toast" class="toast" hidden></div>
+  <div id="outbox-bar" class="update-bar outbox-bar" hidden><span id="outbox-msg"></span> <button class="btn small primary" id="outbox-go" data-outbox-share="">Save to Files</button><button class="btn small primary" id="outbox-signin" data-action="outbox-signin" hidden>Sign in</button><button class="btn small" data-action="outbox-later">Later</button></div>
   <div id="update-bar" class="update-bar" hidden>A new version of PDFSmith is ready. <button class="btn small primary" data-action="reload-app">Reload</button></div>
 
   <script src="vendor/pdf.min.js"></script>

@@ -117,6 +117,9 @@
         await app.acquireTokenRedirect({ scopes: SCOPES, account: acc });
         throw away();
       }
+      if (!navigator.onLine || /network|post_request_failed|endpoints_resolution|no_network|timed_out/i.test(`${e.errorCode || ''} ${e.message || ''}`)) {
+        throw Object.assign(new Error('No internet connection'), { code: 'offline' });
+      }
       throw e;
     }
   }
@@ -139,11 +142,24 @@
   }
 
   /* ---------- Microsoft Graph ---------- */
+  const offlineError = () => Object.assign(new Error('No internet connection'), { code: 'offline' });
+  /** fetch that reports a lost connection as {code:'offline'} */
+  async function net(url, init) {
+    if (!navigator.onLine) throw offlineError();
+    try {
+      return await fetch(url, init);
+    } catch (e) {
+      throw navigator.onLine ? Object.assign(new Error('Could not reach Microsoft — check the connection'), { code: 'offline' }) : offlineError();
+    }
+  }
   let pendingForCalls = null; // what to come back to if a call needs a fresh sign-in
   async function graph(path, opts) {
     opts = opts || {};
-    const token = await getToken(pendingForCalls, !!opts.silent);
-    const res = await fetch(path.startsWith('http') ? path : GRAPH + path, { ...opts, headers: { Authorization: `Bearer ${token}`, ...(opts.headers || {}) } });
+    if (!navigator.onLine) throw offlineError();
+    // never leave for the Microsoft sign-in page while offline: it couldn't load
+    const token = await getToken(pendingForCalls, !!opts.silent || !navigator.onLine);
+    const { silent, ...init } = opts;
+    const res = await net(path.startsWith('http') ? path : GRAPH + path, { ...init, headers: { Authorization: `Bearer ${token}`, ...(opts.headers || {}) } });
     if (!res.ok) {
       let msg = `${res.status}`;
       try {
@@ -187,7 +203,7 @@
   /** Download a PDF; returns {bytes, ref}. */
   async function download(item, onProgress) {
     const m = await meta(item);
-    const res = m.downloadUrl ? await fetch(m.downloadUrl) : await graph(`/drives/${m.driveId}/items/${m.id}/content`);
+    const res = m.downloadUrl ? await net(m.downloadUrl) : await graph(`/drives/${m.driveId}/items/${m.id}/content`);
     if (!res.ok) throw new Error(`Download failed (${res.status})`);
     const total = +res.headers.get('content-length') || m.size || 0;
     let bytes;
@@ -216,23 +232,24 @@
   /** Save bytes into the same file. Throws {code:'conflict'} if someone changed it since `expectCTag`. */
   async function upload(ref, bytes, opts) {
     opts = opts || {};
+    const silent = !!opts.silent;
     if (opts.expectCTag) {
-      const cur = await meta(ref);
+      const cur = await meta(ref, silent);
       if (cur.cTag && cur.cTag !== opts.expectCTag) throw Object.assign(new Error('changed'), { code: 'conflict', by: cur.by, when: cur.modified });
     }
     let item = null;
     if (bytes.length <= 60 * 1024 * 1024) {
-      item = await (await graph(`/drives/${ref.driveId}/items/${ref.id}/content`, { method: 'PUT', headers: { 'Content-Type': 'application/pdf' }, body: bytes })).json();
+      item = await (await graph(`/drives/${ref.driveId}/items/${ref.id}/content`, { method: 'PUT', headers: { 'Content-Type': 'application/pdf' }, body: bytes, silent })).json();
       if (opts.onProgress) opts.onProgress(1);
     } else {
       const sess = await (await graph(`/drives/${ref.driveId}/items/${ref.id}/createUploadSession`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ item: { '@microsoft.graph.conflictBehavior': 'replace' } }),
+        body: JSON.stringify({ item: { '@microsoft.graph.conflictBehavior': 'replace' } }), silent,
       })).json();
       const CHUNK = 32 * 327680; // 10 MiB, a multiple of 320 KiB as Graph requires
       for (let o = 0; o < bytes.length; o += CHUNK) {
         const end = Math.min(bytes.length, o + CHUNK);
-        const r = await fetch(sess.uploadUrl, { method: 'PUT', headers: { 'Content-Range': `bytes ${o}-${end - 1}/${bytes.length}` }, body: bytes.slice(o, end) });
+        const r = await net(sess.uploadUrl, { method: 'PUT', headers: { 'Content-Range': `bytes ${o}-${end - 1}/${bytes.length}` }, body: bytes.slice(o, end) });
         if (!r.ok) throw new Error(`Upload failed (${r.status})`);
         if (r.status === 200 || r.status === 201) item = await r.json();
         if (opts.onProgress) opts.onProgress(end / bytes.length);
@@ -243,9 +260,9 @@
   }
 
   /** Save as a new file next to the original (name made unique if taken). */
-  async function uploadCopy(ref, name, bytes) {
+  async function uploadCopy(ref, name, bytes, silent) {
     const j = await (await graph(`/drives/${ref.driveId}/items/${ref.parentId}:/${encodeURIComponent(name)}:/content?@microsoft.graph.conflictBehavior=rename`, {
-      method: 'PUT', headers: { 'Content-Type': 'application/pdf' }, body: bytes,
+      method: 'PUT', headers: { 'Content-Type': 'application/pdf' }, body: bytes, silent,
     })).json();
     const n = norm(j);
     return { ...ref, id: n.id, name: n.name, cTag: n.cTag, eTag: n.eTag, webUrl: n.webUrl };
@@ -389,6 +406,7 @@
 
   /** Show the browser; resolves with the chosen PDF item, or null. */
   async function pick() {
+    if (!navigator.onLine) throw offlineError();
     ensureModal();
     pendingForCalls = { action: 'browse' };
     const acc = await account();

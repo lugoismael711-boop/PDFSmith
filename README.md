@@ -43,6 +43,21 @@ npm start
 | **Saving** | **Ctrl+S** saves back into the PDF you opened, as Bluebeam does (Chrome and Edge; other browsers download a copy). **Ctrl+Shift+S** saves a copy elsewhere. Markups stay editable in Bluebeam Revu and Acrobat, with author, subject, comments, status and measurement scale. A dot next to the file name shows unsaved changes. Recent projects open with one tap from the start screen. **⋯ → Share PDF** sends the file through the system share menu, and **Save flattened copy** burns markups into the page. Work also auto-saves in the browser |
 | **Bluebeam round trip** | Opening a PDF turns the markups already in it into editable markups, whether they came from this app, Bluebeam Revu or Acrobat. That covers clouds, shapes, lines and arrows, pen strokes, text boxes, callouts, and length, polylength, area and perimeter measurements. Replies become part of the comment, review status (Accepted, Rejected…) carries over, and the measurement scale is picked up. Markups saved from this app come back exactly as they were unless someone changed them elsewhere, in which case the changes are kept. Links, form fields and markup types the app doesn't have stay in the PDF untouched |
 
+## Working offline
+
+PDFSmith works without a connection. The app, your projects and your markups are all on the
+device, and markups save automatically as you work.
+
+- **Save without a connection:** PDFSmith builds the marked-up PDF and keeps it on the device,
+  even if you close the app. The bottom bar shows **⏳ save waiting** and an **Offline** badge, and
+  the project card says *Save waiting for a connection*.
+- **PDFs opened from OneDrive inside PDFSmith:** when the connection returns, the waiting save
+  uploads into the same file by itself. If someone changed the file meanwhile, PDFSmith asks
+  whether to overwrite it or upload yours as a copy.
+- **PDFs opened from the Files app:** when the connection returns, a bar appears. Tap **Save to
+  Files** to finish; iPad needs that tap. Then swap the files as described above.
+- **Details:** tap **⏳** to see what's waiting, upload it now, or discard it.
+
 ## Keeping Bluebeam's markups intact
 
 When you save, Bluebeam markups you didn't change in PDFSmith are written back exactly as Bluebeam

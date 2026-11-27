@@ -151,7 +151,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.18';
+  const APP_VERSION = '1.19';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -2946,11 +2946,12 @@
       if (this.db) return this.db;
       if (!('indexedDB' in window)) return null;
       this.db = await new Promise((res, rej) => {
-        const r = indexedDB.open('ish-pdf-markup', 2);
+        const r = indexedDB.open('ish-pdf-markup', 3);
         r.onupgradeneeded = () => {
           const db = r.result;
           if (!db.objectStoreNames.contains('projects')) db.createObjectStore('projects', { keyPath: 'id' });
           if (!db.objectStoreNames.contains('files')) db.createObjectStore('files', { keyPath: 'id' });
+          if (!db.objectStoreNames.contains('outbox')) db.createObjectStore('outbox', { keyPath: 'id' });
         };
         r.onsuccess = () => res(r.result);
         r.onerror = () => rej(r.error);
@@ -3005,6 +3006,187 @@
       });
     },
   };
+
+  /* ---------------- saves waiting for a connection (outbox) ---------------- */
+  const outbox = {
+    async list() {
+      return ((await projectsDB.run(['outbox'], 'readonly', (t) => t.objectStore('outbox').getAll())) || []).sort((a, b) => a.queuedAt - b.queuedAt);
+    },
+    put(entry) {
+      return projectsDB.run(['outbox'], 'readwrite', (t) => t.objectStore('outbox').put(entry));
+    },
+    remove(id) {
+      return projectsDB.run(['outbox'], 'readwrite', (t) => t.objectStore('outbox').delete(id));
+    },
+  };
+  const outboxFiles = new Map(); // id -> File, ready so a tap can hand it to the iPad Save sheet at once
+  let outboxCount = 0, outboxSnoozed = false, flushing = false;
+  const outboxId = (kind, cloud) => (kind === 'cloud' ? `cloud:${cloud.driveId}:${cloud.id}` : `files:${state.projectId || state.docKey}`);
+
+  /** Keep a finished save on this device until there's a connection. */
+  async function queueSave(kind, out) {
+    const cloud = kind === 'cloud' ? state.cloud : null;
+    const entry = {
+      id: outboxId(kind, cloud), kind, name: cloud ? cloud.name : state.fileName, ref: cloud,
+      projectId: state.projectId || null, queuedAt: Date.now(), blob: new Blob([out], { type: 'application/pdf' }),
+    };
+    if (!(await outbox.put(entry))) {
+      toast("Couldn't keep this save on the device (storage is full). Your markups are still kept in PDFSmith.", 8000);
+      return false;
+    }
+    state.dirty = false;
+    updateTitle();
+    await refreshOutboxUI();
+    renderProjects();
+    toast(cloud
+      ? `No connection — ${entry.name} is saved on this device and will upload to ${cloud.where} by itself when you're back online.`
+      : `No connection — ${entry.name} is saved on this device. When you're back on Wi-Fi, PDFSmith will ask you to finish saving it.`, 8000);
+    return true;
+  }
+
+  async function refreshOutboxUI() {
+    const items = await outbox.list();
+    outboxCount = items.length;
+    outboxFiles.clear();
+    for (const it of items) outboxFiles.set(it.id, new File([it.blob], it.name, { type: 'application/pdf' }));
+    const pill = $('#st-outbox');
+    pill.hidden = !items.length;
+    pill.textContent = items.length === 1 ? '⏳ 1 save waiting' : `⏳ ${items.length} saves waiting`;
+    pill.title = navigator.onLine ? 'Saves waiting to finish — tap for details' : 'Saved on this device — they finish when you are back online';
+    const files = items.filter((i) => i.kind === 'files');
+    const bar = $('#outbox-bar');
+    if (navigator.onLine && files.length && !outboxSnoozed && canShareFiles()) {
+      $('#outbox-msg').textContent = `You're back online — finish saving ${files[0].name}${files.length > 1 ? ` (and ${files.length - 1} more)` : ''} to OneDrive.`;
+      $('#outbox-go').dataset.outboxShare = files[0].id;
+      $('#outbox-go').hidden = false;
+      $('#outbox-signin').hidden = true;
+      bar.hidden = false;
+    } else if (!bar.dataset.signin) bar.hidden = true;
+    return items;
+  }
+
+  function canShareFiles() {
+    try {
+      return !!(navigator.canShare && navigator.canShare({ files: [new File(['%PDF'], 'x.pdf', { type: 'application/pdf' })] }));
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function updateNetUI() {
+    $('#st-net').hidden = navigator.onLine;
+  }
+
+  /** Back online: upload waiting OneDrive saves; remind about Files saves. */
+  async function flushOutbox() {
+    if (flushing || !navigator.onLine) return;
+    flushing = true;
+    try {
+      const items = await outbox.list();
+      for (const it of items) {
+        if (it.kind !== 'cloud') continue;
+        const bytes = new Uint8Array(await it.blob.arrayBuffer());
+        try {
+          const r = await PE.cloud.upload(it.ref, bytes, { expectCTag: it.ref.cTag, silent: true });
+          await uploadedFromOutbox(it, { ...it.ref, cTag: r.cTag || it.ref.cTag, eTag: r.eTag || it.ref.eTag });
+          toast(`Back online — ${it.name} uploaded to ${it.ref.where}`, 6000);
+        } catch (e) {
+          if (e.code === 'offline') break;
+          if (e.code === 'conflict') {
+            if (document.visibilityState === 'visible') await outboxConflict(it, bytes, e);
+            continue;
+          }
+          if (e.code === 'needs-signin' || e.code === 'signing-in') {
+            const bar = $('#outbox-bar');
+            bar.dataset.signin = '1';
+            $('#outbox-msg').textContent = `Sign in to Microsoft to finish uploading ${it.name}.`;
+            $('#outbox-go').hidden = true;
+            $('#outbox-signin').hidden = false;
+            bar.hidden = false;
+            break;
+          }
+          console.warn('Upload from the outbox failed; will retry', e);
+        }
+      }
+    } finally {
+      flushing = false;
+      await refreshOutboxUI();
+      renderProjects();
+    }
+  }
+
+  async function uploadedFromOutbox(it, ref) {
+    await outbox.remove(it.id);
+    if (it.projectId) await projectsDB.patch(it.projectId, { cloud: ref, unsynced: false });
+    if (state.cloud && state.cloud.driveId === ref.driveId && state.cloud.id === it.ref.id) {
+      state.cloud = ref;
+      updateTitle();
+    }
+  }
+
+  async function outboxConflict(it, bytes, e) {
+    const when = e.when ? new Date(e.when).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
+    const r = await dialog({
+      title: `${it.name} changed in ${it.ref.where} while you were offline`,
+      html: `<p>Someone${e.by ? ` (<b>${esc(e.by)}</b>)` : ''} saved this file${when ? ` on ${esc(when)}` : ''} after you opened it. Your version is still waiting on this device.</p>` +
+        `<p class="muted small">${esc(it.ref.where)} keeps earlier versions in Version history either way.</p>`,
+      fields: [{ name: 'how', label: 'What should PDFSmith do?', type: 'select', value: 'copy', options: [{ value: 'copy', label: 'Upload my version as a copy next to it' }, { value: 'overwrite', label: 'Overwrite it with my version' }] }],
+      ok: 'Upload',
+    });
+    if (!r) return; // stays in the outbox
+    try {
+      if (r.how === 'overwrite') {
+        const up = await PE.cloud.upload(it.ref, bytes, { silent: true });
+        await uploadedFromOutbox(it, { ...it.ref, cTag: up.cTag || it.ref.cTag, eTag: up.eTag || it.ref.eTag });
+      } else {
+        const copy = await PE.cloud.uploadCopy(it.ref, it.name.replace(/\.pdf$/i, '') + '-markup.pdf', bytes, true);
+        await outbox.remove(it.id);
+        if (it.projectId) await projectsDB.patch(it.projectId, { cloud: copy, name: copy.name, unsynced: false });
+        if (state.cloud && state.cloud.id === it.ref.id) {
+          state.cloud = copy;
+          state.fileName = copy.name;
+          updateTitle();
+        }
+      }
+      toast(`Uploaded ${it.name}`, 5000);
+    } catch (err) {
+      if (err.code !== 'offline') toast(`Couldn't upload ${it.name}: ${err.message} — it stays saved on this device`, 7000);
+    }
+  }
+
+  /** Tap on "Save to Files" for a waiting save: hand it to the iPad Save sheet right away. */
+  function shareOutboxItem(id) {
+    const file = outboxFiles.get(id);
+    if (!file) return;
+    if (!navigator.onLine) return toast("You're still offline — try again once you're connected");
+    navigator.share({ files: [file] }).then(
+      async () => {
+        await outbox.remove(id);
+        await refreshOutboxUI();
+        renderProjects();
+        const current = id === `files:${state.projectId || state.docKey}`;
+        afterIOSSave(file.name, current);
+      },
+      (e) => {
+        if (!(e && e.name === 'AbortError')) toast("Couldn't open Save to Files: " + (e.message || e), 6000);
+      },
+    );
+  }
+
+  async function showOutbox() {
+    const items = await refreshOutboxUI();
+    if (!items.length) return toast('Nothing is waiting — everything has been saved');
+    const when = (t) => new Date(t).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+    await dialog({
+      title: 'Saves waiting for a connection',
+      html: `<p class="muted small">${navigator.onLine ? 'You are online.' : 'You are offline.'} These are kept safely on this device until they're finished.</p>` +
+        items.map((it) => `<div class="outbox-row"><div><b>${esc(it.name)}</b><br><span class="muted small">${it.kind === 'cloud' ? `Uploads to ${esc(it.ref.where)} automatically` : 'Finish with Save to Files'} · saved ${esc(when(it.queuedAt))}</span></div>` +
+          `<div class="row gap">${it.kind === 'cloud' ? '<button type="button" class="btn small" data-outbox-upload="1">Upload now</button>' : `<button type="button" class="btn small primary" data-outbox-share="${esc(it.id)}">Save to Files</button>`}` +
+          `<button type="button" class="btn small danger" data-outbox-discard="${esc(it.id)}">Discard</button></div></div>`).join(''),
+      ok: 'Close',
+      cancel: false,
+    });
+  }
 
   /** Keep the open PDF in Recent projects (the bytes whose fingerprint is state.docKey). */
   async function rememberProject(bytes, handle) {
@@ -3078,6 +3260,7 @@
 
   async function renderProjects() {
     const items = await projectsDB.list();
+    const waiting = new Set((await outbox.list()).map((o) => o.projectId));
     renderProjects.items = items;
     const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
     $('#recent-list').innerHTML = items.length
@@ -3085,6 +3268,7 @@
           `<button class="proj-open" data-proj-open="${esc(p.id)}" title="Open ${esc(p.name)}">` +
           `<div class="proj-thumb">${p.thumb ? `<img src="${p.thumb}" alt="" />` : '<i data-icon="file"></i>'}</div>` +
           `<div class="proj-name">${p.cloud ? `<span class="cloud-tag">${esc(p.cloud.where || 'OneDrive')}</span>` : ''}${esc(p.name)}</div>` +
+          (waiting.has(p.id) ? '<div class="proj-wait">⏳ Save waiting for a connection</div>' : '') +
           `<div class="proj-meta">${plural(p.pages || 0, 'page')} · ${plural(p.markups || 0, 'markup')}</div>` +
           `<div class="proj-date">${esc(fmtWhen(p.opened))}</div></button>` +
           `<button class="proj-remove" data-proj-remove="${esc(p.id)}" title="Remove from recent projects" aria-label="Remove ${esc(p.name)}">×</button></div>`).join('')
@@ -3275,8 +3459,11 @@
       `<li>Delete the old <b>${esc(name)}</b>.</li>` +
       `<li>Rename the new copy (iPad adds a number, e.g. <b>${esc(base)} 2.pdf</b>) to <b>${esc(name)}</b>.</li></ol>`;
   }
-  async function afterIOSSave(name) {
-    markSaved(name);
+  async function afterIOSSave(name, current) {
+    if (current !== false) {
+      markSaved(name);
+      outbox.remove(outboxId('files')).then(refreshOutboxUI); // an older waiting copy is now out of date
+    }
     if (store.get('pe:iosFinishHidden', false)) return toast(`Saved — in Files, delete the old ${name} and rename the new copy to that name`, 8000);
     const r = await dialog({
       title: 'Last step: swap in the new file',
@@ -3306,6 +3493,11 @@
   }
 
   async function saveOnIOS() {
+    if (!navigator.onLine) {
+      const out = readyPdf() || (await buildPdf(false));
+      if (out) await queueSave('files', out);
+      return;
+    }
     const ready = readyPdf();
     // after the first time (when the steps were shown), go straight to the iPad Save sheet
     if (ready && store.get(IOS_TIP, false) && shareReadyNow(ready)) return;
@@ -3450,6 +3642,7 @@
     const ref = state.cloud;
     const out = await buildPdf(false);
     if (!out) return;
+    if (!navigator.onLine) return queueSave('cloud', out);
     PE.cloud.returnTo = { action: 'save', projectId: state.projectId };
     toast(`Saving to ${ref.where}…`, 120000);
     try {
@@ -3459,9 +3652,11 @@
       });
       state.cloud = { ...ref, cTag: r.cTag || ref.cTag, eTag: r.eTag || ref.eTag };
       if (state.projectId) projectsDB.patch(state.projectId, { cloud: state.cloud, unsynced: false });
+      outbox.remove(outboxId('cloud', ref)).then(refreshOutboxUI); // an older waiting copy is now out of date
       markSaved(`${ref.name} in ${ref.where}`);
     } catch (e) {
       if (e.code === 'signing-in') return;
+      if (e.code === 'offline') return queueSave('cloud', out);
       if (e.code === 'conflict') return cloudConflict(out, e);
       toast(`Couldn't save to ${ref.where}: ${e.message} — your markups are still kept in PDFSmith`, 7000);
     }
@@ -3810,6 +4005,13 @@
     'delete-page': () => pageOp('delete-page'),
     delete: deleteSelected,
     'add-cutout': startCutout,
+    outbox: showOutbox,
+    'outbox-later': () => {
+      outboxSnoozed = true;
+      delete $('#outbox-bar').dataset.signin;
+      $('#outbox-bar').hidden = true;
+    },
+    'outbox-signin': () => PE.cloud.signIn({ action: 'flush' }),
     'cloud-open': openFromCloud,
     'cloud-setup': cloudSetup,
     'cloud-signout': () => (PE.cloud.configured() ? PE.cloud.signOut() : toast('Not signed in to Microsoft')),
@@ -3915,6 +4117,21 @@
       return;
     }
     $$('.menu').forEach((m) => (m.hidden = true));
+    const os = e.target.closest('[data-outbox-share]');
+    if (os) {
+      if ($('#dlg').open) $('#dlg').close();
+      return shareOutboxItem(os.dataset.outboxShare);
+    }
+    if (e.target.closest('[data-outbox-upload]')) {
+      $('#dlg').close();
+      return navigator.onLine ? flushOutbox() : toast("You're offline — it uploads by itself once you're connected");
+    }
+    const od = e.target.closest('[data-outbox-discard]');
+    if (od) {
+      if (!confirm('Discard this waiting save? Your markups stay in PDFSmith; only this saved copy is thrown away.')) return;
+      $('#dlg').close();
+      return outbox.remove(od.dataset.outboxDiscard).then(refreshOutboxUI).then(renderProjects);
+    }
     const po = e.target.closest('[data-proj-open]');
     if (po) return openProject(po.dataset.projOpen);
     const pr = e.target.closest('[data-proj-remove]');
@@ -4113,8 +4330,24 @@
       if (p.action === 'save' && state.cloud) saveToCloud();
       return;
     }
+    if (p.action === 'flush') return flushOutbox();
     if (p.action === 'browse') openFromCloud();
   });
+  updateNetUI();
+  refreshOutboxUI().then(() => flushOutbox());
+  window.addEventListener('online', () => {
+    updateNetUI();
+    outboxSnoozed = false;
+    toast('Back online', 2500);
+    flushOutbox();
+  });
+  window.addEventListener('offline', () => {
+    updateNetUI();
+    refreshOutboxUI();
+    toast("You're offline — keep working; saves wait on this device until you're connected", 5000);
+  });
+  document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && outboxCount && flushOutbox());
+  setInterval(() => outboxCount && navigator.onLine && flushOutbox(), 60000);
   updateFingerMenu();
   refreshAll();
   updateTitle();
@@ -4165,5 +4398,5 @@
   };
 
   // expose for debugging / automation
-  PE.app = { state, openFromCloud, openBytes, openFile, save, saveAs, savePdf, sampleDrawing, setTool, setZoom, exportCSV, exportExcel, activatePreset, select };
+  PE.app = { state, flushOutbox, showOutbox, openFromCloud, openBytes, openFile, save, saveAs, savePdf, sampleDrawing, setTool, setZoom, exportCSV, exportExcel, activatePreset, select };
 })();
