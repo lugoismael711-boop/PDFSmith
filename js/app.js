@@ -151,7 +151,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.16';
+  const APP_VERSION = '1.17';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -483,7 +483,7 @@
     return null;
   }
   const MEASURE_SET = new Set(['length', 'polylength', 'perimeter', 'area', 'volume', 'diameter']);
-  const IMPORT_VERSION = 2; // bump when the way markups are read from PDFs improves
+  const IMPORT_VERSION = 3; // bump when the way markups are read from PDFs improves
 
   /** Convert one raw PDF annotation into app markups (generic, any program). */
   function convertAnnot(it, vp) {
@@ -629,6 +629,7 @@
         a.page = it.page;
         a.id = (j && j.markup && j.markup.id) || (it.nm ? it.nm + (res.length > 1 ? '-' + k : '') : '') || uid();
         applyReplies(a, it.replies);
+        if (!j && it.ref) a.origin = { ref: it.ref, parts: res.length, sig: originSig(a) };
         out.push(a);
       });
     }
@@ -640,6 +641,7 @@
       if (ids.has(a.id)) a.id = uid();
       ids.add(a.id);
       a.style = { ...(DEFAULT_STYLES[a.type] || {}), ...(a.style || {}) };
+      if (a.origin) a.origin.sig = originSig(a); // snapshot as finally shown, so "untouched" is exact
     });
     if (applyScales) {
       const entries = Object.entries(pageScales);
@@ -649,6 +651,29 @@
       }
     }
     return out;
+  }
+
+  /** Everything about a markup that, if changed in PDFSmith, means the original has to be updated. */
+  function originSig(a) {
+    return JSON.stringify([a.type, a.page, a.points, a.holes || null, a.style, a.text || '', a.subtext || '', a.subject || '', a.comment || '', a.status || '', a.label || '', a.importedText || '']);
+  }
+
+  /** Which original markups (e.g. Bluebeam's) to keep untouched or update in place when saving. */
+  function preserveOpts() {
+    if (!state.origBytes) return {};
+    const groups = new Map();
+    for (const a of state.annots) {
+      if (!a.origin) continue;
+      if (!groups.has(a.origin.ref)) groups.set(a.origin.ref, []);
+      groups.get(a.origin.ref).push(a);
+    }
+    const keep = new Set(), patch = new Map();
+    for (const [ref, list] of groups) {
+      const parts = list[0].origin.parts || 1;
+      if (list.length === parts && list.every((a) => originSig(a) === a.origin.sig)) keep.add(ref);
+      else if (list.length === 1 && parts === 1) patch.set(list[0].id, ref);
+    }
+    return { base: state.origBytes, keep, patch };
   }
 
   function applyReplies(a, replies) {
@@ -2226,6 +2251,7 @@
     b.id = uid();
     mapGeom(b, (p) => [p[0] + off, p[1] + off]);
     b.created = new Date().toISOString();
+    delete b.origin;
     b.author = state.author;
     commit(b);
     select(b.id);
@@ -3170,8 +3196,8 @@
     if (state.draft) await finishDraft();
     toast('Saving…', 10000);
     try {
-      const fn = flat ? PE.pdfio.flatten : PE.pdfio.annotate;
-      return await fn(state.bytes, state.annots, state.pages.map((p) => p.vp), scaleFor);
+      const vps = state.pages.map((p) => p.vp);
+      return flat ? await PE.pdfio.flatten(state.bytes, state.annots, vps, scaleFor) : await PE.pdfio.annotate(state.bytes, state.annots, vps, scaleFor, preserveOpts());
     } catch (e) {
       console.error(e);
       toast('Save failed: ' + (e.message || e), 6000);
@@ -3225,7 +3251,7 @@
     const version = state.editVersion || 0, key = state.docKey;
     prebuilding = true;
     try {
-      const out = await PE.pdfio.annotate(state.bytes, state.annots, state.pages.map((p) => p.vp), scaleFor);
+      const out = await PE.pdfio.annotate(state.bytes, state.annots, state.pages.map((p) => p.vp), scaleFor, preserveOpts());
       if (key === state.docKey) state.prebuilt = { version, key, bytes: out };
     } catch (e) {
       state.prebuilt = null;
@@ -3527,11 +3553,14 @@
     if (!state.doc) return toast('Open a PDF first');
     const i = state.current;
     const pg = state.pages[i];
-    let bytes;
+    let bytes, orig = null;
+    // other programs' markups that are still untouched stay untouched through page edits
+    const untouched = state.annots.filter((a) => a.origin && originSig(a) === a.origin.sig);
     try {
       if (kind === 'rotate-cw' || kind === 'rotate-ccw') {
         const delta = kind === 'rotate-cw' ? 90 : -90;
         bytes = await PE.pdfio.rotatePage(state.bytes, i, delta);
+        if (state.origBytes) orig = await PE.pdfio.rotatePage(state.origBytes, i, delta);
         const W = pg.vp.width, H = pg.vp.height;
         const rot = ([x, y]) => (delta > 0 ? [H - y, x] : [y, W - x]);
         for (const a of state.annots) {
@@ -3550,12 +3579,14 @@
         const n = state.annots.filter((a) => a.page === i).length;
         if (!confirm(`Delete page ${i + 1}${n ? ` and its ${n} markup${n > 1 ? 's' : ''}` : ''}? This can't be undone.`)) return;
         bytes = await PE.pdfio.deletePage(state.bytes, i);
+        if (state.origBytes) orig = await PE.pdfio.deletePage(state.origBytes, i);
         state.annots = state.annots.filter((a) => a.page !== i);
         state.annots.forEach((a) => a.page > i && a.page--);
         shiftScales(i, -1);
       } else if (kind === 'insert-blank') {
         const v = pg.pdfPage.view;
         bytes = await PE.pdfio.insertBlank(state.bytes, i, [v[2] - v[0], v[3] - v[1]]);
+        if (state.origBytes) orig = await PE.pdfio.insertBlank(state.origBytes, i, [v[2] - v[0], v[3] - v[1]]);
         state.annots.forEach((a) => a.page > i && a.page++);
         shiftScales(i + 1, +1);
       }
@@ -3563,12 +3594,23 @@
       console.error(e);
       return toast('Page operation failed: ' + (e.message || e));
     }
+    untouched.forEach((a) => (a.origin.sig = originSig(a)));
     state.undo = [];
     state.redo = [];
     state.sel = null;
     state.dirty = true;
     await openBytes(bytes, state.fileName, { keepAnnots: true, keepPage: kind === 'insert-blank' ? i + 1 : i });
-    rememberProject(state.bytes, state.fileHandle);
+    afterPageEdit(orig);
+  }
+
+  /** After a page edit: the edited original becomes the file this project reopens from. */
+  function afterPageEdit(orig) {
+    if (orig) {
+      state.origBytes = orig;
+      state.docKey = hashBytes(orig);
+      persist();
+    }
+    rememberProject(state.origBytes || state.bytes, state.fileHandle);
   }
 
   function shiftScales(from, delta) {
@@ -3586,12 +3628,13 @@
     try {
       const other = new Uint8Array(await file.arrayBuffer());
       const bytes = await PE.pdfio.appendPdf(state.bytes, other);
+      const orig = state.origBytes ? await PE.pdfio.appendPdf(state.origBytes, other) : null;
       const first = state.pages.length;
       state.undo = [];
       state.redo = [];
       state.dirty = true;
       await openBytes(bytes, state.fileName, { keepAnnots: true, keepPage: first });
-      rememberProject(state.bytes, state.fileHandle);
+      afterPageEdit(orig);
       toast(`Appended ${file.name}`);
     } catch (e) {
       console.error(e);
@@ -3952,6 +3995,7 @@
         b.page = state.current;
         mapGeom(b, (p) => [p[0] + off, p[1] + off]);
         b.created = new Date().toISOString();
+        delete b.origin;
         commit(b);
         if (state.tool !== 'select') setTool('select');
         return select(b.id);

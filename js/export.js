@@ -182,14 +182,27 @@
     });
   }
 
-  async function annotate(bytes, annots, viewports, scaleFor) {
-    const doc = await PDFDocument.load(bytes, { ignoreEncryption: true });
+  /**
+   * opts.base  — the PDF as it was opened, still containing other programs' markups (e.g. Bluebeam)
+   * opts.keep  — Set of their object refs ("12 0 R") left exactly as they were (untouched in PDFSmith)
+   * opts.patch — Map markup id -> ref: edited markups, updated inside the original object so the
+   *              other program's own data (Bluebeam's dimension settings etc.) survives
+   * Any other markup of a kind PDFSmith reads is replaced by PDFSmith's version (or removed if deleted).
+   */
+  async function annotate(bytes, annots, viewports, scaleFor, opts) {
+    opts = opts || {};
+    const keep = opts.keep || new Set();
+    const patch = opts.patch || new Map();
+    const doc = await PDFDocument.load(opts.base || bytes, { ignoreEncryption: true });
     const ctx = doc.context;
+    if (opts.base) pruneManaged(doc, keep, new Set(patch.values()));
     const font = await doc.embedFont(StandardFonts.Helvetica);
     const bold = await doc.embedFont(StandardFonts.HelveticaBold);
     const pages = doc.getPages();
 
     for (const a of annots) {
+      // another program's markup that wasn't touched: its original object stays in the file as is
+      if (opts.base && a.origin && keep.has(a.origin.ref)) continue;
       const page = pages[a.page];
       const vp = viewports[a.page];
       if (!page || !vp) continue;
@@ -393,8 +406,20 @@
         if (a.type === 'count') Object.assign(data, { group: a.id, part: part.n, of: a.points.length, markup: { ...a, points: [] } });
         else data.markup = a;
         d[APP_KEY] = txt(JSON.stringify(data));
-        const ref = ctx.register(ctx.obj(d));
-        page.node.addAnnot(ref);
+        let ref;
+        const patchRef = patch.get(a.id) && parseRef(patch.get(a.id));
+        const orig = patchRef && ctx.lookup(patchRef);
+        if (orig instanceof PDFDict) {
+          // edited markup from another program: update it in place, keep everything else it stores
+          ref = patchRef;
+          const skip = new Set(['Type', 'P', 'NM', 'CreationDate', 'T']);
+          for (const [k, v] of Object.entries(d)) if (!skip.has(k) && v !== undefined) orig.set(PDFName.of(k), ctx.obj(v));
+          orig.delete(PDFName.of('AS'));
+          if (orig.has(PDFName.of('RC'))) orig.delete(PDFName.of('RC')); // stale rich text would hide the new text
+        } else {
+          ref = ctx.register(ctx.obj(d));
+          page.node.addAnnot(ref);
+        }
         // Review status as a standard state reply (what Acrobat and Revu use for status)
         if (a.status && (!part.n || part.n === 1)) {
           const r = d.Rect;
@@ -411,6 +436,56 @@
     doc.setModificationDate(new Date());
     doc.setProducer('PDFSmith');
     return doc.save();
+  }
+
+  function parseRef(str) {
+    const m = /^(\d+) (\d+) R$/.exec(String(str));
+    return m ? PDFRef.of(+m[1], +m[2]) : null;
+  }
+
+  /** Remove the markups PDFSmith rewrites (all it reads, except kept/patched ones) with their popups and replies. */
+  function pruneManaged(doc, keep, patched) {
+    const ctx = doc.context;
+    const N = (k) => PDFName.of(k);
+    const subtypeOf = (d) => {
+      const v = d.lookup(N('Subtype'));
+      return v instanceof PDFName ? v.decodeText() : '';
+    };
+    for (const page of doc.getPages()) {
+      const arr = page.node.Annots();
+      if (!arr) continue;
+      const entries = arr.asArray().map((raw) => {
+        const d = ctx.lookup(raw);
+        return { raw, d: d instanceof PDFDict ? d : null, key: raw instanceof PDFRef ? raw.toString() : null };
+      });
+      const gone = new Set(); // refs removed: their popups and replies go too
+      const repliesGone = new Set(); // refs whose replies go (patched: replies were merged into the comment)
+      const remove = new Set();
+      for (const e of entries) {
+        if (!e.d || e.d.has(N('IRT'))) continue;
+        const st = subtypeOf(e.d);
+        if (!IMPORTABLE.has(st) || (st === 'Stamp' && !e.d.has(N(APP_KEY)))) continue;
+        if (e.key && keep.has(e.key)) continue;
+        if (e.key && patched.has(e.key)) {
+          repliesGone.add(e.key);
+          continue;
+        }
+        remove.add(e);
+        if (e.key) gone.add(e.key);
+      }
+      for (let pass = 0; pass < 2; pass++) {
+        for (const e of entries) {
+          if (!e.d || remove.has(e)) continue;
+          const irt = e.d.get(N('IRT'));
+          const parent = e.d.get(N('Parent'));
+          if ((irt && (gone.has(String(irt)) || repliesGone.has(String(irt)))) || (subtypeOf(e.d) === 'Popup' && parent && gone.has(String(parent)))) {
+            remove.add(e);
+            if (e.key) gone.add(e.key);
+          }
+        }
+      }
+      if (remove.size) page.node.set(N('Annots'), ctx.obj(entries.filter((e) => !remove.has(e)).map((e) => e.raw)));
+    }
   }
 
   /* ------------------------------------------------------------------
@@ -507,6 +582,7 @@
         if (!IMPORTABLE.has(st)) continue;
         const item = read(e.d, st, pi);
         if (!item) continue;
+        item.ref = keyOf(e.raw);
         items.push(item);
         removed.add(e);
         const k = keyOf(e.raw);

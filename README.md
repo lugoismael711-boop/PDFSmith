@@ -43,6 +43,14 @@ npm start
 | **Saving** | **Ctrl+S** saves back into the PDF you opened, as Bluebeam does (Chrome and Edge; other browsers download a copy). **Ctrl+Shift+S** saves a copy elsewhere. Markups stay editable in Bluebeam Revu and Acrobat, with author, subject, comments, status and measurement scale. A dot next to the file name shows unsaved changes. Recent projects open with one tap from the start screen. **⋯ → Share PDF** sends the file through the system share menu, and **Save flattened copy** burns markups into the page. Work also auto-saves in the browser |
 | **Bluebeam round trip** | Opening a PDF turns the markups already in it into editable markups, whether they came from this app, Bluebeam Revu or Acrobat. That covers clouds, shapes, lines and arrows, pen strokes, text boxes, callouts, and length, polylength, area and perimeter measurements. Replies become part of the comment, review status (Accepted, Rejected…) carries over, and the measurement scale is picked up. Markups saved from this app come back exactly as they were unless someone changed them elsewhere, in which case the changes are kept. Links, form fields and markup types the app doesn't have stay in the PDF untouched |
 
+## Keeping Bluebeam's markups intact
+
+When you save, Bluebeam markups you didn't change in PDFSmith are written back exactly as Bluebeam
+saved them: same appearance, same Bluebeam data (dimension settings, custom columns), plus their
+replies and notes. A Bluebeam markup you edit keeps all of Bluebeam's own data; only what you
+changed (position, value, color) is updated. Deleted ones are removed. Bluebeam therefore keeps
+recognizing its dimensions and measurements as its own.
+
 ## OneDrive & SharePoint (save straight back to the file)
 
 Use **Open from OneDrive / SharePoint** (start screen, Home tab, or ⋯ menu) to browse Recent,
