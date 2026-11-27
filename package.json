@@ -1,5 +1,5 @@
 {
-  "name": "ish-pdf-markup",
+  "name": "pdfsmith",
   "version": "1.0.0",
   "description": "Desktop PDF markup, measurement and takeoff tool (pdf.js + pdf-lib).",
   "main": "electron/main.js",

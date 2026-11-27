@@ -1,7 +1,6 @@
 # PDFSmith
 
-A Bluebeam-style PDF markup and takeoff app for drawings and documents (titled *Ish PDF Markup*
-in the app). It runs entirely on your
+A Bluebeam-style PDF markup and takeoff app for drawings and documents. It runs entirely on your
 computer: files are never uploaded. Use it in any modern browser or as a desktop app (Electron).
 
 ## Run it
@@ -38,7 +37,7 @@ npm start
 | **Editing** | Select, move, reshape with vertex handles, nudge with arrow keys, copy/paste/duplicate, undo/redo, color, fill, line width, opacity, dash, font size |
 | **Markups list** | Sortable and filterable table with subject, sheet/page label, label, measurement, author, date, status and comment, plus live totals |
 | **Excel export** | **Export to Excel** builds a `.xlsx` workbook like Bluebeam's Markups Summary: a *Summary* sheet with quantities grouped by subject and label plus totals, a *By Page* sheet, and a *Markups* sheet with every markup's length, perimeter, area, depth, volume, count, scale, author, date, status and comments. CSV is also available |
-| **Tool Chest** | Tool sets ready for takeoff and review: Markup, Review Stamps, Areas & Volumes (flooring, ceilings, concrete), Linear and Counts. Each tool remembers its color, settings, subject and label, so quantities group correctly in the summary. Save your own tools, then **Export** a set to a `.ishtools.json` file that teammates can **Import** |
+| **Tool Chest** | Tool sets ready for takeoff and review: Markup, Review Stamps, Areas & Volumes (flooring, ceilings, concrete), Linear and Counts. Each tool remembers its color, settings, subject and label, so quantities group correctly in the summary. Save your own tools, then **Export** a set to a tool set file (`.json`) that teammates can **Import** |
 | **Pages** | Rotate, delete, insert a blank page, append another PDF |
 | **Search** | Find text across the document with highlighted hits |
 | **Saving** | **Ctrl+S** saves back into the PDF you opened, as Bluebeam does (Chrome and Edge; other browsers download a copy). **Ctrl+Shift+S** saves a copy elsewhere. Markups stay editable in Bluebeam Revu and Acrobat, with author, subject, comments, status and measurement scale. A dot next to the file name shows unsaved changes. Recent files reopen with one click. **⋯ → Share PDF** sends the file through the system share menu, and **Save flattened copy** burns markups into the page. Work also auto-saves in the browser |

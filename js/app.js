@@ -1,4 +1,4 @@
-/* Ish PDF Markup — main application. */
+/* PDFSmith — main application. */
 (function () {
   'use strict';
   const PE = window.PE;
@@ -2058,8 +2058,8 @@
   }
 
   function exportToolSets(sets, name) {
-    const data = { app: 'ish-pdf-markup', kind: 'toolsets', version: 1, sets: sets.map((s) => ({ name: s.name, items: s.items })) };
-    download(JSON.stringify(data, null, 1), `${(name || 'tool-chest').replace(/[^\w.-]+/g, '_')}.ishtools.json`, 'application/json');
+    const data = { app: 'pdfsmith', kind: 'toolsets', version: 1, sets: sets.map((s) => ({ name: s.name, items: s.items })) };
+    download(JSON.stringify(data, null, 1), `${(name || 'tool-chest').replace(/[^\w.-]+/g, '_')}-tools.json`, 'application/json');
   }
 
   async function importToolSets(file) {
@@ -2245,7 +2245,7 @@
 
   function updateTitle() {
     const name = state.fileName || 'No document';
-    document.title = state.doc ? `${state.dirty ? '● ' : ''}${name} — Ish PDF Markup` : 'Ish PDF Markup';
+    document.title = state.doc ? `${state.dirty ? '● ' : ''}${name} — PDFSmith` : 'PDFSmith';
     const st = $('#st-file');
     st.textContent = state.doc ? name : 'No document';
     st.classList.toggle('unsaved', !!(state.doc && state.dirty));
@@ -2410,7 +2410,7 @@
 
   function exportJSON() {
     if (!state.annots.length) return toast('No markups to export');
-    download(JSON.stringify({ app: 'ish-pdf-markup', version: 1, file: state.fileName, annots: state.annots, scales: state.scales }, null, 1), `${baseName()}-markups.json`, 'application/json');
+    download(JSON.stringify({ app: 'pdfsmith', version: 1, file: state.fileName, annots: state.annots, scales: state.scales }, null, 1), `${baseName()}-markups.json`, 'application/json');
   }
 
   async function importJSON(file) {
@@ -2843,7 +2843,7 @@
   });
   window.addEventListener('appinstalled', () => {
     $('#install-btn').hidden = true;
-    toast('Installed — find Ish PDF Markup in your apps');
+    toast('Installed — find PDFSmith in your apps');
   });
   ACTIONS.install = async () => {
     if (!installPrompt) return toast('Use your browser menu → "Install app" (Chrome or Edge)');

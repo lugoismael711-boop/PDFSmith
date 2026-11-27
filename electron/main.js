@@ -16,7 +16,7 @@ function createWindow() {
     height: 950,
     minWidth: 900,
     minHeight: 600,
-    title: 'Ish PDF Markup',
+    title: 'PDFSmith',
     backgroundColor: '#5b6573',
     webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false },
   });

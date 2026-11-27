@@ -1,6 +1,6 @@
 {
-  "name": "Ish PDF Markup",
-  "short_name": "PDF Markup",
+  "name": "PDFSmith",
+  "short_name": "PDFSmith",
   "description": "Bluebeam-style PDF markup, measurement and takeoff. Files stay on your computer.",
   "start_url": "./index.html",
   "scope": "./",

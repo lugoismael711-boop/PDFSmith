@@ -97,7 +97,7 @@
       }
     }
     doc.setModificationDate(new Date());
-    doc.setProducer('Ish PDF Markup');
+    doc.setProducer('PDFSmith');
     return doc.save();
   }
 
@@ -397,7 +397,7 @@
       }
     }
     doc.setModificationDate(new Date());
-    doc.setProducer('Ish PDF Markup');
+    doc.setProducer('PDFSmith');
     return doc.save();
   }
 
