@@ -151,7 +151,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.17';
+  const APP_VERSION = '1.18';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -3266,12 +3266,37 @@
   }
 
   /** Tapping Save with the PDF ready: straight to the iPad Save sheet (no extra box). */
+  /* iPad's Save to Files won't replace a OneDrive file: it saves a copy with a number added.
+   * Making that copy *the* file is two quick steps in Files, shown right after saving. */
+  const IOS_TIP = 'pe:iosSaveTip2';
+  function finishInFilesSteps(name) {
+    const base = name.replace(/\.pdf$/i, '');
+    return `<ol class="steps"><li>In <b>Files</b>, open the OneDrive folder you saved to.</li>` +
+      `<li>Delete the old <b>${esc(name)}</b>.</li>` +
+      `<li>Rename the new copy (iPad adds a number, e.g. <b>${esc(base)} 2.pdf</b>) to <b>${esc(name)}</b>.</li></ol>`;
+  }
+  async function afterIOSSave(name) {
+    markSaved(name);
+    if (store.get('pe:iosFinishHidden', false)) return toast(`Saved — in Files, delete the old ${name} and rename the new copy to that name`, 8000);
+    const r = await dialog({
+      title: 'Last step: swap in the new file',
+      html: `<p>iPad saved your marked-up PDF next to the original, with a number added to its name. To make it the file Bluebeam and everyone else opens:</p>` +
+        finishInFilesSteps(name) +
+        `<p><a class="btn small" href="shareddocuments://">Open the Files app</a></p>` +
+        `<p class="muted small">The old version goes to the OneDrive recycle bin. To keep OneDrive's version history instead, upload the new PDF at <a href="https://www.office.com/launch/onedrive" target="_blank" rel="noopener">OneDrive in Safari</a> into the same folder and choose <b>Replace</b>.</p>`,
+      fields: [{ name: 'hide', label: "Don't show these steps again", type: 'checkbox', value: false }],
+      ok: 'Got it',
+      cancel: false,
+    });
+    if (r && r.hide) store.set('pe:iosFinishHidden', true);
+  }
+
   function shareReadyNow(out) {
     const name = state.fileName;
     const file = new File([out], name, { type: 'application/pdf' });
     if (!(navigator.canShare && navigator.canShare({ files: [file] }))) return false;
     navigator.share({ files: [file] }).then(
-      () => markSaved(name),
+      () => afterIOSSave(name),
       (e) => {
         if (e && e.name === 'AbortError') toast('Not saved to a file — your markups are still kept in PDFSmith');
         else saveOnIOSWithBox(out);
@@ -3283,28 +3308,28 @@
   async function saveOnIOS() {
     const ready = readyPdf();
     // after the first time (when the steps were shown), go straight to the iPad Save sheet
-    if (ready && store.get('pe:iosSaveTip', false) && shareReadyNow(ready)) return;
+    if (ready && store.get(IOS_TIP, false) && shareReadyNow(ready)) return;
     return saveOnIOSWithBox(ready);
   }
 
   async function saveOnIOSWithBox(prebuilt) {
     const out = prebuilt || (await buildPdf(false));
     if (!out) return;
-    const name = state.fileName; // exactly the original name, so Files offers to replace it
+    const name = state.fileName; // the original name, so the copy sits right next to the original
     const file = new File([out], name, { type: 'application/pdf' });
-    const firstTime = !store.get('pe:iosSaveTip', false);
+    const firstTime = !store.get(IOS_TIP, false);
     const res = await shareFile(file, {
       title: `Save ${name}`,
       button: 'Save to Files…',
       html: `<p>Your markups are ready to save into <b>${esc(name)}</b>.</p>` +
         (firstTime
-          ? `<ol class="steps"><li>Tap <b>Save to Files…</b>, then <b>Save to Files</b> in the iPad menu.</li><li>Go to the folder this PDF came from (Files usually opens it for you).</li><li>Tap <b>Save</b>, then <b>Replace</b>.</li></ol>`
-          : `<p class="muted small">Save to Files → the PDF's folder → Save → Replace.</p>`) +
-        `<p class="muted small">iPad doesn't let web apps write into files directly, so iPad's own Save to Files does it. Your markups are also kept in PDFSmith automatically.</p>`,
+          ? `<ol class="steps"><li>Tap <b>Save to Files…</b>, then <b>Save to Files</b> in the iPad menu.</li><li>Pick the OneDrive folder this PDF came from and tap <b>Save</b>.</li><li>Then swap the files in Files — PDFSmith shows you how next.</li></ol>`
+          : `<p class="muted small">Save to Files → the PDF's OneDrive folder → Save, then swap it in for the old file.</p>`) +
+        `<p class="muted small">Your markups are also kept in PDFSmith automatically.</p>`,
     });
     if (res === 'done') {
-      store.set('pe:iosSaveTip', true);
-      markSaved(name);
+      store.set(IOS_TIP, true);
+      afterIOSSave(name);
     } else if (res === 'cancelled') toast('Not saved to a file — your markups are still kept in PDFSmith');
     else {
       download(file, name);
