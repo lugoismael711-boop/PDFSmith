@@ -151,6 +151,8 @@
     return out;
   }
 
+  const APP_VERSION = '1.11';
+
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
   const state = {
@@ -1709,6 +1711,10 @@
     if (dg && dg.pointerId != null && e.pointerId !== dg.pointerId) return;
     state.drag = null;
     viewer.classList.remove('panning');
+    if (refitPending) {
+      refitPending = false;
+      if (state.zoomMode && state.pages.length) requestAnimationFrame(() => setZoom(state.zoomMode, null, true));
+    }
     if (dg && (dg.kind === 'handle' || dg.kind === 'draw')) renderSnap(null);
     if (!dg) return;
     if (dg.kind === 'erase') {
@@ -2155,6 +2161,7 @@
 
   /* ---------------- selection & editing ---------------- */
   function select(id) {
+    if (id) showProperties();
     if (state.sel === id) return;
     state.sel = id;
     renderSel();
@@ -3288,6 +3295,11 @@
   }
 
   /* ---------------- actions & UI wiring ---------------- */
+  function showProperties() {
+    const tab = $('.tab[data-tab="props"]');
+    if (!panelOpen('right') || !tab.classList.contains('active')) activateTab('props');
+  }
+
   function activateTab(name) {
     const btn = $(`.tab[data-tab="${name}"]`);
     const panel = btn.closest('.panel');
@@ -3487,10 +3499,15 @@
   });
 
   let fitRaf = 0;
+  let refitPending = false;
   new ResizeObserver(() => {
     if (fitRaf) return;
     fitRaf = requestAnimationFrame(() => {
       fitRaf = 0;
+      if (state.drag) {
+        refitPending = true;
+        return;
+      }
       if (state.zoomMode && state.pages.length) setZoom(state.zoomMode, null, true);
     });
   }).observe(viewer);
@@ -3626,8 +3643,30 @@
   // Installable app + offline support (only when served from a website, not file:// or the desktop shell)
   let installPrompt = null;
   if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
-    navigator.serviceWorker.register('sw.js').catch((e) => console.warn('Offline support unavailable', e));
+    const hadController = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker
+      .register('sw.js', { updateViaCache: 'none' })
+      .then((reg) => {
+        const check = () => reg.update().catch(() => {});
+        document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && check());
+        setInterval(check, 30 * 60 * 1000);
+      })
+      .catch((e) => console.warn('Offline support unavailable', e));
+    // a new version took over: reload right away if nothing is open, otherwise offer it
+    let reloading = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadController || reloading) return;
+      if (!state.doc) {
+        reloading = true;
+        location.reload();
+      } else $('#update-bar').hidden = false;
+    });
   }
+  ACTIONS['reload-app'] = () => {
+    if (state.dirty && state.annots.length && !confirm('Reload PDFSmith now? Your markups are kept in this browser, but unsaved changes are not in the PDF yet.')) return;
+    location.reload();
+  };
+  $('#app-version').textContent = `PDFSmith version ${APP_VERSION}`;
   window.addEventListener('beforeinstallprompt', (e) => {
     e.preventDefault();
     installPrompt = e;

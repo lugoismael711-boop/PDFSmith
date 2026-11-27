@@ -47,7 +47,10 @@
               <button data-action="fingers">Fingers: draw until a pen is used (auto)</button>
               <button data-action="author">Set author name…</button>
               <button data-action="clear-markups">Delete all markups</button>
+              <button data-action="labels">Show tool names in the ribbon (on/off)</button>
               <button data-action="shortcuts">Keyboard shortcuts</button>
+              <hr />
+              <div class="menu-label" id="app-version">PDFSmith</div>
             </div>
           </div>
           <div class="rb-right-tools" id="rb-right-tools"></div>
@@ -277,6 +280,7 @@
   </dialog>
 
   <div id="toast" class="toast" hidden></div>
+  <div id="update-bar" class="update-bar" hidden>A new version of PDFSmith is ready. <button class="btn small primary" data-action="reload-app">Reload</button></div>
 
   <script src="vendor/pdf.min.js"></script>
   <script src="vendor/pdf-lib.min.js"></script>

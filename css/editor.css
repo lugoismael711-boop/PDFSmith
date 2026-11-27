@@ -297,6 +297,7 @@ input.inline-edit::placeholder { color: #8a94a3; font-weight: 400; }
 .ribbon.compact .rb-left > * { order: 1; }
 .ribbon.compact .rb-group { order: 2; flex-direction: row; padding: 0 6px; }
 .ribbon.compact .rb-right { order: 3; }
+.update-bar { position: fixed; top: 8px; left: 50%; transform: translateX(-50%); z-index: 120; display: flex; align-items: center; gap: 10px; background: #222b36; color: #fff; padding: 8px 10px 8px 16px; border-radius: 10px; box-shadow: var(--shadow); font-size: 13px; }
 /* snap marker */
 .snap-mark { pointer-events: none; }
 @media (max-width: 1100px) {
