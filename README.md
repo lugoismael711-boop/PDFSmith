@@ -43,6 +43,40 @@ npm start
 | **Saving** | **Ctrl+S** saves back into the PDF you opened, as Bluebeam does (Chrome and Edge; other browsers download a copy). **Ctrl+Shift+S** saves a copy elsewhere. Markups stay editable in Bluebeam Revu and Acrobat, with author, subject, comments, status and measurement scale. A dot next to the file name shows unsaved changes. Recent projects open with one tap from the start screen. **⋯ → Share PDF** sends the file through the system share menu, and **Save flattened copy** burns markups into the page. Work also auto-saves in the browser |
 | **Bluebeam round trip** | Opening a PDF turns the markups already in it into editable markups, whether they came from this app, Bluebeam Revu or Acrobat. That covers clouds, shapes, lines and arrows, pen strokes, text boxes, callouts, and length, polylength, area and perimeter measurements. Replies become part of the comment, review status (Accepted, Rejected…) carries over, and the measurement scale is picked up. Markups saved from this app come back exactly as they were unless someone changed them elsewhere, in which case the changes are kept. Links, form fields and markup types the app doesn't have stay in the PDF untouched |
 
+## OneDrive & SharePoint (save straight back to the file)
+
+Use **Open from OneDrive / SharePoint** (start screen, Home tab, or ⋯ menu) to browse Recent,
+My files, Shared with me and your SharePoint sites, or to search every PDF you can reach. When a
+PDF is opened this way, **Save writes straight back into that same file**, on iPad too. OneDrive
+and SharePoint keep earlier versions in Version history.
+
+- If someone else saved the file after you opened it, PDFSmith asks whether to overwrite it or
+  save your version as a copy next to it.
+- When you reopen the file from Recent projects and a newer version is online, PDFSmith offers to
+  open the latest.
+
+### One-time setup: register PDFSmith with Microsoft (free, about 5 minutes)
+
+This takes a Microsoft 365 admin, or anyone allowed to register apps in your organization.
+
+1. Go to <https://entra.microsoft.com>, then **Identity → Applications → App registrations →
+   New registration**.
+2. **Name:** `PDFSmith`. **Supported account types:** *Accounts in this organizational directory
+   only*.
+3. **Redirect URI:** platform **Single-page application (SPA)**, URI
+   `https://lugoismael711-boop.github.io/PDFSmith/`. Then click **Register**.
+4. In the new app, go to **Authentication** and also add `https://lugoismael711-boop.github.io/pdfsmith/`
+   (lower case), in case people open the link that way.
+5. Go to **API permissions → Add a permission → Microsoft Graph → Delegated permissions** and add
+   **Files.ReadWrite.All** and **Sites.Read.All**. *User.Read* is already there. If your company
+   requires it, click **Grant admin consent**.
+6. Copy the **Application (client) ID** and **Directory (tenant) ID** from **Overview**. Put them
+   in `js/config.js` so it works for everyone, or enter them in the app under
+   **⋯ → OneDrive & SharePoint setup…** (this device only).
+
+PDFSmith only gets access after a person signs in, and only to the files that person can already
+open. Nothing is stored on a server, and the client ID is not a secret.
+
 ## Recent projects
 
 When you open the app, it lists your recent projects with a thumbnail, page count, markup count and

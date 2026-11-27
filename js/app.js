@@ -151,7 +151,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.14';
+  const APP_VERSION = '1.15';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -439,6 +439,7 @@
     if (!opts.keepAnnots) {
       state.fileHandle = null;
       state.projectId = null;
+      state.cloud = null;
     }
     updateTitle();
     buildPages();
@@ -1141,7 +1142,7 @@
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => {
       if (!state.docKey) return;
-      if (state.projectId) projectsDB.patch(state.projectId, { markups: state.annots.length });
+      if (state.projectId) projectsDB.patch(state.projectId, state.cloud && state.dirty ? { markups: state.annots.length, unsynced: true } : { markups: state.annots.length });
       if (!store.set('pe:doc:' + state.docKey, { annots: state.annots, scales: state.scales, imported: state.importedIds || [], importVersion: IMPORT_VERSION, name: state.fileName, t: Date.now() })) {
         toast('Browser storage is full — export your markups (.json) to keep them');
       }
@@ -2983,7 +2984,7 @@
     const prev = old.find((p) => p.id === id);
     const meta = {
       id, name: state.fileName, size: bytes.length, pages: state.pages.length, markups: state.annots.length,
-      opened: Date.now(), thumb: (prev && prev.thumb) || null, handle: handle || null,
+      opened: Date.now(), thumb: (prev && prev.thumb) || null, handle: handle || null, cloud: state.cloud || null,
     };
     const blob = new Blob([bytes], { type: 'application/pdf' });
     let ok = await projectsDB.put(meta, blob);
@@ -3053,7 +3054,7 @@
       ? items.map((p) => `<div class="proj-card${state.doc && p.id === state.projectId ? ' current' : ''}">` +
           `<button class="proj-open" data-proj-open="${esc(p.id)}" title="Open ${esc(p.name)}">` +
           `<div class="proj-thumb">${p.thumb ? `<img src="${p.thumb}" alt="" />` : '<i data-icon="file"></i>'}</div>` +
-          `<div class="proj-name">${esc(p.name)}</div>` +
+          `<div class="proj-name">${p.cloud ? `<span class="cloud-tag">${esc(p.cloud.where || 'OneDrive')}</span>` : ''}${esc(p.name)}</div>` +
           `<div class="proj-meta">${plural(p.pages || 0, 'page')} · ${plural(p.markups || 0, 'markup')}</div>` +
           `<div class="proj-date">${esc(fmtWhen(p.opened))}</div></button>` +
           `<button class="proj-remove" data-proj-remove="${esc(p.id)}" title="Remove from recent projects" aria-label="Remove ${esc(p.name)}">×</button></div>`).join('')
@@ -3092,9 +3093,11 @@
     state.fileHandle = meta.handle || null;
     state.savedInPlace = false;
     state.projectId = state.docKey;
+    state.cloud = meta.cloud || null;
     await projectsDB.patch(state.projectId, { opened: Date.now(), pages: state.pages.length, markups: state.annots.length });
     updateTitle();
     renderProjects();
+    if (state.cloud) checkCloudNewer(meta);
   }
 
   async function removeProject(id) {
@@ -3120,7 +3123,9 @@
     const st = $('#st-file');
     st.textContent = state.doc ? name : 'No document';
     st.classList.toggle('unsaved', !!(state.doc && state.dirty));
-    st.title = state.doc ? (state.dirty ? 'Unsaved changes (Ctrl+S to save)' : state.fileHandle ? 'Saved' : '') : '';
+    st.title = state.doc ? (state.dirty ? 'Unsaved changes (Ctrl+S to save)' : state.cloud ? `Saved in ${state.cloud.where}` : state.fileHandle ? 'Saved' : '') : '';
+    st.classList.toggle('cloud', !!(state.doc && state.cloud));
+    st.dataset.where = state.cloud ? state.cloud.where : '';
   }
 
   async function openFile(file, handle) {
@@ -3229,6 +3234,7 @@
 
   async function save() {
     if (!state.doc) return toast('Open a PDF first');
+    if (state.cloud) return saveToCloud();
     const h = state.fileHandle;
     if ((!h || !h.createWritable) && isIOS && !window.showSaveFilePicker) return saveOnIOS();
     if (!h || !h.createWritable) return saveAs();
@@ -3283,6 +3289,123 @@
     download(blob, name);
     if (flat) return toast(`Saved flattened copy ${name}`);
     markSaved(name);
+  }
+
+  /* ---------------- OneDrive & SharePoint ---------------- */
+  async function cloudSetup() {
+    const c = PE.cloud.config();
+    const r = await dialog({
+      title: 'Connect OneDrive & SharePoint',
+      html: `<p>PDFSmith needs to be registered with Microsoft once (free) so it may open and save your files. Ask your IT admin, or follow the steps in the README, then paste the <b>Application (client) ID</b> here.</p>` +
+        `<p class="muted small">Redirect URI to register (Single-page application): <code>${esc(PE.cloud.redirectUri())}</code></p>`,
+      fields: [
+        { name: 'clientId', label: 'Application (client) ID', value: c.clientId, attrs: { placeholder: '00000000-0000-0000-0000-000000000000' } },
+        { name: 'tenant', label: 'Directory (tenant) ID — or leave as "organizations"', value: c.tenant },
+      ],
+      ok: 'Connect',
+    });
+    if (!r) return false;
+    const id = r.clientId.trim();
+    if (!/^[0-9a-f-]{36}$/i.test(id)) {
+      toast('That does not look like an Application (client) ID');
+      return false;
+    }
+    PE.cloud.setLocalConfig({ clientId: id, tenant: r.tenant.trim() || 'organizations' });
+    return true;
+  }
+
+  async function openFromCloud() {
+    if (!PE.cloud.configured() && !(await cloudSetup())) return;
+    let item;
+    try {
+      item = await PE.cloud.pick();
+    } catch (e) {
+      if (e.code !== 'signing-in') toast("Couldn't connect to Microsoft: " + (e.message || e), 6000);
+      return;
+    }
+    if (!item) return;
+    if (state.doc && state.dirty && state.annots.length && !confirm(`You have unsaved changes in ${state.fileName}. Open ${item.name} anyway?\n\n(Your markups stay in this browser and come back when you reopen it.)`)) return;
+    toast(`Opening ${item.name}…`, 60000);
+    let got;
+    try {
+      got = await PE.cloud.download(item, (f) => toast(`Opening ${item.name}… ${Math.round(f * 100)}%`, 60000));
+    } catch (e) {
+      if (e.code !== 'signing-in') toast(`Couldn't open ${item.name}: ${e.message}`, 6000);
+      return;
+    }
+    state.zoomMode = 'fit-width';
+    if (!(await openBytes(got.bytes, got.ref.name))) return;
+    state.cloud = got.ref;
+    rememberProject(got.bytes, null);
+    updateTitle();
+    toast(`Opened from ${got.ref.where} — Save writes straight back to this file`, 4500);
+  }
+
+  async function saveToCloud(force) {
+    const ref = state.cloud;
+    const out = await buildPdf(false);
+    if (!out) return;
+    PE.cloud.returnTo = { action: 'save', projectId: state.projectId };
+    toast(`Saving to ${ref.where}…`, 120000);
+    try {
+      const r = await PE.cloud.upload(ref, out, {
+        expectCTag: force ? null : ref.cTag,
+        onProgress: (f) => toast(`Saving to ${ref.where}… ${Math.round(f * 100)}%`, 120000),
+      });
+      state.cloud = { ...ref, cTag: r.cTag || ref.cTag, eTag: r.eTag || ref.eTag };
+      if (state.projectId) projectsDB.patch(state.projectId, { cloud: state.cloud, unsynced: false });
+      markSaved(`${ref.name} in ${ref.where}`);
+    } catch (e) {
+      if (e.code === 'signing-in') return;
+      if (e.code === 'conflict') return cloudConflict(out, e);
+      toast(`Couldn't save to ${ref.where}: ${e.message} — your markups are still kept in PDFSmith`, 7000);
+    }
+  }
+
+  async function cloudConflict(out, e) {
+    const ref = state.cloud;
+    const when = e.when ? new Date(e.when).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
+    const r = await dialog({
+      title: `${ref.name} changed in ${ref.where}`,
+      html: `<p>Someone${e.by ? ` (<b>${esc(e.by)}</b>)` : ''} saved this file${when ? ` on ${esc(when)}` : ''} after you opened it.</p>` +
+        `<p class="muted small">${esc(ref.where)} keeps earlier versions in Version history either way.</p>`,
+      fields: [{
+        name: 'how', label: 'What should PDFSmith do?', type: 'select', value: 'copy',
+        options: [{ value: 'copy', label: 'Save my version as a copy next to it' }, { value: 'overwrite', label: 'Overwrite it with my version' }],
+      }],
+      ok: 'Save',
+    });
+    if (!r) return toast('Not saved — your markups are still kept in PDFSmith');
+    if (r.how === 'overwrite') return saveToCloud(true);
+    try {
+      const copy = await PE.cloud.uploadCopy(ref, suggestedName(false), out);
+      state.cloud = copy;
+      state.fileName = copy.name;
+      if (state.projectId) projectsDB.patch(state.projectId, { cloud: copy, name: copy.name, unsynced: false }).then(renderProjects);
+      markSaved(`${copy.name} in ${copy.where}`);
+    } catch (err) {
+      if (err.code !== 'signing-in') toast(`Couldn't save the copy: ${err.message}`, 7000);
+    }
+  }
+
+  /** Reopened from Recent projects: is there a newer version in OneDrive/SharePoint? */
+  async function checkCloudNewer(meta) {
+    const ref = state.cloud;
+    try {
+      const cur = await PE.cloud.meta(ref, true);
+      if (!cur.cTag || cur.cTag === ref.cTag || state.cloud !== ref) return;
+      if (meta.unsynced || state.dirty) {
+        toast(`${ref.where} has a newer version of ${ref.name}. When you Save, you'll be asked whether to keep both.`, 7000);
+        return;
+      }
+      if (!confirm(`${ref.name} was updated in ${ref.where}${cur.by ? ` by ${cur.by}` : ''} since you last opened it here.\n\nOpen the latest version?`)) return;
+      toast(`Opening the latest ${ref.name}…`, 60000);
+      const got = await PE.cloud.download(ref);
+      if (!(await openBytes(got.bytes, got.ref.name))) return;
+      state.cloud = got.ref;
+      rememberProject(got.bytes, null);
+      updateTitle();
+    } catch (e) { /* offline or signed out: keep working on this copy */ }
   }
 
   function savePdf(flat) {
@@ -3565,6 +3688,9 @@
     'delete-page': () => pageOp('delete-page'),
     delete: deleteSelected,
     'add-cutout': startCutout,
+    'cloud-open': openFromCloud,
+    'cloud-setup': cloudSetup,
+    'cloud-signout': () => (PE.cloud.configured() ? PE.cloud.signOut() : toast('Not signed in to Microsoft')),
     home: () => showStart(true),
     'close-start': () => showStart(false),
     labels: () => PE.ribbon.setLabels(!PE.ribbon.labels),
@@ -3856,6 +3982,16 @@
   setViewMode(store.get('pe:viewMode', 'continuous'), true);
   renderChest();
   renderProjects();
+  PE.cloud.resume().then(async (p) => {
+    if (!p) return;
+    if (p.action === 'error') return toast(`Microsoft sign-in didn't finish: ${p.message}`, 8000);
+    if (p.projectId) {
+      await openProject(p.projectId);
+      if (p.action === 'save' && state.cloud) saveToCloud();
+      return;
+    }
+    if (p.action === 'browse') openFromCloud();
+  });
   updateFingerMenu();
   refreshAll();
   updateTitle();
@@ -3906,5 +4042,5 @@
   };
 
   // expose for debugging / automation
-  PE.app = { state, openBytes, openFile, save, saveAs, savePdf, sampleDrawing, setTool, setZoom, exportCSV, exportExcel, activatePreset, select };
+  PE.app = { state, openFromCloud, openBytes, openFile, save, saveAs, savePdf, sampleDrawing, setTool, setZoom, exportCSV, exportExcel, activatePreset, select };
 })();

@@ -35,6 +35,7 @@
     count: ['count', 'Count', 'Count (O) — click each item, Enter to finish'],
     'action:home': ['home', 'Projects', 'Recent projects (start screen)'],
     'action:new': ['file', 'New', 'New blank document'],
+    'action:cloud-open': ['cloudfile', 'OneDrive', 'Open from OneDrive or SharePoint — Save writes back to the same file'],
     'action:open': ['open', 'Open', 'Open PDF (Ctrl+O)'],
     'action:save': ['save', 'Save', 'Save (Ctrl+S) — markups stay editable in Bluebeam/Acrobat'],
     'action:save-as': ['saveas', 'Save As', 'Save a copy (Ctrl+Shift+S)'],
@@ -65,7 +66,7 @@
   const G = (caption, items, opts) => ({ caption, items, ...(opts || {}) });
   const TABS = {
     home: [
-      G('File', ['action:home', 'action:new', 'action:open', 'action:save']),
+      G('File', ['action:home', 'action:open', 'action:cloud-open', 'action:save']),
       G('Select', ['select', 'pan']),
       G('Markup', ['pen', 'highlight', 'eraser', 'text', 'callout', 'cloud', 'stamp']),
       G('Measure', ['dimension', 'length', 'area', 'count']),

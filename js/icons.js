@@ -32,6 +32,7 @@
     excel: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8l8 8M16 8l-8 8"/>',
     csv: '<path d="M6 3h9l4 4v14H6z"/><path d="M9 12h7M9 15h7M9 18h4"/>',
     home: '<path d="M4 11l8-7 8 7"/><path d="M6 9.5V20h12V9.5"/><path d="M10 20v-5h4v5"/>',
+    cloudfile: '<path d="M7 18a4 4 0 01-.6-7.96A6 6 0 0118 9a4.5 4.5 0 01-.5 9z"/><path d="M12 11v6M9.5 14.5L12 17l2.5-2.5"/>',
     line: '<path d="M5 19L19 5"/>',
     arrow: '<path d="M5 19L19 5"/><path d="M10 5h9v9"/>',
     rect: '<rect x="4" y="6" width="16" height="12"/>',
