@@ -451,9 +451,12 @@
       const meas = look(d, 'Measure');
       let measure = null;
       if (meas instanceof PDFDict) {
-        const x = arrOf(look(meas, 'X'));
-        const fx = x && x[0] instanceof PDFDict ? x[0] : null;
-        if (fx) measure = { unitsPerPt: numOf(look(fx, 'C')), unit: strOf(look(fx, 'U')), name: strOf(look(meas, 'R')) };
+        const fmts = (k) => (arrOf(look(meas, k)) || []).filter((x) => x instanceof PDFDict).map((x) => ({ C: numOf(look(x, 'C')), U: strOf(look(x, 'U')) }));
+        const X = fmts('X'), D = fmts('D');
+        if (X[0] && X[0].C > 0) {
+          const dC = D[0] && D[0].C > 0 ? D[0].C : 1;
+          measure = { unitsPerPt: X[0].C * dC, unit: (D[0] && D[0].U) || X[0].U, name: strOf(look(meas, 'R')) };
+        }
       }
       const item = {
         page, st, json,

@@ -367,6 +367,13 @@
 
   /** Returns {value, text, raw:{length, area, count}} or null. */
   function measure(a, scale) {
+    const m = measureRaw(a, scale);
+    // value exactly as Bluebeam (or another program) labeled it, until the markup is reshaped
+    if (m && a.importedText) m.text = a.importedText;
+    return m;
+  }
+
+  function measureRaw(a, scale) {
     scale = scale || DEFAULT_SCALE;
     const k = scale.unitsPerPt;
     const p = a.points;

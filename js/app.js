@@ -298,7 +298,7 @@
   const geoCache = new WeakMap();
   function geo(a) {
     const sc = scaleFor(a.page);
-    const sig = JSON.stringify([a.type, a.points, a.holes, a.style, a.text, a.subtext, sc.unitsPerPt, sc.unit]);
+    const sig = JSON.stringify([a.type, a.points, a.holes, a.style, a.text, a.subtext, a.importedText, sc.unitsPerPt, sc.unit]);
     let c = geoCache.get(a);
     if (!c || c.sig !== sig) {
       const ctx = { scale: sc };
@@ -365,6 +365,7 @@
     if (state.doc) state.doc.destroy();
     state.doc = doc;
     state.bytes = work;
+    if (!opts.keepAnnots) state.origBytes = work !== bytes ? bytes : null;
     state.fileName = name || state.fileName;
     state.textCache = {};
     state.draft = null;
@@ -392,11 +393,22 @@
       state.redo = [];
       state.sel = null;
       state.dirty = false;
-      const restored = state.annots.length;
-      let added = 0;
+      let restored = state.annots.length;
+      let added = 0, reread = 0;
       if (imported) {
+        if (saved && (saved.importVersion || 1) < IMPORT_VERSION) {
+          // an older PDFSmith read this file's markups; read them again the improved way
+          const old = new Set(state.importedIds);
+          const before = state.annots.length;
+          state.annots = state.annots.filter((a) => !old.has(a.id));
+          reread = before - state.annots.length;
+          restored -= reread;
+          state.importedIds = [];
+        }
+        const sc = state.scales;
+        const defaultScale = !Object.keys(sc.pages || {}).length && sc.all && sc.all.unit === G.DEFAULT_SCALE.unit && Math.abs(sc.all.unitsPerPt - G.DEFAULT_SCALE.unitsPerPt) < 1e-9;
         // Add markups from the file that this session hasn't seen (or deleted) yet.
-        const fromFile = importMarkups(imported, !restored);
+        const fromFile = importMarkups(imported, !restored || defaultScale);
         const have = new Set(state.annots.map((a) => a.id));
         const seen = new Set(state.importedIds);
         for (const a of fromFile) {
@@ -407,7 +419,8 @@
         state.importedIds = [...seen, ...fromFile.map((a) => a.id)].filter((v, i, arr) => arr.indexOf(v) === i);
         persist();
       }
-      if (added && restored) toast(`Restored ${restored} markups and opened ${added} more from the PDF`);
+      if (reread) toast(`Re-read ${added} markup${added === 1 ? '' : 's'} from the PDF as they were drawn in Bluebeam`, 5000);
+      else if (added && restored) toast(`Restored ${restored} markups and opened ${added} more from the PDF`);
       else if (added) toast(`Opened ${added} markup${added > 1 ? 's' : ''} from this PDF — click any to edit`);
       else if (restored) toast(`Restored ${restored} markup${restored > 1 ? 's' : ''} from your last session`);
     } else {
@@ -460,6 +473,7 @@
     return null;
   }
   const MEASURE_SET = new Set(['length', 'polylength', 'perimeter', 'area', 'volume', 'diameter']);
+  const IMPORT_VERSION = 2; // bump when the way markups are read from PDFs improves
 
   /** Convert one raw PDF annotation into app markups (generic, any program). */
   function convertAnnot(it, vp) {
@@ -477,6 +491,8 @@
       return [[Math.min(a[0], b[0]), Math.min(a[1], b[1])], [Math.max(a[0], b[0]), Math.max(a[1], b[1])]];
     };
     const op = it.ca == null ? 1 : it.ca;
+    const fsHit = /([\d.]+)\s+Tf/.exec(it.da || '') || /font-size:\s*([\d.]+)/.exec(it.ds || '') || /([\d.]+)pt/.exec(it.ds || '');
+    const fontSize = fsHit ? +fsHit[1] : 0;
     const style = { stroke: pdfColor(it.color) || '#e53935', width: it.width == null ? 1 : it.width, opacity: op, fill: pdfColor(it.ic), fillOpacity: op, dash: !!it.dash, fontSize: 10 };
     const base = { author: it.author || 'Unknown', created: pdfDate(it.created), comment: it.contents || '', status: '' };
     const one = (type, points, extra) => [{ ...base, type, points, style, subject: it.subj || G.TYPE_NAMES[type], ...(extra || {}) }];
@@ -489,9 +505,14 @@
       case 'Line': {
         let pts = pairs(it.l).slice(0, 2);
         if (pts.length < 2) return [];
-        if (it.it === 'LineDimension' || it.measure) return one('length', pts);
         const bothArrows = /Arrow/.test(le[0] || '') && /Arrow/.test(le[1] || '');
-        if (it.cap || /dimension/i.test(it.subj || '') || bothArrows) return one('dimension', pts, { text: it.cap ? it.contents || '' : '', comment: it.cap ? '' : it.contents || '', style: { ...style, fontSize: 12 } });
+        if (/dimension/i.test(it.subj || '') || (it.cap && !it.measure && it.it !== 'LineDimension') || (bothArrows && !it.measure && it.it !== 'LineDimension')) {
+          // shown exactly as the other program labeled it: its text (typed or measured), or blank
+          const lines = String(it.contents || '').split('\n');
+          const shown = it.cap || it.measure || it.it === 'LineDimension' || /dimension/i.test(it.subj || '');
+          return one('dimension', pts, { text: shown ? lines[0].trim() : '', comment: shown ? lines.slice(1).join('\n') : it.contents || '', style: { ...style, fontSize: fontSize || 12 } });
+        }
+        if (it.it === 'LineDimension' || it.measure) return one('length', pts);
         if (/Arrow/.test(le[1] || '')) return one('arrow', pts);
         if (/Arrow/.test(le[0] || '')) return one('arrow', [pts[1], pts[0]]);
         return one('line', pts);
@@ -586,7 +607,11 @@
           }];
         } else if (!j) {
           res.forEach((a) => {
-            if (MEASURE_SET.has(a.type)) a.comment = (a.comment || '').split('\n').slice(1).join('\n');
+            if (!MEASURE_SET.has(a.type)) return;
+            // keep the value the other program displayed (it knows its own scale)
+            const lines = (a.comment || '').split('\n');
+            if (/\d/.test(lines[0] || '')) a.importedText = lines[0].trim();
+            a.comment = lines.slice(1).join('\n');
           });
         }
       }
@@ -1001,7 +1026,7 @@
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => {
       if (!state.docKey) return;
-      if (!store.set('pe:doc:' + state.docKey, { annots: state.annots, scales: state.scales, imported: state.importedIds || [], name: state.fileName, t: Date.now() })) {
+      if (!store.set('pe:doc:' + state.docKey, { annots: state.annots, scales: state.scales, imported: state.importedIds || [], importVersion: IMPORT_VERSION, name: state.fileName, t: Date.now() })) {
         toast('Browser storage is full — export your markups (.json) to keep them');
       }
     }, 400);
@@ -1297,6 +1322,7 @@
     pushUndo();
     if (r.all) state.scales = { all: sc, pages: {} };
     else state.scales.pages[d.page] = sc;
+    state.annots.forEach((a) => (r.all || a.page === d.page) && delete a.importedText);
     changed();
     toast(`Scale set: ${sc.name}`);
     setTool('length');
@@ -1553,6 +1579,7 @@
       if (dg.a.type === 'dimension') return openInlineEditor(dg.a, false);
       if (TEXT_TYPES.has(dg.a.type)) return editText(dg.a);
     }
+    if (dg.kind === 'handle' && dg.undone) delete dg.a.importedText;
     if (dg.kind === 'move' || dg.kind === 'handle') {
       if (dg.undone) {
         dg.a.points = dg.a.points.map((p) => [Math.round(p[0] * 100) / 100, Math.round(p[1] * 100) / 100, ...p.slice(2)]);
@@ -2027,6 +2054,7 @@
     const i = a ? a.page : state.current;
     if ($('#scale-all').checked) state.scales = { all: sc, pages: {} };
     else state.scales.pages[i] = sc;
+    state.annots.forEach((a) => ($('#scale-all').checked || a.page === i) && delete a.importedText);
     changed();
     toast(`Scale: ${sc.name}${$('#scale-all').checked ? ' (all pages)' : ` (page ${i + 1})`}`);
   });
@@ -2916,6 +2944,18 @@
     'delete-page': () => pageOp('delete-page'),
     delete: deleteSelected,
     'add-cutout': startCutout,
+    'reload-markups': async () => {
+      if (!state.doc) return toast('Open a PDF first');
+      if (!confirm('Reload the markups saved in this PDF, exactly as they were drawn (for example in Bluebeam)?\n\nChanges made in PDFSmith since you opened it — and markups added here — will be discarded.')) return;
+      const handle = state.fileHandle;
+      store.del('pe:doc:' + state.docKey);
+      state.dirty = false;
+      const ok = await openBytes(state.origBytes || state.bytes, state.fileName, { keepPage: state.current });
+      if (ok) {
+        state.fileHandle = handle;
+        updateTitle();
+      }
+    },
     'to-dimension': () => {
       const a = selected();
       if (!a || a.type !== 'length') return;
