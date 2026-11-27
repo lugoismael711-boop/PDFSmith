@@ -151,7 +151,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.15';
+  const APP_VERSION = '1.16';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -445,6 +445,8 @@
     buildPages();
     buildThumbs();
     setZoom(state.zoomMode || state.scale, null, true);
+    state.prebuilt = null;
+    schedulePrebuild();
     state.current = -1; // force the page indicator and thumbnail highlight to refresh
     goToPage(Math.min(keepPage, pages.length - 1), true);
     refreshAll();
@@ -1152,6 +1154,8 @@
   /** Call after any markup/scale mutation. */
   function changed(pages) {
     state.dirty = true;
+    state.editVersion = (state.editVersion || 0) + 1;
+    schedulePrebuild();
     updateTitle();
     if (pages) pages.forEach(renderAnnots);
     else renderAllAnnots();
@@ -3207,8 +3211,58 @@
     }
   }
 
+  /* iPad: keep the marked-up PDF ready in the background, so tapping Save can open
+   * the iPad Save sheet immediately (iOS only allows that straight from the tap). */
+  const PREBUILD_MAX = 60 * 1024 * 1024;
+  let prebuildTimer = null, prebuilding = false;
+  function schedulePrebuild() {
+    if (!isIOS || window.showSaveFilePicker || !state.doc || state.cloud || !state.bytes || state.bytes.length > PREBUILD_MAX) return;
+    clearTimeout(prebuildTimer);
+    prebuildTimer = setTimeout(prebuild, 1200);
+  }
+  async function prebuild() {
+    if (prebuilding || state.draft || state.drag) return schedulePrebuild();
+    const version = state.editVersion || 0, key = state.docKey;
+    prebuilding = true;
+    try {
+      const out = await PE.pdfio.annotate(state.bytes, state.annots, state.pages.map((p) => p.vp), scaleFor);
+      if (key === state.docKey) state.prebuilt = { version, key, bytes: out };
+    } catch (e) {
+      state.prebuilt = null;
+    } finally {
+      prebuilding = false;
+    }
+    if ((state.editVersion || 0) !== version) schedulePrebuild();
+  }
+  function readyPdf() {
+    const pb = state.prebuilt;
+    return pb && pb.key === state.docKey && pb.version === (state.editVersion || 0) && !state.draft ? pb.bytes : null;
+  }
+
+  /** Tapping Save with the PDF ready: straight to the iPad Save sheet (no extra box). */
+  function shareReadyNow(out) {
+    const name = state.fileName;
+    const file = new File([out], name, { type: 'application/pdf' });
+    if (!(navigator.canShare && navigator.canShare({ files: [file] }))) return false;
+    navigator.share({ files: [file] }).then(
+      () => markSaved(name),
+      (e) => {
+        if (e && e.name === 'AbortError') toast('Not saved to a file — your markups are still kept in PDFSmith');
+        else saveOnIOSWithBox(out);
+      },
+    );
+    return true;
+  }
+
   async function saveOnIOS() {
-    const out = await buildPdf(false);
+    const ready = readyPdf();
+    // after the first time (when the steps were shown), go straight to the iPad Save sheet
+    if (ready && store.get('pe:iosSaveTip', false) && shareReadyNow(ready)) return;
+    return saveOnIOSWithBox(ready);
+  }
+
+  async function saveOnIOSWithBox(prebuilt) {
+    const out = prebuilt || (await buildPdf(false));
     if (!out) return;
     const name = state.fileName; // exactly the original name, so Files offers to replace it
     const file = new File([out], name, { type: 'application/pdf' });
