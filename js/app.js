@@ -151,7 +151,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.11';
+  const APP_VERSION = '1.12';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -1465,7 +1465,7 @@
 
   /* ---------------- pointer interaction ---------------- */
   function startPan(e) {
-    state.drag = { kind: 'pan', x: e.clientX, y: e.clientY, sl: viewer.scrollLeft, st: viewer.scrollTop, pointerId: e.pointerId };
+    state.drag = { kind: 'pan', x: e.clientX, y: e.clientY, sl: viewer.scrollLeft, st: viewer.scrollTop, pointerId: e.pointerId, t0: performance.now() };
     viewer.classList.add('panning');
   }
 
@@ -1494,6 +1494,28 @@
       renderSel();
     }
     renderAnnots(i);
+  }
+
+  /** Pointer reach in screen pixels: fingers and pens are less precise than a mouse. */
+  function reach(e, px) {
+    return e.pointerType === 'touch' ? px * 2.4 : e.pointerType === 'pen' ? px * 1.5 : px;
+  }
+
+  function fingerTap(e) {
+    const i = pageUnder(e);
+    if (i == null) return;
+    const hit = hitAt(i, pagePoint(e, i), reach(e, 5) / state.scale);
+    if (!hit) {
+      if (state.sel) select(null);
+      return;
+    }
+    if (state.sel === hit.id) {
+      // tap a selected markup again to edit its text
+      if (hit.type === 'dimension') return openInlineEditor(hit, false);
+      if (TEXT_TYPES.has(hit.type)) return editText(hit);
+    }
+    if (state.tool !== 'select') setTool('select');
+    select(hit.id);
   }
 
   function hitAt(i, p, tolerance) {
@@ -1542,13 +1564,13 @@
       if (a && a.page === i) {
         const hp = handlePoints(a);
         for (let k = 0; k < hp.length; k++) {
-          if (G.dist(hp[k], p) <= 7 / state.scale) {
+          if (G.dist(hp[k], p) <= reach(e, 7) / state.scale) {
             state.drag = { kind: 'handle', a, k, undone: false, page: i, pointerId: e.pointerId, pointerType: e.pointerType, orig: clone(a.points) };
             return;
           }
         }
       }
-      const hit = hitAt(i, p);
+      const hit = hitAt(i, p, reach(e, 5) / state.scale);
       if (hit) {
         const wasSelected = state.sel === hit.id;
         select(hit.id);
@@ -1717,6 +1739,10 @@
     }
     if (dg && (dg.kind === 'handle' || dg.kind === 'draw')) renderSnap(null);
     if (!dg) return;
+    // a quick finger tap that didn't scroll selects the markup under it
+    if (dg.kind === 'pan' && dg.pointerType === 'touch' && e.type === 'pointerup' && Math.hypot(e.clientX - dg.x, e.clientY - dg.y) < 10 && performance.now() - dg.t0 < 600) {
+      return fingerTap(e);
+    }
     if (dg.kind === 'erase') {
       if (dg.undone) changed([dg.page]);
       return;
