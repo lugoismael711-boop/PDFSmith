@@ -634,9 +634,10 @@
       </div>
       <span class="grow"></span>
       <div class="hw-keys" id="hw-keys" hidden>
-        <button type="button" class="btn small" data-hw-key="bksp" title="Delete the character before the cursor — hold to keep deleting" aria-label="Backspace"><i data-icon="backspace"></i></button>
-        <button type="button" class="btn small" data-hw-key="tab" title="Indent (Tab) — Shift+Tab on a keyboard takes it back" aria-label="Tab"><i data-icon="tabkey"></i> Tab</button>
-        <button type="button" class="btn small" data-hw-key="enter" title="New line" aria-label="New line"><i data-icon="enterkey"></i></button>
+        <button type="button" class="btn small" data-hw-key="bksp" data-hw-text title="Delete the character before the cursor — hold to keep deleting" aria-label="Backspace"><i data-icon="backspace"></i></button>
+        <button type="button" class="btn small" data-hw-key="tab" data-hw-text title="Indent (Tab) — Shift+Tab on a keyboard takes it back" aria-label="Tab"><i data-icon="tabkey"></i> Tab</button>
+        <button type="button" class="btn small" data-hw-key="enter" title="Next line" aria-label="Enter"><i data-icon="enterkey"></i> Enter</button>
+        <button type="button" class="btn small" id="hw-kbd" data-hw-text aria-pressed="false" title="The on-screen keyboard: tap to show it, again to hide it"><i data-icon="keyboard"></i> Keyboard</button>
       </div>
       <button type="button" class="btn small" id="hw-undo" title="Take back the last stroke (Ctrl+Z)"><i data-icon="undo"></i> Undo</button>
       <button type="button" class="btn small" id="hw-clear">Clear</button>
@@ -645,7 +646,7 @@
     </div>
     <div class="hw-ref" id="hw-ref" hidden></div>
     <div class="hw-pad" id="hw-pad"><canvas id="hw-canvas"></canvas></div>
-    <textarea id="hw-text" class="hw-text" hidden autocapitalize="sentences" autocomplete="off" spellcheck="true" placeholder="Write here with Apple Pencil — or type"></textarea>
+    <textarea id="hw-text" class="hw-text" hidden inputmode="none" autocapitalize="sentences" autocomplete="off" spellcheck="true" placeholder="Write here with Apple Pencil — or type"></textarea>
     <div class="hw-hint" id="hw-hint"></div>
   </div>
 

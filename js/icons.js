@@ -69,6 +69,7 @@
     space: '<path d="M3 4h11v6h7v10H3z" stroke-dasharray="3 2"/><path d="M8 13h4" />',
     spacerect: '<rect x="3" y="5" width="18" height="14" rx="1" stroke-dasharray="3 2"/>',
     spacesheet: '<rect x="4" y="3" width="16" height="18" rx="1"/><rect x="6.5" y="5.5" width="11" height="13" stroke-dasharray="2.5 2"/>',
+    keyboard: '<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M6.5 14h.01M17.5 14h.01M9.5 14h5"/>',
     backspace: '<path d="M8.5 5H20a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H8.5L2.5 12z"/><path d="M11 9l6 6M17 9l-6 6"/>',
     tabkey: '<path d="M3 12h13"/><path d="M12 7.5l4.5 4.5-4.5 4.5"/><path d="M20.5 6v12"/>',
     enterkey: '<path d="M20 5v7a3 3 0 0 1-3 3H5"/><path d="M9 10.5L4.5 15 9 19.5"/>',

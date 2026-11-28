@@ -161,7 +161,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.44';
+  const APP_VERSION = '1.45';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -3714,7 +3714,7 @@
    * Handwriting: the strokes become one pen markup (several strokes), scaled so a ruled line is the size picked, with an
    * even line. Text: handwriting in the box becomes typed text (iPad Scribble), or type / dictate; placed as a text box.
    * Convert to text: the same, for a pen markup already on the drawing (it's replaced by the text). */
-  const HW = { open: false, mode: 'ink', page: 0, p: [0, 0], strokes: [], cur: null, ref: null, L: 64, N: 4, raf: 0 };
+  const HW = { open: false, mode: 'ink', page: 0, p: [0, 0], strokes: [], cur: null, ref: null, L: 64, N: 4, raf: 0, lines: 4, kbd: false, scrollT: 0 };
   /** Font sizes (points). Handwriting goes on the drawing as if written in that size: a ruled line = size / 0.72. */
   const HW_FONTS = [...$('#hw-size').options].map((o) => +o.value);
   const nearestFont = (v) => HW_FONTS.reduce((best, s) => (Math.abs(s - v) < Math.abs(best - v) ? s : best), 10);
@@ -3753,7 +3753,8 @@
     if (HW.open && !o.ref) {
       HW.page = o.page;
       HW.p = o.p;
-      return showPadTarget(true);
+      showPadTarget(true);
+      return padCaret();
     }
     HW.ref = o.ref || null;
     if (HW.ref) {
@@ -3768,9 +3769,14 @@
     HW.cur = null;
     HW.L = Math.round(Math.min(72, Math.max(48, innerHeight * 0.08)));
     HW.N = innerHeight > innerWidth ? 5 : 4;
+    HW.lines = HW.N;
     const el = $('#hw');
     el.style.setProperty('--hw-l', HW.L + 'px');
     el.style.setProperty('--hw-n', HW.N);
+    el.style.setProperty('--hw-lines', HW.lines);
+    $('#hw-pad').scrollTop = 0;
+    $('#hw-text').scrollTop = 0;
+    setPadKeyboard(false, true);
     // the size: as picked last time, or for a note being turned into text, about its own
     let font = +store.get('pe:hwFont', 0) || (+store.get('pe:hwSize', 14) * 0.72);
     if (HW.ref) {
@@ -3805,25 +3811,56 @@
     $('#hw-pad').hidden = HW.mode !== 'ink';
     $('#hw-text').hidden = HW.mode !== 'text';
     $('#hw-undo').hidden = HW.mode !== 'ink';
-    $('#hw-keys').hidden = HW.mode !== 'text';
+    // Enter in both (handwriting: the next line); delete, Tab and the keyboard for text
+    $$('#hw-keys [data-hw-text]').forEach((b) => (b.hidden = HW.mode !== 'text'));
+    $('#hw-keys [data-hw-key="enter"]').title = HW.mode === 'text' ? 'New line' : 'Go to the next line (the page scrolls)';
     $('#hw-face').hidden = HW.mode !== 'text';
     applyPadFace();
     const text = HW.mode === 'text';
     $('#hw-hint').innerHTML = text
-      ? 'Write in the box with <b>Apple Pencil</b> — iPad turns it into text as you write (Scribble: Settings › Apple Pencil). Or type, or dictate with 🎤. The keys: delete (hold to keep deleting), <b>Tab</b> to indent, new line. <b>✓ Place</b> puts it on the drawing as a text box.'
-      : `Write big, on the lines${fingersScroll() ? ' — with <b>Apple Pencil</b> (fingers scroll; ⋯ › Fingers)' : ''}. <b>✓ Place</b> puts it on the drawing, small and neat, at the size you pick. <b>Undo</b> takes back a stroke.`;
-    if (text && !opening) $('#hw-text').focus();
-    else if (text && matchMedia('(hover: hover) and (pointer: fine)').matches) setTimeout(() => $('#hw-text').focus(), 30);
-    if (!text) sizePad();
+      ? 'Write in the box with <b>Apple Pencil</b> — iPad turns it into text as you write (Scribble: Settings › Apple Pencil). The blue cursor shows where you are; tap the box to move it. <b>Enter</b> starts a new line, <b>Tab</b> indents, ⌫ deletes (hold it). <b>Keyboard</b> brings up the keyboard. <b>✓ Place</b> puts it on the drawing as a text box.'
+      : `Write big, on the lines${fingersScroll() ? ' — with <b>Apple Pencil</b> (a finger scrolls the page)' : ''}; the page gives you new lines as you go, or tap <b>Enter</b>. <b>✓ Place</b> puts it on the drawing, small and neat, at the size you pick. <b>Undo</b> takes back a stroke.`;
+    $('#hw-keys').hidden = false;
+    if (text) padCaret();
+    else sizePad();
     showPadTarget();
   }
   function sizePad() {
     if ($('#hw-pad').hidden) return;
-    const r = $('#hw-pad').getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
-    hwCanvas.width = Math.max(1, Math.round(r.width * dpr));
-    hwCanvas.height = Math.max(1, Math.round(r.height * dpr));
+    const pad = $('#hw-pad'), dpr = window.devicePixelRatio || 1;
+    pad.style.setProperty('--hw-lines', HW.lines);
+    hwCanvas.width = Math.max(1, Math.round(pad.clientWidth * dpr));
+    hwCanvas.height = Math.max(1, Math.round(HW.lines * HW.L * dpr));
     hwCanvas.getContext('2d').setTransform(dpr, 0, 0, dpr, 0, 0);
     drawPad();
+  }
+  /** The page has a blank line under the lowest one written on; it grows (and scrolls) as you go. */
+  function padGrow() {
+    const ys = HW.strokes.flat().map((q) => q[1]);
+    const used = ys.length ? Math.floor(Math.max(...ys) / HW.L) + 1 : 0;
+    const want = Math.max(HW.N, used + 1);
+    if (want !== HW.lines && want > HW.lines) {
+      HW.lines = want;
+      sizePad();
+    }
+    return used;
+  }
+  /** Scroll the handwriting page so the line after the lowest one written on is in view. */
+  function padScrollTo(line, smooth) {
+    const pad = $('#hw-pad');
+    const top = Math.max(0, Math.min((line + 1) * HW.L - pad.clientHeight, HW.lines * HW.L - pad.clientHeight));
+    if (Math.abs(pad.scrollTop - top) > 1) pad.scrollTo({ top, behavior: smooth ? 'smooth' : 'auto' });
+  }
+  /** Enter on the handwriting page: a new line under what's written, in view. */
+  function padNextLine() {
+    const used = padGrow();
+    const pad = $('#hw-pad');
+    const next = Math.max(used, Math.floor((pad.scrollTop + pad.clientHeight) / HW.L));
+    if (next + 1 > HW.lines) {
+      HW.lines = next + 1;
+      sizePad();
+    }
+    padScrollTo(next, true);
   }
   function strokeOnPad(g, pts) {
     if (pts.length === 1) {
@@ -3860,14 +3897,24 @@
   hwCanvas.addEventListener('pointerdown', (e) => {
     if (!HW.open || HW.mode !== 'ink' || HW.cur) return;
     // with a pen around, a resting hand doesn't write: its touch is swallowed whole
-    if (e.pointerType === 'touch' && fingersScroll()) return e.preventDefault();
+    if (e.pointerType === 'touch' && fingersScroll()) {
+      e.preventDefault();
+      HW.fscroll = { id: e.pointerId, y: e.clientY, top: $('#hw-pad').scrollTop };
+      return;
+    }
     if (e.pointerType === 'pen') notePen();
+    clearTimeout(HW.scrollT);
     e.preventDefault();
     try { hwCanvas.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
     HW.cur = { id: e.pointerId, pts: [padPt(e)] };
     padDraw();
   });
   hwCanvas.addEventListener('pointermove', (e) => {
+    const fs = HW.fscroll;
+    if (fs && e.pointerId === fs.id) {
+      $('#hw-pad').scrollTop = fs.top - (e.clientY - fs.y);
+      return;
+    }
     if (!HW.cur || e.pointerId !== HW.cur.id) return;
     e.preventDefault();
     const evs = (e.getCoalescedEvents && e.getCoalescedEvents()) || [];
@@ -3879,11 +3926,17 @@
     const pts = HW.cur.pts;
     HW.cur = null;
     if (e.type !== 'pointercancel' || pts.length > 2) HW.strokes.push(G.simplify(pts, 0.35));
+    // the page grows under what's written; after a pause on the last line in view, it scrolls on
+    const used = padGrow();
+    const pad = $('#hw-pad');
+    clearTimeout(HW.scrollT);
+    if (used && used * HW.L > pad.scrollTop + pad.clientHeight - HW.L) HW.scrollT = setTimeout(() => HW.open && !HW.cur && padScrollTo(used, true), 1100);
     padDraw();
     showPadTarget();
   };
   hwCanvas.addEventListener('pointerup', padUp);
   hwCanvas.addEventListener('pointercancel', padUp);
+  for (const t of ['pointerup', 'pointercancel']) hwCanvas.addEventListener(t, (e) => HW.fscroll && e.pointerId === HW.fscroll.id && (HW.fscroll = null));
   // Safari: a Pencil (or finger) on the pad draws — no text selection, Copy / Look Up menu, loupe or zoom
   for (const t of ['touchstart', 'touchmove']) hwCanvas.addEventListener(t, (e) => HW.open && HW.mode === 'ink' && e.preventDefault(), { passive: false });
   // the rest of the sheet too (its buttons and boxes still work), and no press-and-hold menu on it
@@ -4021,8 +4074,13 @@
   $('#hw-clear').addEventListener('click', () => {
     if (HW.mode === 'ink') {
       HW.strokes = [];
-      padDraw();
-    } else $('#hw-text').value = '';
+      HW.lines = HW.N;
+      $('#hw-pad').scrollTop = 0;
+      sizePad();
+    } else {
+      $('#hw-text').value = '';
+      padCaret();
+    }
     showPadTarget();
   });
   $('#hw-cancel').addEventListener('click', closePad);
@@ -4049,8 +4107,56 @@
     // the cursor goes after what's typed — or, for a change elsewhere on the line, stays where it was
     hwTa.setRangeText(r[0], r[1], r[2], r[3] || 'end');
     showPadTarget();
+    padCaretInView();
     return true;
   }
+  /** The cursor in the text box: there, blinking, with no keyboard unless it's been asked for. */
+  function padCaret() {
+    if (!HW.open || HW.mode !== 'text') return;
+    if (document.activeElement !== hwTa) hwTa.focus({ preventScroll: true });
+    padCaretInView();
+  }
+  /** Where the cursor is, down the box (its line's top), measured on a copy of the box. */
+  function caretTop() {
+    let m = HW.mirror;
+    if (!m) {
+      m = HW.mirror = document.createElement('div');
+      m.setAttribute('aria-hidden', 'true');
+      document.body.append(m);
+    }
+    const cs = getComputedStyle(hwTa);
+    for (const k of ['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'lineHeight', 'letterSpacing', 'paddingLeft', 'paddingRight', 'paddingTop', 'tabSize']) m.style[k] = cs[k];
+    Object.assign(m.style, { position: 'absolute', left: '-9999px', top: '0', visibility: 'hidden', whiteSpace: 'pre-wrap', overflowWrap: 'break-word', boxSizing: 'border-box', width: `${hwTa.clientWidth}px`, border: '0' });
+    m.textContent = hwTa.value.slice(0, hwTa.selectionEnd == null ? hwTa.value.length : hwTa.selectionEnd);
+    const mark = document.createElement('span');
+    mark.textContent = '\u200b';
+    m.append(mark);
+    return mark.offsetTop;
+  }
+  /** Keep the cursor's line in view with a blank line under it — the lined page scrolls on as you go down. */
+  function padCaretInView() {
+    if (!HW.open || HW.mode !== 'text') return;
+    requestAnimationFrame(() => {
+      const y = caretTop(), L = HW.L, h = hwTa.clientHeight;
+      if (y + 2 * L > hwTa.scrollTop + h) hwTa.scrollTop = y + 2 * L - h;
+      else if (y < hwTa.scrollTop) hwTa.scrollTop = Math.max(0, y - L);
+    });
+  }
+  /** The on-screen keyboard, only when asked for: Keyboard shows it, again hides it (the cursor stays). */
+  function setPadKeyboard(on, quiet) {
+    HW.kbd = !!on;
+    hwTa.setAttribute('inputmode', HW.kbd ? 'text' : 'none');
+    setPressed($('#hw-kbd'), HW.kbd);
+    if (quiet || !HW.open || HW.mode !== 'text') return;
+    // the keyboard follows a fresh focus
+    hwTa.blur();
+    hwTa.focus({ preventScroll: true });
+    padCaretInView();
+  }
+  $('#hw-kbd').addEventListener('click', () => setPadKeyboard(!HW.kbd));
+  for (const t of ['input', 'click', 'keyup', 'focus']) hwTa.addEventListener(t, padCaretInView);
+  // back to the box after picking a size, color or font
+  for (const id of ['#hw-size', '#hw-color', '#hw-font']) $(id).addEventListener('change', () => padCaret());
   /** Delete what's selected, or the character before the cursor (a whole indent, or an emoji, at once). */
   const padBackspace = () => taEdit((v, s, e) => {
     if (s !== e) return ['', s, e];
@@ -4065,7 +4171,7 @@
     return v.slice(ls, ls + HW_INDENT.length) === HW_INDENT ? ['', ls, ls + HW_INDENT.length, 'preserve'] : null;
   });
   const padEnter = () => taEdit((v, s, e) => ['\n', s, e]);
-  const HW_KEYS = { bksp: padBackspace, tab: padTab, enter: padEnter };
+  const HW_KEYS = { bksp: padBackspace, tab: padTab, enter: () => (HW.mode === 'text' ? padEnter() : (padNextLine(), true)) };
   let hwRepeat = 0, hwPressed = null;
   const stopRepeat = () => {
     clearTimeout(hwRepeat);
@@ -10350,6 +10456,7 @@
     'shift+e': 'arearect', 'shift+v': 'volume', d: 'diameter', u: 'angle', x: 'eraser', 'shift+d': 'dimension', 'shift+p': 'image', 'shift+o': 'punch', 'shift+s': 'space', w: 'write',
   };
 
+  const inFieldNow = () => /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
   document.addEventListener('keydown', (e) => {
     // the writing pad: Esc closes it, Ctrl+Z takes back a stroke, Ctrl+Enter places it; no tool keys meanwhile
     if (HW.open && !$('#dlg').open) {
@@ -10365,6 +10472,10 @@
       if (m && k === 'z' && HW.mode === 'ink') {
         e.preventDefault();
         return padUndo();
+      }
+      if (e.key === 'Enter' && !m && HW.mode === 'ink' && !inFieldNow()) {
+        e.preventDefault();
+        return padNextLine();
       }
       return;
     }

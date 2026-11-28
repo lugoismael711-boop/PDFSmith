@@ -547,6 +547,9 @@ Markup tabs, or **W**) gives you a pad to write on instead:
 2. **✍ Handwriting:** write big and comfortably on the lines. The drawing shows a live preview of
    how it will look there.
    - **Undo** takes back a stroke and **Clear** starts over.
+   - The page gives you new lines as you go: it grows a line under what you've written, and when
+     you pause on the last line in view it scrolls on. **Enter** goes to the next line at once.
+     With Apple Pencil, a finger scrolls the page.
    - **Size** is the font size on the sheet, 6 to 72 pt (**A−** / **A+** step through them). Handwriting
      is placed as if written in that size, and the color is yours to pick.
    - Once you've used Apple Pencil, a hand resting on the pad doesn't write. Writing never selects
@@ -562,9 +565,12 @@ Markup tabs, or **W**) gives you a pad to write on instead:
   into typed text as you write. This is iPad's Scribble, which is on unless it was turned off in
   Settings › Apple Pencil. You can also type, or dictate with the keyboard's 🎤. **✓ Place** puts
   it on the drawing as a text box sized to it, in the font size you picked.
+  - The blue blinking cursor is always in the box, so you can see where you are. Tap the box to
+    move it. The on-screen keyboard stays away until you tap **Keyboard**, and a second tap hides it.
   - Keys for when there's no keyboard, all working where the cursor is: **⌫** deletes the
     character before the cursor (hold it to keep deleting; a whole indent goes at once), **Tab**
-    indents and the **↵** key starts a new line.
+    indents and **Enter** starts a new line.
+  - The lined page scrolls on as you go down, always with a blank line under the cursor.
   - On a keyboard, Tab indents in the box and Shift+Tab takes it back.
   - The indent stays on the drawing and in Bluebeam.
   - **Font**, **B** (bold) and **I** (italic) set the look, and the box shows it as you write. The pad
