@@ -203,7 +203,8 @@ the kitchens. When the work is nearly done, what's left becomes the punch list.
   itself.
 - **Floor, wall, base and ceiling:** every room (a space with no spaces drawn inside it) is expected to have
   them. Tap the room to type each finish (for example *LVT-1*, *PT-1*, *4" rubber base*, *ACT-1*) and check
-  it off when it's done. Type a finish on the apartment and its rooms use it unless they have their
+  it off when it's done. On iPad, type it or write it in the box with Apple Pencil (Scribble); it's saved
+  when you leave the box or tap Return. Type a finish on the apartment and its rooms use it unless they have their
   own; it shows in italics. Type **N/A** when a room doesn't have one, and it's left out. The same
   boxes are in Properties when you select a space. In the matrix a finish shows red until it's
   checked off, and *—* means nothing has been typed yet.

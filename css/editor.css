@@ -787,7 +787,8 @@ dialog ol.steps li { margin: 4px 0; }
 .cm-ih-note { text-transform: none; letter-spacing: 0; font-weight: 500; }
 .cm-chk.off { border-style: dashed; opacity: 0.35; cursor: default; }
 .cm-fin .cm-it-main { cursor: default; }
-.cm-fin-v { margin-top: 3px; width: 100%; font: inherit; font-size: 14px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); color: var(--text); }
+/* 16 px: iPad doesn't zoom in on it, and there's room to write in it with Apple Pencil (Scribble) */
+.cm-fin-v { margin-top: 3px; width: 100%; box-sizing: border-box; min-height: 40px; font: inherit; font-size: 16px; padding: 7px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); color: var(--text); }
 .cm-fin-v:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 /* Properties of a space: floor, wall, base */
 .space-fin { margin: 8px 0 6px; padding-top: 8px; border-top: 1px solid var(--border); }

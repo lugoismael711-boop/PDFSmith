@@ -161,7 +161,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.48';
+  const APP_VERSION = '1.49';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -4004,13 +4004,22 @@
   $('#hw').addEventListener('contextmenu', (e) => {
     if (!e.target.closest('textarea')) e.preventDefault();
   });
-  // and whatever the iPad selects while you write is let go at once
-  const padUnselect = () => {
-    const s = window.getSelection && window.getSelection();
-    if (s && s.rangeCount && !(s.anchorNode && $('#hw-text').contains(s.anchorNode))) s.removeAllRanges();
+  // and whatever the iPad selects while you write is let go at once — but never the cursor in a text box:
+  // on iPad that cursor is the page's selection, and letting it go means nothing can be typed or written there
+  const editableNode = (n) => {
+    const el = n && (n.nodeType === 1 ? n : n.parentElement);
+    return !!(el && el.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])'));
   };
+  const padUnselect = () => {
+    const ae = document.activeElement;
+    if (ae && (/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName) || ae.isContentEditable)) return;
+    const s = window.getSelection && window.getSelection();
+    if (s && s.rangeCount && !editableNode(s.anchorNode)) s.removeAllRanges();
+  };
+  /** The pad is what's in front: no full-screen view (Completion, a photo, the print preview…) or dialog over it. */
+  const padInFront = () => HW.open && $('#completion').hidden && $('#photo-viewer').hidden && $('#photo-editor').hidden && $('#print-preview').hidden && !$('#dlg').open;
   hwCanvas.addEventListener('pointerdown', padUnselect, true);
-  document.addEventListener('selectionchange', () => HW.open && HW.mode === 'ink' && padUnselect());
+  document.addEventListener('selectionchange', () => HW.mode === 'ink' && padInFront() && padUnselect());
   function padUndo() {
     if (!HW.strokes.length) return;
     HW.strokes.pop();
@@ -4558,6 +4567,8 @@
   /* the full-screen matrix */
   function openCompletion() {
     if (!state.doc) return toast('Open a PDF first');
+    // a writing pad left open with nothing on it would only sit hidden behind the matrix
+    if (HW.open && !HW.strokes.length && !$('#hw-text').value.trim()) closePad();
     $('#cm-back').hidden = true;
     $('#completion').hidden = false;
     renderCompletion();
@@ -4836,11 +4847,62 @@
       }
       h += cmItemHTML(it, i, pins);
     });
-    $('#cm-items').innerHTML = h || '<p class="muted small">Nothing here.</p>';
-    if (focused) {
-      const el = $(`#cm-items [data-fin-v="${focused}"]`);
-      if (el) el.focus();
+    // the box being written in stays put (same room): on iPad, replacing it closes the keyboard / Scribble
+    const list = $('#cm-items'), roomKey = row && !col ? row.key : '';
+    const keep = focused && list.dataset.room === roomKey ? `[data-fin-v="${focused}"]` : null;
+    setKeepingField(list, h || '<p class="muted small">Nothing here.</p>', keep);
+    list.dataset.room = roomKey;
+  }
+  /** New content for a box — except the text box being written in (and what holds it), which stays where it is,
+   *  focused, with what's been written so far: on iPad, taking it out of the page closes the keyboard or Scribble,
+   *  and a box focused again by the app doesn't bring the keyboard back. */
+  function setKeepingField(box, html, sel) {
+    const live = sel ? box.querySelector(sel) : null;
+    if (!live || document.activeElement !== live) {
+      box.innerHTML = html;
+      return;
     }
+    const tpl = document.createElement('template');
+    tpl.innerHTML = html;
+    const fresh = tpl.content.querySelector(sel);
+    const chain = (el, top) => {
+      const c = [];
+      for (let n = el; n && n !== top; n = n.parentNode) c.unshift(n);
+      return c;
+    };
+    const a = chain(live, box), b = fresh ? chain(fresh, tpl.content) : [];
+    if (!fresh || a.length !== b.length || a.some((n, k) => n.tagName !== b[k].tagName)) {
+      // laid out differently now: the new box gets what's being written (focused again by the app)
+      const v = live.value, s = live.selectionStart, e = live.selectionEnd;
+      box.innerHTML = html;
+      const el = box.querySelector(sel);
+      if (el) {
+        el.value = v;
+        el.focus();
+        try { el.setSelectionRange(s, e); } catch (err) { /* ignore */ }
+      }
+      return;
+    }
+    // level by level down to the text box: what's around it is the new content, it and its holders stay
+    let oldP = box, newP = tpl.content;
+    a.forEach((keepEl, k) => {
+      const from = b[k];
+      for (const n of [...oldP.childNodes]) if (n !== keepEl) n.remove();
+      for (const n of [...newP.childNodes]) {
+        if (n === from) break;
+        oldP.insertBefore(n, keepEl);
+      }
+      for (let n = from.nextSibling; n;) {
+        const next = n.nextSibling;
+        oldP.append(n);
+        n = next;
+      }
+      // the new attributes (class, placeholder…); the text box keeps what's written in it
+      for (const at of [...keepEl.attributes]) if (!from.hasAttribute(at.name)) keepEl.removeAttribute(at.name);
+      for (const at of [...from.attributes]) if (keepEl.getAttribute(at.name) !== at.value && !(keepEl === live && at.name === 'value')) keepEl.setAttribute(at.name, at.value);
+      oldP = keepEl;
+      newP = from;
+    });
   }
   function zoomToPoint(page, pt) {
     const pg = state.pages[page];
@@ -10725,7 +10787,8 @@
   const inFieldNow = () => /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
   document.addEventListener('keydown', (e) => {
     // the writing pad: Esc closes it, Ctrl+Z takes back a stroke, Ctrl+Enter places it; no tool keys meanwhile
-    if (HW.open && !$('#dlg').open) {
+    // (with Completion, a photo or a dialog over it, the keys are theirs)
+    if (padInFront()) {
       const k = e.key.toLowerCase(), m = e.ctrlKey || e.metaKey;
       if (e.key === 'Escape') {
         e.preventDefault();
