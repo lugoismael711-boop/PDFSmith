@@ -159,7 +159,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.26';
+  const APP_VERSION = '1.27';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -690,7 +690,8 @@
             : m.holes;
           if (m.type === 'punch') points = (() => { const r = it.rect; const c = pg.vp.convertToViewportPoint((r[0] + r[2]) / 2, (r[1] + r[3]) / 2); return [c.map(r2)]; })();
           if (m.type === 'stamp' || m.type === 'image' || m.type === 'attachment') points = (() => { const r = it.rect; const a = pg.vp.convertToViewportPoint(r[0], r[1]), b = pg.vp.convertToViewportPoint(r[2], r[3]); return [[Math.min(a[0], b[0]), Math.min(a[1], b[1])], [Math.max(a[0], b[0]), Math.max(a[1], b[1])]].map((p) => p.map(r2)); })();
-          const comment = MEASURE_SET.has(m.type) ? (it.contents || '').split('\n').slice(1).join('\n') : m.type === 'text' || m.type === 'callout' || m.type === 'stamp' ? m.comment : it.contents;
+          const comment = MEASURE_SET.has(m.type) ? (it.contents || '').split('\n').slice(1).join('\n') : m.type === 'text' || m.type === 'callout' || m.type === 'stamp' ? m.comment
+            : m.type === 'image' ? String(it.contents || '').replace(/\r\n?/g, '\n').replace(/\n?Space: [^\n]*$/, '') : it.contents;
           res = [{
             ...m, points, holes, subject: it.subj || m.subject, author: it.author || m.author, comment: comment == null ? m.comment : comment,
             text: m.type === 'text' || m.type === 'callout' ? g.text : m.text,
@@ -1603,6 +1604,17 @@
     pushUndo();
     state.annots.push(a);
     changed([a.page]);
+    noteSpace(a);
+  }
+  let spaceNoteTimer = 0;
+  /** "Cloud — in 4th floor › 401 › Bedroom 2" in the status bar for a moment. */
+  function noteSpace(a) {
+    if (!a || a.type === 'space') return;
+    const sp = spaceOf(a);
+    if (!sp) return;
+    setHint(`${a.subject || G.TYPE_NAMES[a.type]} — in ${sp}`);
+    clearTimeout(spaceNoteTimer);
+    spaceNoteTimer = setTimeout(() => setHint(toolHint(state.tool)), 5000);
   }
 
   /** A markup just drawn with a tool: with Repeat Tool off, go back to Select (like Bluebeam). */
@@ -1791,6 +1803,7 @@
     // ready to adjust: drag a corner to resize, drag the photo to move it
     setTool('select');
     select(made[made.length - 1].id);
+    noteSpace(made[made.length - 1]);
     toast(made.length > 1 ? `Placed ${made.length} photos — drag a corner to resize` : 'Photo placed — drag a corner to resize it, or drag the photo to move it', 4500);
     return made;
   }
@@ -1837,18 +1850,20 @@
   /** Everything to show in the photo viewer for a markup: its own photo/file, then attached photos. */
   function photoList(a) {
     const what = a.punch ? `punch item #${a.punch.no}` : a.subject || G.TYPE_NAMES[a.type];
+    const sp = spaceOf(a);
+    const where = (sp ? sp + ' · ' : '') + `page ${pageLabel(a.page)}`;
     const items = [];
     if ((a.type === 'image' || a.type === 'attachment') && a.media) {
       // a photo on the drawing (or a file attachment): its description is the markup's comment
       const img = a.type === 'image';
       items.push({
-        media: a.media, name: a.fileName || (img ? 'Photo' : 'Attachment'), caption: `${img ? 'On the drawing' : what} · page ${pageLabel(a.page)}`,
+        media: a.media, name: a.fileName || (img ? 'Photo' : 'Attachment'), caption: `${img ? 'On the drawing' : what} · ${where}`,
         desc: a.comment || '', setDesc: (v) => setMarkupDesc(a.id, v), markupId: a.id, own: true,
         orig: img ? a.mediaOrig : undefined, marks: img ? a.marks : undefined, setMarkup: img ? (m) => setImageMarkup(a.id, m) : null,
       });
     }
     (a.photos || []).forEach((ph, k) => items.push({
-      media: ph.id, name: ph.name || `Photo ${k + 1}`, caption: `On ${what}${a.label ? ' – ' + a.label : ''} · page ${pageLabel(a.page)}`,
+      media: ph.id, name: ph.name || `Photo ${k + 1}`, caption: `On ${what}${a.label ? ' – ' + a.label : ''} · ${where}`,
       desc: ph.desc || '', setDesc: (v) => setPhotoDesc(a.id, ph.id, v), remove: () => removePhoto(a.id, ph.id), markupId: a.id,
       orig: ph.orig, marks: ph.marks, setMarkup: (m) => setPhotoMarkup(a.id, ph.id, m),
     }));
@@ -1920,7 +1935,11 @@
     const thumb = /^image\//.test(rec.type || '') ? await mediaStore.thumbUrl(rec.id) : null;
     const r = await dialog({
       title: 'Describe this photo',
-      html: (thumb ? `<img class="dlg-photo" src="${thumb}" alt="">` : '') +
+      html: (thumb ? `<img class="dlg-photo" src="${thumb}" alt="">` : '') + (() => {
+        const a = it.markupId && state.annots.find((x) => x.id === it.markupId);
+        const sp = a ? spaceOf(a) : '';
+        return sp ? `<p class="punch-space"><span class="muted small">Space</span> <b>${esc(sp)}</b></p>` : '';
+      })() +
         '<p class="muted small">Optional. It shows with the photo here, and as its comment in Bluebeam. You can change it any time by tapping the photo.</p>',
       fields: [
         { name: 'd', label: 'Description', type: 'textarea', rows: 3, value: '', attrs: { placeholder: 'e.g. Rebar at grid B-3 before the pour' } },
@@ -4213,7 +4232,8 @@
   function updateCursorStatus(p, i) {
     const sc = scaleFor(i);
     const x = p[0] * sc.unitsPerPt, y = p[1] * sc.unitsPerPt;
-    $('#st-cursor').textContent = `X ${G.fmtLength(x, sc)}  Y ${G.fmtLength(y, sc)}`;
+    const sp = spacesOnPage(i).length ? spaceText(spacePathAt(i, p)) : '';
+    $('#st-cursor').textContent = `${sp ? sp + '   ' : ''}X ${G.fmtLength(x, sc)}  Y ${G.fmtLength(y, sc)}`;
   }
 
   async function onDblClick(e, i) {
@@ -4721,7 +4741,7 @@
         const what = a.type === 'image' ? 'On the drawing' : a.type === 'attachment' ? esc(a.fileName || 'File') : `${n} photo${n > 1 ? 's' : ''}`;
         const desc = a.type === 'image' || a.type === 'attachment' ? a.comment : (a.photos || []).map((ph) => ph.desc).filter(Boolean).join(' · ');
         return `<div class="att-row" data-att-mk="${esc(a.id)}"><button class="att-ic" data-thumb="${esc(first)}" data-att-view="${esc(a.id)}" title="View">${a.type === 'attachment' ? esc(fileExt(a.fileName)) : 'IMG'}</button>` +
-          `<span class="att-name"><b>${esc(a.subject || G.TYPE_NAMES[a.type])}${a.label ? ' – ' + esc(a.label) : ''}</b>${desc ? `<span class="att-desc">${esc(desc)}</span>` : ''}<span class="muted small">Page ${esc(pageLabel(a.page))} · ${what}</span></span></div>`;
+          `<span class="att-name"><b>${esc(a.subject || G.TYPE_NAMES[a.type])}${a.label ? ' – ' + esc(a.label) : ''}</b>${desc ? `<span class="att-desc">${esc(desc)}</span>` : ''}<span class="muted small">${esc([pageLabel(a.page), spaceOf(a)].filter(Boolean).join(' · '))} · ${what}</span></span></div>`;
       }).join('')
       : '<p class="muted small">To attach photos to a markup, select it and tap <b>Add photo</b> in Properties. The Photo tool puts a photo on the drawing.</p>';
     PE.icons.hydrate(body);

@@ -296,13 +296,14 @@
   }
 
   /** Photos on a markup are saved as file attachments (camera icons) right beside it. */
-  function photoItems(a, vp, scale, media) {
+  function photoItems(a, vp, scale, media, space) {
     const b = PE.geo.markupBBox(a, { scale });
     const W = 18, H = 15, gap = 3;
     let x = b.x + b.w + gap;
     if (x + W > vp.width) x = Math.max(0, b.x - gap - W);
     let what = [a.subject || PE.geo.TYPE_NAMES[a.type], a.label].filter(Boolean).join(' – ');
     if (a.punch) what = `Punch #${a.punch.no}` + (a.type === 'punch' ? '' : ` (${what})`);
+    if (space) what += ` · ${space}`; // which floor / apartment / room the photo is from
     return a.photos.map((ph, i) => {
       const y = Math.max(0, Math.min(vp.height - H, b.y + i * (H + gap)));
       const m = media.get(ph.id);
@@ -368,7 +369,7 @@
     for (const a of annots) {
       if (a.type === 'space') continue; // spaces are kept in the document info, not as markups
       list.push(a);
-      if (a.photos && a.photos.length && viewports[a.page]) list.push(...photoItems(a, viewports[a.page], scaleFor(a.page), media));
+      if (a.photos && a.photos.length && viewports[a.page]) list.push(...photoItems(a, viewports[a.page], scaleFor(a.page), media, opts.spaceOf ? opts.spaceOf(a) : ''));
     }
 
     for (const a of list) {
@@ -600,10 +601,13 @@
             d.Name = String(a.text || 'Stamp').replace(/[^A-Za-z0-9]+/g, '') || 'Stamp';
             contents = [a.text, a.comment].filter(Boolean).join('\n');
             break;
-          case 'image':
+          case 'image': {
             d.Name = 'Image';
             contents = a.comment || '';
+            const sp = opts.spaceOf ? opts.spaceOf(a) : '';
+            if (sp) contents += (contents ? '\n' : '') + `Space: ${sp}`; // shown in Bluebeam with the photo
             break;
+          }
           case 'punch':
             d.Name = 'Punch';
             d.C = rgbArr((PE.geo.PUNCH_COLORS || {})[(a.punch && a.punch.status) || 'Open'] || s.stroke || '#d32f2f');

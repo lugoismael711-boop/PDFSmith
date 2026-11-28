@@ -129,6 +129,12 @@ from markups as attachments of the PDF.
   - in Excel: one column per level, and a **By Space** sheet that counts and totals by space;
   - in the punch list: the form, the Punch tab, the Excel and the PDF report.
   Punch items also carry it into Bluebeam, in the line starting *Punch #…*.
+- **Photos too:** a photo placed on the drawing takes the space it's in. A photo attached to a
+  markup takes that markup's space. The space shows when you're asked to describe the photo,
+  under the photo in the full-screen view, and in the Files tab. In Bluebeam it's in the photo's
+  comment (*Space: 4th floor › 401*) and in its camera icon's comment and file description.
+- **While drawing:** the status bar shows the space under your pen or finger. After you place
+  a markup, it says which space the markup went into.
 - **The tree:** the Spaces tab shows the floors, the apartments in them, the rooms in those, and so
   on, with how many markups and punch items are in each. Tap one to go to it. Select a space (tap
   its outline or name) to rename it, change its level or color, or move its corners.
