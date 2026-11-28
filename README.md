@@ -624,6 +624,12 @@ Works with Apple Pencil (iPad), Surface Pen, Wacom and other styluses in Chrome,
   an eraser end, such as Apple Pencil, use the **Eraser** tool (X). Undo brings markups back.
 - **Barrel button:** hold it and drag to pan.
 - **Two fingers:** pinch to zoom and drag to scroll, on any device.
+- **No on-screen keyboard in a box?** Tapped with Apple Pencil, iPad expects you to write in the box
+  (Scribble) and shows a small bar at the bottom instead of the keyboard. With a keyboard case, a
+  Bluetooth keyboard or a Mac nearby (Universal Control), it keeps the keyboard hidden. Whenever a
+  box has the cursor and no keyboard is up, a **⌨ Keyboard** button appears in the corner and asks for
+  it. If iPad still won't show one, a note says a keyboard seems to be connected: type on it, write
+  with the Pencil, or disconnect it in Settings › Bluetooth.
 
 ## Dimensions vs. measurements
 

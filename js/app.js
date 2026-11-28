@@ -167,7 +167,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.53';
+  const APP_VERSION = '1.54';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -10192,6 +10192,61 @@
   /** Ctrl+S: write back to the file that was opened (like Bluebeam); otherwise Save As. */
   // iPad/iPhone: Safari can't write into a file, but iOS's own "Save to Files" can replace it
   const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
+  /* ---------------- iPad: a text box with the cursor, but no on-screen keyboard ----------------
+   * Tapped with Apple Pencil, iPad offers to write in the box (Scribble) and shows a small bar instead of the keyboard;
+   * with a keyboard case, a Bluetooth keyboard or a Mac nearby (Universal Control) it keeps the keyboard hidden.
+   * Then a ⌨ Keyboard button asks for it again — as the writing pad's Keyboard key does. */
+  const kbdChip = document.createElement('button');
+  kbdChip.type = 'button';
+  kbdChip.className = 'kbd-chip';
+  kbdChip.hidden = true;
+  kbdChip.title = 'Bring up the on-screen keyboard';
+  kbdChip.innerHTML = '<i data-icon="keyboard"></i> Keyboard';
+  document.body.append(kbdChip);
+  const touchUI = isIOS || navigator.maxTouchPoints > 1;
+  let typedOnKeyboard = false; // keys from a keyboard with no on-screen one up: there's a keyboard to type on
+  const textBox = (el) => !!el && (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && /^(text|search|number|email|tel|url|password)$/.test(el.type || 'text'))) &&
+    !el.readOnly && !el.disabled && el.getAttribute('inputmode') !== 'none';
+  const keyboardUp = () => {
+    const vv = window.visualViewport;
+    return !!vv && innerHeight - vv.height > 120;
+  };
+  let kbdT = 0;
+  function checkKeyboard() {
+    clearTimeout(kbdT);
+    kbdT = setTimeout(() => {
+      const el = document.activeElement;
+      const show = touchUI && !typedOnKeyboard && textBox(el) && !keyboardUp();
+      // in a dialog, on top with it (a dialog is above everything else on the page)
+      const host = (show && el.closest('dialog[open]')) || document.body;
+      if (kbdChip.parentNode !== host) host.append(kbdChip);
+      kbdChip.hidden = !show;
+    }, 700);
+  }
+  document.addEventListener('focusin', checkKeyboard);
+  document.addEventListener('focusout', checkKeyboard);
+  if (window.visualViewport) window.visualViewport.addEventListener('resize', checkKeyboard);
+  document.addEventListener('keydown', (e) => {
+    if (e.key && e.key.length === 1 && !e.ctrlKey && !e.metaKey && textBox(document.activeElement) && !keyboardUp()) {
+      typedOnKeyboard = true;
+      kbdChip.hidden = true;
+    }
+  }, true);
+  // it keeps the box's cursor (it never takes the focus), then asks for the keyboard again
+  kbdChip.addEventListener('pointerdown', (e) => e.preventDefault());
+  kbdChip.addEventListener('mousedown', (e) => e.preventDefault());
+  kbdChip.addEventListener('click', () => {
+    const el = document.activeElement;
+    if (!textBox(el)) return;
+    el.blur();
+    el.focus({ preventScroll: true });
+    setTimeout(() => {
+      if (document.activeElement === el && !keyboardUp()) {
+        toast('Still no keyboard: iPad keeps it hidden while it thinks a keyboard is connected — a keyboard case, a Bluetooth keyboard, or a Mac nearby (Universal Control). Type on that, write in the box with Apple Pencil, or disconnect it in Settings › Bluetooth.', 10000);
+      } else kbdChip.hidden = true;
+    }, 900);
+  });
 
   /**
    * Hand a finished file to the iPad share sheet. The PDF is built first, then one tap on

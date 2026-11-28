@@ -651,6 +651,9 @@ dialog ol.steps li { margin: 4px 0; }
 /* a viewport: its name, what uses its scale, calibrate in it (its scale is in the scale box below) */
 #sel-props.is-viewport > :not(#p-viewport):not(.p-actions):not(hr) { display: none !important; }
 #sel-props.is-viewport [data-action='to-chest'] { display: none; }
+/* iPad: a text box with the cursor but no on-screen keyboard — ⌨ Keyboard asks for it */
+.kbd-chip { position: fixed; right: 16px; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); z-index: 300; display: inline-flex; align-items: center; gap: 6px; padding: 10px 16px; border: 0; border-radius: 22px; background: var(--accent); color: #fff; font: inherit; font-size: 15px; font-weight: 600; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3); cursor: pointer; -webkit-user-select: none; user-select: none; }
+.kbd-chip svg { width: 20px; height: 20px; }
 /* a length or dimension: pull its line out (its ends stay pinned) */
 .pull-box { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin: 2px 0 6px; }
 .vp-props { display: flex; flex-direction: column; gap: 6px; margin: 4px 0 8px; }
