@@ -534,9 +534,10 @@ Markup tabs, or **W**) gives you a pad to write on instead:
    screen, and a blue mark shows the spot. Tap elsewhere on the drawing to move it.
 2. **✍ Handwriting:** write big and comfortably on the lines. The drawing shows a live preview of
    how it will look there.
-   - **↶** takes back a stroke and **Clear** starts over.
+   - **Undo** takes back a stroke and **Clear** starts over.
    - **Size** (S, M, L, XL) is how big one ruled line is on the sheet, and the color is yours to pick.
-   - Once you've used Apple Pencil, a hand resting on the pad doesn't write.
+   - Once you've used Apple Pencil, a hand resting on the pad doesn't write. Writing doesn't select
+     anything on the pad, so the iPad's Copy / Look Up menu stays away.
 3. **✓ Place** puts it on the drawing, small and neat. The strokes are smoothed and drawn with an
    even line, in proportion to their size. The note is one markup: select it, move it or delete it
    as a whole. In the PDF it's one Bluebeam pen markup holding all its strokes.

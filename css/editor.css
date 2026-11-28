@@ -578,7 +578,11 @@ dialog ol.steps li { margin: 4px 0; }
 .sp-row.open .sp-del, .sp-row.swiping .sp-del { visibility: visible; }
 .sp-row.far .sp-del { width: 100%; text-align: right; padding-right: 18px; }
 /* ✍ Write: the pad, over the bottom of the drawing */
-.hw { position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; margin: 0 auto; max-width: 980px; box-sizing: border-box; background: var(--panel); color: var(--text); border-radius: 16px 16px 0 0; box-shadow: 0 -8px 30px rgba(0, 0, 0, 0.25); padding: 8px 12px max(10px, env(safe-area-inset-bottom)); }
+.hw { position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; margin: 0 auto; max-width: 980px; box-sizing: border-box; background: var(--panel); color: var(--text); border-radius: 16px 16px 0 0; box-shadow: 0 -8px 30px rgba(0, 0, 0, 0.25); padding: 8px 12px max(10px, env(safe-area-inset-bottom));
+  /* writing with the Pencil is ink, not selecting the words on the pad (no Copy / Look Up menu) */
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.hw .hw-text { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
+.hw-bar .btn svg { width: 16px; height: 16px; vertical-align: -3px; }
 .hw[hidden] { display: none; }
 .hw-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
 .hw-bar .grow { flex: 1; }

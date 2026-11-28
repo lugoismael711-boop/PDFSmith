@@ -161,7 +161,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.40';
+  const APP_VERSION = '1.41';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -3764,7 +3764,7 @@
     const text = HW.mode === 'text';
     $('#hw-hint').innerHTML = text
       ? 'Write in the box with <b>Apple Pencil</b> — iPad turns it into text as you write (Scribble: Settings › Apple Pencil). Or type, or dictate with 🎤. <b>✓ Place</b> puts it on the drawing as a text box.'
-      : `Write big, on the lines${fingersScroll() ? ' — with <b>Apple Pencil</b> (fingers scroll; ⋯ › Fingers)' : ''}. <b>✓ Place</b> puts it on the drawing, small and neat, at the size you pick. ↶ takes back a stroke.`;
+      : `Write big, on the lines${fingersScroll() ? ' — with <b>Apple Pencil</b> (fingers scroll; ⋯ › Fingers)' : ''}. <b>✓ Place</b> puts it on the drawing, small and neat, at the size you pick. <b>Undo</b> takes back a stroke.`;
     if (text && !opening) $('#hw-text').focus();
     else if (text && matchMedia('(hover: hover) and (pointer: fine)').matches) setTimeout(() => $('#hw-text').focus(), 30);
     if (!text) sizePad();
@@ -3837,6 +3837,8 @@
   };
   hwCanvas.addEventListener('pointerup', padUp);
   hwCanvas.addEventListener('pointercancel', padUp);
+  // Safari: a Pencil (or finger) on the pad draws — no text selection, Copy / Look Up menu, loupe or zoom
+  for (const t of ['touchstart', 'touchmove']) hwCanvas.addEventListener(t, (e) => HW.open && HW.mode === 'ink' && e.preventDefault(), { passive: false });
   function padUndo() {
     if (!HW.strokes.length) return;
     HW.strokes.pop();
