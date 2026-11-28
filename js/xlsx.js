@@ -92,14 +92,17 @@
   /**
    * sheet: { name, columns:[{header,width,style}], rows:[[...]], styles?:[[...]] (per-cell overrides),
    *          title?: string, footer?: [{values, style}], rowHeights?: [points per data row],
+   *          band?: [{col, span, text}] (under the title, above the headings: e.g. phases over their columns),
    *          images?: [{row (data row index), col, bytes (JPEG), w, h (pixels)}] }
    */
   function sheetXml(sh) {
     const cols = sh.columns;
     let r = 1;
     const rowsXml = [];
+    const band = sh.title && sh.band && sh.band.length ? sh.band.slice().sort((x, y) => x.col - y.col) : null;
     if (sh.title) {
       rowsXml.push(`<row r="${r}">${cellXml('A' + r, sh.title, ST.title)}</row>`);
+      if (band) rowsXml.push(`<row r="${r + 1}">${band.map((b) => cellXml(colName(b.col) + (r + 1), b.text, ST.header)).join('')}</row>`);
       r += 2;
     }
     const headerRow = r;
@@ -118,6 +121,7 @@
     }
     const last = colName(cols.length - 1);
     const lastDataRow = headerRow + sh.rows.length;
+    const merges = band ? band.filter((b) => b.span > 1).map((b) => `${colName(b.col)}${headerRow - 1}:${colName(b.col + b.span - 1)}${headerRow - 1}`) : [];
     return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
       '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
       '<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>' + // printing: all columns across one page
@@ -125,6 +129,7 @@
       `<cols>${cols.map((c, i) => `<col min="${i + 1}" max="${i + 1}" width="${c.width || 12}" customWidth="1"/>`).join('')}</cols>` +
       `<sheetData>${rowsXml.join('')}</sheetData>` +
       (sh.rows.length ? `<autoFilter ref="A${headerRow}:${last}${lastDataRow}"/>` : '') +
+      (merges.length ? `<mergeCells count="${merges.length}">${merges.map((m) => `<mergeCell ref="${m}"/>`).join('')}</mergeCells>` : '') +
       '<pageMargins left="0.5" right="0.5" top="0.75" bottom="0.75" header="0.3" footer="0.3"/>' +
       '<pageSetup orientation="landscape" fitToWidth="1" fitToHeight="0"/>' +
       (sh.images && sh.images.length ? '<drawing r:id="rId1"/>' : '') +

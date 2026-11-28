@@ -160,7 +160,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.38';
+  const APP_VERSION = '1.39';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -495,6 +495,9 @@
         if (!state.itemTypes[k.slice(4)]) state.itemTypes[k.slice(4)] = state.itemTypes[k];
         delete state.itemTypes[k];
       }
+      // the phases (Rough-in, Finishes…) and each item's: this device's, else the ones saved in the PDF
+      state.phases = normPhases(saved && saved.phases) || normPhases(fileItems && fileItems.phases) || { list: [], of: {} };
+      refreshPhaseNames();
       state.undo = [];
       state.redo = [];
       state.sel = null;
@@ -515,6 +518,8 @@
         const defaultScale = !Object.keys(sc.pages || {}).length && sc.all && sc.all.unit === G.DEFAULT_SCALE.unit && Math.abs(sc.all.unitsPerPt - G.DEFAULT_SCALE.unitsPerPt) < 1e-9;
         // Add markups from the file that this session hasn't seen (or deleted) yet.
         const fromFile = importMarkups(imported, !restored || defaultScale);
+        // "Phase: …" typed in Bluebeam for an item that has no phase yet
+        for (const [k, ph] of linePhases) if (!phaseOf(k) && cleanPhase(ph)) assignPhase(k, ph);
         const have = new Set(state.annots.map((a) => a.id));
         const seen = new Set(state.importedIds);
         for (const a of fromFile) {
@@ -697,6 +702,7 @@
   /** Turn extracted PDF annotations into markups; restores this app's own data exactly when unedited. */
   function importMarkups(items, applyScales) {
     const out = [];
+    linePhases.clear();
     const groups = new Map();
     const pageScales = {};
     const ids = new Set();
@@ -792,7 +798,10 @@
         a.id = (j && j.markup && j.markup.id) || (it.nm ? it.nm + (res.length > 1 ? '-' + k : '') : '') || (at ? at + (res.length > 1 ? '-' + k : '') : '') || uid();
         applyReplies(a, it.replies);
         if (det && !(j && it.sigOk)) {
-          if (holdsDetails(a)) detailsFromLine(a, det.fields);
+          if (holdsDetails(a)) {
+            detailsFromLine(a, det.fields);
+            if (det.fields.phase && !linePhases.has(markupTypeKey(a))) linePhases.set(markupTypeKey(a), det.fields.phase);
+          }
           else a.comment = (a.comment ? a.comment + '\n' : '') + det.line; // not an item: the line stays in its comment
         }
         if (!j && it.ref) a.origin = { ref: it.ref, parts: res.length, part: k, sig: originSig(a), det: det ? det.line : '' };
@@ -1571,7 +1580,7 @@
 
   /* ---------------- history & persistence ---------------- */
   function snapshot() {
-    return JSON.stringify({ annots: state.annots, scales: state.scales, itemTypes: state.itemTypes || {}, labels: state.pageLabels || null, labelsEdited: !!state.labelsEdited, bookmarks: state.bookmarks || null, bookmarksEdited: !!state.bookmarksEdited });
+    return JSON.stringify({ annots: state.annots, scales: state.scales, itemTypes: state.itemTypes || {}, phases: state.phases || null, labels: state.pageLabels || null, labelsEdited: !!state.labelsEdited, bookmarks: state.bookmarks || null, bookmarksEdited: !!state.bookmarksEdited });
   }
   function pushUndo() {
     state.undo.push(snapshot());
@@ -1584,6 +1593,10 @@
     state.annots = o.annots;
     state.scales = o.scales;
     state.itemTypes = o.itemTypes || {};
+    if ('phases' in o) {
+      state.phases = o.phases || { list: [], of: {} };
+      refreshPhaseNames();
+    }
     if ('labels' in o) {
       const was = JSON.stringify(state.pageLabels || null);
       state.pageLabels = o.labels;
@@ -1646,7 +1659,7 @@
       if (!state.docKey) return;
       if (state.projectId) projectsDB.patch(state.projectId, state.cloud && state.dirty ? { markups: state.annots.length, unsynced: true } : { markups: state.annots.length });
       const docFiles = { added: state.docFilesAdded || [], removed: state.docFilesRemoved || [], edits: state.docFilesEdits || {} };
-      if (!store.set('pe:doc:' + state.docKey, { annots: state.annots, scales: state.scales, imported: state.importedIds || [], importVersion: IMPORT_VERSION, docFiles, spaceTiers: state.spaceTiers || null, spaceLocFrom: state.spaceLocFrom != null ? state.spaceLocFrom : null, itemTypes: state.itemTypes || {}, matVis: state.matVis || {}, showIn: state.showIn || {}, labels: state.labelsEdited ? state.pageLabels || false : null, bookmarks: state.bookmarksEdited ? state.bookmarks || [] : null, name: state.fileName, t: Date.now() })) {
+      if (!store.set('pe:doc:' + state.docKey, { annots: state.annots, scales: state.scales, imported: state.importedIds || [], importVersion: IMPORT_VERSION, docFiles, spaceTiers: state.spaceTiers || null, spaceLocFrom: state.spaceLocFrom != null ? state.spaceLocFrom : null, itemTypes: state.itemTypes || {}, phases: normPhases(state.phases), matVis: state.matVis || {}, showIn: state.showIn || {}, labels: state.labelsEdited ? state.pageLabels || false : null, bookmarks: state.bookmarksEdited ? state.bookmarks || [] : null, name: state.fileName, t: Date.now() })) {
         toast('Browser storage is full — export your markups (.json) to keep them');
       }
     }, 400);
@@ -2452,7 +2465,7 @@
   const FIN_EXAMPLE = { floor: 'LVT-1', wall: 'PT-1', base: 'RB-1', ceiling: 'ACT-1' };
   const FIN_NAME = Object.fromEntries(FINISHES);
   const isNA = (v) => /^\s*(n\/?a|none|not applicable)\s*$/i.test(v || '');
-  const cm = { filter: '', show: 'all', drawer: null, model: null, list: [] };
+  const cm = { filter: '', show: 'all', phase: '', drawer: null, model: null, list: [] };
   const cmSubject = (a) => String(a.subject || G.TYPE_NAMES[a.type] || a.type).trim() || G.TYPE_NAMES[a.type] || a.type;
   const isTracked = (a) => !!a && !CM_SKIP_TYPES.has(a.type) && !!a.points && a.points.length > 0;
   const pointDone = (a, k) => a.status === 'Completed' || !!(a.donePts && a.donePts[k]);
@@ -2462,6 +2475,152 @@
     const d = iso ? new Date(iso) : null;
     return d && !isNaN(d) ? d.toLocaleDateString() : '';
   };
+  /* ---------------- phases: the order the work goes in (Rough-in, Drywall, Finishes…), each item in one ----------------
+   * state.phases = { list: [names in order], of: { columnKey: name } } — a column is a subject (grab bars) or a
+   * finish column (fin:floor). Saved with the session, with undo, and in the PDF with the item details. */
+  state.phases = { list: [], of: {} };
+  const NO_PHASE = '~none';
+  const phaseList = () => (state.phases && state.phases.list) || [];
+  const phaseOf = (key) => (key && state.phases && state.phases.of && state.phases.of[key]) || '';
+  const phaseRank = (key) => {
+    const i = phaseList().indexOf(phaseOf(key));
+    return i < 0 ? 1e9 : i;
+  };
+  const anyPhase = () => Object.values((state.phases && state.phases.of) || {}).some(Boolean);
+  const cleanPhase = (v) => String(v == null ? '' : v).replace(/\s+/g, ' ').replace(/^~+/, '').trim().slice(0, 60);
+  const phaseMatch = (ph) => !cm.phase || (cm.phase === NO_PHASE ? !ph : ph === cm.phase);
+  /** How the matrix orders its item columns: your choice, else by phase once items have phases. */
+  const cmSortMode = () => store.get('pe:cmSort', '') || (anyPhase() ? 'phase' : 'name');
+  /** Phases as saved (a phase in use that isn't listed goes at the end); null when there are none. */
+  function normPhases(p) {
+    if (!p || typeof p !== 'object') return null;
+    const list = [...new Set((Array.isArray(p.list) ? p.list : []).map(cleanPhase).filter(Boolean))];
+    const of = {};
+    for (const [k, v] of Object.entries(p.of && typeof p.of === 'object' ? p.of : {})) {
+      const name = cleanPhase(v);
+      if (!name) continue;
+      of[k] = name;
+      if (!list.includes(name)) list.push(name);
+    }
+    return list.length || Object.keys(of).length ? { list, of } : null;
+  }
+  /** The phase names offered where you type one. */
+  function refreshPhaseNames() {
+    const dl = $('#phase-names');
+    if (dl) dl.innerHTML = phaseList().map((p) => `<option value="${esc(p)}"></option>`).join('');
+  }
+  /** Put an item in a phase ('' = none), without undo or redrawing. A new name joins the list at the end. */
+  function assignPhase(key, name) {
+    name = cleanPhase(name);
+    const list = phaseList().slice(), of = { ...((state.phases && state.phases.of) || {}) };
+    if (name) {
+      of[key] = name;
+      if (!list.includes(name)) list.push(name);
+    } else delete of[key];
+    state.phases = { list, of };
+    refreshPhaseNames();
+  }
+  /** Put an item (a column: Grab Bars, Floor finish…) in a phase — one undo step. */
+  function setPhase(key, name, label) {
+    name = cleanPhase(name);
+    if (phaseOf(key) === name) return;
+    pushUndo();
+    assignPhase(key, name);
+    // showing one phase: keep the item in view
+    if (cm.phase && !phaseMatch(name)) cm.phase = '';
+    changed();
+    toast(name ? `${label || key}: ${name}` : `${label || key}: no phase`, 2500);
+  }
+  /** The list of phases, in order: add, rename (type over it in its place), reorder or remove. */
+  async function editPhases() {
+    const cur = phaseList();
+    const r = await dialog({
+      title: 'Phases',
+      html: '<p class="muted small">One phase per line, in the order the work happens — for example <i>Rough-in, Drywall, Finishes, Trim-out</i>, or <i>Phase 1, Phase 2</i>. ' +
+        'Put each item in a phase from its card: tap the item\'s column heading in the matrix. <b>Sort: by phase</b> groups the columns phase by phase.</p>' +
+        '<p class="muted small">Typing over a phase in its place renames it for every item in it. A phase taken off the list leaves its items with no phase.</p>',
+      fields: [{ name: 'l', label: 'Phases', type: 'textarea', rows: 7, value: cur.join('\n'), attrs: { placeholder: 'Rough-in\nDrywall\nFinishes\nTrim-out' } }],
+      ok: 'Save',
+    });
+    if (!r) return;
+    const next = [...new Set(r.l.split('\n').map(cleanPhase).filter(Boolean))].slice(0, 40);
+    const oldSet = new Set(cur), newSet = new Set(next), ren = new Map();
+    for (let i = 0; i < Math.min(cur.length, next.length); i++) if (!newSet.has(cur[i]) && !oldSet.has(next[i])) ren.set(cur[i], next[i]);
+    const of = {};
+    let dropped = 0;
+    for (const [k, v] of Object.entries((state.phases && state.phases.of) || {})) {
+      const nv = ren.get(v) || v;
+      if (newSet.has(nv)) of[k] = nv;
+      else dropped++;
+    }
+    if (JSON.stringify({ list: next, of }) === JSON.stringify({ list: cur, of: (state.phases && state.phases.of) || {} })) return;
+    pushUndo();
+    state.phases = { list: next, of };
+    if (cm.phase && cm.phase !== NO_PHASE && !newSet.has(cm.phase)) cm.phase = ren.get(cm.phase) || '';
+    refreshPhaseNames();
+    changed();
+    toast(`${next.length} phase${next.length === 1 ? '' : 's'}${dropped ? ` — ${dropped} item${dropped > 1 ? 's' : ''} no longer in a phase` : ''}`, 3500);
+  }
+  /** Consecutive columns of the same phase: { phase, from, span, n, done } */
+  function phaseRuns(cols) {
+    const runs = [];
+    cols.forEach((c, j) => {
+      const last = runs[runs.length - 1], ph = c.phase || '';
+      if (last && last.phase === ph) {
+        last.span++;
+        last.n += c.n;
+        last.done += c.done;
+      } else runs.push({ phase: ph, from: j, span: 1, n: c.n, done: c.done });
+    });
+    return runs;
+  }
+  /** The phase picker on an item's card in the matrix. */
+  function cmPhasePickHTML(col) {
+    const cur = phaseOf(col.key), list = phaseList();
+    return `<label class="cm-phpick"><span>Phase</span><select data-phase-of="${esc(col.key)}" data-phase-name="${esc(col.name)}" title="The phase ${esc(col.name)} is in">` +
+      `<option value=""${cur ? '' : ' selected'}>No phase</option>` +
+      list.map((p) => `<option value="${esc(p)}"${p === cur ? ' selected' : ''}>${esc(p)}</option>`).join('') +
+      `<option value="~new">＋ New phase…</option><option value="~edit">${list.length ? 'Edit phases…' : 'Set up phases…'}</option></select></label>`;
+  }
+  async function pickPhase(sel) {
+    const key = sel.dataset.phaseOf, name = sel.dataset.phaseName;
+    let v = sel.value;
+    if (v === '~edit' || v === '~new') sel.value = phaseOf(key);
+    if (v === '~edit') return editPhases();
+    if (v === '~new') {
+      const r = await dialog({
+        title: `${name} — new phase`,
+        html: '<p class="muted small">It joins the end of the list of phases (<b>Edit phases…</b> puts them in order).</p>',
+        fields: [{ name: 'p', label: 'Phase', value: '', attrs: { placeholder: 'e.g. Rough-in, Phase 2, Trim-out', autocomplete: 'off' } }],
+        ok: 'Add',
+      });
+      if (!r || !cleanPhase(r.p)) return;
+      v = r.p;
+    }
+    setPhase(key, v, name);
+  }
+  /** The Phase and Sort controls on the matrix's bar. */
+  function renderPhaseControls() {
+    const list = phaseList(), has = list.length > 0, sel = $('#cm-phase');
+    if (cm.phase && cm.phase !== NO_PHASE && !list.includes(cm.phase)) cm.phase = '';
+    const opts = [['', has ? 'All phases' : 'Phases']];
+    if (has) opts.push(...list.map((p) => [p, p]), [NO_PHASE, 'No phase']);
+    opts.push(['~edit', has ? 'Edit phases…' : 'Set up phases…']);
+    // rebuilt only when the phases change (an open menu on the iPad isn't reset by a redraw)
+    const sig = JSON.stringify(opts);
+    if (sel.dataset.sig !== sig) {
+      sel.innerHTML = opts.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('');
+      sel.dataset.sig = sig;
+    }
+    if (sel.value !== cm.phase) sel.value = cm.phase;
+    sel.classList.toggle('on', !!cm.phase);
+    const so = $('#cm-sort');
+    so.hidden = !has;
+    so.value = cmSortMode();
+  }
+  /** "Phase: Finishes" on an item's line where Bluebeam shows it (typed there, it fills in a missing phase). */
+  const linePhases = new Map();
+
   /** Every markup that can be checked off: each markup, or each point of a count. */
   function trackItems() {
     const out = [];
@@ -2594,8 +2753,11 @@
     const sg = spaceGroups();
     const finCols = FINISHES.map(([fin, name]) => ({ key: 'fin:' + fin, fin, name, n: 0, done: 0 }));
     const allCols = [...finCols, ...cmColumns(all)];
+    // each item's phase; by phase, the columns follow the list of phases (no phase last), A–Z inside each
+    for (const c of allCols) c.phase = phaseOf(c.key);
+    if (cmSortMode() === 'phase') allCols.sort((x, y) => phaseRank(x.key) - phaseRank(y.key));
     const finCodes = finishCodesInUse();
-    const cols = allCols.filter((c) => cmShown(c, finCodes));
+    const cols = allCols.filter((c) => cmShown(c, finCodes) && phaseMatch(c.phase));
     const shown = new Set(cols.map((c) => c.key));
     // quantities from the drawing, per room and per product (everything drawn, shown or not)
     const roomQty = new Map(), subjQty = new Map(), votes = new Map();
@@ -2777,14 +2939,18 @@
   function detailsLine(d) {
     return DETAIL_FIELDS.filter(([f]) => d && d[f]).map(([f, , short]) => `${short}: ${lineValue(d[f])}`).join(' · ');
   }
-  const markupDetailsLine = (a) => (holdsDetails(a) ? detailsLine(detailsOf(a)) : '');
+  const markupDetailsLine = (a) => {
+    if (!holdsDetails(a)) return '';
+    const ph = phaseOf(markupTypeKey(a));
+    return [ph ? `Phase: ${lineValue(ph)}` : '', detailsLine(detailsOf(a))].filter(Boolean).join(' · ');
+  };
   /** The same line read back from a comment (as PDFSmith writes it, or typed in Bluebeam). */
   function parseDetailsLine(contents) {
     const lines = String(contents || '').replace(/\r\n?/g, '\n').split('\n');
     const last = lines[lines.length - 1].trim();
     if (!last) return null;
     const names = new Map(DETAIL_FIELDS.map(([f, , short]) => [short.toLowerCase(), f]));
-    [['specification', 'spec'], ['submittal #', 'sub'], ['rfi #', 'rfi'], ['arrived on site', 'onsite'], ['arrived', 'onsite']].forEach(([k, f]) => names.set(k, f));
+    [['specification', 'spec'], ['submittal #', 'sub'], ['rfi #', 'rfi'], ['arrived on site', 'onsite'], ['arrived', 'onsite'], ['phase', 'phase']].forEach(([k, f]) => names.set(k, f));
     const fields = {};
     for (const part of last.split(' · ')) {
       const m = /^([A-Za-z #]+?):\s*(.*)$/.exec(part.trim());
@@ -2807,7 +2973,7 @@
     if (Object.keys(own).length) a.item = own;
     else delete a.item;
   }
-  const META_FIELDS = ['name', 'measure', 'color', 'added'];
+  const META_FIELDS = ['name', 'measure', 'color', 'added', 'style'];
   const metaOf = (o) => {
     const out = {};
     for (const f of META_FIELDS) if (o && o[f] != null && o[f] !== '') out[f] = o[f];
@@ -2821,16 +2987,33 @@
     }
     return out;
   };
-  function setTypeDetails(key, d) {
+  /** An item's details (and name, measure, color, style). undo: false when the caller made the undo step. Changed? */
+  function setTypeDetails(key, d, undo) {
     const cur = typeDetails(key);
     const next = { ...metaOf(cur), ...metaOf(d), ...cleanDetails(d) };
-    if (JSON.stringify(next) === JSON.stringify({ ...metaOf(cur), ...cleanDetails(cur) })) return;
-    pushUndo();
+    if (JSON.stringify(next) === JSON.stringify({ ...metaOf(cur), ...cleanDetails(cur) })) return false;
+    if (undo !== false) pushUndo();
     const all = { ...(state.itemTypes || {}) };
     if (Object.keys(next).length) all[key] = next;
     else delete all[key];
     state.itemTypes = all;
     changed();
+    return true;
+  }
+  /** The Phase box in an item's dialogs: pick one of the phases or type a new one. */
+  const phaseField = (v) => ({
+    name: 'phase', label: 'Phase', value: v || '',
+    attrs: { list: 'phase-names', autocomplete: 'off', placeholder: phaseList().length ? `e.g. ${phaseList().slice(0, 3).join(', ')}` : 'e.g. Rough-in, Drywall, Finishes (optional)' },
+  });
+  /** Details and phase from a dialog: one undo step. */
+  function setTypeAndPhase(key, d, phase) {
+    const ph = cleanPhase(phase);
+    if (ph === phaseOf(key)) return setTypeDetails(key, d);
+    pushUndo();
+    assignPhase(key, ph);
+    if (cm.phase && !phaseMatch(ph)) cm.phase = '';
+    if (!setTypeDetails(key, d, false)) changed();
+    return true;
   }
   function setOwnDetails(a, d) {
     const next = cleanDetails(d);
@@ -2854,6 +3037,7 @@
   }
   /** Details for every one of an item (Cabinets, LVT-1…). */
   async function editTypeDetails(key, name) {
+    const fin = key.startsWith('fin:') || !!(cm.model && cm.model.finCodes.has(key));
     const r = await dialog({
       title: `${name} — details`,
       html: key.startsWith('fin:') || (cm.model && cm.model.finCodes.has(key))
@@ -2866,12 +3050,16 @@
         : `<p class="muted small">For every ${esc(name)}. One that differs (say, arriving later) can have its own: select it on the drawing and use <b>Just this one…</b> in Properties.</p>`,
       fields: [
         { name: 'measure', label: 'Quantity from the drawing', type: 'select', value: typeDetails(key).measure || measureOf(key, cm.model) || '', options: [{ value: '', label: '—' }, ...Object.entries(MEASURES).map(([k, m]) => ({ value: k, label: m.label })), { value: 'none', label: 'None — just check it off' }] },
-        ...detailFields(typeDetails(key), null, key.startsWith('fin:') || (cm.model && cm.model.finCodes.has(key))),
+        // a finish code (LVT-1) is in its finish column's phase
+        ...(fin ? [] : [phaseField(phaseOf(key))]),
+        ...detailFields(typeDetails(key), null, fin),
       ],
       ok: 'Save',
       focus: false,
     });
-    if (r) setTypeDetails(key, r);
+    if (!r) return;
+    if (fin) setTypeDetails(key, r);
+    else setTypeAndPhase(key, r, r.phase);
   }
   /** Details for one markup, only where it differs from its item's. */
   async function editOwnDetails(a) {
@@ -3114,6 +3302,7 @@
         { name: 'name', label: 'Name', value: '', attrs: { placeholder: 'e.g. Cabinets, Grab Bars, Wall tile WT-2', autocomplete: 'off' } },
         { name: 'measure', label: 'Quantity from the drawing', type: 'select', value: 'count', options: [...Object.entries(MEASURES).map(([k, m]) => ({ value: k, label: m.label })), { value: 'none', label: 'None — just check it off' }] },
         { name: 'color', label: 'Color on the drawing (more style: 🎨 on its card)', type: 'color', value: ITEM_COLORS[Object.keys(state.itemTypes || {}).length % ITEM_COLORS.length] },
+        phaseField(cm.phase && cm.phase !== NO_PHASE ? cm.phase : ''),
         ...detailFields({}, null),
       ],
       ok: 'Add item',
@@ -3123,7 +3312,7 @@
     const pref = store.get('pe:cmCols', {});
     pref[key] = true;
     store.set('pe:cmCols', pref);
-    setTypeDetails(key, { ...typeDetails(key), ...r, name, added: true, color: r.color || typeDetails(key).color || colorFor(key) });
+    setTypeAndPhase(key, { ...typeDetails(key), ...r, name, added: true, color: r.color || typeDetails(key).color || colorFor(key) }, r.phase);
     cm.drawer = { row: null, col: key };
     renderCompletion();
   }
@@ -3528,6 +3717,7 @@
     $('#cm-undo').disabled = !state.undo.length;
     $('#cm-vis-mat').classList.toggle('active', !!state.showMaterials);
     $('#cm-vis-sp').classList.toggle('active', state.showSpaces !== false);
+    renderPhaseControls();
     const wrap = $('#cm-wrap');
     const st = wrap.scrollTop, sl = wrap.scrollLeft;
     const T = M.tierCols, nT = T.length;
@@ -3538,14 +3728,30 @@
     if (!M.hasSpaces) h += '<div class="cm-note">No spaces yet. Draw the floors, apartments and rooms in the <button class="linkish" data-cm-spaces>Spaces</button> tab — each one gets a row, with each of its levels in a column.</div>';
     if (!M.allRows.length) {
       h += '<div class="cm-empty"><b>Nothing to check off yet</b><p>Every room gets its floor, wall, base and ceiling finishes. Mark up what else you track: for example a <b>Count</b> with the subject <i>Grab Bars</i> and a point on each one, or a cloud with the subject <i>Cabinets</i> in each kitchen. Every subject becomes a column.</p></div>';
+    } else if (!M.cols.length && cm.phase) {
+      h += `<div class="cm-empty"><b>Nothing in ${cm.phase === NO_PHASE ? 'no phase' : esc(cm.phase)}</b><p>Put items in this phase from their cards (tap a column heading), or <button class="linkish" data-ph-all>show all phases</button>.</p></div>`;
     } else if (!M.cols.length) {
       h += '<div class="cm-empty"><b>All columns are hidden</b><p>Tap <button class="linkish" data-cm-cols>Columns…</button> to choose what to track.</p></div>';
     } else {
       const cur = cm.drawer || {};
-      h += '<table class="cm-table"><thead><tr>';
+      // by phase: a row of phases above the item columns, each phase's progress, a line between phases
+      const phased = cmSortMode() === 'phase' && M.cols.some((c) => c.phase);
+      const runs = phased ? phaseRuns(M.cols) : [];
+      const phStart = new Set(runs.slice(1).map((g) => g.from));
+      const pc = (j) => (phStart.has(j) ? ' ph0' : '');
+      h += `<table class="cm-table${phased ? ' phased' : ''}"><thead>`;
+      if (phased) {
+        h += `<tr class="cm-phrow"><th class="cm-tc cm-corner last cm-phc" colspan="${nT}" style="left:0;width:${nT * tw}px;min-width:${nT * tw}px;max-width:${nT * tw}px">Phase</th>`;
+        for (const g of runs) {
+          const tip = g.phase ? `${g.phase}: ${g.done} of ${g.n} done — tap to show only this phase` : 'Items with no phase — tap to show only them';
+          h += `<th class="cm-ph${g.phase ? '' : ' none'}${pc(g.from)}${cm.phase ? ' on' : ''}" colspan="${g.span}" data-ph="${esc(g.phase || NO_PHASE)}" title="${esc(tip)}"><span class="cm-phn">${esc(g.phase || 'No phase')}</span>${g.n ? `<span class="cm-phs">${g.done}/${g.n} · ${cmPct(g.done, g.n)}%</span>` : ''}</th>`;
+        }
+        h += '<th class="cm-pcol cm-phc"></th></tr>';
+      }
+      h += '<tr>';
       T.forEach((t, k) => (h += `<th class="cm-tc cm-corner${k === nT - 1 ? ' last' : ''}" style="${pin(k)}">${esc(tierName(t))}</th>`));
       M.cols.forEach((c, j) => {
-        h += `<th class="cm-col${c.fin ? ' fin' : ''}${cur.col === c.key && cur.row == null ? ' cur' : ''}" data-c="${j}" title="${esc(c.name)} in every space"><span class="cm-cn">${c.fin ? '' : styleSwatch(c.key)}${esc(c.name)}</span><span class="cm-cc">${c.done}/${c.n}</span>${(c.kind === 'area' || c.kind === 'length') && c.qTot.size ? `<span class="cm-cq">${esc(fmtQ(c.qTot))}</span>` : ''}${cmBar(c.done, c.n)}${c.fin ? '' : typeChips(typeDetails(c.key))}` +
+        h += `<th class="cm-col${c.fin ? ' fin' : ''}${cur.col === c.key && cur.row == null ? ' cur' : ''}${pc(j)}" data-c="${j}" title="${esc(c.name)} in every space${c.phase ? ` · ${esc(c.phase)}` : ''}">${!phased && c.phase ? `<span class="cm-cph">${esc(c.phase)}</span>` : ''}<span class="cm-cn">${c.fin ? '' : styleSwatch(c.key)}${esc(c.name)}</span><span class="cm-cc">${c.done}/${c.n}</span>${(c.kind === 'area' || c.kind === 'length') && c.qTot.size ? `<span class="cm-cq">${esc(fmtQ(c.qTot))}</span>` : ''}${cmBar(c.done, c.n)}${c.fin ? '' : typeChips(typeDetails(c.key))}` +
           (!c.fin && c.kind ? `<button type="button" class="cm-eye${materialShown(c.key) ? ' on' : ''}" data-vis="${esc(c.key)}" title="${materialShown(c.key) ? 'Shown on the drawing — tap to hide' : 'Hidden on the drawing — tap to show'}">${materialShown(c.key) ? '👁' : '🚫'}</button>` : '') + '</th>';
       });
       h += '<th class="cm-pcol">Done</th></tr></thead><tbody>';
@@ -3569,22 +3775,22 @@
           prev = r;
           M.cols.forEach((c, j) => {
             const cell = r.cells.get(c.key);
-            const here = cur.row === r.key && cur.col === c.key ? ' cur' : '';
+            const here = (cur.row === r.key && cur.col === c.key ? ' cur' : '') + pc(j);
             if (c.fin) {
               const it = cell && cell.items[0], f = r.fin[c.fin];
               if (it) {
                 const txt = it.value ? (it.from ? `<i>${esc(it.value)}</i>` : esc(it.value)) : it.done ? '' : '—';
                 const tip = `${c.name}: ${it.value || 'not filled in'}${it.from ? ` (from ${it.from})` : ''}${it.done ? ' — done' : ''}`;
-                h += `<td class="cm-c fin ${it.done ? 'all' : 'none'}" data-r="${r.i}" data-c="${j}" title="${esc(tip)}"><span>${it.done ? (it.value ? '✓ ' : '✓') : ''}${txt}${f.qty ? `<small>${esc(fmtQ(f.qty))}</small>` : ''}</span></td>`;
+                h += `<td class="cm-c fin${pc(j)} ${it.done ? 'all' : 'none'}" data-r="${r.i}" data-c="${j}" title="${esc(tip)}"><span>${it.done ? (it.value ? '✓ ' : '✓') : ''}${txt}${f.qty ? `<small>${esc(fmtQ(f.qty))}</small>` : ''}</span></td>`;
               } else if (f && f.v) {
-                h += `<td class="cm-c fin spec" data-r="${r.i}" data-c="${j}" title="${esc(f.na ? 'Not applicable' : 'The rooms inside use this unless they have their own')}"><span>${esc(f.v)}</span></td>`;
-              } else h += '<td class="cm-c empty"></td>';
+                h += `<td class="cm-c fin spec${pc(j)}" data-r="${r.i}" data-c="${j}" title="${esc(f.na ? 'Not applicable' : 'The rooms inside use this unless they have their own')}"><span>${esc(f.v)}</span></td>`;
+              } else h += `<td class="cm-c empty${pc(j)}"></td>`;
               return;
             }
             if (!cell) {
               h += r.path.length && r.spaces.length
                 ? `<td class="cm-c empty mk${here}" data-r="${r.i}" data-c="${j}" title="${esc(`No ${c.name} in ${rowTitle(r)} yet — tap to mark it up here`)}"><span>＋</span></td>`
-                : '<td class="cm-c empty"></td>';
+                : `<td class="cm-c empty${pc(j)}"></td>`;
             } else {
               const cls = cell.done === cell.n ? 'all' : cell.done ? 'part' : 'none';
               h += `<td class="cm-c ${cls}${here}" data-r="${r.i}" data-c="${j}"><span>${esc(cellText(c, cell, cls))}</span></td>`;
@@ -3593,10 +3799,13 @@
           h += `<td class="cm-p" data-r="${r.i}">${r.n ? `<span>${cmPct(r.done, r.n)}%</span>${cmBar(r.done, r.n)}<em>${r.done}/${r.n}</em>` : ''}</td></tr>`;
         }
       }
-      h += `</tbody><tfoot><tr><th class="cm-tc last" colspan="${nT}" style="left:0">Total</th>${M.cols.map((c) => `<td>${c.done}/${c.n}${(c.kind === 'area' || c.kind === 'length') && c.qTot.size ? `<small>${esc(fmtQ(c.qTot))}</small>` : ''}</td>`).join('')}` +
+      h += `</tbody><tfoot><tr><th class="cm-tc last" colspan="${nT}" style="left:0">Total</th>${M.cols.map((c, j) => `<td${pc(j) ? ' class="ph0"' : ''}>${c.done}/${c.n}${(c.kind === 'area' || c.kind === 'length') && c.qTot.size ? `<small>${esc(fmtQ(c.qTot))}</small>` : ''}</td>`).join('')}` +
         `<td class="cm-p">${M.total ? `<span>${cmPct(M.done, M.total)}%</span>${cmBar(M.done, M.total)}` : ''}</td></tr></tfoot></table>`;
     }
     wrap.innerHTML = h;
+    // the item headings stay under the row of phases while the matrix scrolls
+    const phr = wrap.querySelector('tr.cm-phrow');
+    if (phr) wrap.querySelector('.cm-table').style.setProperty('--phh', `${phr.getBoundingClientRect().height}px`);
     wrap.scrollTop = st;
     wrap.scrollLeft = sl;
     renderCmDrawer();
@@ -3680,7 +3889,13 @@
     const cols = cm.model.cols.filter((c) => !c.fin);
     if (!row.spaces.length || !cols.length) return '';
     let h = '<div class="cm-ih">Mark up in this room</div><div class="cm-mkhere">';
+    const byPh = cmSortMode() === 'phase' && cols.some((c) => c.phase);
+    let lastPh = null;
     for (const c of cols) {
+      if (byPh && (c.phase || '') !== lastPh) {
+        lastPh = c.phase || '';
+        h += `<div class="cm-mkph">${esc(lastPh || 'No phase')}</div>`;
+      }
       const cell = row.cells.get(c.key);
       const have = cell ? cellText(c, cell, cell.done === cell.n ? 'all' : cell.done ? 'part' : 'none') : '';
       const tools = c.kind ? MEASURES[c.kind].tools : [['?', '📐 Mark up…']];
@@ -3714,6 +3929,7 @@
     $('#cm-dpunch').disabled = !open;
     const focused = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.finV : null;
     let h = '';
+    if (col) h += cmPhasePickHTML(col);
     if (col && !col.fin) h += detailsCard(col.key, col.name, typeDetails(col.key), row ? row.key : null);
     else if (col && col.fin) {
       // each finish in the column (LVT-1, CPT-1…) with its details
@@ -3781,7 +3997,7 @@
     const r = await dialog({
       title: 'Columns',
       html: '<p class="muted small">Floor, wall, base and ceiling are on every room. Each markup subject is a column too — tick the ones you track (grab bars, cabinets, appliances…). Notes and measurements start unticked.</p>' +
-        `<div class="cm-colpick">${cols.map((c, j) => `<label class="check"><input type="checkbox" data-cmcol="${j}"${cmShown(c, finishCodesInUse()) ? ' checked' : ''} /> <span>${esc(c.name)}</span>${c.fin ? '' : ` <span class="muted small">${c.n}</span>`}</label>`).join('')}</div>`,
+        `<div class="cm-colpick">${cols.map((c, j) => `<label class="check"><input type="checkbox" data-cmcol="${j}"${cmShown(c, finishCodesInUse()) ? ' checked' : ''} /> <span>${esc(c.name)}</span>${c.fin ? '' : ` <span class="muted small">${c.n}</span>`}${phaseOf(c.key) ? ` <span class="cm-cph inline">${esc(phaseOf(c.key))}</span>` : ''}</label>`).join('')}</div>`,
       ok: 'Save',
     });
     if (!r) return;
@@ -3861,8 +4077,11 @@
       rows.push([...T.map((t) => M.nameAt(r, t)), r.path.length ? spaceLocation(r.path) : 'Not in a space', ...cells.map((x) => x[0]), r.done, r.n, r.n ? r.done / r.n : null]);
       styles.push([...T.map(() => null), null, ...cells.map((x) => x[1]), null, null, null]);
     }
+    const withPh = M.cols.some((c) => c.phase);
+    const shownPh = cm.phase ? ` · ${cm.phase === NO_PHASE ? 'no phase' : cm.phase}` : '';
     const matrix = {
-      name: 'Completion', title: `${state.fileName} — Completion (${new Date().toLocaleDateString()})`,
+      name: 'Completion', title: `${state.fileName} — Completion${shownPh} (${new Date().toLocaleDateString()})`,
+      band: withPh ? [{ col: T.length, span: 1, text: 'Phase' }, ...phaseRuns(M.cols).filter((g) => g.phase).map((g) => ({ col: T.length + 1 + g.from, span: g.span, text: g.phase }))] : null,
       columns: [
         ...T.map((t) => ({ header: tierName(t), width: 16, style: S.top })),
         { header: 'Location', width: 26, style: S.top },
@@ -3884,14 +4103,15 @@
         for (const it of (r.cells.get(c.key) || { items: [] }).items) {
           const a = it.a, pin = cmPinOf(it, pins), info = doneInfo(it);
           iRows.push([...spaceColumns(it.path), it.path.length ? spaceLocation(it.path) : '', cmItemName(it), it.fin ? FIN_NAME[it.fin] : it.subject,
+            ...(withPh ? [phaseOf(it.fin ? 'fin:' + it.fin : it.subject.toLowerCase())] : []),
             it.fin ? it.value || '' : it.k < 0 ? a.label || '' : '', it.k >= 0 ? it.k + 1 : null, it.done ? 'Completed' : 'Open', info.when ? new Date(info.when) : null,
             info.by, pageLabel(it.page), it.page + 1, pin ? pin.punch.no : null, it.fin || it.k >= 0 ? '' : a.comment || '']);
           iRows[iRows.length - 1].push(...detailCells(itemDetails(it)));
           // its quantity from the drawing (a finish: what's drawn for it in that room)
           const iq = it.fin ? firstQ(it.qtyMap) : it.qty ? [it.qty.unit, it.qty.v] : null;
           iRows[iRows.length - 1].push(iq ? Math.round(iq[1] * 100) / 100 : null, iq ? iq[0] : '');
-          const st = [...tiers.map(() => null), null, null, null, null, null, it.done ? S.stClosed : S.stOpen];
-          st[tiers.length + 14] = apprStyle(itemDetails(it).appr);
+          const st = [...tiers.map(() => null), null, null, null, ...(withPh ? [null] : []), null, null, it.done ? S.stClosed : S.stOpen];
+          st[tiers.length + (withPh ? 15 : 14)] = apprStyle(itemDetails(it).appr);
           iStyles.push(st);
         }
       }
@@ -3901,6 +4121,7 @@
       columns: [
         ...tiers.map((t) => ({ header: t, width: 15, style: S.top })),
         { header: 'Location', width: 24, style: S.top }, { header: 'Item', width: 24, style: S.top }, { header: 'Type', width: 16, style: S.top },
+        ...(withPh ? [{ header: 'Phase', width: 14, style: S.top }] : []),
         { header: 'Finish / Label', width: 18, style: S.wrap }, { header: 'Point', width: 7, style: S.intTop },
         { header: 'Status', width: 12, style: S.top }, { header: 'Completed', width: 12, style: S.dateTop }, { header: 'By', width: 14, style: S.top },
         { header: 'Sheet', width: 11, style: S.top }, { header: 'Page', width: 6, style: S.intTop }, { header: 'Punch #', width: 8, style: S.intTop },
@@ -3913,18 +4134,18 @@
     // one row per item: its details, and how far along it is
     const dRows = [], dStyles = [];
     const seen = new Set();
-    const addType = (name, d, n, done, key) => {
+    const addType = (name, d, n, done, key, ph) => {
       if (seen.has(key)) return;
       seen.add(key);
       // what's drawn for it, and how much of that is installed
       const sq = M.subjQty.get(key), tq = firstQ(sq && sq.total);
       const inst = M.finCodes.has(key) ? M.finInstalled.get(key) : sq && sq.done;
-      dRows.push([name, ...detailCells(d), tq ? Math.round(tq[1] * 100) / 100 : null, tq ? tq[0] : '', tq && inst ? Math.round((inst.get(tq[0]) || 0) * 100) / 100 : null, n, done, n ? done / n : null]);
+      dRows.push([name, ...(withPh ? [ph || ''] : []), ...detailCells(d), tq ? Math.round(tq[1] * 100) / 100 : null, tq ? tq[0] : '', tq && inst ? Math.round((inst.get(tq[0]) || 0) * 100) / 100 : null, n, done, n ? done / n : null]);
       const st = [];
-      st[3] = apprStyle(d.appr);
+      st[withPh ? 4 : 3] = apprStyle(d.appr);
       dStyles.push(st);
     };
-    for (const c of M.cols) if (!c.fin) addType(c.name, typeDetails(c.key), c.n, c.done, c.key);
+    for (const c of M.cols) if (!c.fin) addType(c.name, typeDetails(c.key), c.n, c.done, c.key, c.phase);
     const fins = new Map();
     for (const r of M.rows) {
       for (const c of M.cols) {
@@ -3932,17 +4153,17 @@
         for (const it of (r.cells.get(c.key) || { items: [] }).items) {
           const k = typeKeyOf(it);
           if (!k) continue;
-          if (!fins.has(k)) fins.set(k, { name: `${it.value.trim()} (${FIN_NAME[it.fin].toLowerCase()})`, k, n: 0, done: 0 });
+          if (!fins.has(k)) fins.set(k, { name: `${it.value.trim()} (${FIN_NAME[it.fin].toLowerCase()})`, k, n: 0, done: 0, ph: phaseOf('fin:' + it.fin) });
           const e = fins.get(k);
           e.n++;
           if (it.done) e.done++;
         }
       }
     }
-    for (const e of fins.values()) addType(e.name, typeDetails(e.k), e.n, e.done, e.k);
+    for (const e of fins.values()) addType(e.name, typeDetails(e.k), e.n, e.done, e.k, e.ph);
     const details = {
       name: 'Item Details', title: `${state.fileName} — Items: specification, submittals, delivery`,
-      columns: [{ header: 'Item', width: 24, style: S.top }, ...DETAIL_COLS(S), { header: 'Quantity', width: 11, style: S.int }, { header: 'Unit', width: 6, style: S.top }, { header: 'Installed', width: 11, style: S.int },
+      columns: [{ header: 'Item', width: 24, style: S.top }, ...(withPh ? [{ header: 'Phase', width: 14, style: S.top }] : []), ...DETAIL_COLS(S), { header: 'Quantity', width: 11, style: S.int }, { header: 'Unit', width: 6, style: S.top }, { header: 'Installed', width: 11, style: S.int },
         { header: 'Items', width: 8, style: S.int }, { header: 'Done', width: 8, style: S.int }, { header: '% Complete', width: 11, style: S.pct }],
       rows: dRows, styles: dStyles,
     };
@@ -3964,6 +4185,19 @@
     renderCompletion();
   });
   $('#cm-undo').addEventListener('click', () => undo());
+  $('#cm-phase').addEventListener('change', (e) => {
+    const v = e.target.value;
+    if (v === '~edit') {
+      e.target.value = cm.phase;
+      return editPhases();
+    }
+    cm.phase = v;
+    renderCompletion();
+  });
+  $('#cm-sort').addEventListener('change', (e) => {
+    store.set('pe:cmSort', e.target.value);
+    renderCompletion();
+  });
   $('#cm-cols').addEventListener('click', cmColumnsDialog);
   $('#cm-add').addEventListener('click', addItemDialog);
   $('#cm-vis-mat').addEventListener('click', () => setShowMaterials(!state.showMaterials));
@@ -3984,6 +4218,11 @@
       return activateTab('spaces');
     }
     if (e.target.closest('[data-cm-cols]')) return cmColumnsDialog();
+    const phh = e.target.closest('th[data-ph]');
+    if (phh || e.target.closest('[data-ph-all]')) {
+      cm.phase = phh && cm.phase !== phh.dataset.ph ? phh.dataset.ph : '';
+      return renderCompletion();
+    }
     const M = cm.model;
     if (!M) return;
     const cell = e.target.closest('[data-r][data-c]');
@@ -4057,6 +4296,8 @@
   });
   // a finish typed in: saved when you leave the box (or press Return)
   $('#cm-items').addEventListener('change', (e) => {
+    const ps = e.target.closest('[data-phase-of]');
+    if (ps) return pickPhase(ps);
     const inp = e.target.closest('[data-fin-v]');
     const r = inp && cmDrawerItems();
     if (!r || !r.row || !r.row.spaces.length) return;
@@ -7553,11 +7794,12 @@
     const hasSpaces = state.annots.some((a) => a.type === 'space');
     const tiers = hasSpaces ? tierList() : [];
     const withDetails = state.annots.some((a) => holdsDetails(a) && hasDetails(detailsOf(a)));
+    const withPh = state.annots.some((a) => isTracked(a) && phaseOf(markupTypeKey(a)));
     const n4 = (v) => (v == null || !isFinite(v) ? null : Math.round(v * 10000) / 10000);
 
     // --- Markups (one row per markup) ---
     const mCols = [
-      ['#', 5, S.int], ['Subject', 22], ['Label', 22], ['Type', 12], ['Page', 7, S.int], ['Page Label', 12], ...tiers.map((t) => [t, 16]), ...(hasSpaces ? [['Location', 24]] : []), ['Measurement', 18],
+      ['#', 5, S.int], ['Subject', 22], ...(withPh ? [['Phase', 14]] : []), ['Label', 22], ['Type', 12], ['Page', 7, S.int], ['Page Label', 12], ...tiers.map((t) => [t, 16]), ...(hasSpaces ? [['Location', 24]] : []), ['Measurement', 18],
       ['Length', 11], ['Length Unit', 8], ['Perimeter', 11], ['Area', 11], ['Area Unit', 8], ['Depth', 9], ['Volume', 11], ['Volume Unit', 9],
       ['Count', 8, S.int], ['Angle (°)', 9], ['Scale', 18], ['Color', 9], ['Author', 16], ['Date', 17, S.date], ['Status', 11], ['Comments', 40, S.wrap], ['Text', 30, S.wrap],
       ['Photos', 8, S.int], ['Photo Files', 34, S.wrap], ['Photo Descriptions', 50, S.wrap],
@@ -7567,7 +7809,7 @@
       const linear = ['length', 'polylength', 'perimeter', 'diameter'].includes(a.type);
       const hasArea = ['area', 'volume', 'diameter'].includes(a.type);
       return [
-        r.idx, r.subject, a.label || '', G.TYPE_NAMES[a.type], r.page, r.pageLabel, ...(hasSpaces ? [...spaceColumns(r.spacePath), a.punch ? punchLoc(a) : spaceLocation(r.spacePath)] : []), r.measure,
+        r.idx, r.subject, ...(withPh ? [isTracked(a) ? phaseOf(markupTypeKey(a)) : ''] : []), a.label || '', G.TYPE_NAMES[a.type], r.page, r.pageLabel, ...(hasSpaces ? [...spaceColumns(r.spacePath), a.punch ? punchLoc(a) : spaceLocation(r.spacePath)] : []), r.measure,
         linear ? n4(raw.length) : null, linear && U ? U.label : '',
         a.type === 'area' || a.type === 'volume' ? n4(raw.length) : null,
         hasArea ? n4(raw.area) : null, hasArea && U ? U.area : '',
@@ -8540,7 +8782,8 @@
       spaces: spaces.map((a) => ({ id: a.id, page: a.page, points: a.points, name: a.space.name, tier: a.space.tier, fin: a.space.fin || undefined, style: a.style, author: a.author, created: a.created })),
     }) : null;
     const punchWhere = (a) => ({ loc: punchLoc(a), above: aboveText(spacePath(a)) });
-    const itemsJson = Object.keys(state.itemTypes || {}).length ? JSON.stringify({ v: 1, types: state.itemTypes }) : null;
+    const phases = normPhases(state.phases);
+    const itemsJson = Object.keys(state.itemTypes || {}).length || phases ? JSON.stringify({ v: 1, types: state.itemTypes || {}, ...(phases ? { phases } : {}) }) : null;
     // page labels and bookmarks: only when changed here (otherwise the file's own stay untouched)
     const pageLabels = state.labelsEdited ? state.pageLabels || null : undefined;
     const bookmarks = state.bookmarksEdited ? state.bookmarks || [] : undefined;

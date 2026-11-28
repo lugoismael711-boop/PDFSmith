@@ -601,6 +601,22 @@ dialog ol.steps li { margin: 4px 0; }
 #cm-filter { width: 170px; min-width: 0; }
 .cm-show { margin: 0; flex-wrap: nowrap; }
 .cm-show button { flex: 0 0 auto; padding: 5px 11px; font-size: 12px; }
+/* phases: the bar's Phase and Sort, the row of phases over the item columns, the picker on an item's card */
+.cm-sel { font-size: 12px; padding: 5px 6px; border-radius: 8px; max-width: 150px; }
+.cm-sel.on { border-color: var(--accent); background: var(--accent-soft); font-weight: 600; }
+.cm-table.phased thead tr:not(.cm-phrow) th { top: var(--phh, 30px); }
+.cm-table thead .cm-ph { min-width: 0; max-width: none; text-align: left; vertical-align: middle; padding: 5px 8px; font-size: 12px; background: var(--panel-2); border-bottom: 2px solid var(--accent); white-space: nowrap; }
+.cm-table thead .cm-ph.none { color: var(--muted); border-bottom-color: var(--border); font-style: italic; }
+.cm-table thead .cm-ph.on { background: var(--accent-soft); }
+.cm-ph .cm-phn { font-weight: 700; margin-right: 8px; }
+.cm-ph .cm-phs { font-weight: 500; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.cm-table thead .cm-phc { vertical-align: middle; padding: 5px 10px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; background: var(--panel-2); }
+.cm-table .ph0 { border-left: 2px solid var(--accent); }
+.cm-cph { display: block; font-size: 10px; font-weight: 700; color: var(--accent); margin-bottom: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cm-cph.inline { display: inline; margin: 0 0 0 4px; }
+.cm-phpick { display: flex; align-items: center; gap: 10px; margin: 10px 12px 0; font-size: 13px; font-weight: 600; }
+.cm-phpick select { flex: 1; min-width: 0; font-size: 13px; padding: 6px 8px; border-radius: 8px; }
+.cm-mkph { margin: 8px 0 2px; font-size: 11px; font-weight: 700; color: var(--accent); text-transform: uppercase; letter-spacing: 0.04em; }
 .cm .pv-x { background: var(--panel-2); color: var(--text); flex: none; }
 .cm-bar { position: relative; padding-right: 66px; }
 #cm-close { position: absolute; right: 14px; top: max(10px, env(safe-area-inset-top)); }

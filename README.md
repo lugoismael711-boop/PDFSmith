@@ -39,7 +39,7 @@ npm start
 | **Excel export** | **Export to Excel** builds a `.xlsx` workbook like Bluebeam's Markups Summary: a *Summary* sheet with quantities grouped by subject and label plus totals, a *By Page* sheet, and a *Markups* sheet with every markup's length, perimeter, area, depth, volume, count, scale, author, date, status and comments. CSV is also available |
 | **Tool Chest** | Tool sets ready for takeoff and review: Markup, Review Stamps, Areas & Volumes (flooring, ceilings, concrete), Linear and Counts. Each tool remembers its color, settings, subject and label, so quantities group correctly in the summary. Save your own tools, then **Export** a set to a tool set file (`.json`) that teammates can **Import** |
 | **Spaces** | Like Bluebeam's Spaces: name your levels (Floor › Apartment › Room › Closet…), draw the spaces, and every markup inside one shows where it is, e.g. *4th floor › 401 › Bedroom 2 › Closet right*. The path appears in Properties, the markups list, Excel (a column per level plus a **By Space** sheet), the punch list and its PDF. Every space tool is on the ribbon's own **Spaces** tab; see [Spaces](#spaces) |
-| **Completion matrix** | Before the punch list (like a Studio Session for completion): every room down the side with each level in its own column (*Floor 1 \| Room 303 \| Kitchen*), its floor, wall and base finishes, the things you track across the top (grab bars, cabinets…), and how many of each are done. Each item holds its specification, submittal and approval, RFI, and order and delivery dates, and takes its quantity (EA, SF, LF) from what you draw for it, room by room. Tap a cell to check items off. It uses Bluebeam's own **Completed** status, so the office sees the same check-offs. **Excel** and **📍 Punch open items** are one tap away; see [Completion matrix](#completion-matrix-before-the-punch-list) |
+| **Completion matrix** | Before the punch list (like a Studio Session for completion): every room down the side with each level in its own column (*Floor 1 \| Room 303 \| Kitchen*), its floor, wall and base finishes, the things you track across the top (grab bars, cabinets…), and how many of each are done. Each item holds its specification, submittal and approval, RFI, and order and delivery dates, goes in a phase (sort and filter by phase), and takes its quantity (EA, SF, LF) from what you draw for it, room by room. Tap a cell to check items off. It uses Bluebeam's own **Completed** status, so the office sees the same check-offs. **Excel** and **📍 Punch open items** are one tap away; see [Completion matrix](#completion-matrix-before-the-punch-list) |
 | **Punch list** | Tap the spot with the **Punch** tool, add a photo, description and trade, and a numbered pin goes on the drawing. Any markup can join the list too. The **Punch** tab tracks Open, Ready for review and Closed items, and **Export Excel** writes the list with a photo in every row; see [Punch list](#punch-list) |
 | **Photos & attachments** | Put photos on the drawing with the **Photo** tool, attach photos to any markup, and attach photos or files (PDFs, spreadsheets…) to the whole PDF. All of it is saved inside the PDF where Bluebeam can open it; see [Photos and attachments](#photos-and-attachments) |
 | **Pages** | Rotate, delete, insert a blank page, append another PDF. **Page labels** (sheet numbers such as A-101 instead of 1, 2, 3) and **bookmarks**, like Bluebeam's, saved in the PDF; see [Page labels and bookmarks](#page-labels-and-bookmarks) |
@@ -254,6 +254,37 @@ Every item you track can hold what you'd keep in a procurement log:
   arrival date) and PDFSmith reads it back for that markup. A markup drawn in Bluebeam whose
   comment ends with such a line, for example *Submittal: 99 · Approval: Rejected*, gets those
   details too.
+
+### Phases: the order the work goes in
+
+Put each item in a phase, such as *Rough-in, Drywall, Finishes, Trim-out* or *Phase 1, Phase 2*,
+then sort the matrix by phase.
+
+- **Set up the phases:** the **Phases** menu on the matrix's bar → **Set up phases…** (later **Edit
+  phases…**). Type one phase per line, in the order the work happens.
+  - Typing over a phase in its place renames it for every item in it.
+  - Changing the order of the lines reorders the columns.
+  - Taking a phase off the list leaves its items with no phase.
+- **Put an item in a phase:** tap the item's column heading. The **Phase** menu is at the top of
+  its card; **＋ New phase…** adds one on the spot. **＋ Item** and **Edit details…** have a
+  **Phase** box too: pick a phase or type a new one. Floor, wall, base and ceiling finishes can be
+  in a phase too.
+- **Sort by phase:** **⇅ By phase** groups the columns phase by phase, in the order of the list,
+  with items that have no phase last. A row above the headings shows each phase with its
+  progress (*Finishes 12/40 · 30%*), and a line marks where each phase starts. **⇅ A–Z** goes back
+  to the usual order and shows each item's phase above its name. The matrix sorts by phase on its
+  own once items have phases, and remembers your choice.
+- **One phase at a time:** pick a phase in the **Phases** menu (or tap it in the row of phases;
+  tap it again for all of them). Only its items show, and every room's progress counts just that
+  phase. **No phase** shows the items not in one yet.
+- **A room's Mark up list** goes phase by phase too.
+- **Excel:** the Completion sheet has the phases above their columns, in the order you sorted, and
+  its title names the phase you're showing. **Item Details**, **Items** and the markup summary get a
+  **Phase** column, ready to sort or filter.
+- **In the PDF and Bluebeam:** the phases are saved in the PDF with the item details, so another
+  iPad gets them too. *Phase: Finishes* leads the line Bluebeam shows in each markup's comment. A
+  markup drawn in Bluebeam whose comment ends with *Phase: Rough-in* puts its item in Rough-in,
+  unless that item already has a phase.
 
 ### Quantities from the drawing (EA, SF, LF)
 

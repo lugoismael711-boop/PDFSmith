@@ -435,6 +435,7 @@
   <input type="file" id="photo-input" accept="image/*" multiple hidden />
   <input type="file" id="attach-input" multiple hidden />
   <datalist id="punch-trades"></datalist>
+  <datalist id="phase-names"></datalist>
   <script src="js/xlsx.js"></script>
 
   <dialog id="dlg">
@@ -554,6 +555,11 @@
         <button data-cms="open">Not done</button>
         <button data-cms="done">Done</button>
       </div>
+      <select id="cm-phase" class="cm-sel" title="Show one phase's items — or set up the phases" aria-label="Phase"></select>
+      <select id="cm-sort" class="cm-sel" title="The order of the item columns" aria-label="Sort items" hidden>
+        <option value="phase">⇅ By phase</option>
+        <option value="name">⇅ A–Z</option>
+      </select>
       <span class="grow"></span>
       <button class="btn small" id="cm-undo" title="Undo (Ctrl+Z)">↶ Undo</button>
       <button class="btn small cm-vis" id="cm-vis-mat" title="Show or hide every material on the drawing (one material: its 👁 in the column)">👁 Materials</button>
