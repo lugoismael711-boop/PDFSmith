@@ -565,8 +565,10 @@ Markup tabs, or **W**) gives you a pad to write on instead:
   into typed text as you write. This is iPad's Scribble, which is on unless it was turned off in
   Settings › Apple Pencil. You can also type, or dictate with the keyboard's 🎤. **✓ Place** puts
   it on the drawing as a text box sized to it, in the font size you picked.
-  - The blue blinking cursor is always in the box, so you can see where you are. Tap the box to
-    move it. The on-screen keyboard stays away until you tap **Keyboard**, and a second tap hides it.
+  - A blue blinking cursor is always in the box, even when the box isn't active, so you can see
+    where you are. It's the height of the letters and sits on the line, like the letters do. Tap the
+    box to move it. The on-screen keyboard stays away until you tap **Keyboard**, and a second tap
+    hides it.
   - Keys for when there's no keyboard, all working where the cursor is: **⌫** deletes the
     character before the cursor (hold it to keep deleting; a whole indent goes at once), **Tab**
     indents and **Enter** starts a new line.
@@ -584,9 +586,10 @@ Markup tabs, or **W**) gives you a pad to write on instead:
     - **⌫** right after a marker takes it off.
     - Tapping Bullets or Numbering again turns the lines back to plain text.
     - The markers are part of the text, so the list looks the same on the drawing and in Bluebeam.
-- **Editing a text box:** tap a selected text box or callout again, or double-tap it. It opens on
-  the pad with its text, size, color and look, and Scribble, the keys and lists all work there.
-  **✓ Done** updates it in place, and one **Undo** takes the change back.
+- **Editing a text box:** what you place stays an editable text box. With **Write** still on, tap
+  it. With **Select**, tap it twice or double-tap it. It opens on the pad with its text, size, color
+  and look, and Scribble, the keys and lists all work there. **✓ Done** updates it in place, and
+  one **Undo** takes the change back.
 - **A note already on the drawing:** select it and tap **Aa Convert to text…** in Properties. The
   pad opens in Text, with the handwriting shown above the box. Write it again with the Pencil or
   type it. **✓ Place** replaces the handwriting with the text, in the same spot and color. One

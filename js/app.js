@@ -161,7 +161,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.46';
+  const APP_VERSION = '1.47';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -3737,6 +3737,7 @@
     ta.style.fontFamily = G.fontCss(f.font);
     ta.style.fontWeight = f.bold ? 'bold' : '';
     ta.style.fontStyle = f.italic ? 'italic' : '';
+    if (HW.open && HW.mode === 'text') padTextMetrics();
   }
   function setPadFace(change) {
     Object.assign(HW.face, change);
@@ -3749,7 +3750,17 @@
   /** The pen on the pad: a little bolder than a fine liner, in proportion to the lines. */
   const hwWidth = () => Math.max(2.4, HW.L * 0.055);
   const hwColor = () => $('#hw-color').value || '#1a237e';
+  /** Write, tapping the drawing: on a text box or callout, edit it on the pad; anywhere else, a new note there.
+   *  (With a note being written, the tap just moves where it goes.) */
+  function writeTap(i, p, tol) {
+    const busy = HW.open && (HW.strokes.length || $('#hw-text').value.trim());
+    const hit = !busy && hitAt(i, p, tol);
+    if (hit && (hit.type === 'text' || hit.type === 'callout')) return openPad({ edit: hit });
+    return openPad({ page: i, p });
+  }
   function openPad(o) {
+    // from one note (empty) straight to editing a text box
+    if (HW.open && o.edit) closePad();
     // already open: a tap on the drawing moves where it goes
     if (HW.open && !o.ref) {
       HW.page = o.page;
@@ -3845,6 +3856,9 @@
     $$('#hw-mode [data-hwm]').forEach((b) => b.classList.toggle('active', b.dataset.hwm === HW.mode));
     $('#hw-pad').hidden = HW.mode !== 'ink';
     $('#hw-text').hidden = HW.mode !== 'text';
+    $('#hw-textwrap').hidden = HW.mode !== 'text';
+    if (HW.mode === 'text') padTextMetrics();
+    else $('#hw-caret').hidden = true;
     $('#hw-undo').hidden = HW.mode !== 'ink';
     // text: its own row (font, lists, keys); handwriting: Next line
     $('#hw-tbar').hidden = HW.mode !== 'text';
@@ -4175,7 +4189,8 @@
     padCaretInView();
   }
   /** Where the cursor is, down the box (its line's top), measured on a copy of the box. */
-  function caretTop() {
+  /** Where text up to `upto` ends in the box: x, and y at the letters' baseline (measured on a copy of the box). */
+  function caretPos(upto) {
     let m = HW.mirror;
     if (!m) {
       m = HW.mirror = document.createElement('div');
@@ -4185,19 +4200,50 @@
     const cs = getComputedStyle(hwTa);
     for (const k of ['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'lineHeight', 'letterSpacing', 'paddingLeft', 'paddingRight', 'paddingTop', 'tabSize']) m.style[k] = cs[k];
     Object.assign(m.style, { position: 'absolute', left: '-9999px', top: '0', visibility: 'hidden', whiteSpace: 'pre-wrap', overflowWrap: 'break-word', boxSizing: 'border-box', width: `${hwTa.clientWidth}px`, border: '0' });
-    m.textContent = hwTa.value.slice(0, hwTa.selectionEnd == null ? hwTa.value.length : hwTa.selectionEnd);
+    m.textContent = upto != null ? upto : hwTa.value.slice(0, hwTa.selectionEnd == null ? hwTa.value.length : hwTa.selectionEnd);
+    // a box of no size sitting on the baseline: where the letters sit, and where the next one goes
     const mark = document.createElement('span');
-    mark.textContent = '\u200b';
+    mark.style.cssText = 'display:inline-block;width:0;height:0;vertical-align:baseline';
     m.append(mark);
-    return mark.offsetTop;
+    return { x: mark.offsetLeft, y: mark.offsetTop };
+  }
+  /** The text box's lines: letters about half a handwriting line tall, lines a little taller than them,
+   *  each ruled line drawn where the letters sit (measured for the font in use). */
+  function padTextMetrics() {
+    const fs = Math.round(HW.L * 0.5), lt = Math.round(fs * 1.4), el = $('#hw');
+    el.style.setProperty('--hw-fs', fs + 'px');
+    el.style.setProperty('--hw-lt', lt + 'px');
+    HW.FS = fs;
+    HW.LT = lt;
+    HW.B0 = caretPos('').y;
+    el.style.setProperty('--hw-b0', Math.round(HW.B0) + 'px');
+    drawPadCaret();
+  }
+  /** Our cursor: the height of the letters, sitting on the line, blinking (steady while you write) — always shown. */
+  function drawPadCaret(typing) {
+    const c = $('#hw-caret');
+    if (!HW.open || HW.mode !== 'text' || hwTa.hidden) return (c.hidden = true);
+    if (hwTa.selectionStart !== hwTa.selectionEnd) return (c.hidden = true); // a selection shows itself
+    const p = caretPos(), h = Math.round((HW.FS || 32) * 0.95);
+    const y = p.y - hwTa.scrollTop;
+    c.style.height = `${h}px`;
+    c.style.left = `${hwTa.offsetLeft + hwTa.clientLeft + p.x - hwTa.scrollLeft - 1}px`;
+    c.style.top = `${hwTa.offsetTop + hwTa.clientTop + y - h + 2}px`;
+    c.hidden = y < h * 0.6 || y > hwTa.clientHeight + 2;
+    if (typing) {
+      c.classList.add('typing');
+      clearTimeout(HW.blinkT);
+      HW.blinkT = setTimeout(() => c.classList.remove('typing'), 600);
+    }
   }
   /** Keep the cursor's line in view with a blank line under it — the lined page scrolls on as you go down. */
   function padCaretInView() {
     if (!HW.open || HW.mode !== 'text') return;
     requestAnimationFrame(() => {
-      const y = caretTop(), L = HW.L, h = hwTa.clientHeight;
-      if (y + 2 * L > hwTa.scrollTop + h) hwTa.scrollTop = y + 2 * L - h;
-      else if (y < hwTa.scrollTop) hwTa.scrollTop = Math.max(0, y - L);
+      const lt = HW.LT || 46, top = caretPos().y - (HW.B0 || lt * 0.75), h = hwTa.clientHeight;
+      if (top + 2 * lt > hwTa.scrollTop + h) hwTa.scrollTop = top + 2 * lt - h;
+      else if (top < hwTa.scrollTop) hwTa.scrollTop = Math.max(0, top - lt);
+      drawPadCaret(true);
     });
   }
   /** The on-screen keyboard, only when asked for: Keyboard shows it, again hides it (the cursor stays). */
@@ -4213,6 +4259,8 @@
   }
   $('#hw-kbd').addEventListener('click', () => setPadKeyboard(!HW.kbd));
   for (const t of ['input', 'click', 'keyup', 'focus']) hwTa.addEventListener(t, padCaretInView);
+  for (const t of ['scroll', 'select', 'blur', 'selectionchange']) hwTa.addEventListener(t, () => drawPadCaret());
+  document.addEventListener('selectionchange', () => HW.open && HW.mode === 'text' && drawPadCaret(true));
   // back to the box after picking a size, color or font
   for (const id of ['#hw-size', '#hw-color', '#hw-font']) $(id).addEventListener('change', () => padCaret());
   /** Delete what's selected, or the character before the cursor (a whole indent, or an emoji, at once). */
@@ -4406,7 +4454,11 @@
     showPadTarget();
   });
   $('#hw-text').addEventListener('input', () => showPadTarget());
-  window.addEventListener('resize', () => HW.open && sizePad());
+  window.addEventListener('resize', () => {
+    if (!HW.open) return;
+    sizePad();
+    drawPadCaret();
+  });
   // the on-screen keyboard: keep the pad above it
   if (window.visualViewport) {
     const lift = () => {
@@ -6456,7 +6508,7 @@
     if (state.pickRoom) return pickRoomAt(i, p);
     if (state.tool === 'image') return pickPhotos({ kind: 'place', page: i, p });
     if (state.tool === 'punch') return newPunchAt(i, p);
-    if (state.tool === 'write') return openPad({ page: i, p });
+    if (state.tool === 'write') return writeTap(i, p, reach(e, 5) / state.scale);
     if (MULTI_TOOLS.has(state.tool)) {
       const sp = snapAt(i, p, e);
       return multiPointTap(i, sp || p, e, !!sp);
@@ -6869,7 +6921,7 @@
     }
     if (dg.kind === 'photo' || dg.kind === 'badge') {
       if (e.type !== 'pointerup' || Math.hypot(e.clientX - dg.x, e.clientY - dg.y) > reach(e, 10)) return;
-      if (dg.kind === 'photo') return dg.tool === 'write' ? openPad({ page: dg.page, p: dg.p }) : dg.tool === 'punch' ? newPunchAt(dg.page, dg.p) : pickPhotos({ kind: 'place', page: dg.page, p: dg.p });
+      if (dg.kind === 'photo') return dg.tool === 'write' ? writeTap(dg.page, dg.p, reach(e, 5) / state.scale) : dg.tool === 'punch' ? newPunchAt(dg.page, dg.p) : pickPhotos({ kind: 'place', page: dg.page, p: dg.p });
       return openMarkupPhotos(dg.a, firstPhotoIndex(dg.a));
     }
     if (dg.kind === 'erase') {

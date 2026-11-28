@@ -654,7 +654,10 @@
     </div>
     <div class="hw-ref" id="hw-ref" hidden></div>
     <div class="hw-pad" id="hw-pad"><canvas id="hw-canvas"></canvas></div>
-    <textarea id="hw-text" class="hw-text" hidden inputmode="none" autocapitalize="sentences" autocomplete="off" spellcheck="true" placeholder="Write here with Apple Pencil — or type"></textarea>
+    <div class="hw-textwrap" id="hw-textwrap" hidden>
+      <textarea id="hw-text" class="hw-text" hidden inputmode="none" autocapitalize="sentences" autocomplete="off" spellcheck="true" placeholder="Write here with Apple Pencil — or type"></textarea>
+      <div class="hw-caret" id="hw-caret" aria-hidden="true" hidden></div>
+    </div>
     <div class="hw-hint" id="hw-hint"></div>
   </div>
 
