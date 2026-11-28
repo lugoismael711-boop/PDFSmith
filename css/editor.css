@@ -568,9 +568,37 @@ dialog ol.steps li { margin: 4px 0; }
 .sp-levels { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; font-size: 12.5px; margin-bottom: 6px; }
 .sp-actions { margin: 0 0 6px; }
 .sp-show { margin: 2px 0 8px; }
-.sp-row { display: flex; align-items: center; gap: 7px; padding: 5px 4px 5px calc(4px + var(--d, 0) * 14px); border-radius: 6px; cursor: pointer; }
-.sp-row:hover { background: var(--tool-hover); }
-.sp-row.sel { background: var(--accent-soft); }
+.sp-row { position: relative; overflow: hidden; border-radius: 6px; cursor: pointer; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+.sp-slide { position: relative; z-index: 1; display: flex; align-items: center; gap: 7px; padding: 5px 4px 5px calc(4px + var(--d, 0) * 14px); background: var(--panel); transition: transform 0.18s ease; }
+.sp-row.swiping .sp-slide { transition: none; }
+.sp-row:hover .sp-slide { background: linear-gradient(var(--tool-hover), var(--tool-hover)), var(--panel); }
+.sp-row.sel .sp-slide { background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--panel); }
+/* swipe left: Delete underneath (a long swipe deletes) */
+.sp-del { position: absolute; top: 0; right: 0; bottom: 0; width: 84px; border: 0; border-radius: 0; background: #d32f2f; color: #fff; font-weight: 600; font-size: 13px; cursor: pointer; visibility: hidden; }
+.sp-row.open .sp-del, .sp-row.swiping .sp-del { visibility: visible; }
+.sp-row.far .sp-del { width: 100%; text-align: right; padding-right: 18px; }
+/* ✍ Write: the pad, over the bottom of the drawing */
+.hw { position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; margin: 0 auto; max-width: 980px; box-sizing: border-box; background: var(--panel); color: var(--text); border-radius: 16px 16px 0 0; box-shadow: 0 -8px 30px rgba(0, 0, 0, 0.25); padding: 8px 12px max(10px, env(safe-area-inset-bottom)); }
+.hw[hidden] { display: none; }
+.hw-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.hw-bar .grow { flex: 1; }
+.hw-mode { margin: 0; flex-wrap: nowrap; }
+.hw-mode button { padding: 5px 11px; font-size: 13px; }
+.hw-opt { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+.hw-opt select { font-size: 13px; padding: 4px 6px; border-radius: 6px; }
+.hw-color { width: 34px; height: 30px; padding: 0 2px; border: 1px solid var(--border); border-radius: 6px; background: none; cursor: pointer; }
+.hw-pad, .hw-text { --rule: #c9d6ea; position: relative; box-sizing: border-box; width: 100%; height: calc(var(--hw-l, 64px) * var(--hw-n, 4)); border: 1px solid var(--border); border-radius: 10px; background-color: #fffef7;
+  background-image: linear-gradient(90deg, transparent 40px, #f0b9b9 40px, #f0b9b9 41px, transparent 41px), repeating-linear-gradient(to bottom, transparent 0, transparent calc(var(--hw-l, 64px) - 1px), var(--rule) calc(var(--hw-l, 64px) - 1px), var(--rule) var(--hw-l, 64px)); }
+.hw-pad { touch-action: none; overflow: hidden; cursor: crosshair; }
+.hw-pad[hidden], .hw-text[hidden] { display: none; }
+.hw-pad canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
+.hw-text { display: block; resize: none; padding: 0 14px 0 50px; font-size: calc(var(--hw-l, 64px) * 0.46); line-height: var(--hw-l, 64px); color: #1a237e; background-attachment: local; font-family: inherit; }
+.hw-hint { margin-top: 6px; font-size: 12px; color: var(--muted); }
+.hw-ref { display: flex; align-items: center; gap: 10px; margin: 0 0 8px; padding: 6px 10px; border: 1px dashed var(--border); border-radius: 10px; background: #fffef7; }
+.hw-ref[hidden] { display: none; }
+.hw-ref-cap { flex: none; max-width: 150px; font-size: 12px; color: #555; }
+.hw-ref svg { flex: 1; min-width: 0; height: 90px; }
+.toast-btn { margin-left: 10px; padding: 3px 10px; border: 1px solid rgba(255, 255, 255, 0.5); border-radius: 6px; background: transparent; color: #fff; font-weight: 600; font-size: 13px; cursor: pointer; }
 .sp-dot { flex: none; width: 10px; height: 10px; border-radius: 3px; }
 .sp-name { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: 12.5px; }
 .sp-name b, .sp-name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

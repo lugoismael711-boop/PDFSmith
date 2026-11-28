@@ -631,7 +631,7 @@
         switch (a.type) {
           case 'pen':
           case 'highlight':
-            d.InkList = [flat(pts)];
+            d.InkList = PE.geo.strokesOf({ points: pts, breaks: a.breaks }).map(flat);
             break;
           case 'dimension': {
             // a line whose caption is the typed value (shown by Bluebeam and Acrobat)

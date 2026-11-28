@@ -67,7 +67,7 @@
     space: { stroke: '#1565c0', width: 1.5, opacity: 0.9, fill: '#1565c0', fillOpacity: 0.07, dash: true, fontSize: 11 },
     spacerect: { stroke: '#1565c0', width: 1.5, opacity: 0.9, fill: '#1565c0', fillOpacity: 0.07, dash: true, fontSize: 11 },
   };
-  const TOOL_LABELS = { select: 'Select', pan: 'Pan', calibrate: 'Calibrate', region: 'Page region', ...G.TYPE_NAMES, arearect: 'Area (rectangle)', cutout: 'Cutout', eraser: 'Eraser', spacerect: 'Space (rectangle)' };
+  const TOOL_LABELS = { select: 'Select', pan: 'Pan', calibrate: 'Calibrate', region: 'Page region', ...G.TYPE_NAMES, arearect: 'Area (rectangle)', cutout: 'Cutout', eraser: 'Eraser', spacerect: 'Space (rectangle)', write: 'Write' };
   const DRAG_TOOLS = new Set(['pen', 'highlight', 'line', 'arrow', 'rect', 'ellipse', 'cloud', 'text', 'callout', 'length', 'calibrate', 'arearect', 'diameter', 'dimension', 'spacerect', 'region']);
   const MULTI_TOOLS = new Set(['polycloud', 'polyline', 'polygon', 'polylength', 'perimeter', 'area', 'count', 'volume', 'angle', 'cutout', 'space']);
   const LINE_TOOLS = new Set(['line', 'arrow', 'length', 'calibrate', 'diameter', 'dimension']);
@@ -86,7 +86,8 @@
     multi: 'Tap to add points · double-tap, ✓ Done or Enter to finish · Backspace removes the last · Esc cancels',
     count: 'Click each item · Enter or double-click to finish',
     drag: 'Drag to draw (or click start and end) · hold Shift to constrain',
-    pen: 'Drag to draw freehand',
+    pen: 'Drag to draw freehand · for notes, ✍ Write gives you a pad to write on, big and neat — or turns it into text',
+    write: 'Write: tap where the note goes — write big on the pad, and it\'s placed small and neat (or as text)',
     stamp: 'Click to place stamp',
     dimension: 'Draw the dimension line, then type its value — or press Done to leave it blank',
     eraser: 'Drag over markups to erase them · the eraser end of a pen works with any tool',
@@ -160,7 +161,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.39';
+  const APP_VERSION = '1.40';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -211,6 +212,19 @@
     t.hidden = false;
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => (t.hidden = true), ms || 2600);
+  }
+  /** A note with one button on it (Undo…). */
+  function toastAction(msg, label, fn, ms) {
+    toast(msg, ms || 5000);
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'toast-btn';
+    b.textContent = label;
+    b.addEventListener('click', () => {
+      $('#toast').hidden = true;
+      fn();
+    });
+    $('#toast').append(' ', b);
   }
 
   /** Modal form. fields: [{name,label,type,value,options,attrs}] → values | null */
@@ -322,7 +336,7 @@
   function geo(a) {
     const sc = scaleFor(a.page);
     // everything the drawing depends on (a pin's colour and number come from its punch status)
-    const sig = JSON.stringify([a.type, a.points, a.holes, a.style, a.text, a.subtext, a.importedText, sc.unitsPerPt, sc.unit, a.type === 'punch' && a.punch ? [a.punch.no, a.punch.status] : 0, a.mime || 0, a.space ? [a.space.name, a.space.tier] : 0]);
+    const sig = JSON.stringify([a.type, a.points, a.breaks || 0, a.holes, a.style, a.text, a.subtext, a.importedText, sc.unitsPerPt, sc.unit, a.type === 'punch' && a.punch ? [a.punch.no, a.punch.status] : 0, a.mime || 0, a.space ? [a.space.name, a.space.tier] : 0]);
     let c = geoCache.get(a);
     if (!c || c.sig !== sig) {
       const ctx = { scale: sc };
@@ -1554,6 +1568,7 @@
       if (pg.layers.draft.firstChild) pg.layers.draft.innerHTML = '';
       if (pg.layers.hlDraft.firstChild) pg.layers.hlDraft.innerHTML = '';
     }
+    if (HW.open) showPadTarget();
     const d = state.draft;
     if (!d) return;
     const pg = state.pages[d.page];
@@ -2349,7 +2364,7 @@
       pts = a.points.map((q) => [q[0], q[1]]);
       // a polyline drawn back to where it started: don't repeat the corner
       if (pts.length > 3 && G.dist(pts[0], pts[pts.length - 1]) < 8 / state.scale) pts.pop();
-    } else if ((a.type === 'pen' || a.type === 'highlight') && a.points.length > 4) {
+    } else if ((a.type === 'pen' || a.type === 'highlight') && a.points.length > 4 && !a.breaks) {
       pts = G.simplify(a.points.map((q) => [q[0], q[1]]), 2 / state.scale);
     }
     if (!pts || pts.length < 3) return toast('Select a polyline, rectangle, polygon, area, cloud or pen outline to make a space from');
@@ -2425,14 +2440,92 @@
     const row = (sp, depth) => {
       const n = counts.get(sp.id) || 0, pn = punches.get(sp.id) || 0;
       html += `<div class="sp-row${sp.id === state.sel ? ' sel' : ''}" data-sp="${esc(sp.id)}" style="--d:${depth}">` +
+        `<button type="button" class="sp-del" data-sp-del="${esc(sp.id)}" tabindex="-1" title="Delete this space (the markups inside stay)">Delete</button><div class="sp-slide">` +
         `<span class="sp-dot" style="background:${esc(sp.style.stroke)}"></span><span class="sp-name"><b>${esc(sp.space.name)}</b><span class="muted small">${esc(tierName(sp.space.tier))}${pagesUsed.size > 1 && !depth ? ' · ' + esc(pageLabel(sp.page)) : ''}</span></span>` +
-        `<span class="sp-n muted small">${n ? n + ' markup' + (n > 1 ? 's' : '') : ''}${pn ? ` · 📍${pn}` : ''}</span></div>`;
+        `<span class="sp-n muted small">${n ? n + ' markup' + (n > 1 ? 's' : '') : ''}${pn ? ` · 📍${pn}` : ''}</span></div></div>`;
       for (const c of (kids.get(sp.id) || []).sort(byName)) row(c, depth + 1);
     };
     roots.sort(byName).forEach((sp) => row(sp, 0));
     $('#sp-tree').innerHTML = html;
   }
+
+  /* ---------------- swipe a space to the left to delete it (like Mail on the iPad) ----------------
+   * A short swipe shows Delete; a long one deletes at once. One row open at a time; a tap anywhere closes it. */
+  const SP_DEL_W = 84;
+  const spSwipe = { cur: null, open: null, until: 0 };
+  function spSlide(row, x, anim) {
+    const s = row && row.querySelector('.sp-slide');
+    if (!s) return;
+    row.classList.toggle('swiping', !anim);
+    row.classList.toggle('open', x < 0);
+    s.style.transform = x ? `translateX(${x}px)` : '';
+  }
+  function spCloseOpen() {
+    const o = spSwipe.open, was = !!(o && o.isConnected);
+    spSwipe.open = null;
+    if (was) spSlide(o, 0, true);
+    return was;
+  }
+  $('#sp-tree').addEventListener('pointerdown', (e) => {
+    const row = e.target.closest('.sp-row');
+    if (!row || e.target.closest('.sp-del') || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    if (spSwipe.open && spSwipe.open !== row) spCloseOpen();
+    spSwipe.cur = { row, id: e.pointerId, x0: e.clientX, y0: e.clientY, base: spSwipe.open === row ? -SP_DEL_W : 0, dx: 0, on: false };
+  });
+  $('#sp-tree').addEventListener('pointermove', (e) => {
+    const s = spSwipe.cur;
+    if (!s || e.pointerId !== s.id) return;
+    const dx = e.clientX - s.x0, dy = e.clientY - s.y0;
+    if (!s.on) {
+      // sideways: a swipe; up or down: the list scrolls
+      if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) spSwipe.cur = null;
+      if (Math.abs(dx) < 8 || Math.abs(dx) < Math.abs(dy) * 1.2) return;
+      s.on = true;
+      try { s.row.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+    }
+    e.preventDefault();
+    s.dx = dx;
+    const x = Math.min(0, s.base + dx);
+    spSlide(s.row, x, false);
+    s.row.classList.toggle('far', x < -s.row.clientWidth * 0.6);
+  });
+  const spEnd = (e) => {
+    const s = spSwipe.cur;
+    if (!s || e.pointerId !== s.id) return;
+    spSwipe.cur = null;
+    if (!s.on) return;
+    spSwipe.until = performance.now() + 450; // not a tap on the row
+    s.row.classList.remove('far');
+    const x = Math.min(0, s.base + s.dx);
+    if (e.type === 'pointerup' && x < -s.row.clientWidth * 0.6) return deleteSpace(s.row.dataset.sp);
+    if (x < -SP_DEL_W / 2) {
+      spSlide(s.row, -SP_DEL_W, true);
+      spSwipe.open = s.row;
+    } else {
+      spSlide(s.row, 0, true);
+      if (spSwipe.open === s.row) spSwipe.open = null;
+    }
+  };
+  $('#sp-tree').addEventListener('pointerup', spEnd);
+  $('#sp-tree').addEventListener('pointercancel', spEnd);
+  /** Delete a space (one undo step); the markups inside it stay. */
+  function deleteSpace(id) {
+    const a = state.annots.find((x) => x.id === id && x.type === 'space');
+    if (!a) return;
+    pushUndo();
+    state.annots = state.annots.filter((x) => x !== a);
+    if (state.sel === id) state.sel = null;
+    spSwipe.open = null;
+    changed([a.page]);
+    renderSel();
+    toastAction(`Deleted ${a.space.name || 'the space'} — the markups inside stay`, 'Undo', () => undo(), 5000);
+  }
   $('[data-body="spaces"]').addEventListener('click', (e) => {
+    const del = e.target.closest('[data-sp-del]');
+    if (del) return deleteSpace(del.dataset.spDel);
+    // right after a swipe, or with a row open: just close it
+    if (performance.now() < spSwipe.until) return;
+    if (spSwipe.open && spCloseOpen()) return;
     const r = e.target.closest('[data-sp]');
     const a = r && state.annots.find((x) => x.id === r.dataset.sp);
     if (!a) return;
@@ -3602,6 +3695,290 @@
     if (b.dataset.here === 'clear') clearShowIn();
     else endShowPick();
   });
+
+  /* ---------------- ✍ Write: a pad to write on — big, on ruled lines — placed small and neat on the drawing ----------------
+   * Handwriting: the strokes become one pen markup (several strokes), scaled so a ruled line is the size picked, with an
+   * even line. Text: handwriting in the box becomes typed text (iPad Scribble), or type / dictate; placed as a text box.
+   * Convert to text: the same, for a pen markup already on the drawing (it's replaced by the text). */
+  const HW = { open: false, mode: 'ink', page: 0, p: [0, 0], strokes: [], cur: null, ref: null, L: 64, N: 4, raf: 0 };
+  const hwCanvas = $('#hw-canvas');
+  const r2c = (v) => Math.round(v * 100) / 100;
+  /** The pen on the pad: a little bolder than a fine liner, in proportion to the lines. */
+  const hwWidth = () => Math.max(2.4, HW.L * 0.055);
+  const hwColor = () => $('#hw-color').value || '#1a237e';
+  function openPad(o) {
+    // already open: a tap on the drawing moves where it goes
+    if (HW.open && !o.ref) {
+      HW.page = o.page;
+      HW.p = o.p;
+      return showPadTarget(true);
+    }
+    HW.ref = o.ref || null;
+    if (HW.ref) {
+      const b = geo(HW.ref).bbox;
+      HW.page = HW.ref.page;
+      HW.p = [r2c(b.x), r2c(b.y)];
+    } else {
+      HW.page = o.page;
+      HW.p = o.p;
+    }
+    HW.strokes = [];
+    HW.cur = null;
+    HW.L = Math.round(Math.min(72, Math.max(48, innerHeight * 0.08)));
+    HW.N = innerHeight > innerWidth ? 5 : 4;
+    const el = $('#hw');
+    el.style.setProperty('--hw-l', HW.L + 'px');
+    el.style.setProperty('--hw-n', HW.N);
+    // the size: as picked last time, or for a note being turned into text, about its own
+    const sizes = [10, 14, 20, 28];
+    let size = +store.get('pe:hwSize', 14);
+    if (HW.ref) size = HW.ref.hw && HW.ref.hw.size ? HW.ref.hw.size : sizes.reduce((best, s) => (Math.abs(s - geo(HW.ref).bbox.h) < Math.abs(best - geo(HW.ref).bbox.h) ? s : best), 14);
+    $('#hw-size').value = String(sizes.includes(size) ? size : 14);
+    $('#hw-color').value = HW.ref ? HW.ref.style.stroke || '#1a237e' : store.get('pe:hwColor', '#1a237e');
+    $('#hw-text').value = '';
+    renderPadRef();
+    el.hidden = false;
+    HW.open = true;
+    setPadMode(HW.ref ? 'text' : store.get('pe:hwMode', 'ink'), true);
+    sizePad();
+    showPadTarget(true);
+  }
+  function closePad() {
+    if (!HW.open) return;
+    HW.open = false;
+    HW.cur = null;
+    $('#hw').hidden = true;
+    $('#hw').style.bottom = '';
+    if (document.activeElement === $('#hw-text')) $('#hw-text').blur();
+    const pg = state.pages[HW.page];
+    if (pg && pg.layers) pg.layers.draft.innerHTML = '';
+    renderDraft();
+  }
+  function setPadMode(m, opening) {
+    HW.mode = m === 'text' ? 'text' : 'ink';
+    if (!opening || !HW.ref) store.set('pe:hwMode', HW.mode);
+    $$('#hw-mode [data-hwm]').forEach((b) => b.classList.toggle('active', b.dataset.hwm === HW.mode));
+    $('#hw-pad').hidden = HW.mode !== 'ink';
+    $('#hw-text').hidden = HW.mode !== 'text';
+    $('#hw-undo').hidden = HW.mode !== 'ink';
+    const text = HW.mode === 'text';
+    $('#hw-hint').innerHTML = text
+      ? 'Write in the box with <b>Apple Pencil</b> — iPad turns it into text as you write (Scribble: Settings › Apple Pencil). Or type, or dictate with 🎤. <b>✓ Place</b> puts it on the drawing as a text box.'
+      : `Write big, on the lines${fingersScroll() ? ' — with <b>Apple Pencil</b> (fingers scroll; ⋯ › Fingers)' : ''}. <b>✓ Place</b> puts it on the drawing, small and neat, at the size you pick. ↶ takes back a stroke.`;
+    if (text && !opening) $('#hw-text').focus();
+    else if (text && matchMedia('(hover: hover) and (pointer: fine)').matches) setTimeout(() => $('#hw-text').focus(), 30);
+    if (!text) sizePad();
+    showPadTarget();
+  }
+  function sizePad() {
+    if ($('#hw-pad').hidden) return;
+    const r = $('#hw-pad').getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+    hwCanvas.width = Math.max(1, Math.round(r.width * dpr));
+    hwCanvas.height = Math.max(1, Math.round(r.height * dpr));
+    hwCanvas.getContext('2d').setTransform(dpr, 0, 0, dpr, 0, 0);
+    drawPad();
+  }
+  function strokeOnPad(g, pts) {
+    if (pts.length === 1) {
+      g.beginPath();
+      g.arc(pts[0][0], pts[0][1], hwWidth() / 2, 0, Math.PI * 2);
+      g.fill();
+      return;
+    }
+    g.beginPath();
+    g.moveTo(pts[0][0], pts[0][1]);
+    for (let i = 1; i < pts.length - 1; i++) g.quadraticCurveTo(pts[i][0], pts[i][1], (pts[i][0] + pts[i + 1][0]) / 2, (pts[i][1] + pts[i + 1][1]) / 2);
+    g.lineTo(pts[pts.length - 1][0], pts[pts.length - 1][1]);
+    g.stroke();
+  }
+  function drawPad() {
+    HW.raf = 0;
+    const g = hwCanvas.getContext('2d');
+    g.save();
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.clearRect(0, 0, hwCanvas.width, hwCanvas.height);
+    g.restore();
+    g.lineCap = g.lineJoin = 'round';
+    g.lineWidth = hwWidth();
+    g.strokeStyle = g.fillStyle = hwColor();
+    for (const s of HW.strokes) strokeOnPad(g, s);
+    if (HW.cur) strokeOnPad(g, HW.cur.pts);
+    $('#hw-undo').disabled = !HW.strokes.length;
+  }
+  const padDraw = () => HW.raf || (HW.raf = requestAnimationFrame(drawPad));
+  const padPt = (e) => {
+    const r = hwCanvas.getBoundingClientRect();
+    return [Math.round((e.clientX - r.left) * 10) / 10, Math.round((e.clientY - r.top) * 10) / 10];
+  };
+  hwCanvas.addEventListener('pointerdown', (e) => {
+    if (!HW.open || HW.mode !== 'ink' || HW.cur) return;
+    // with a pen around, a resting hand doesn't write: its touch is swallowed whole
+    if (e.pointerType === 'touch' && fingersScroll()) return e.preventDefault();
+    if (e.pointerType === 'pen') notePen();
+    e.preventDefault();
+    try { hwCanvas.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+    HW.cur = { id: e.pointerId, pts: [padPt(e)] };
+    padDraw();
+  });
+  hwCanvas.addEventListener('pointermove', (e) => {
+    if (!HW.cur || e.pointerId !== HW.cur.id) return;
+    e.preventDefault();
+    const evs = (e.getCoalescedEvents && e.getCoalescedEvents()) || [];
+    for (const ev of evs.length ? evs : [e]) HW.cur.pts.push(padPt(ev));
+    padDraw();
+  });
+  const padUp = (e) => {
+    if (!HW.cur || e.pointerId !== HW.cur.id) return;
+    const pts = HW.cur.pts;
+    HW.cur = null;
+    if (e.type !== 'pointercancel' || pts.length > 2) HW.strokes.push(G.simplify(pts, 0.35));
+    padDraw();
+    showPadTarget();
+  };
+  hwCanvas.addEventListener('pointerup', padUp);
+  hwCanvas.addEventListener('pointercancel', padUp);
+  function padUndo() {
+    if (!HW.strokes.length) return;
+    HW.strokes.pop();
+    padDraw();
+    showPadTarget();
+  }
+  /** The handwriting as a pen markup: a ruled line of the pad becomes the size picked (in points on the sheet). */
+  function padInkMarkup() {
+    const strokes = HW.strokes.filter((s) => s.length);
+    if (!strokes.length) return null;
+    const H = +$('#hw-size').value || 14, k = H / HW.L, w = hwWidth();
+    const b = G.bbox(strokes.flat());
+    const x0 = b.x - w / 2, y0 = b.y - w / 2;
+    const points = [], breaks = [];
+    for (const s of strokes) {
+      if (points.length) breaks.push(points.length);
+      const src = s.length === 1 ? [s[0], [s[0][0] + 0.2, s[0][1] + 0.2]] : s; // a dot (the i, a period)
+      for (const q of src) points.push([r2c(HW.p[0] + (q[0] - x0) * k), r2c(HW.p[1] + (q[1] - y0) * k)]);
+    }
+    const a = {
+      id: uid(), type: 'pen', page: HW.page, points, style: { ...draftStyle('pen'), stroke: hwColor(), width: r2c(Math.max(0.3, w * k)), opacity: 1, pressure: false },
+      subject: G.TYPE_NAMES.pen, label: '', author: state.author, created: new Date().toISOString(), comment: '', status: '', hw: { size: H },
+    };
+    if (breaks.length) a.breaks = breaks;
+    return a;
+  }
+  /** The text as a text box sized to it. */
+  function padTextMarkup() {
+    const text = $('#hw-text').value.replace(/\s+$/, '').replace(/^\s*\n/, '');
+    if (!text.trim()) return null;
+    const H = +$('#hw-size').value || 14, fs = Math.round(H * 0.72 * 2) / 2;
+    const lines = text.split('\n');
+    const w = Math.ceil(Math.max(...lines.map((l) => G.textWidth(l, fs))) + 14), h = Math.ceil(8 + fs * 1.2 * lines.length + 2);
+    const [x, y] = HW.p;
+    const st = { ...draftStyle('text'), stroke: hwColor(), fontSize: fs };
+    return {
+      id: uid(), type: 'text', page: HW.page, points: [[r2c(x), r2c(y)], [r2c(x + w), r2c(y + h)]], text, style: st,
+      subject: G.TYPE_NAMES.text, label: '', author: state.author, created: new Date().toISOString(), comment: HW.ref ? HW.ref.comment || '' : '', status: '',
+    };
+  }
+  /** Where it goes, on the drawing: a mark, and what it will look like there. */
+  function showPadTarget(reveal) {
+    const pg = state.pages[HW.page];
+    if (!HW.open || !pg || !pg.layers) return;
+    const a = HW.mode === 'ink' ? padInkMarkup() : padTextMarkup();
+    const r = 5 / state.scale, [x, y] = HW.p;
+    let s = `<g class="hw-target"><path d="M${x - r * 2} ${y}H${x + r * 2}M${x} ${y - r * 2}V${y + r * 2}" stroke="#1f6feb" stroke-width="${1.5 / state.scale}" fill="none"/>`;
+    if (a) {
+      const b = geo(a).bbox, m = 3 / state.scale;
+      s += `<rect x="${b.x - m}" y="${b.y - m}" width="${b.w + m * 2}" height="${b.h + m * 2}" fill="#1f6feb" fill-opacity="0.06" stroke="#1f6feb" stroke-width="${1 / state.scale}" stroke-dasharray="${4 / state.scale} ${3 / state.scale}"/>`;
+      s += opsToSVG(G.shapeOps(a, { scale: scaleFor(a.page) }));
+    }
+    pg.layers.draft.innerHTML = s + '</g>';
+    if (reveal) revealPadTarget();
+  }
+  /** Scroll so the spot is in view above the pad. */
+  function revealPadTarget() {
+    const pg = state.pages[HW.page];
+    if (!pg) return;
+    if (state.viewMode === 'single' && HW.page !== state.current) goToPage(HW.page, true);
+    const vr = viewer.getBoundingClientRect(), top = $('#hw').getBoundingClientRect().top;
+    const sy = vr.top + pg.el.offsetTop - viewer.scrollTop + HW.p[1] * state.scale;
+    const sx = vr.left + pg.el.offsetLeft - viewer.scrollLeft + HW.p[0] * state.scale;
+    const room = Math.min(vr.bottom, top) - vr.top;
+    if (sy < vr.top + 30 || sy > vr.top + room - 40) viewer.scrollTop += sy - (vr.top + Math.max(40, room * 0.3));
+    if (sx < vr.left + 20 || sx > vr.right - 60) viewer.scrollLeft += sx - (vr.left + vr.width * 0.3);
+  }
+  /** The note being turned into text, above the box. */
+  function renderPadRef() {
+    const box = $('#hw-ref'), a = HW.ref;
+    box.hidden = !a;
+    if (!a) {
+      box.innerHTML = '';
+      return;
+    }
+    const b = geo(a).bbox, m = 4;
+    box.innerHTML = '<span class="hw-ref-cap">Turn this into text — write it or type it below:</span>' +
+      `<svg viewBox="${b.x - m} ${b.y - m} ${b.w + m * 2} ${b.h + m * 2}" preserveAspectRatio="xMinYMid meet">${opsToSVG(geo(a).ops)}</svg>`;
+  }
+  function placePad() {
+    if (!HW.open) return;
+    if (HW.mode === 'ink') {
+      const a = padInkMarkup();
+      if (!a) return toast('Write something on the pad first');
+      store.set('pe:hwSize', +$('#hw-size').value);
+      closePad();
+      commit(a);
+      afterPlace(a);
+      return toast('Placed — tap the drawing for the next note', 2500);
+    }
+    const a = padTextMarkup();
+    if (!a) return toast('Nothing written in the box yet');
+    store.set('pe:hwSize', +$('#hw-size').value);
+    const ref = HW.ref;
+    closePad();
+    if (ref && state.annots.includes(ref)) {
+      // the handwriting becomes the text, in its place (one undo step)
+      pushUndo();
+      state.annots[state.annots.indexOf(ref)] = a;
+      if (state.sel === ref.id) state.sel = a.id;
+      changed([a.page]);
+      select(a.id);
+      return toast('Turned into text — ↶ Undo brings the handwriting back', 3500);
+    }
+    commit(a);
+    afterPlace(a);
+  }
+  $('#hw-mode').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-hwm]');
+    if (b) setPadMode(b.dataset.hwm);
+  });
+  $('#hw-undo').addEventListener('click', padUndo);
+  $('#hw-clear').addEventListener('click', () => {
+    if (HW.mode === 'ink') {
+      HW.strokes = [];
+      padDraw();
+    } else $('#hw-text').value = '';
+    showPadTarget();
+  });
+  $('#hw-cancel').addEventListener('click', closePad);
+  $('#hw-place').addEventListener('click', placePad);
+  $('#hw-size').addEventListener('change', () => {
+    store.set('pe:hwSize', +$('#hw-size').value);
+    showPadTarget();
+  });
+  $('#hw-color').addEventListener('input', () => {
+    store.set('pe:hwColor', hwColor());
+    padDraw();
+    showPadTarget();
+  });
+  $('#hw-text').addEventListener('input', () => showPadTarget());
+  window.addEventListener('resize', () => HW.open && sizePad());
+  // the on-screen keyboard: keep the pad above it
+  if (window.visualViewport) {
+    const lift = () => {
+      if (!HW.open) return;
+      const vv = window.visualViewport;
+      $('#hw').style.bottom = `${Math.max(0, Math.round(innerHeight - vv.height - vv.offsetTop))}px`;
+    };
+    window.visualViewport.addEventListener('resize', lift);
+    window.visualViewport.addEventListener('scroll', lift);
+  }
 
   /** Check items off (or back on): one undo step. */
   function setDone(items, on) {
@@ -5641,6 +6018,7 @@
     if (state.pickRoom) return pickRoomAt(i, p);
     if (state.tool === 'image') return pickPhotos({ kind: 'place', page: i, p });
     if (state.tool === 'punch') return newPunchAt(i, p);
+    if (state.tool === 'write') return openPad({ page: i, p });
     if (MULTI_TOOLS.has(state.tool)) {
       const sp = snapAt(i, p, e);
       return multiPointTap(i, sp || p, e, !!sp);
@@ -5779,7 +6157,7 @@
       placeStamp(i, p);
       return;
     }
-    if (t === 'image' || t === 'punch') {
+    if (t === 'image' || t === 'punch' || t === 'write') {
       // acts when the tap ends (the iPad photo picker only opens then)
       state.drag = { kind: 'photo', tool: t, page: i, p, pointerId: e.pointerId, pointerType: e.pointerType, x: e.clientX, y: e.clientY };
       return;
@@ -6053,7 +6431,7 @@
     }
     if (dg.kind === 'photo' || dg.kind === 'badge') {
       if (e.type !== 'pointerup' || Math.hypot(e.clientX - dg.x, e.clientY - dg.y) > reach(e, 10)) return;
-      if (dg.kind === 'photo') return dg.tool === 'punch' ? newPunchAt(dg.page, dg.p) : pickPhotos({ kind: 'place', page: dg.page, p: dg.p });
+      if (dg.kind === 'photo') return dg.tool === 'write' ? openPad({ page: dg.page, p: dg.p }) : dg.tool === 'punch' ? newPunchAt(dg.page, dg.p) : pickPhotos({ kind: 'place', page: dg.page, p: dg.p });
       return openMarkupPhotos(dg.a, firstPhotoIndex(dg.a));
     }
     if (dg.kind === 'erase') {
@@ -6851,7 +7229,8 @@
   function renderPunchProps(a) {
     const box = $('#p-punch');
     $('#p-punch-add-row').hidden = !a || !!a.punch;
-    $('#p-space-from').hidden = !a || !['rect', 'cloud', 'ellipse', 'polygon', 'area', 'volume', 'polycloud', 'perimeter', 'polyline', 'polylength', 'pen'].includes(a.type);
+    $('#p-space-from').hidden = !a || !['rect', 'cloud', 'ellipse', 'polygon', 'area', 'volume', 'polycloud', 'perimeter', 'polyline', 'polylength', 'pen'].includes(a.type) || !!a.breaks;
+    $('#p-ink-text').hidden = !a || a.type !== 'pen';
     box.hidden = !(a && a.punch);
     if (!a || !a.punch) return;
     const p = a.punch;
@@ -9518,6 +9897,10 @@
     },
     'show-materials': () => setShowMaterials(!state.showMaterials),
     'show-here': showHere,
+    'ink-to-text': () => {
+      const a = selected();
+      if (a && a.type === 'pen') openPad({ ref: a });
+    },
     'export-completion': () => exportCompletionExcel(),
     'item-pick-room': startPickRoom,
     'page-labels': pageLabelsDialog,
@@ -9796,10 +10179,27 @@
     v: 'select', h: 'pan', p: 'pen', i: 'highlight', l: 'line', a: 'arrow', r: 'rect', e: 'ellipse', c: 'cloud',
     n: 'polyline', g: 'polygon', t: 'text', q: 'callout', s: 'stamp', k: 'calibrate', m: 'length', o: 'count',
     'shift+c': 'polycloud', 'shift+m': 'polylength', 'shift+a': 'perimeter', 'shift+r': 'area',
-    'shift+e': 'arearect', 'shift+v': 'volume', d: 'diameter', u: 'angle', x: 'eraser', 'shift+d': 'dimension', 'shift+p': 'image', 'shift+o': 'punch', 'shift+s': 'space',
+    'shift+e': 'arearect', 'shift+v': 'volume', d: 'diameter', u: 'angle', x: 'eraser', 'shift+d': 'dimension', 'shift+p': 'image', 'shift+o': 'punch', 'shift+s': 'space', w: 'write',
   };
 
   document.addEventListener('keydown', (e) => {
+    // the writing pad: Esc closes it, Ctrl+Z takes back a stroke, Ctrl+Enter places it; no tool keys meanwhile
+    if (HW.open && !$('#dlg').open) {
+      const k = e.key.toLowerCase(), m = e.ctrlKey || e.metaKey;
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        return closePad();
+      }
+      if (m && e.key === 'Enter') {
+        e.preventDefault();
+        return placePad();
+      }
+      if (m && k === 'z' && HW.mode === 'ink') {
+        e.preventDefault();
+        return padUndo();
+      }
+      return;
+    }
     const inField = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName) || $('#dlg').open;
     const mod = e.ctrlKey || e.metaKey;
     const key = e.key.toLowerCase();

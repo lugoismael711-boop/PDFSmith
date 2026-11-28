@@ -472,6 +472,21 @@
   }
 
   /** Build drawing ops for a markup. ctx: {scale, preview, author} */
+  /** A pen markup's strokes: its points split where each new stroke starts (a.breaks — handwriting has several). */
+  function strokesOf(a) {
+    const p = a.points || [];
+    const b = Array.isArray(a.breaks) ? a.breaks.filter((i) => i > 0 && i < p.length).sort((x, y) => x - y) : [];
+    if (!b.length) return [p];
+    const out = [];
+    let s = 0;
+    for (const i of b) {
+      if (i > s) out.push(p.slice(s, i));
+      s = i;
+    }
+    out.push(p.slice(s));
+    return out.filter((x) => x.length);
+  }
+
   function shapeOps(a, ctx) {
     ctx = ctx || {};
     const s = a.style || {};
@@ -491,12 +506,14 @@
       case 'pen':
       case 'highlight': {
         const pressure = a.type === 'pen' && s.pressure !== false && p.some((q) => q.length > 2);
-        if (pressure) {
-          const ink = inkOutline(p, width || 1);
-          if (ink.dot) paths.push({ ...base, stroke: null, width: 0, dash: null, fill: stroke, fillOpacity: opacity, cmds: ellipseCmds({ x: ink.dot[0] - ink.dot[2], y: ink.dot[1] - ink.dot[2], w: ink.dot[2] * 2, h: ink.dot[2] * 2 }) });
-          else paths.push({ ...base, stroke: null, width: 0, dash: null, fill: stroke, fillOpacity: opacity, cmds: polyCmds(ink.outline, true) });
-        } else if (p.length === 1) paths.push({ ...base, fill: null, cmds: [['M', p[0][0], p[0][1]], ['L', p[0][0] + 0.01, p[0][1]]] });
-        else paths.push({ ...base, fill: null, cmds: smoothCmds(p), blend: a.type === 'highlight' ? 'multiply' : null });
+        for (const sp of strokesOf(a)) {
+          if (pressure) {
+            const ink = inkOutline(sp, width || 1);
+            if (ink.dot) paths.push({ ...base, stroke: null, width: 0, dash: null, fill: stroke, fillOpacity: opacity, cmds: ellipseCmds({ x: ink.dot[0] - ink.dot[2], y: ink.dot[1] - ink.dot[2], w: ink.dot[2] * 2, h: ink.dot[2] * 2 }) });
+            else paths.push({ ...base, stroke: null, width: 0, dash: null, fill: stroke, fillOpacity: opacity, cmds: polyCmds(ink.outline, true) });
+          } else if (sp.length === 1) paths.push({ ...base, fill: null, cmds: [['M', sp[0][0], sp[0][1]], ['L', sp[0][0] + 0.01, sp[0][1]]] });
+          else paths.push({ ...base, fill: null, cmds: smoothCmds(sp), blend: a.type === 'highlight' ? 'multiply' : null });
+        }
         break;
       }
       case 'line':
@@ -771,7 +788,7 @@
   };
 
   PE.geo = {
-    dist, bbox, rectFrom, polyLength, polyArea, centroid, distToSeg, pointInPoly, textWidth, wrapText, simplify,
+    dist, bbox, rectFrom, polyLength, polyArea, centroid, distToSeg, pointInPoly, textWidth, wrapText, simplify, strokesOf,
     shapeOps, markupBBox, hitTest, cmdsToD, flatten, measure, attachmentIcon, PUNCH_COLORS, fmtLength, fmtArea, fmtVolume, fmtFtIn, parseLength, netArea,
     UNITS, SCALE_PRESETS, DEFAULT_SCALE, MEASURE_TYPES, TYPE_NAMES,
   };

@@ -32,7 +32,7 @@ npm start
 | Area | What you get |
 | --- | --- |
 | **Viewing** | Continuous scrolling or **single page view** (one page at a time; turn pages with ‹ ›, arrow keys, Page Up/Down or by scrolling past the end). Hide either side panel with the toolbar buttons at each end or the `[` and `]` keys; the drawing refits to the space. Page thumbnails, fit width/page, Ctrl+wheel zoom around the cursor, pan (Space/H/middle mouse), light and dark themes |
-| **Markups** | Pen, highlighter, line, arrow, rectangle, ellipse, revision cloud, Cloud+ (polygon cloud), polyline, polygon, text box, callout, stamps (Approved, Approved as Noted, Revise & Resubmit, Rejected, custom…). **Dimension** (Shift+D) draws a dimension line with arrows: when you lift the pen, a box opens to type its value (such as `8'-6"`) or leave it blank. Tap a selected dimension again to change the value |
+| **Markups** | Pen, **✍ Write** (a pad to write notes big and place them small and neat, or turn handwriting into text; see [Writing notes by hand](#writing-notes-by-hand--write)), highlighter, line, arrow, rectangle, ellipse, revision cloud, Cloud+ (polygon cloud), polyline, polygon, text box, callout, stamps (Approved, Approved as Noted, Revise & Resubmit, Rejected, custom…). **Dimension** (Shift+D) draws a dimension line with arrows: when you lift the pen, a box opens to type its value (such as `8'-6"`) or leave it blank. Tap a selected dimension again to change the value |
 | **Measurement** | Calibrate from a known dimension or pick a preset scale (architectural, engineering, metric), per page or all pages. Length, polylength, perimeter, area (polygon or rectangle), volume (area × depth, in cubic yards for imperial), diameter (with circle area), angle and count. Cutouts subtract openings from areas and volumes. Feet-inches output to 1/16" |
 | **Editing** | Select, move, reshape with vertex handles, nudge with arrow keys, copy/paste/duplicate, undo/redo, color, fill, line width, opacity, dash, font size |
 | **Markups list** | Sortable and filterable table with subject, sheet/page label, label, measurement, author, date, status and comment, plus live totals |
@@ -142,6 +142,9 @@ from markups as attachments of the PDF.
   - **▭ Rectangle:** drag one.
   - Or select a polyline (or a rectangle, polygon, area, cloud or pen outline) you already drew
     and tap **⬠ Make a space from this shape**.
+- **Deleting a space:** in the Spaces list on the left, swipe its row to the left and tap
+  **Delete**, as in Mail on the iPad. A long swipe deletes it at once. A mouse drag works too.
+  The markups inside it stay. **Undo** on the note that appears (or ↶) brings the space back.
 - **Naming:** each new space asks for its name and level. The level defaults to the one below the
   space it's drawn in, so a room drawn inside *401* is offered as a Room.
 - **What it does:** every markup drawn inside a space takes all its levels, for example *4th floor ›
@@ -522,6 +525,39 @@ the oldest first.
 - **Repeat Tool:** on (the default), a tool stays active so you can place the same markup again and
   again. Off, the app goes back to Select after each markup and selects it, as in Bluebeam.
 
+## Writing notes by hand: ✍ Write
+
+Writing small on a plan with a finger or the Pencil comes out hard to read. **✍ Write** (Home and
+Markup tabs, or **W**) gives you a pad to write on instead:
+
+1. Tap the drawing where the note goes. A pad with ruled lines opens at the bottom of the
+   screen, and a blue mark shows the spot. Tap elsewhere on the drawing to move it.
+2. **✍ Handwriting:** write big and comfortably on the lines. The drawing shows a live preview of
+   how it will look there.
+   - **↶** takes back a stroke and **Clear** starts over.
+   - **Size** (S, M, L, XL) is how big one ruled line is on the sheet, and the color is yours to pick.
+   - Once you've used Apple Pencil, a hand resting on the pad doesn't write.
+3. **✓ Place** puts it on the drawing, small and neat. The strokes are smoothed and drawn with an
+   even line, in proportion to their size. The note is one markup: select it, move it or delete it
+   as a whole. In the PDF it's one Bluebeam pen markup holding all its strokes.
+
+**Turning handwriting into text:**
+
+- **Aa Text** on the pad: write in the box with **Apple Pencil**, and iPad turns your handwriting
+  into typed text as you write. This is iPad's Scribble, which is on unless it was turned off in
+  Settings › Apple Pencil. You can also type, or dictate with the keyboard's 🎤. **✓ Place** puts
+  it on the drawing as a text box sized to it.
+- **A note already on the drawing:** select it and tap **Aa Convert to text…** in Properties. The
+  pad opens in Text, with the handwriting shown above the box. Write it again with the Pencil or
+  type it. **✓ Place** replaces the handwriting with the text, in the same spot and color. One
+  **Undo** brings the handwriting back. This works for any pen markup.
+
+PDFSmith can't read handwriting that's already on the drawing by itself: that needs a
+recognition service the app doesn't have. The text is read as you write, by iPad.
+
+On a keyboard: **Esc** closes the pad, **Ctrl+Z** takes back a stroke, **Ctrl+Enter** places it.
+With Repeat Tool on, Write stays on for the next note.
+
 ## Smart pens & touch screens
 
 Works with Apple Pencil (iPad), Surface Pen, Wacom and other styluses in Chrome, Edge and Safari.
@@ -563,8 +599,8 @@ Works with Apple Pencil (iPad), Surface Pen, Wacom and other styluses in Chrome,
 
 On iPad, **tap with two fingers to undo** and with three fingers to redo, on the drawing and when
 marking up a photo. Open the **⋯ menu → Keyboard shortcuts** for the full list. The common ones are V select,
-P pen, C cloud, T text, Q callout, S stamp, M length, Shift+R area, O count, Ctrl+Z undo
-and Ctrl+S save.
+P pen, W write (the handwriting pad), C cloud, T text, Q callout, S stamp, M length, Shift+R area,
+O count, Ctrl+Z undo and Ctrl+S save.
 
 ## Limitations
 

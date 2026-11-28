@@ -314,6 +314,9 @@
                 <button class="btn small" data-action="vertex-remove" title="Remove this corner (Delete)">Remove corner</button>
               </div>
             </div>
+            <div class="row gap" id="p-ink-text" hidden>
+              <button class="btn small" data-action="ink-to-text" title="Write it again with Apple Pencil (iPad turns it into text) or type it — the handwriting becomes a text box">Aa Convert to text…</button>
+            </div>
             <div class="row gap" id="p-space-from" hidden>
               <button class="btn small" data-action="space-from" title="Make a space (floor, apartment, room…) with this outline — polylines too">⬠ Make a space from this shape</button>
             </div>
@@ -585,6 +588,31 @@
         <div class="cm-items" id="cm-items"></div>
       </aside>
     </div>
+  </div>
+
+  <div id="hw" class="hw" role="dialog" aria-label="Write" hidden>
+    <div class="hw-bar">
+      <div class="punch-filter hw-mode" id="hw-mode">
+        <button type="button" data-hwm="ink" class="active" title="Write by hand: big here, placed small and neat on the drawing">✍ Handwriting</button>
+        <button type="button" data-hwm="text" title="Handwriting with Apple Pencil becomes typed text (or type, or dictate)">Aa Text</button>
+      </div>
+      <label class="hw-opt" title="How big it is on the drawing">Size <select id="hw-size">
+        <option value="10">S</option>
+        <option value="14">M</option>
+        <option value="20">L</option>
+        <option value="28">XL</option>
+      </select></label>
+      <input type="color" id="hw-color" class="hw-color" value="#1a237e" title="Color" aria-label="Color" />
+      <span class="grow"></span>
+      <button type="button" class="btn small" id="hw-undo" title="Take back the last stroke (Ctrl+Z)">↶</button>
+      <button type="button" class="btn small" id="hw-clear">Clear</button>
+      <button type="button" class="btn small" id="hw-cancel" title="Close without placing it (Esc)">Cancel</button>
+      <button type="button" class="btn small primary" id="hw-place" title="Put it on the drawing (Ctrl+Enter)">✓ Place</button>
+    </div>
+    <div class="hw-ref" id="hw-ref" hidden></div>
+    <div class="hw-pad" id="hw-pad"><canvas id="hw-canvas"></canvas></div>
+    <textarea id="hw-text" class="hw-text" hidden autocapitalize="sentences" autocomplete="off" spellcheck="true" placeholder="Write here with Apple Pencil — or type"></textarea>
+    <div class="hw-hint" id="hw-hint"></div>
   </div>
 
   <div id="toast" class="toast" hidden></div>

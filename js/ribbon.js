@@ -9,6 +9,7 @@
     select: ['select', 'Select', 'Select (V)'],
     pan: ['hand', 'Pan', 'Pan (H, or hold Space)'],
     pen: ['pen', 'Pen', 'Pen (P) — pressure-sensitive with a smart pen'],
+    write: ['write', 'Write', 'Write (W) — tap where the note goes: write big on a pad and it\'s placed small and neat, or turned into text'],
     highlight: ['highlight', 'Highlight', 'Highlighter (I)'],
     eraser: ['eraser', 'Eraser', "Eraser (X) — drag over markups; a pen's eraser end works anytime"],
     line: ['line', 'Line', 'Line (L) — Shift snaps 45°'],
@@ -89,7 +90,7 @@
     home: [
       G('File', ['action:home', 'action:open', 'action:cloud-open', 'action:save']),
       G('Select', ['select', 'pan']),
-      G('Markup', ['pen', 'highlight', 'eraser', 'text', 'callout', 'cloud', 'stamp']),
+      G('Markup', ['pen', 'write', 'highlight', 'eraser', 'text', 'callout', 'cloud', 'stamp']),
       G('Photos & Punch', ['image', 'action:add-photo', 'punch', 'action:punch-list', 'action:completion']),
       G('Measure', ['dimension', 'length', 'area', 'count']),
       G('Show', ['action:show-materials', 'action:show-spaces']),
@@ -97,7 +98,7 @@
     ],
     markup: [
       G('Select', ['select', 'pan']),
-      G('Draw', ['pen', 'highlight', 'eraser']),
+      G('Draw', ['pen', 'write', 'highlight', 'eraser']),
       G('Shapes', ['line', 'arrow', 'rect', 'ellipse', 'polyline', 'polygon']),
       G('Clouds', ['cloud', 'polycloud']),
       G('Text', ['text', 'callout', 'stamp', 'dimension']),
@@ -137,7 +138,7 @@
   // compact (icons only) bar: every tool once, like the classic toolbar
   const COMPACT = [
     G('', ['select', 'pan']),
-    G('', ['pen', 'highlight', 'eraser', 'line', 'arrow', 'rect', 'ellipse', 'cloud', 'polycloud', 'polyline', 'polygon', 'text', 'callout', 'stamp', 'image', 'action:add-photo', 'punch', 'space']),
+    G('', ['pen', 'write', 'highlight', 'eraser', 'line', 'arrow', 'rect', 'ellipse', 'cloud', 'polycloud', 'polyline', 'polygon', 'text', 'callout', 'stamp', 'image', 'action:add-photo', 'punch', 'space']),
     G('', ['dimension', 'calibrate', 'length', 'polylength', 'perimeter', 'area', 'arearect', 'volume', 'diameter', 'angle', 'count']),
     G('', ['action:snap-markup', 'action:snap-drawing', 'action:repeat-tool']),
     G('', ['action:view-mode', 'action:zoom-out', 'zoom', 'action:zoom-in']),
