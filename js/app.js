@@ -161,7 +161,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.41';
+  const APP_VERSION = '1.42';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -3839,6 +3839,20 @@
   hwCanvas.addEventListener('pointercancel', padUp);
   // Safari: a Pencil (or finger) on the pad draws — no text selection, Copy / Look Up menu, loupe or zoom
   for (const t of ['touchstart', 'touchmove']) hwCanvas.addEventListener(t, (e) => HW.open && HW.mode === 'ink' && e.preventDefault(), { passive: false });
+  // the rest of the sheet too (its buttons and boxes still work), and no press-and-hold menu on it
+  $('#hw').addEventListener('touchstart', (e) => {
+    if (!e.target.closest('button, select, input, textarea, label')) e.preventDefault();
+  }, { passive: false });
+  $('#hw').addEventListener('contextmenu', (e) => {
+    if (!e.target.closest('textarea')) e.preventDefault();
+  });
+  // and whatever the iPad selects while you write is let go at once
+  const padUnselect = () => {
+    const s = window.getSelection && window.getSelection();
+    if (s && s.rangeCount && !(s.anchorNode && $('#hw-text').contains(s.anchorNode))) s.removeAllRanges();
+  };
+  hwCanvas.addEventListener('pointerdown', padUnselect, true);
+  document.addEventListener('selectionchange', () => HW.open && HW.mode === 'ink' && padUnselect());
   function padUndo() {
     if (!HW.strokes.length) return;
     HW.strokes.pop();

@@ -536,8 +536,9 @@ Markup tabs, or **W**) gives you a pad to write on instead:
    how it will look there.
    - **Undo** takes back a stroke and **Clear** starts over.
    - **Size** (S, M, L, XL) is how big one ruled line is on the sheet, and the color is yours to pick.
-   - Once you've used Apple Pencil, a hand resting on the pad doesn't write. Writing doesn't select
-     anything on the pad, so the iPad's Copy / Look Up menu stays away.
+   - Once you've used Apple Pencil, a hand resting on the pad doesn't write. Writing never selects
+     words on the screen, so the iPad's Copy / Look Up menu stays away (from version 1.42: see the
+     bottom of the **⋯** menu).
 3. **✓ Place** puts it on the drawing, small and neat. The strokes are smoothed and drawn with an
    even line, in proportion to their size. The note is one markup: select it, move it or delete it
    as a whole. In the PDF it's one Bluebeam pen markup holding all its strokes.
