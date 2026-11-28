@@ -39,7 +39,7 @@ npm start
 | **Excel export** | **Export to Excel** builds a `.xlsx` workbook like Bluebeam's Markups Summary: a *Summary* sheet with quantities grouped by subject and label plus totals, a *By Page* sheet, and a *Markups* sheet with every markup's length, perimeter, area, depth, volume, count, scale, author, date, status and comments. CSV is also available |
 | **Tool Chest** | Tool sets ready for takeoff and review: Markup, Review Stamps, Areas & Volumes (flooring, ceilings, concrete), Linear and Counts. Each tool remembers its color, settings, subject and label, so quantities group correctly in the summary. Save your own tools, then **Export** a set to a tool set file (`.json`) that teammates can **Import** |
 | **Spaces** | Like Bluebeam's Spaces: name your levels (Floor › Apartment › Room › Closet…), draw the spaces, and every markup inside one shows where it is, e.g. *4th floor › 401 › Bedroom 2 › Closet right*. The path appears in Properties, the markups list, Excel (a column per level plus a **By Space** sheet), the punch list and its PDF; see [Spaces](#spaces) |
-| **Completion matrix** | Before the punch list (like a Studio Session for completion): every room down the side with each level in its own column (*Floor 1 \| Room 303 \| Kitchen*), its floor, wall and base finishes, the things you track across the top (grab bars, cabinets…), and how many of each are done. Each item holds its specification, submittal and approval, RFI, and order and delivery dates. Tap a cell to check items off. It uses Bluebeam's own **Completed** status, so the office sees the same check-offs. **Excel** and **📍 Punch open items** are one tap away; see [Completion matrix](#completion-matrix-before-the-punch-list) |
+| **Completion matrix** | Before the punch list (like a Studio Session for completion): every room down the side with each level in its own column (*Floor 1 \| Room 303 \| Kitchen*), its floor, wall and base finishes, the things you track across the top (grab bars, cabinets…), and how many of each are done. Each item holds its specification, submittal and approval, RFI, and order and delivery dates, and takes its quantity (EA, SF, LF) from what you draw for it. Tap a cell to check items off. It uses Bluebeam's own **Completed** status, so the office sees the same check-offs. **Excel** and **📍 Punch open items** are one tap away; see [Completion matrix](#completion-matrix-before-the-punch-list) |
 | **Punch list** | Tap the spot with the **Punch** tool, add a photo, description and trade, and a numbered pin goes on the drawing. Any markup can join the list too. The **Punch** tab tracks Open, Ready for review and Closed items, and **Export Excel** writes the list with a photo in every row; see [Punch list](#punch-list) |
 | **Photos & attachments** | Put photos on the drawing with the **Photo** tool, attach photos to any markup, and attach photos or files (PDFs, spreadsheets…) to the whole PDF. All of it is saved inside the PDF where Bluebeam can open it; see [Photos and attachments](#photos-and-attachments) |
 | **Pages** | Rotate, delete, insert a blank page, append another PDF |
@@ -241,6 +241,36 @@ Every item you track can hold what you'd keep in a procurement log:
   arrival date) and PDFSmith reads it back for that markup. A markup drawn in Bluebeam whose
   comment ends with such a line, for example *Submittal: 99 · Approval: Rejected*, gets those
   details too.
+
+### Quantities from the drawing (EA, SF, LF)
+
+Each item can take its quantity from what you draw for it: a **count** (EA), an **area** (SF) or a
+**length** (LF), measured at the sheet's scale.
+
+- **Start in the matrix:** **＋ Item** adds a product (say *LVT-1*, *Wall tile WT-2*, *Grab Bars*)
+  with how it's measured and its details; it becomes a column straight away. Its card (tap its
+  column heading) has buttons for marking it up: **⬠ Area** (polygon) and **▭ Rectangle** for SF,
+  **〰 Polylength** and **⟋ Length** for LF, **✚ Count** for EA. Tap one and the plan opens with that
+  measuring tool, named after the item and in its color; from a room's list it zooms to that room.
+  After each markup a note says what it added and the new total. The bar at the top shows the
+  item, how much is drawn and the scale; **✓ Done** ends it and **▦ Back to Completion** returns.
+- **Or start with the markup:** draw an area, length or count and give it the item's name as its
+  **Subject** (in Properties, or with a Tool Chest tool). It shows up in the matrix with its
+  quantity.
+- **Finishes:** in a room's list, each finish has **📐 Measure**: an area for floors and ceilings, a
+  polylength for base and walls. What you draw with the finish's name (*LVT-1*) shows in that room's
+  finish cell, for example *LVT-1 · 120 SF*, instead of as a column of its own.
+- **The scale first:** square and linear feet need the sheet's scale. If a sheet is still at actual
+  size (1:1), you're asked to pick the scale printed on it or to calibrate on a dimension you know;
+  after calibrating you go straight on to measuring.
+- **Where quantities show:** the cells (*45 / 120 SF*, installed / drawn), the column headings and
+  totals, the item's card (*1,250 SF drawn · 480 SF installed*), Properties (*This one: 120 SF ·
+  LVT-1 in all: 1,250 SF*), and Excel: **Quantity**, **Unit** and **Installed** on the Item Details
+  sheet, and **Quantity** and **Unit** on every row of the Items sheet. *Installed* counts what's
+  been checked off: a room's finish, or each markup.
+- **In Bluebeam:** they're ordinary Bluebeam measurements (Area, Polylength, Count) with the scale
+  and the item's name as their subject, so Bluebeam's markups list and summary show the same
+  quantities.
 
 **In Bluebeam:** a check-off is Bluebeam's **Completed** status, with its date and name, so the
 Status column of Bluebeam's markups list shows the same thing. Each point of a count is its own

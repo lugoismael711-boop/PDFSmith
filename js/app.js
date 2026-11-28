@@ -159,7 +159,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.33';
+  const APP_VERSION = '1.34';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -454,6 +454,12 @@
       // item details (specification, submittals, delivery): this device's, else the ones saved in the PDF
       const savedTypes = saved && saved.itemTypes;
       state.itemTypes = savedTypes && Object.keys(savedTypes).length ? savedTypes : fileItems && fileItems.types && typeof fileItems.types === 'object' ? fileItems.types : {};
+      // a finish (LVT-1) and a markup subject (LVT-1) are one product: older "fin:" entries join it
+      for (const k of Object.keys(state.itemTypes)) {
+        if (!k.startsWith('fin:')) continue;
+        if (!state.itemTypes[k.slice(4)]) state.itemTypes[k.slice(4)] = state.itemTypes[k];
+        delete state.itemTypes[k];
+      }
       state.undo = [];
       state.redo = [];
       state.sel = null;
@@ -1643,6 +1649,8 @@
     }
     setHint(toolHint(t));
     refreshProps();
+    if (t !== 'calibrate') state.afterCalibrate = null;
+    Promise.resolve().then(updateItemBar); // leaving an item's mark-up ends its bar
   }
 
   function keepAspect(o, p, ar) {
@@ -1710,6 +1718,13 @@
     state.annots.push(a);
     changed([a.page]);
     noteSpace(a);
+    noteItemQty(a);
+  }
+  /** The style a new markup starts with: the tool's, or the item's being marked up from the matrix. */
+  function draftStyle(t) {
+    const pr = state.preset;
+    if (pr && pr.item && pr.tool === t && pr.style) return clone(pr.style);
+    return clone(state.toolStyles[t] || DEFAULT_STYLES[t]);
   }
   let spaceNoteTimer = 0;
   /** "Cloud — in 4th floor › 401 › Bedroom 2" in the status bar for a moment. */
@@ -2408,12 +2423,16 @@
       c.n++;
       if (it.done) c.done++;
     }
+    // products added in the matrix, before anything is drawn
+    for (const [key, t] of Object.entries(state.itemTypes || {})) if (t && t.added && !cols.has(key)) cols.set(key, { key, name: t.name || key, n: 0, done: 0 });
     return [...cols.values()].sort((x, y) => cmCmp(x.name, y.name));
   }
-  function cmShown(col) {
+  function cmShown(col, finCodes) {
     const pref = store.get('pe:cmCols', {})[col.key];
     if (pref != null) return !!pref;
     if (col.fin) return true;
+    // markups named after a finish (LVT-1 areas) count in that finish's cells, not a column of their own
+    if (finCodes && finCodes.has(col.key)) return false;
     return !CM_QUIET_TYPES.some((t) => (G.TYPE_NAMES[t] || '').toLowerCase() === col.key);
   }
 
@@ -2502,8 +2521,29 @@
     const sg = spaceGroups();
     const finCols = FINISHES.map(([fin, name]) => ({ key: 'fin:' + fin, fin, name, n: 0, done: 0 }));
     const allCols = [...finCols, ...cmColumns(all)];
-    const cols = allCols.filter(cmShown);
+    const finCodes = finishCodesInUse();
+    const cols = allCols.filter((c) => cmShown(c, finCodes));
     const shown = new Set(cols.map((c) => c.key));
+    // quantities from the drawing, per room and per product (everything drawn, shown or not)
+    const roomQty = new Map(), subjQty = new Map(), votes = new Map();
+    for (const it of all) {
+      const q = markupQty(it.a, it.k);
+      it.qty = q;
+      if (!q) continue;
+      const sk = it.subject.toLowerCase(), rk = spKey(it.path);
+      if (!roomQty.has(rk)) roomQty.set(rk, new Map());
+      const rq = roomQty.get(rk);
+      if (!rq.has(sk)) rq.set(sk, new Map());
+      addQ(rq.get(sk), q.unit, q.v);
+      if (!subjQty.has(sk)) subjQty.set(sk, { total: new Map(), done: new Map() });
+      addQ(subjQty.get(sk).total, q.unit, q.v);
+      if (it.done) addQ(subjQty.get(sk).done, q.unit, q.v);
+      const v = votes.get(sk) || {};
+      v[q.kind] = (v[q.kind] || 0) + 1;
+      votes.set(sk, v);
+    }
+    const kindBySubject = new Map([...votes].map(([k, v]) => [k, Object.entries(v).sort((x, y) => y[1] - x[1])[0][0]]));
+    const finKind = new Map(), finInstalled = new Map();
     const rows = new Map();
     const rowFor = (path) => {
       const key = spKey(path);
@@ -2530,10 +2570,17 @@
       // finishes: expected in every room; "N/A" means it has none
       for (const [fin] of FINISHES) {
         const { v, from } = finValue(sg, e.path, fin);
-        r.fin[fin] = { v, from, na: isNA(v) };
+        // what's drawn for that finish in this room (LVT-1 areas → its square feet)
+        const code = finTypeKey(v), fq = code && roomQty.get(e.key) ? roomQty.get(e.key).get(code) : null;
+        r.fin[fin] = { v, from, na: isNA(v), qty: fq || null };
+        if (code && !finKind.has(code)) finKind.set(code, fin === 'floor' || fin === 'ceiling' ? 'area' : 'length');
+        if (code && fq && r.leaf && finDone(e.spaces, fin)) {
+          if (!finInstalled.has(code)) finInstalled.set(code, new Map());
+          for (const [u, x] of fq) addQ(finInstalled.get(code), u, x);
+        }
         if (!r.leaf || isNA(v) || !shown.has('fin:' + fin)) continue;
         const d = finDone(e.spaces, fin), sp0 = e.spaces[0];
-        add(r, { fin, a: sp0, spaces: e.spaces, k: -1, subject: FIN_NAME[fin], value: v, from, page: sp0.page, pt: anchorOf(sp0), path: e.path, done: !!d, at: (d && d.at) || '', by: (d && d.by) || '' }, 'fin:' + fin);
+        add(r, { fin, a: sp0, spaces: e.spaces, k: -1, subject: FIN_NAME[fin], value: v, from, page: sp0.page, pt: anchorOf(sp0), path: e.path, done: !!d, at: (d && d.at) || '', by: (d && d.by) || '', qtyMap: fq || null }, 'fin:' + fin);
       }
     }
     for (const it of all) {
@@ -2586,17 +2633,27 @@
     }
     const colTot = cols.map((c) => {
       let n = 0, done = 0;
+      const qTot = new Map(), qDone = new Map();
       for (const r of ordered) {
         const cell = r.cells.get(c.key);
         if (cell) {
           n += cell.n;
           done += cell.done;
+          if (!c.fin) {
+            for (const it of cell.items) {
+              if (!it.qty) continue;
+              addQ(qTot, it.qty.unit, it.qty.v);
+              if (it.done) addQ(qDone, it.qty.unit, it.qty.v);
+            }
+          }
         }
       }
-      return { ...c, n, done };
+      return { ...c, n, done, qTot, qDone };
     });
     const total = colTot.reduce((t, c) => t + c.n, 0), done = colTot.reduce((t, c) => t + c.done, 0);
-    return { cols: colTot, allCols, rows: ordered, allRows, groups, tierCols, nameAt, total, done, items: all, hasSpaces: sg.byKey.size > 0 };
+    const M = { cols: colTot, allCols, rows: ordered, allRows, groups, tierCols, nameAt, total, done, items: all, hasSpaces: sg.byKey.size > 0, finCodes, kindBySubject, finKind, finInstalled, subjQty, roomQty };
+    for (const c of colTot) c.kind = c.fin ? '' : measureOf(c.key, M);
+    return M;
   }
 
   /* ---------------- item details: specification, submittal, approval, RFI, delivery ----------------
@@ -2612,7 +2669,7 @@
   const APPR_COLOR = { 'Not submitted': '#78838f', Submitted: '#1f6feb', Approved: '#2e7d32', 'Approved as noted': '#558b2f', 'Revise & resubmit': '#e65100', Rejected: '#c62828' };
   const APPR_SHORT = { 'Approved as noted': 'As noted', 'Revise & resubmit': 'Revise' };
   const markupTypeKey = (a) => cmSubject(a).toLowerCase();
-  const finTypeKey = (v) => (v && !isNA(v) ? 'fin:' + String(v).trim().toLowerCase() : null);
+  const finTypeKey = (v) => (v && !isNA(v) ? String(v).trim().toLowerCase() : null);
   const typeKeyOf = (it) => (it.fin ? finTypeKey(it.value) : it.subject.toLowerCase());
   const typeDetails = (key) => (key && state.itemTypes && state.itemTypes[key]) || {};
   /** Markups that can hold details (not text boxes: in the PDF their comment is the text you see). */
@@ -2677,6 +2734,12 @@
     if (Object.keys(own).length) a.item = own;
     else delete a.item;
   }
+  const META_FIELDS = ['name', 'measure', 'color', 'added'];
+  const metaOf = (o) => {
+    const out = {};
+    for (const f of META_FIELDS) if (o && o[f] != null && o[f] !== '') out[f] = o[f];
+    return out;
+  };
   const cleanDetails = (r) => {
     const out = {};
     for (const [f] of DETAIL_FIELDS) {
@@ -2686,8 +2749,9 @@
     return out;
   };
   function setTypeDetails(key, d) {
-    const next = cleanDetails(d);
-    if (JSON.stringify(next) === JSON.stringify(cleanDetails(typeDetails(key)))) return;
+    const cur = typeDetails(key);
+    const next = { ...metaOf(cur), ...metaOf(d), ...cleanDetails(d) };
+    if (JSON.stringify(next) === JSON.stringify({ ...metaOf(cur), ...cleanDetails(cur) })) return;
     pushUndo();
     const all = { ...(state.itemTypes || {}) };
     if (Object.keys(next).length) all[key] = next;
@@ -2719,7 +2783,7 @@
   async function editTypeDetails(key, name) {
     const r = await dialog({
       title: `${name} — details`,
-      html: key.startsWith('fin:')
+      html: key.startsWith('fin:') || (cm.model && cm.model.finCodes.has(key))
         ? (() => {
           // a finish: where it's used, and how many of those rooms are done
           const rooms = (cm.model ? cm.model.allRows : []).filter((r) => Object.values(r.fin || {}).some((f) => finTypeKey(f.v) === key));
@@ -2727,7 +2791,10 @@
           return `<p class="muted small">The finish <b>${esc(name)}</b> wherever it's used${rooms.length ? ` — ${rooms.length} room${rooms.length > 1 ? 's' : ''}: ${esc(where)}${rooms.length > 6 ? '…' : ''}` : ''}. Each room's ${esc(name)} is still checked off in that room.</p>`;
         })()
         : `<p class="muted small">For every ${esc(name)}. One that differs (say, arriving later) can have its own: select it on the drawing and use <b>Just this one…</b> in Properties.</p>`,
-      fields: detailFields(typeDetails(key), null, key.startsWith('fin:')),
+      fields: [
+        { name: 'measure', label: 'Quantity from the drawing', type: 'select', value: typeDetails(key).measure || measureOf(key, cm.model) || '', options: [{ value: '', label: '—' }, ...Object.entries(MEASURES).map(([k, m]) => ({ value: k, label: m.label })), { value: 'none', label: 'None — just check it off' }] },
+        ...detailFields(typeDetails(key), null, key.startsWith('fin:') || (cm.model && cm.model.finCodes.has(key))),
+      ],
       ok: 'Save',
       focus: false,
     });
@@ -2765,13 +2832,23 @@
     if (d.notes) rows.push(`<div class="dt-notes">${esc(d.notes)}</div>`);
     return rows.join('');
   }
-  /** The card at the top of the matrix list: an item's details, Edit, Arrived today. */
-  function detailsCard(key, name, d) {
-    const empty = !hasDetails(d);
+  /** The card at the top of the matrix list: an item's details and quantity; Edit, Arrived today, Mark up. */
+  function detailsCard(key, name, d, roomKey) {
+    const empty = !hasDetails(d), M = cm.model;
+    const kind = measureOf(key, M);
+    const sq = M && M.subjQty.get(key);
+    const inst = M && (M.finCodes.has(key) ? M.finInstalled.get(key) : sq && sq.done);
+    const qty = sq && sq.total.size
+      ? `<div class="dt-qty">📐 <b>${esc(fmtQ(sq.total))}</b> drawn${inst && inst.size ? ` · ${esc(fmtQ(inst))} installed` : ''}</div>`
+      : kind ? `<div class="dt-qty muted">📐 ${esc(MEASURES[kind].label)} — nothing drawn yet</div>` : '';
+    const room = roomKey ? ` data-mk-room="${esc(roomKey)}"` : '';
+    const mk = kind
+      ? MEASURES[kind].tools.map(([tool, label]) => `<button type="button" class="btn small mk" data-mk="${tool}" data-mk-key="${esc(key)}" data-mk-name="${esc(name)}"${room} title="Mark up ${esc(name)} on the plan: what you draw is its quantity">${label}</button>`).join('')
+      : `<button type="button" class="btn small mk" data-mk="?" data-mk-key="${esc(key)}" data-mk-name="${esc(name)}"${room}>📐 Mark up…</button>`;
     return '<div class="cm-det">' +
       `<div class="cm-det-head"><b>${esc(name)}</b>${typeChips(d, true)}</div>` +
-      (empty ? '<div class="muted small">No details yet: specification, submittal and approval, RFI, ordered, arrived on site.</div>' : detailsBody(d)) +
-      `<div class="row gap cm-det-acts"><button type="button" class="btn small" data-det-edit="${esc(key)}" data-det-name="${esc(name)}">${empty ? 'Add details…' : 'Edit details…'}</button>` +
+      (empty ? '<div class="muted small">No details yet: specification, submittal and approval, RFI, ordered, arrived on site.</div>' : detailsBody(d)) + qty +
+      `<div class="row gap cm-det-acts">${mk}<button type="button" class="btn small" data-det-edit="${esc(key)}" data-det-name="${esc(name)}">${empty ? 'Add details…' : 'Edit details…'}</button>` +
       (d.onsite ? '' : `<button type="button" class="btn small" data-det-today="${esc(key)}" title="Every ${esc(name)} arrived on site today">📦 Arrived today</button>`) + '</div></div>';
   }
   const DETAIL_COLS = (S) => [
@@ -2783,8 +2860,182 @@
     const S = PE.xlsx.ST;
     return v === 'Approved' || v === 'Approved as noted' ? S.stClosed : v === 'Submitted' || v === 'Revise & resubmit' ? S.stReady : v === 'Rejected' ? S.stOpen : null;
   };
+  /* ---------------- quantities from the drawing: counts (EA), areas (SF), lengths (LF) ---------------- */
+  const MEASURES = {
+    count: { label: 'Count (EA)', tools: [['count', '✚ Count']] },
+    area: { label: 'Area (SF)', tools: [['area', '⬠ Area'], ['arearect', '▭ Rectangle']] },
+    length: { label: 'Length (LF)', tools: [['polylength', '〰 Polylength'], ['length', '⟋ Length']] },
+  };
+  const TOOL_MEASURE = { count: 'count', area: 'area', arearect: 'area', volume: 'area', length: 'length', polylength: 'length', perimeter: 'length' };
+  const ITEM_COLORS = ['#1565c0', '#2e7d32', '#ef6c00', '#6a1b9a', '#00838f', '#c62828', '#5d4037', '#ad1457', '#558b2f', '#283593', '#f9a825', '#00695c'];
+  const colorFor = (key) => {
+    let h = 0;
+    for (const ch of String(key)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+    return ITEM_COLORS[h % ITEM_COLORS.length];
+  };
+  const unitLabel = (kind, unit) => (kind === 'count' ? 'EA' : unit === 'ft' ? (kind === 'area' ? 'SF' : 'LF') : kind === 'area' ? (G.UNITS[unit] || {}).area || 'sq' : (G.UNITS[unit] || {}).label || unit);
+  /** A markup's quantity at its sheet's scale — a count's points, an area's square feet, a length's feet. k: one point of a count. */
+  function markupQty(a, k) {
+    if (a.type === 'count') return { kind: 'count', v: k >= 0 ? 1 : a.points.length, unit: 'EA' };
+    const kind = TOOL_MEASURE[a.type];
+    if (kind !== 'area' && kind !== 'length') return null;
+    const m = G.measure(a, scaleFor(a.page));
+    if (!m) return null;
+    const v = kind === 'area' ? m.raw.area : m.raw.length;
+    return isFinite(v) ? { kind, v, unit: unitLabel(kind, m.unit) } : null;
+  }
+  const addQ = (map, unit, v) => map.set(unit, (map.get(unit) || 0) + v);
+  const fmtNum = (v, unit) => v.toLocaleString(undefined, { maximumFractionDigits: unit === 'EA' || unit === 'SF' || /²|sq/.test(unit) ? 0 : 1 });
+  /** "1,250 SF" (several units: "1,250 SF + 12 m²") */
+  const fmtQ = (map) => (map ? [...map].filter(([, v]) => v > 0).map(([u, v]) => `${fmtNum(v, u)} ${u}`).join(' + ') : '');
+  const firstQ = (map) => (map && map.size ? [...map].sort((x, y) => y[1] - x[1])[0] : null);
+  /** Everything drawn for a product, wherever it is. */
+  function productTotal(key) {
+    const tot = new Map();
+    for (const x of state.annots) {
+      if (!isTracked(x) || cmSubject(x).toLowerCase() !== key) continue;
+      const q = markupQty(x, -1);
+      if (q) addQ(tot, q.unit, q.v);
+    }
+    return tot;
+  }
+  /** How a product is measured: as set on it, else from what's drawn, else from the finish it is. */
+  function measureOf(key, M) {
+    const t = typeDetails(key);
+    if (t.measure) return t.measure === 'none' ? '' : t.measure;
+    return (M && (M.kindBySubject.get(key) || M.finKind.get(key))) || '';
+  }
+  /** Finish codes in use in the rooms (LVT-1, PT-1…). */
+  function finishCodesInUse() {
+    const set = new Set();
+    for (const a of state.annots) {
+      if (a.type !== 'space' || !a.space || !a.space.fin) continue;
+      for (const [fin] of FINISHES) {
+        const k = finTypeKey(a.space.fin[fin] && a.space.fin[fin].v);
+        if (k) set.add(k);
+      }
+    }
+    return set;
+  }
+
   /** For Excel: specification … notes. */
   const detailCells = (d) => [d.spec || '', d.sub || '', d.appr || '', d.rfi || '', ymdDate(d.ordered) || d.ordered || null, ymdDate(d.onsite) || d.onsite || null, d.notes || ''];
+
+  /** The scale of a sheet is set (not the 1:1 it starts at). */
+  const scaleSet = (page) => {
+    const sc = scaleFor(page);
+    return !(sc.unit === G.DEFAULT_SCALE.unit && Math.abs(sc.unitsPerPt - G.DEFAULT_SCALE.unitsPerPt) < 1e-12);
+  };
+  /** Square and linear feet need the sheet's scale: pick it, or calibrate on a known dimension. */
+  async function askScale(page, name) {
+    const presets = G.SCALE_PRESETS;
+    const quarter = Math.max(1, presets.findIndex((x) => x.name === '1/4" = 1\'-0"'));
+    const r = await dialog({
+      title: 'Set the scale first',
+      html: `<p class="muted small"><b>${esc(name)}</b> is measured in square or linear feet, so this sheet needs its drawing scale — it's at actual size (1:1) now. Pick the scale printed on the sheet, or calibrate on a dimension you know.</p>`,
+      fields: [
+        { name: 'sc', label: 'Scale', type: 'select', value: String(quarter), options: [...presets.map((x, i) => ({ value: String(i), label: x.name })).slice(1), { value: 'cal', label: 'Calibrate on the drawing…' }] },
+        { name: 'all', label: 'All pages', type: 'checkbox', value: true },
+      ],
+      ok: 'Continue',
+    });
+    if (!r) return false;
+    if (r.sc === 'cal') return 'calibrate';
+    const x = presets[+r.sc];
+    const sc = { name: x.name, unitsPerPt: x.unitsPerPt, unit: x.unit };
+    pushUndo();
+    if (r.all) state.scales = { all: sc, pages: {} };
+    else state.scales.pages[page] = sc;
+    state.annots.forEach((a) => (r.all || a.page === page) && delete a.importedText);
+    changed();
+    toast(`Scale: ${sc.name}${r.all ? ' (all pages)' : ''}`);
+    return true;
+  }
+  /** Mark up an item on the plan: its measuring tool, its name and color on what you draw; from a room, there. */
+  async function markupItem(key, name, tool, roomKey) {
+    const t0 = typeDetails(key);
+    if (tool === '?') {
+      const r = await dialog({
+        title: `Mark up ${name}`,
+        fields: [{ name: 'm', label: 'Quantity from the drawing', type: 'select', value: 'area', options: Object.entries(MEASURES).map(([k, m]) => ({ value: k, label: m.label })) }],
+        ok: 'Continue',
+      });
+      if (!r) return;
+      tool = MEASURES[r.m].tools[0][0];
+    }
+    const row = roomKey && cm.model ? cm.model.allRows.find((r) => r.key === roomKey) : null;
+    const sp = row && row.spaces[0];
+    const page = sp ? sp.page : state.current;
+    if (tool !== 'count' && !scaleSet(page)) {
+      const ok = await askScale(page, name);
+      if (!ok) return;
+      if (ok === 'calibrate') {
+        closeCompletion(true);
+        if (sp) zoomToMarkup(sp);
+        setTool('calibrate');
+        state.afterCalibrate = () => markupItem(key, name, tool, roomKey);
+        setHint(`Calibrate: drag along a dimension you know — then you'll mark up ${name}`);
+        return;
+      }
+    }
+    // how it's measured, and its own color, are kept with the item
+    const meta = { name: t0.name || name, measure: t0.measure || TOOL_MEASURE[tool], color: t0.color || colorFor(key) };
+    if (meta.name !== t0.name || meta.measure !== t0.measure || meta.color !== t0.color) setTypeDetails(key, { ...t0, ...meta });
+    closeCompletion(true);
+    if (sp) {
+      if (state.viewMode === 'single' && sp.page !== state.current) goToPage(sp.page, true);
+      zoomToMarkup(sp);
+    }
+    const style = { ...clone(state.toolStyles[tool] || DEFAULT_STYLES[tool]), stroke: meta.color };
+    if (tool !== 'length' && tool !== 'polylength') Object.assign(style, { fill: meta.color, fillOpacity: tool === 'count' ? 0.35 : 0.2 });
+    setTool(tool);
+    state.preset = { name: meta.name, tool, subject: meta.name, label: '', style, item: key };
+    setHint(`${meta.name}: ${toolHint(tool)}`);
+    updateItemBar();
+  }
+  /** While marking up an item: its name, how much is drawn, the scale — and Back to Completion. */
+  function updateItemBar() {
+    const el = $('#cm-back-item');
+    if (!el) return;
+    const p = state.preset && state.preset.item ? state.preset : null;
+    el.hidden = !p;
+    if (!p) return;
+    const tot = productTotal(p.item);
+    const sc = scaleFor(state.current);
+    el.innerHTML = `<i class="cm-sw" style="background:${esc(p.style.stroke)}"></i><span class="cbi-text"><b>${esc(p.subject)}</b>${tot.size ? ` · ${esc(fmtQ(tot))}` : ''}` +
+      (p.tool !== 'count' ? ` · <span class="muted">${esc(sc.name || scaleName(sc))}</span>` : '') + '</span>' +
+      '<button type="button" class="btn small" data-action="item-mark-done" title="Stop marking up this item">✓ Done</button>';
+    $('#cm-back').hidden = false;
+  }
+  /** After each markup of the item: what it added, and the total. */
+  function noteItemQty(a) {
+    const p = state.preset;
+    if (!p || !p.item || !a || cmSubject(a).toLowerCase() !== p.item) return;
+    const q = markupQty(a, -1);
+    if (q) toast(`${p.subject}: +${fmtNum(q.v, q.unit)} ${q.unit} — ${fmtQ(productTotal(p.item))} in all`, 3500);
+    updateItemBar();
+  }
+  /** A new item in the matrix: a product to track, how it's measured, its details. */
+  async function addItemDialog() {
+    const r = await dialog({
+      title: 'New item',
+      html: '<p class="muted small">A product to track in every space — cabinets, grab bars, LVT-1, wall tile… Choose how it\'s measured; then tap <b>📐</b> on its card to mark it up on the plan, and what you draw becomes its quantity.</p>',
+      fields: [
+        { name: 'name', label: 'Name', value: '', attrs: { placeholder: 'e.g. Cabinets, Grab Bars, Wall tile WT-2', autocomplete: 'off' } },
+        { name: 'measure', label: 'Quantity from the drawing', type: 'select', value: 'count', options: [...Object.entries(MEASURES).map(([k, m]) => ({ value: k, label: m.label })), { value: 'none', label: 'None — just check it off' }] },
+        ...detailFields({}, null),
+      ],
+      ok: 'Add item',
+    });
+    if (!r || !r.name.trim()) return;
+    const name = r.name.trim(), key = name.toLowerCase();
+    const pref = store.get('pe:cmCols', {});
+    pref[key] = true;
+    store.set('pe:cmCols', pref);
+    setTypeDetails(key, { ...typeDetails(key), ...r, name, added: true, color: typeDetails(key).color || colorFor(key) });
+    cm.drawer = { row: null, col: key };
+    renderCompletion();
+  }
 
   /** Check items off (or back on): one undo step. */
   function setDone(items, on) {
@@ -2872,6 +3123,22 @@
     $('#cm-back').hidden = !keepBack;
     if (!keepBack) cm.drawer = null; // ✕ starts fresh next time; "Back to Completion" returns to the same list
   }
+  /** "2/3" — or for products measured in SF / LF: "45 / 120 SF" (installed / drawn). */
+  function cellText(c, cell, cls) {
+    const plain = `${cls === 'all' ? '✓ ' : ''}${cell.done}/${cell.n}`;
+    if (c.kind !== 'area' && c.kind !== 'length') return plain;
+    const qt = new Map(), qd = new Map();
+    for (const it of cell.items) {
+      if (!it.qty) continue;
+      addQ(qt, it.qty.unit, it.qty.v);
+      if (it.done) addQ(qd, it.qty.unit, it.qty.v);
+    }
+    if (!qt.size) return plain;
+    if (cls === 'all') return `✓ ${fmtQ(qt)}`;
+    if (cls === 'none') return fmtQ(qt);
+    const [u, t] = firstQ(qt);
+    return qt.size === 1 ? `${fmtNum(qd.get(u) || 0, u)} / ${fmtNum(t, u)} ${u}` : `${fmtQ(qd)} / ${fmtQ(qt)}`;
+  }
   const cmBar = (d, n) => `<i class="cm-prog"><i style="width:${cmPct(d, n)}%"></i></i>`;
   const rowTitle = (r) => (r.path.length ? r.path[r.path.length - 1].name : 'Not in a space');
   const pathText = (path) => path.map((x) => x.name).join(' › ');
@@ -2899,7 +3166,7 @@
       h += '<table class="cm-table"><thead><tr>';
       T.forEach((t, k) => (h += `<th class="cm-tc cm-corner${k === nT - 1 ? ' last' : ''}" style="${pin(k)}">${esc(tierName(t))}</th>`));
       M.cols.forEach((c, j) => {
-        h += `<th class="cm-col${c.fin ? ' fin' : ''}${cur.col === c.key && cur.row == null ? ' cur' : ''}" data-c="${j}" title="${esc(c.name)} in every space"><span class="cm-cn">${esc(c.name)}</span><span class="cm-cc">${c.done}/${c.n}</span>${cmBar(c.done, c.n)}${c.fin ? '' : typeChips(typeDetails(c.key))}</th>`;
+        h += `<th class="cm-col${c.fin ? ' fin' : ''}${cur.col === c.key && cur.row == null ? ' cur' : ''}" data-c="${j}" title="${esc(c.name)} in every space"><span class="cm-cn">${esc(c.name)}</span><span class="cm-cc">${c.done}/${c.n}</span>${(c.kind === 'area' || c.kind === 'length') && c.qTot.size ? `<span class="cm-cq">${esc(fmtQ(c.qTot))}</span>` : ''}${cmBar(c.done, c.n)}${c.fin ? '' : typeChips(typeDetails(c.key))}</th>`;
       });
       h += '<th class="cm-pcol">Done</th></tr></thead><tbody>';
       if (!M.rows.length) h += `<tr><td class="cm-none-row" colspan="${nT + M.cols.length + 1}">No spaces match.</td></tr>`;
@@ -2928,7 +3195,7 @@
               if (it) {
                 const txt = it.value ? (it.from ? `<i>${esc(it.value)}</i>` : esc(it.value)) : it.done ? '' : '—';
                 const tip = `${c.name}: ${it.value || 'not filled in'}${it.from ? ` (from ${it.from})` : ''}${it.done ? ' — done' : ''}`;
-                h += `<td class="cm-c fin ${it.done ? 'all' : 'none'}" data-r="${r.i}" data-c="${j}" title="${esc(tip)}"><span>${it.done ? (it.value ? '✓ ' : '✓') : ''}${txt}</span></td>`;
+                h += `<td class="cm-c fin ${it.done ? 'all' : 'none'}" data-r="${r.i}" data-c="${j}" title="${esc(tip)}"><span>${it.done ? (it.value ? '✓ ' : '✓') : ''}${txt}${f.qty ? `<small>${esc(fmtQ(f.qty))}</small>` : ''}</span></td>`;
               } else if (f && f.v) {
                 h += `<td class="cm-c fin spec" data-r="${r.i}" data-c="${j}" title="${esc(f.na ? 'Not applicable' : 'The rooms inside use this unless they have their own')}"><span>${esc(f.v)}</span></td>`;
               } else h += '<td class="cm-c empty"></td>';
@@ -2937,13 +3204,13 @@
             if (!cell) h += '<td class="cm-c empty"></td>';
             else {
               const cls = cell.done === cell.n ? 'all' : cell.done ? 'part' : 'none';
-              h += `<td class="cm-c ${cls}${here}" data-r="${r.i}" data-c="${j}"><span>${cls === 'all' ? '✓ ' : ''}${cell.done}/${cell.n}</span></td>`;
+              h += `<td class="cm-c ${cls}${here}" data-r="${r.i}" data-c="${j}"><span>${esc(cellText(c, cell, cls))}</span></td>`;
             }
           });
           h += `<td class="cm-p" data-r="${r.i}">${r.n ? `<span>${cmPct(r.done, r.n)}%</span>${cmBar(r.done, r.n)}<em>${r.done}/${r.n}</em>` : ''}</td></tr>`;
         }
       }
-      h += `</tbody><tfoot><tr><th class="cm-tc last" colspan="${nT}" style="left:0">Total</th>${M.cols.map((c) => `<td>${c.done}/${c.n}</td>`).join('')}` +
+      h += `</tbody><tfoot><tr><th class="cm-tc last" colspan="${nT}" style="left:0">Total</th>${M.cols.map((c) => `<td>${c.done}/${c.n}${(c.kind === 'area' || c.kind === 'length') && c.qTot.size ? `<small>${esc(fmtQ(c.qTot))}</small>` : ''}</td>`).join('')}` +
         `<td class="cm-p">${M.total ? `<span>${cmPct(M.done, M.total)}%</span>${cmBar(M.done, M.total)}` : ''}</td></tr></tfoot></table>`;
     }
     wrap.innerHTML = h;
@@ -3008,7 +3275,11 @@
         (it && it.done ? `<span class="cm-it-when">✓ Completed ${esc(cmDay(it.at))}${it.by ? ' · ' + esc(it.by) : ''}</span>` : '') +
         (f.v && !f.na ? (() => {
           const dk = finTypeKey(f.v), dd = typeDetails(dk);
-          return `<span class="cm-fin-det">${typeChips(dd)}<button type="button" class="linkish small" data-det-edit="${esc(dk)}" data-det-name="${esc(f.v)}">${hasDetails(dd) ? 'Details' : 'Add details'} for ${esc(f.v)}…</button></span>`;
+          const kind = measureOf(dk, cm.model) || (fin === 'floor' || fin === 'ceiling' ? 'area' : 'length');
+          const [tool, tl] = MEASURES[kind].tools[0];
+          return `<span class="cm-fin-det">${typeChips(dd)}${f.qty ? `<span class="dchip qty">📐 ${esc(fmtQ(f.qty))}</span>` : ''}` +
+            `<button type="button" class="btn small mk" data-mk="${tool}" data-mk-key="${esc(dk)}" data-mk-name="${esc(String(f.v).trim())}" data-mk-room="${esc(row.key)}" title="${esc(tl)}: draw ${esc(f.v)} in this room">📐 ${f.qty ? 'Measure more' : 'Measure'}</button>` +
+            `<button type="button" class="linkish small" data-det-edit="${esc(dk)}" data-det-name="${esc(f.v)}">${hasDetails(dd) ? 'Details' : 'Add details'} for ${esc(f.v)}…</button></span>`;
         })() : '') + '</label>' +
         (pin ? `<button type="button" class="cm-pin" data-pin="${esc(pin.id)}" style="--st:${G.PUNCH_COLORS[pin.punch.status || 'Open'] || '#777'}" title="Show punch item #${pin.punch.no}">#${pin.punch.no}</button>` : '') +
         '</div>';
@@ -3040,7 +3311,7 @@
     $('#cm-dpunch').disabled = !open;
     const focused = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.finV : null;
     let h = '';
-    if (col && !col.fin) h += detailsCard(col.key, col.name, typeDetails(col.key));
+    if (col && !col.fin) h += detailsCard(col.key, col.name, typeDetails(col.key), row ? row.key : null);
     else if (col && col.fin) {
       // each finish in the column (LVT-1, CPT-1…) with its details
       const codes = new Map();
@@ -3101,7 +3372,7 @@
     const r = await dialog({
       title: 'Columns',
       html: '<p class="muted small">Floor, wall, base and ceiling are on every room. Each markup subject is a column too — tick the ones you track (grab bars, cabinets, appliances…). Notes and measurements start unticked.</p>' +
-        `<div class="cm-colpick">${cols.map((c, j) => `<label class="check"><input type="checkbox" data-cmcol="${j}"${cmShown(c) ? ' checked' : ''} /> <span>${esc(c.name)}</span>${c.fin ? '' : ` <span class="muted small">${c.n}</span>`}</label>`).join('')}</div>`,
+        `<div class="cm-colpick">${cols.map((c, j) => `<label class="check"><input type="checkbox" data-cmcol="${j}"${cmShown(c, finishCodesInUse()) ? ' checked' : ''} /> <span>${esc(c.name)}</span>${c.fin ? '' : ` <span class="muted small">${c.n}</span>`}</label>`).join('')}</div>`,
       ok: 'Save',
     });
     if (!r) return;
@@ -3167,10 +3438,13 @@
       const cell = r.cells.get(c.key);
       if (c.fin) {
         const it = cell && cell.items[0], f = r.fin[c.fin] || {};
-        if (it) return [it.done ? `✓ ${it.value || 'Done'}` : it.value || '', it.done ? S.cDone : S.cNone];
+        const qq = f.qty ? ` · ${fmtQ(f.qty)}` : '';
+        if (it) return [(it.done ? `✓ ${it.value || 'Done'}` : it.value || '') + qq, it.done ? S.cDone : S.cNone];
         return [f.v || '', S.center];
       }
-      return cell ? [`${cell.done}/${cell.n}`, cell.done === cell.n ? S.cDone : cell.done ? S.cPart : S.cNone] : ['', S.center];
+      if (!cell) return ['', S.center];
+      const cls = cell.done === cell.n ? 'all' : cell.done ? 'part' : 'none';
+      return [cellText(c, cell, cls).replace(/^✓ /, cls === 'all' && (c.kind === 'area' || c.kind === 'length') ? '✓ ' : ''), cls === 'all' ? S.cDone : cls === 'part' ? S.cPart : S.cNone];
     };
     const rows = [], styles = [];
     for (const r of M.rows) {
@@ -3188,7 +3462,7 @@
       ],
       rows, styles,
       footer: [{
-        values: ['TOTAL', ...T.slice(1).map(() => ''), '', ...M.cols.map((c) => `${c.done}/${c.n}`), M.done, M.total, M.total ? M.done / M.total : null],
+        values: ['TOTAL', ...T.slice(1).map(() => ''), '', ...M.cols.map((c) => `${c.done}/${c.n}${(c.kind === 'area' || c.kind === 'length') && c.qTot.size ? ` · ${fmtQ(c.qTot)}` : ''}`), M.done, M.total, M.total ? M.done / M.total : null],
         styles: [...T.map(() => S.totalText), S.totalText, ...M.cols.map(() => S.totalCenter), S.totalInt, S.totalInt, S.totalPct],
       }],
     };
@@ -3204,6 +3478,9 @@
             it.fin ? it.value || '' : it.k < 0 ? a.label || '' : '', it.k >= 0 ? it.k + 1 : null, it.done ? 'Completed' : 'Open', info.when ? new Date(info.when) : null,
             info.by, pageLabel(it.page), it.page + 1, pin ? pin.punch.no : null, it.fin || it.k >= 0 ? '' : a.comment || '']);
           iRows[iRows.length - 1].push(...detailCells(itemDetails(it)));
+          // its quantity from the drawing (a finish: what's drawn for it in that room)
+          const iq = it.fin ? firstQ(it.qtyMap) : it.qty ? [it.qty.unit, it.qty.v] : null;
+          iRows[iRows.length - 1].push(iq ? Math.round(iq[1] * 100) / 100 : null, iq ? iq[0] : '');
           const st = [...tiers.map(() => null), null, null, null, null, null, it.done ? S.stClosed : S.stOpen];
           st[tiers.length + 14] = apprStyle(itemDetails(it).appr);
           iStyles.push(st);
@@ -3220,18 +3497,25 @@
         { header: 'Sheet', width: 11, style: S.top }, { header: 'Page', width: 6, style: S.intTop }, { header: 'Punch #', width: 8, style: S.intTop },
         { header: 'Comment', width: 40, style: S.wrap },
         ...DETAIL_COLS(S),
+        { header: 'Quantity', width: 11, style: S.num }, { header: 'Unit', width: 6, style: S.top },
       ],
       rows: iRows, styles: iStyles,
     };
     // one row per item: its details, and how far along it is
     const dRows = [], dStyles = [];
-    const addType = (name, d, n, done) => {
-      dRows.push([name, ...detailCells(d), n, done, n ? done / n : null]);
+    const seen = new Set();
+    const addType = (name, d, n, done, key) => {
+      if (seen.has(key)) return;
+      seen.add(key);
+      // what's drawn for it, and how much of that is installed
+      const sq = M.subjQty.get(key), tq = firstQ(sq && sq.total);
+      const inst = M.finCodes.has(key) ? M.finInstalled.get(key) : sq && sq.done;
+      dRows.push([name, ...detailCells(d), tq ? Math.round(tq[1] * 100) / 100 : null, tq ? tq[0] : '', tq && inst ? Math.round((inst.get(tq[0]) || 0) * 100) / 100 : null, n, done, n ? done / n : null]);
       const st = [];
       st[3] = apprStyle(d.appr);
       dStyles.push(st);
     };
-    for (const c of M.cols) if (!c.fin) addType(c.name, typeDetails(c.key), c.n, c.done);
+    for (const c of M.cols) if (!c.fin) addType(c.name, typeDetails(c.key), c.n, c.done, c.key);
     const fins = new Map();
     for (const r of M.rows) {
       for (const c of M.cols) {
@@ -3246,10 +3530,11 @@
         }
       }
     }
-    for (const e of fins.values()) addType(e.name, typeDetails(e.k), e.n, e.done);
+    for (const e of fins.values()) addType(e.name, typeDetails(e.k), e.n, e.done, e.k);
     const details = {
       name: 'Item Details', title: `${state.fileName} — Items: specification, submittals, delivery`,
-      columns: [{ header: 'Item', width: 24, style: S.top }, ...DETAIL_COLS(S), { header: 'Items', width: 8, style: S.int }, { header: 'Done', width: 8, style: S.int }, { header: '% Complete', width: 11, style: S.pct }],
+      columns: [{ header: 'Item', width: 24, style: S.top }, ...DETAIL_COLS(S), { header: 'Quantity', width: 11, style: S.int }, { header: 'Unit', width: 6, style: S.top }, { header: 'Installed', width: 11, style: S.int },
+        { header: 'Items', width: 8, style: S.int }, { header: 'Done', width: 8, style: S.int }, { header: '% Complete', width: 11, style: S.pct }],
       rows: dRows, styles: dStyles,
     };
     const blob = PE.xlsx.workbook([matrix, details, list]);
@@ -3271,6 +3556,7 @@
   });
   $('#cm-undo').addEventListener('click', () => undo());
   $('#cm-cols').addEventListener('click', cmColumnsDialog);
+  $('#cm-add').addEventListener('click', addItemDialog);
   $('#cm-punch').addEventListener('click', () => {
     const M = cm.model || cmModel();
     cmPunchOpen(M.rows.flatMap((r) => r.items));
@@ -3315,6 +3601,11 @@
     }
     const dt = e.target.closest('[data-det-today]');
     if (dt) return setTypeDetails(dt.dataset.detToday, { ...typeDetails(dt.dataset.detToday), onsite: todayYMD() });
+    const mk = e.target.closest('[data-mk]');
+    if (mk) {
+      e.preventDefault();
+      return markupItem(mk.dataset.mkKey, mk.dataset.mkName, mk.dataset.mk, mk.dataset.mkRoom || null);
+    }
     const go = e.target.closest('[data-go]');
     if (go) return cm.list[+go.dataset.go] && cmShow(cm.list[+go.dataset.go]);
     const pb = e.target.closest('[data-pin]');
@@ -3381,9 +3672,11 @@
     if (box.hidden) return;
     const name = cmSubject(a), d = detailsOf(a);
     $('#p-item-type').textContent = name;
-    $('#p-item-body').innerHTML = hasDetails(d)
+    const q = markupQty(a, -1), tot = q ? productTotal(markupTypeKey(a)) : null;
+    const qline = q ? `<div class="dt-qty">📐 This one: <b>${esc(fmtNum(q.v, q.unit))} ${esc(q.unit)}</b>${tot && tot.size ? ` · ${esc(name)} in all: ${esc(fmtQ(tot))}` : ''}</div>` : '';
+    $('#p-item-body').innerHTML = qline + (hasDetails(d)
       ? typeChips(d, true) + detailsBody(d) + (a.item ? `<div class="muted small p-item-own">This one: ${esc(factsText(a.item) || (a.item.spec ? 'its own specification' : 'its own notes'))}</div>` : '')
-      : `<div class="muted small">No details for ${esc(name)} yet: specification, submittal and approval, RFI, ordered, arrived on site.</div>`;
+      : `<div class="muted small">No details for ${esc(name)} yet: specification, submittal and approval, RFI, ordered, arrived on site.</div>`);
     $('#p-item [data-action="item-edit-type"]').textContent = `Every ${name}…`;
     $('#p-item [data-action="item-arrived"]').hidden = !!d.onsite;
   }
@@ -4614,7 +4907,11 @@
     state.annots.forEach((a) => (r.all || a.page === d.page) && delete a.importedText);
     changed();
     toast(`Scale set: ${sc.name}`);
-    setTool('length');
+    if (state.afterCalibrate) {
+      const next = state.afterCalibrate;
+      state.afterCalibrate = null;
+      next();
+    } else setTool('length');
   }
 
   /* ---------------- pointer interaction ---------------- */
@@ -4818,7 +5115,7 @@
         return;
       }
       const pts = t === 'pen' || t === 'highlight' ? [withPressure(p, e, t)] : [p, p.slice()];
-      state.draft = { type: t, page: i, points: pts, style: clone(state.toolStyles[t]) };
+      state.draft = { type: t, page: i, points: pts, style: draftStyle(t) };
       state.drag = { kind: 'draw', page: i, pointerId: e.pointerId, pointerType: e.pointerType };
       renderDraft();
     }
@@ -4895,7 +5192,7 @@
         const target = state.annots.find((x) => x.id === state.cutoutTarget);
         if (!target || target.page !== i) return toast('Tap inside the selected area to draw its cutout');
       }
-      state.draft = { type: t, page: i, points: t === 'count' ? [p] : [p, p.slice()], style: clone(state.toolStyles[t] || DEFAULT_STYLES[t]) };
+      state.draft = { type: t, page: i, points: t === 'count' ? [p] : [p, p.slice()], style: draftStyle(t) };
       lastPointTap = { t: now, x: e.clientX, y: e.clientY };
     }
     renderDraft();
@@ -5688,6 +5985,9 @@
     const a = selected();
     if (a) return { type: a.type, style: a.style, a };
     const t = state.tool;
+    // marking up an item from the matrix: its own style (what the next markup will look like)
+    const pr = state.preset;
+    if (pr && pr.item && pr.tool === t && pr.style) return { type: t, style: pr.style, a: null, item: pr };
     if (state.toolStyles[t]) return { type: t, style: state.toolStyles[t], a: null };
     return null;
   }
@@ -5701,7 +6001,7 @@
     const grid = $('#props');
     grid.hidden = !tgt;
     const a = tgt && tgt.a;
-    $('#props-title').textContent = a ? `${a.subject || G.TYPE_NAMES[a.type]} — selected` : tgt ? `${TOOL_LABELS[tgt.type]} tool` : state.tool === 'select' ? 'Nothing selected' : TOOL_LABELS[state.tool];
+    $('#props-title').textContent = a ? `${a.subject || G.TYPE_NAMES[a.type]} — selected` : tgt && tgt.item ? `${tgt.item.subject} — ${TOOL_LABELS[tgt.type]}` : tgt ? `${TOOL_LABELS[tgt.type]} tool` : state.tool === 'select' ? 'Nothing selected' : TOOL_LABELS[state.tool];
     if (tgt) {
       const s = tgt.style;
       P.stroke.value = s.stroke || '#000000';
@@ -5921,7 +6221,15 @@
       changed([tgt.a.page]);
     } else {
       fn(tgt.style, null);
-      store.set('pe:toolStyles', state.toolStyles);
+      if (tgt.item) {
+        // the item keeps its color for next time
+        const t = state.itemTypes && state.itemTypes[tgt.item.item];
+        if (t && tgt.style.stroke && t.color !== tgt.style.stroke) {
+          state.itemTypes = { ...state.itemTypes, [tgt.item.item]: { ...t, color: tgt.style.stroke } };
+          persist();
+        }
+        updateItemBar();
+      } else store.set('pe:toolStyles', state.toolStyles);
       refreshProps();
     }
   }
@@ -7942,6 +8250,7 @@
     completion: openCompletion,
     'cm-back-close': () => ($('#cm-back').hidden = true),
     'done-all': () => setDone(countItems(selected()), true),
+    'item-mark-done': () => setTool('select'),
     'item-edit-type': () => {
       const a = selected();
       if (a && holdsDetails(a)) editTypeDetails(markupTypeKey(a), cmSubject(a));

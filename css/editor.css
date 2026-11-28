@@ -709,3 +709,16 @@ dialog ol.steps li { margin: 4px 0; }
 .item-body .cm-tchips { justify-content: flex-start; margin: 0 0 4px; }
 .item-acts { flex-wrap: wrap; margin-top: 6px; }
 .p-item-own { margin-top: 4px; }
+
+/* quantities from the drawing */
+.cm-cq { display: block; font-size: 11.5px; font-weight: 600; color: var(--text); margin-top: 1px; font-variant-numeric: tabular-nums; }
+.cm-c span small, .cm-table tfoot td small { display: block; font-size: 11px; font-weight: 600; opacity: 0.85; margin-top: 1px; }
+.dt-qty { margin-top: 6px; font-size: 13px; }
+.dchip.qty { background: var(--panel); }
+.cm-det-acts .mk { font-weight: 600; }
+.cm-fin-det .btn.small { padding: 3px 8px; }
+.cm-back-item { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; padding: 0 4px 0 6px; min-width: 0; }
+.cm-back-item .cbi-text { min-width: 0; max-width: 34vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cm-back { max-width: calc(100% - 24px); }
+.cm-back-item[hidden] { display: none; }
+.cm-sw { display: inline-block; width: 12px; height: 12px; border-radius: 3px; flex: none; }
