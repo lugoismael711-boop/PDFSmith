@@ -23,6 +23,9 @@
     callout: ['callout', 'Callout', 'Callout (Q) — drag from arrow tip to box'],
     stamp: ['stamp', 'Stamp', 'Stamp (S)'],
     image: ['camera', 'Photo', 'Photo (Shift+P) — tap the drawing, then take a photo or choose one'],
+    punch: ['pin', 'Punch', 'Punch item (Shift+O) — tap the spot, then take a photo and describe it'],
+    'action:punch-list': ['checklist', 'Punch List', 'The punch list: every item with its photo, status and trade'],
+    'action:export-punch': ['excel', 'Punch Excel', 'Export the punch list with photos to Excel'],
     'action:add-photo': ['cameraplus', 'Attach Photo', 'Attach photos to the selected markup (they open in Bluebeam too)'],
     'action:attachments': ['clip', 'Attachments', 'Photos and files attached to this PDF and its markups'],
     dimension: ['dimension', 'Dimension', 'Dimension (Shift+D) — draw the line, then type its value or leave it blank'],
@@ -72,7 +75,7 @@
       G('File', ['action:home', 'action:open', 'action:cloud-open', 'action:save']),
       G('Select', ['select', 'pan']),
       G('Markup', ['pen', 'highlight', 'eraser', 'text', 'callout', 'cloud', 'stamp']),
-      G('Photos', ['image', 'action:add-photo']),
+      G('Photos & Punch', ['image', 'action:add-photo', 'punch', 'action:punch-list']),
       G('Measure', ['dimension', 'length', 'area', 'count']),
       G('Snap', ['action:snap-markup', 'action:snap-drawing', 'action:repeat-tool']),
     ],
@@ -83,6 +86,7 @@
       G('Clouds', ['cloud', 'polycloud']),
       G('Text', ['text', 'callout', 'stamp', 'dimension']),
       G('Photos', ['image', 'action:add-photo', 'action:attachments']),
+      G('Punch', ['punch', 'action:punch-list', 'action:export-punch']),
       G('Snap', ['action:snap-markup', 'action:snap-drawing', 'action:repeat-tool']),
     ],
     measure: [
@@ -107,7 +111,7 @@
   // compact (icons only) bar: every tool once, like the classic toolbar
   const COMPACT = [
     G('', ['select', 'pan']),
-    G('', ['pen', 'highlight', 'eraser', 'line', 'arrow', 'rect', 'ellipse', 'cloud', 'polycloud', 'polyline', 'polygon', 'text', 'callout', 'stamp', 'image', 'action:add-photo']),
+    G('', ['pen', 'highlight', 'eraser', 'line', 'arrow', 'rect', 'ellipse', 'cloud', 'polycloud', 'polyline', 'polygon', 'text', 'callout', 'stamp', 'image', 'action:add-photo', 'punch']),
     G('', ['dimension', 'calibrate', 'length', 'polylength', 'perimeter', 'area', 'arearect', 'volume', 'diameter', 'angle', 'count']),
     G('', ['action:snap-markup', 'action:snap-drawing', 'action:repeat-tool']),
     G('', ['action:view-mode', 'action:zoom-out', 'zoom', 'action:zoom-in']),

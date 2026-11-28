@@ -38,6 +38,7 @@ npm start
 | **Markups list** | Sortable and filterable table with subject, sheet/page label, label, measurement, author, date, status and comment, plus live totals |
 | **Excel export** | **Export to Excel** builds a `.xlsx` workbook like Bluebeam's Markups Summary: a *Summary* sheet with quantities grouped by subject and label plus totals, a *By Page* sheet, and a *Markups* sheet with every markup's length, perimeter, area, depth, volume, count, scale, author, date, status and comments. CSV is also available |
 | **Tool Chest** | Tool sets ready for takeoff and review: Markup, Review Stamps, Areas & Volumes (flooring, ceilings, concrete), Linear and Counts. Each tool remembers its color, settings, subject and label, so quantities group correctly in the summary. Save your own tools, then **Export** a set to a tool set file (`.json`) that teammates can **Import** |
+| **Punch list** | Tap the spot with the **Punch** tool, add a photo, description and trade, and a numbered pin goes on the drawing. Any markup can join the list too. The **Punch** tab tracks Open, Ready for review and Closed items, and **Export Excel** writes the list with a photo in every row; see [Punch list](#punch-list) |
 | **Photos & attachments** | Put photos on the drawing with the **Photo** tool, attach photos to any markup, and attach photos or files (PDFs, spreadsheets…) to the whole PDF. All of it is saved inside the PDF where Bluebeam can open it; see [Photos and attachments](#photos-and-attachments) |
 | **Pages** | Rotate, delete, insert a blank page, append another PDF |
 | **Search** | Find text across the document with highlighted hits |
@@ -104,6 +105,33 @@ device, and markups save automatically as you work.
 Photos are reduced to at most 2560 pixels on the long side (about 0.5–1 MB each) so drawings
 stay a manageable size. A **flattened copy** burns placed photos into the page and keeps photos
 from markups as attachments of the PDF.
+
+## Punch list
+
+- **New item:** tap **Punch** (Home or Markup tab, or Shift+O), then tap the spot that needs
+  fixing. A short form opens. Tap **📷 Take or choose a photo** (add more if you like), type the
+  description, then the trade and location (both optional), and tap **Add punch item**. A
+  numbered pin goes on the drawing, colored by status: red for Open, orange for Ready for
+  review, green for Closed. The Punch tool stays on for the next item, as long as Repeat Tool is
+  on.
+- **Any markup on the list:** select a cloud, a photo or a dimension, for example, and tap
+  **📍 Add to punch list** in Properties. It gets the next number, shown on its corner.
+- **Updating:** tap an item, on the drawing or in the **Punch** tab, and change its **Status**,
+  **Trade** or **Location** in Properties. The description is the Description box. Closing an item
+  records the date. To add photos later, tap **Add photo**.
+- **Punch tab** (left panel): every item with its photo, number, status and trade, filtered by
+  All, Open, Ready or Closed. Tap a row to go to the item, or its photo to view it.
+- **Export Excel:** builds *<file>-punch-list.xlsx*. The **Punch List** sheet has number, status
+  (colored), description, trade, location, sheet, page, a **photo** in each row, number of photos,
+  created date and author, closed date, photo files and photo descriptions. The **By Trade** sheet
+  counts open, ready and closed items per trade. On iPad it opens the share sheet (Files,
+  OneDrive, Mail, Teams).
+
+**In Bluebeam:** pins are numbered markups that look the same as in PDFSmith. Each item's comment
+starts with a line such as *Punch #12 · Open · Trade: Drywall · Location: Level 2*, followed by the
+description, so the punch details show in Bluebeam's markups list. Photos are the camera icons
+beside each item. If someone changes that first line in Bluebeam, for example *Open* to *Closed*,
+PDFSmith picks up the change when the PDF comes back.
 
 ## Keeping Bluebeam's markups intact
 

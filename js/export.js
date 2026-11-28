@@ -209,7 +209,12 @@
     cloud: 'Polygon', polycloud: 'Polygon', polygon: 'Polygon', area: 'Polygon', polyline: 'PolyLine',
     polylength: 'PolyLine', perimeter: 'PolyLine', text: 'FreeText', callout: 'FreeText', stamp: 'Stamp', count: 'Circle',
     volume: 'Polygon', diameter: 'Circle', angle: 'PolyLine', dimension: 'Line', image: 'Stamp', attachment: 'FileAttachment',
+    punch: 'Stamp', // a stamp keeps the numbered pin exactly as drawn in Bluebeam
   };
+  /** First line of a punch item's comment in Bluebeam: "Punch #12 · Open · Trade: Drywall · Location: Level 2". */
+  function punchLine(p) {
+    return [`Punch #${p.no}`, p.status || 'Open', p.trade ? `Trade: ${p.trade}` : '', p.loc ? `Location: ${p.loc}` : ''].filter(Boolean).join(' · ');
+  }
 
   /* ---------- embedded files (photos and attachments travel inside the PDF) ---------- */
   const safeAscii = (n) => String(n).replace(/[^\x20-\x7e]/g, '_').replace(/[()\\]/g, '_');
@@ -296,7 +301,8 @@
     const W = 18, H = 15, gap = 3;
     let x = b.x + b.w + gap;
     if (x + W > vp.width) x = Math.max(0, b.x - gap - W);
-    const what = [a.subject || PE.geo.TYPE_NAMES[a.type], a.label].filter(Boolean).join(' – ');
+    let what = [a.subject || PE.geo.TYPE_NAMES[a.type], a.label].filter(Boolean).join(' – ');
+    if (a.punch) what = `Punch #${a.punch.no}` + (a.type === 'punch' ? '' : ` (${what})`);
     return a.photos.map((ph, i) => {
       const y = Math.max(0, Math.min(vp.height - H, b.y + i * (H + gap)));
       const m = media.get(ph.id);
@@ -597,6 +603,11 @@
             d.Name = 'Image';
             contents = a.comment || '';
             break;
+          case 'punch':
+            d.Name = 'Punch';
+            d.C = rgbArr((PE.geo.PUNCH_COLORS || {})[(a.punch && a.punch.status) || 'Open'] || s.stroke || '#d32f2f');
+            contents = a.comment || '';
+            break;
           case 'attachment':
             // Bluebeam / Acrobat open the file on double-click and list it in their Attachments panel
             d.Name = 'Paperclip';
@@ -604,6 +615,8 @@
             contents = a.comment || a.fileName || '';
             break;
         }
+        // punch items: number, status, trade and location lead the comment Bluebeam shows
+        if (a.punch && !a.photo) contents = punchLine(a.punch) + (contents ? `\n${contents}` : '');
         d.Contents = txt(contents);
         // App data so this app can restore the markup exactly when the file comes back.
         // `sig` lets the importer detect edits made in another program.

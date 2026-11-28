@@ -564,6 +564,17 @@
         if (sub) texts.push({ x: r.x + r.w / 2, y: r.y + r.h * 0.55 + fs * 0.6, text: sub, size: Math.max(6, fs * 0.42), color: stroke, align: 'center', opacity });
         break;
       }
+      case 'punch': {
+        // punch list pin: a disc in the item's status colour with its number
+        const c = p[0];
+        const r = Math.max(4, fs * 0.8);
+        const col = PUNCH_COLORS[(a.punch && a.punch.status) || 'Open'] || stroke;
+        paths.push({ stroke: col, width: Math.max(0.75, r * 0.08), opacity, fill: '#ffffff', fillOpacity: opacity, dash: null, cap: 'round', cmds: circleCmds(c, r * 1.18) });
+        paths.push({ stroke: null, width: 0, opacity, fill: col, fillOpacity: opacity, cmds: circleCmds(c, r) });
+        const no = String((a.punch && a.punch.no) || '?');
+        texts.push({ x: c[0], y: c[1] + r * 0.36, text: no, size: r * (no.length > 2 ? 0.78 : 1), color: '#ffffff', bold: true, align: 'center', opacity });
+        break;
+      }
       case 'image': {
         // a photo placed on the drawing; the picture itself is drawn by the viewer/exporter
         const r = rectFrom(p[0], p[1] || p[0]);
@@ -692,7 +703,9 @@
     return { x: b.x - pad, y: b.y - pad, w: b.w + pad * 2, h: b.h + pad * 2 };
   }
 
-  const BOX_TYPES = new Set(['text', 'callout', 'stamp', 'count', 'image', 'attachment']);
+  const BOX_TYPES = new Set(['text', 'callout', 'stamp', 'count', 'image', 'attachment', 'punch']);
+  /** Punch item status colours (pins, list, Excel). */
+  const PUNCH_COLORS = { Open: '#d32f2f', 'Ready for review': '#ef6c00', Closed: '#2e7d32' };
 
   /** Hit test in page space; tol in page units. */
   function hitTest(a, pt, tol, ctx, ops, bb) {
@@ -740,12 +753,12 @@
     cloud: 'Cloud', polycloud: 'Cloud+', polyline: 'Polyline', polygon: 'Polygon', text: 'Text Box',
     callout: 'Callout', stamp: 'Stamp', length: 'Length', polylength: 'Polylength', perimeter: 'Perimeter',
     area: 'Area', count: 'Count', volume: 'Volume', diameter: 'Diameter', angle: 'Angle', dimension: 'Dimension',
-    image: 'Photo', attachment: 'Attachment',
+    image: 'Photo', attachment: 'Attachment', punch: 'Punch',
   };
 
   PE.geo = {
     dist, bbox, rectFrom, polyLength, polyArea, centroid, distToSeg, pointInPoly, textWidth, wrapText, simplify,
-    shapeOps, markupBBox, hitTest, cmdsToD, flatten, measure, attachmentIcon, fmtLength, fmtArea, fmtVolume, fmtFtIn, parseLength, netArea,
+    shapeOps, markupBBox, hitTest, cmdsToD, flatten, measure, attachmentIcon, PUNCH_COLORS, fmtLength, fmtArea, fmtVolume, fmtFtIn, parseLength, netArea,
     UNITS, SCALE_PRESETS, DEFAULT_SCALE, MEASURE_TYPES, TYPE_NAMES,
   };
 })();

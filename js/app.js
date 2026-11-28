@@ -62,6 +62,7 @@
     angle: { stroke: '#f4511e', width: 1.5, opacity: 1, fontSize: 10 },
     cutout: { stroke: '#d32f2f', width: 1, opacity: 1, dash: true },
     image: { stroke: '#1f6feb', width: 0, opacity: 1 },
+    punch: { stroke: '#d32f2f', width: 1, opacity: 1, fontSize: 14 },
   };
   const TOOL_LABELS = { select: 'Select', pan: 'Pan', calibrate: 'Calibrate', ...G.TYPE_NAMES, arearect: 'Area (rectangle)', cutout: 'Cutout', eraser: 'Eraser' };
   const DRAG_TOOLS = new Set(['pen', 'highlight', 'line', 'arrow', 'rect', 'ellipse', 'cloud', 'text', 'callout', 'length', 'calibrate', 'arearect', 'diameter', 'dimension']);
@@ -69,7 +70,7 @@
   const LINE_TOOLS = new Set(['line', 'arrow', 'length', 'calibrate', 'diameter', 'dimension']);
   const BOX_TOOLS = new Set(['rect', 'ellipse', 'cloud', 'text', 'arearect']);
   const FILL_TYPES = new Set(['rect', 'ellipse', 'cloud', 'polycloud', 'polygon', 'text', 'callout', 'stamp', 'area', 'count', 'arearect', 'volume', 'diameter']);
-  const FONT_TYPES = new Set(['dimension', 'text', 'callout', 'stamp', 'length', 'polylength', 'perimeter', 'area', 'count', 'arearect', 'volume', 'diameter', 'angle']);
+  const FONT_TYPES = new Set(['dimension', 'text', 'callout', 'stamp', 'length', 'polylength', 'perimeter', 'area', 'count', 'arearect', 'volume', 'diameter', 'angle', 'punch']);
   // tools that create a markup of a different type
   const TOOL_TYPE = { arearect: 'area' };
   const toolType = (t) => TOOL_TYPE[t] || t;
@@ -87,6 +88,7 @@
     dimension: 'Draw the dimension line, then type its value — or press Done to leave it blank',
     eraser: 'Drag over markups to erase them · the eraser end of a pen works with any tool',
     image: 'Tap where the photo goes, then take a photo or choose one · to attach photos to a markup, select it and tap Add photo',
+    punch: 'Punch: tap the spot that needs fixing, then take a photo and describe it',
   };
 
   const T = (name, tool, style, extra) => ({ name, tool, style: { ...DEFAULT_STYLES[tool], ...style }, ...(extra || {}) });
@@ -153,7 +155,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.23';
+  const APP_VERSION = '1.24';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -203,7 +205,7 @@
   }
 
   /** Modal form. fields: [{name,label,type,value,options,attrs}] → values | null */
-  function dialog({ title, fields = [], html = '', ok = 'OK', cancel = true }) {
+  function dialog({ title, fields = [], html = '', ok = 'OK', cancel = true, focus = true }) {
     return new Promise((resolve) => {
       const dlg = $('#dlg');
       $('#dlg-title').textContent = title;
@@ -256,7 +258,7 @@
       dlg.addEventListener('close', onClose);
       dlg.showModal();
       const first = body.querySelector('input,textarea,select');
-      if (first) setTimeout(() => { first.focus(); if (first.select) first.select(); }, 30);
+      if (first && focus) setTimeout(() => { first.focus(); if (first.select) first.select(); }, 30);
     });
   }
 
@@ -621,6 +623,9 @@
         photos.push({ it, j });
         continue;
       }
+      // "Punch #12 · Open · Trade: …" leads the comment of punch items saved by PDFSmith
+      const pl = parsePunchLine(it.contents);
+      if (pl) it.contents = pl.rest;
       if (it.measure && it.measure.unitsPerPt > 0 && unitFrom(it.measure.unit)) {
         const sc = { unitsPerPt: it.measure.unitsPerPt, unit: unitFrom(it.measure.unit) };
         sc.name = scaleName(sc);
@@ -654,6 +659,7 @@
           const holes = m.holes && m.points && m.points.length === points.length
             ? m.holes.map((h) => h.map((q) => [q[0] + points[0][0] - m.points[0][0], q[1] + points[0][1] - m.points[0][1]]))
             : m.holes;
+          if (m.type === 'punch') points = (() => { const r = it.rect; const c = pg.vp.convertToViewportPoint((r[0] + r[2]) / 2, (r[1] + r[3]) / 2); return [c.map(r2)]; })();
           if (m.type === 'stamp' || m.type === 'image' || m.type === 'attachment') points = (() => { const r = it.rect; const a = pg.vp.convertToViewportPoint(r[0], r[1]), b = pg.vp.convertToViewportPoint(r[2], r[3]); return [[Math.min(a[0], b[0]), Math.min(a[1], b[1])], [Math.max(a[0], b[0]), Math.max(a[1], b[1])]].map((p) => p.map(r2)); })();
           const comment = MEASURE_SET.has(m.type) ? (it.contents || '').split('\n').slice(1).join('\n') : m.type === 'text' || m.type === 'callout' || m.type === 'stamp' ? m.comment : it.contents;
           res = [{
@@ -669,6 +675,16 @@
             if (/\d/.test(lines[0] || '')) a.importedText = lines[0].trim();
             a.comment = lines.slice(1).join('\n');
           });
+        }
+      }
+      if (pl && res.length) {
+        // edited in Bluebeam: take status/trade/location from the punch line; or the item lost PDFSmith's data there
+        const base = res[0].punch || (j && j.markup && j.markup.punch) || null;
+        const pp = { ...(base || {}), no: (base && base.no) || pl.no, status: pl.status || (base && base.status) || 'Open', trade: pl.trade, loc: pl.loc };
+        if (!(j && it.sigOk)) {
+          res[0].punch = pp;
+          if (pp.status !== 'Closed') delete pp.closed;
+          else pp.closed = pp.closed || new Date().toISOString();
         }
       }
       res.forEach((a, k) => {
@@ -730,6 +746,21 @@
     return out;
   }
 
+  /** "Punch #12 · Open · Trade: Drywall · Location: Level 2" (first line of a punch item's comment). */
+  function parsePunchLine(contents) {
+    const c = String(contents || '').replace(/\r\n?/g, '\n');
+    const m = /^Punch #(\d+)([^\n]*)(?:\n|$)/.exec(c);
+    if (!m) return null;
+    const out = { no: +m[1], status: '', trade: '', loc: '', rest: c.slice(m[0].length) };
+    for (const part of m[2].split(' · ').map((x) => x.trim()).filter(Boolean)) {
+      const st = PUNCH_STATUS.find((v) => v.toLowerCase() === part.toLowerCase());
+      if (st) out.status = st;
+      else if (/^trade:/i.test(part)) out.trade = part.replace(/^trade:\s*/i, '');
+      else if (/^location:/i.test(part)) out.loc = part.replace(/^location:\s*/i, '');
+    }
+    return out;
+  }
+
   /** A photo's description from its comment, without the "— Photo 1 of 2, Cloud" PDFSmith adds. */
   function photoDescFrom(contents) {
     const c = String(contents || '').replace(/\r\n?/g, '\n').trim();
@@ -748,7 +779,9 @@
 
   /** Everything about a markup that, if changed in PDFSmith, means the original has to be updated. */
   function originSig(a) {
-    return JSON.stringify([a.type, a.page, a.points, a.holes || null, a.style, a.text || '', a.subtext || '', a.subject || '', a.comment || '', a.status || '', a.label || '', a.importedText || '']);
+    const sig = [a.type, a.page, a.points, a.holes || null, a.style, a.text || '', a.subtext || '', a.subject || '', a.comment || '', a.status || '', a.label || '', a.importedText || ''];
+    if (a.punch) sig.push(a.punch); // only when there is one, so other markups' fingerprints stay as they were
+    return JSON.stringify(sig);
   }
 
   /** Which original markups (e.g. Bluebeam's) to keep untouched or update in place when saving. */
@@ -1149,7 +1182,7 @@
       const svg = a.type === 'image' ? photoFrameSVG(a, g) : opsToSVG(g.ops, a.id);
       if (a.type === 'highlight') hl += svg;
       else main += svg;
-      if (a.photos && a.photos.length) withPhotos.push(a);
+      if ((a.photos && a.photos.length) || (a.punch && a.type !== 'punch')) withPhotos.push(a);
     }
     pg.layers.annots.innerHTML = main;
     pg.layers.hl.innerHTML = hl;
@@ -1212,14 +1245,26 @@
   const BADGE_PX = 11;
   function badgeCenter(a) {
     const b = geo(a).bbox;
+    // on a punch pin the camera sits just outside, so the number stays readable
+    if (a.type === 'punch') return [b.x + b.w + (BADGE_PX * 0.6) / state.scale, b.y + (BADGE_PX * 0.1) / state.scale];
     return [b.x + b.w, b.y];
   }
   function badgesSVG(list) {
-    const k = 1 / state.scale, r = BADGE_PX * k;
+    const k = 1 / state.scale, r0 = BADGE_PX * k;
     let s = '';
     for (const a of list) {
+      if (a.punch && a.type !== 'punch') {
+        // punch number on the markup's top-left corner
+        const b = geo(a).bbox, pr = 10 * k, col = G.PUNCH_COLORS[a.punch.status || 'Open'] || '#777';
+        const t = String(a.punch.no);
+        const w = Math.max(pr * 2, pr * (0.9 + t.length * 0.62));
+        s += `<g class="pn-badge"><rect x="${b.x - w / 2}" y="${b.y - pr}" width="${w}" height="${pr * 2}" rx="${pr}" fill="${col}" stroke="#fff" stroke-width="${1.5 * k}"/>` +
+          `<text x="${b.x}" y="${b.y + pr * 0.36}" font-size="${pr}" text-anchor="middle" fill="#fff" font-weight="bold" font-family="Helvetica, Arial, sans-serif">${esc(t)}</text></g>`;
+      }
+      if (!a.photos || !a.photos.length) continue;
       const [cx, cy] = badgeCenter(a);
       const n = a.photos.length;
+      const r = a.type === 'punch' ? r0 * 0.75 : r0;
       s += `<g class="ph-badge"><circle cx="${cx}" cy="${cy}" r="${r}" fill="#1f6feb" stroke="#fff" stroke-width="${1.5 * k}"/>` +
         `<path transform="translate(${cx - r * 0.62} ${cy - r * 0.62}) scale(${(r * 1.24) / 24})" d="M3 8h4l2-3h6l2 3h4v11H3z" fill="#fff"/>` +
         `<circle cx="${cx}" cy="${cy + r * 0.08}" r="${r * 0.26}" fill="#1f6feb"/>`;
@@ -1234,7 +1279,7 @@
   function renderAllBadges() {
     const by = new Map();
     for (const a of state.annots) {
-      if (!a.photos || !a.photos.length) continue;
+      if (!(a.photos && a.photos.length) && !(a.punch && a.type !== 'punch')) continue;
       if (!by.has(a.page)) by.set(a.page, []);
       by.get(a.page).push(a);
     }
@@ -1246,10 +1291,17 @@
     }
   }
   function badgeHit(i, p, e) {
-    const r = (BADGE_PX + reach(e, 3)) / state.scale;
     for (let k = state.annots.length - 1; k >= 0; k--) {
       const a = state.annots[k];
-      if (a.page === i && a.photos && a.photos.length && G.dist(badgeCenter(a), p) <= r) return a;
+      if (a.page !== i || !a.photos || !a.photos.length) continue;
+      const pin = a.type === 'punch';
+      if (pin) {
+        // a tap on the pin itself is for the pin; its camera badge is just outside
+        const b = geo(a).bbox;
+        if (G.dist(p, [b.x + b.w / 2, b.y + b.h / 2]) <= b.w / 2) continue;
+      }
+      const r = ((pin ? BADGE_PX * 0.75 : BADGE_PX) + reach(e, pin ? 1 : 3)) / state.scale;
+      if (G.dist(badgeCenter(a), p) <= r) return a;
     }
     return null;
   }
@@ -1263,6 +1315,7 @@
   function handlePoints(a) {
     if (a.type === 'pen' || a.type === 'highlight') return [];
     if (a.type === 'image') return photoCorners(a);
+    if (a.type === 'punch') return [];
     return a.points;
   }
   /** A photo's corners: top-left, top-right, bottom-right, bottom-left. */
@@ -1738,7 +1791,7 @@
 
   /** Everything to show in the photo viewer for a markup: its own photo/file, then attached photos. */
   function photoList(a) {
-    const what = a.subject || G.TYPE_NAMES[a.type];
+    const what = a.punch ? `punch item #${a.punch.no}` : a.subject || G.TYPE_NAMES[a.type];
     const items = [];
     if ((a.type === 'image' || a.type === 'attachment') && a.media) {
       // a photo on the drawing (or a file attachment): its description is the markup's comment
@@ -1819,6 +1872,259 @@
   }
   /** First attached photo (after the markup's own picture, if it is one). */
   const firstPhotoIndex = (a) => ((a.type === 'image' || a.type === 'attachment') && a.media ? 1 : 0);
+
+  /* ---------------- punch list ---------------- */
+  const PUNCH_STATUS = ['Open', 'Ready for review', 'Closed'];
+  const DEFAULT_TRADES = ['General', 'Demolition', 'Concrete', 'Masonry', 'Steel', 'Carpentry', 'Millwork', 'Roofing', 'Waterproofing', 'Doors & Hardware',
+    'Glazing', 'Drywall', 'Ceilings', 'Flooring', 'Tile', 'Paint', 'Specialties', 'Fire Protection', 'Plumbing', 'HVAC', 'Electrical', 'Low Voltage', 'Elevator', 'Sitework', 'Landscaping'];
+  const punchItems = () => state.annots.filter((a) => a.punch).sort((x, y) => (x.punch.no || 0) - (y.punch.no || 0));
+  const nextPunchNo = () => 1 + state.annots.reduce((m, a) => Math.max(m, (a.punch && +a.punch.no) || 0), 0);
+  function renumberPunch(b) {
+    if (!b.punch) return;
+    b.punch = { ...b.punch, no: nextPunchNo(), status: 'Open' };
+    delete b.punch.closed;
+  }
+  /** The photo that represents a punch item (lists, Excel). */
+  function punchPhotoId(a) {
+    if (a.type === 'image' && a.media) return a.media;
+    if (a.type === 'attachment' && a.media && /^image\//.test(a.mime || '')) return a.media;
+    return a.photos && a.photos.length ? a.photos[0].id : null;
+  }
+  function refreshTradeList() {
+    const used = state.annots.map((a) => a.punch && a.punch.trade).filter(Boolean);
+    const all = [...new Set([...used, ...store.get('pe:trades', []), ...DEFAULT_TRADES])];
+    $('#punch-trades').innerHTML = all.map((t) => `<option value="${esc(t)}"></option>`).join('');
+  }
+  function rememberTrade(t) {
+    if (!t) return;
+    store.set('pe:lastTrade', t);
+    const list = store.get('pe:trades', []);
+    if (!list.includes(t)) store.set('pe:trades', [t, ...list].slice(0, 40));
+  }
+  function setPunchStatus(p, st) {
+    p.status = st;
+    if (st === 'Closed') p.closed = p.closed || new Date().toISOString();
+    else delete p.closed;
+  }
+
+  /** Punch tool: tap a spot → photo, description, trade → a numbered pin with the photo. */
+  let dlgFileTarget = null;
+  async function newPunchAt(page, p) {
+    if (!state.doc || !state.pages[page]) return;
+    refreshTradeList();
+    const no = nextPunchNo();
+    const recs = [];
+    const pr = dialog({
+      title: `New punch item #${no}`,
+      html: '<div class="punch-photos"><button type="button" class="btn" id="punch-photo-btn">📷 Take or choose a photo</button><div id="punch-photo-list" class="punch-thumbs"></div></div>',
+      fields: [
+        { name: 'desc', label: 'Description', type: 'textarea', rows: 3, value: '', attrs: { placeholder: 'What needs to be fixed?' } },
+        { name: 'trade', label: 'Trade / responsible', value: store.get('pe:lastTrade', ''), attrs: { list: 'punch-trades', placeholder: 'e.g. Drywall', autocomplete: 'off' } },
+        { name: 'loc', label: 'Location (optional)', value: '', attrs: { placeholder: 'e.g. Level 2 – Stair B' } },
+        { name: 'status', label: 'Status', type: 'select', value: 'Open', options: PUNCH_STATUS.map((v) => ({ value: v, label: v })) },
+      ],
+      ok: 'Add punch item',
+      focus: false,
+    });
+    // the photo button: the picker lives inside the dialog, so iPad lets it open
+    const list = $('#punch-photo-list');
+    $('#punch-photo-btn').addEventListener('click', () => {
+      dlgFileTarget = async (files) => {
+        list.insertAdjacentHTML('beforeend', '<span class="muted small punch-wait">Adding…</span>');
+        for (const f of files) {
+          try {
+            recs.push(await photoFromFile(f));
+          } catch (e) {
+            toast("Couldn't read that photo — try a JPEG or PNG", 4000);
+          }
+        }
+        const thumbs = await Promise.all(recs.map((r) => mediaStore.thumbUrl(r.id)));
+        list.innerHTML = thumbs.map((u) => (u ? `<img src="${u}" alt="">` : '')).join('') + (recs.length ? `<span class="muted small">${recs.length} photo${recs.length > 1 ? 's' : ''}</span>` : '');
+        $('#punch-photo-btn').textContent = recs.length ? '📷 Add another photo' : '📷 Take or choose a photo';
+      };
+      const inp = $('#dlg-file');
+      inp.value = '';
+      inp.click();
+    });
+    const r = await pr;
+    dlgFileTarget = null;
+    if (!r) return;
+    const pg = state.pages[page];
+    const style = clone(state.toolStyles.punch);
+    // pins big enough to spot on the whole sheet (unless the tool's size was changed)
+    if (+state.toolStyles.punch.fontSize === DEFAULT_STYLES.punch.fontSize) style.fontSize = Math.max(14, Math.min(40, Math.round(Math.min(pg.vp.width, pg.vp.height) * 0.018)));
+    const a = newMarkup({ type: 'punch', page, points: [p], style });
+    a.subject = (state.preset && state.preset.tool === 'punch' && state.preset.subject) || 'Punch';
+    a.comment = r.desc.trim();
+    a.punch = { no, status: 'Open', trade: r.trade.trim(), loc: r.loc.trim() };
+    setPunchStatus(a.punch, r.status);
+    if (recs.length) a.photos = recs.map((x) => ({ id: x.id, name: x.name, added: x.added }));
+    rememberTrade(a.punch.trade);
+    place(a);
+    toast(`Punch item #${no} added${recs.length ? ' with ' + (recs.length > 1 ? recs.length + ' photos' : 'a photo') : ''}`);
+  }
+  $('#dlg-file').addEventListener('change', (e) => {
+    const files = [...e.target.files];
+    e.target.value = '';
+    if (files.length && dlgFileTarget) dlgFileTarget(files);
+  });
+
+  function addToPunch() {
+    const a = selected();
+    if (!a || a.punch) return;
+    pushUndo();
+    a.punch = { no: nextPunchNo(), status: 'Open', trade: store.get('pe:lastTrade', ''), loc: '' };
+    changed([a.page]);
+    toast(`Added to the punch list as #${a.punch.no} — set its trade and status in Properties`, 4000);
+  }
+  function removeFromPunch() {
+    const a = selected();
+    if (!a || !a.punch || a.type === 'punch') return;
+    pushUndo();
+    delete a.punch;
+    changed([a.page]);
+  }
+
+  /* Punch tab: every item with its photo, number, status and trade */
+  let punchStale = true;
+  function renderPunch() {
+    const body = $('[data-body="punch"]');
+    if (!body || body.hidden) {
+      punchStale = true;
+      return;
+    }
+    punchStale = false;
+    const items = punchItems();
+    const f = state.punchFilter || 'all';
+    const count = (st) => items.filter((a) => (a.punch.status || 'Open') === st).length;
+    $$('#punch-filter [data-pf]').forEach((b) => {
+      const k = b.dataset.pf;
+      b.classList.toggle('active', k === f);
+      b.querySelector('b').textContent = k === 'all' ? items.length : count(k);
+    });
+    const shown = f === 'all' ? items : items.filter((a) => (a.punch.status || 'Open') === f);
+    $('#punch-list').innerHTML = shown.length
+      ? shown.map((a) => {
+        const p = a.punch, st = p.status || 'Open';
+        const pid = punchPhotoId(a);
+        const n = (a.photos || []).length + (a.type === 'image' ? 1 : 0);
+        return `<div class="pl-row${a.id === state.sel ? ' sel' : ''}" data-pl="${esc(a.id)}">` +
+          `<span class="att-ic pl-ic" data-thumb="${esc(pid || '')}">${pid ? '' : '—'}</span>` +
+          `<span class="pl-main"><span class="pl-top"><b>#${p.no}</b><span class="pl-st" style="--st:${G.PUNCH_COLORS[st] || '#777'}">${esc(st)}</span>${p.trade ? `<span class="pl-trade">${esc(p.trade)}</span>` : ''}</span>` +
+          `<span class="pl-desc">${a.comment ? esc(a.comment) : '<i class="muted">No description</i>'}</span>` +
+          `<span class="muted small">${esc(pageLabel(a.page))}${p.loc ? ' · ' + esc(p.loc) : ''}${n ? ` · 📷 ${n}` : ''}</span></span></div>`;
+      }).join('')
+      : `<p class="muted small">${items.length ? 'No items with this status.' : 'No punch items yet. Tap <b>New item</b>, then tap the spot on the drawing — or select any markup and tap <b>Add to punch list</b> in Properties.'}</p>`;
+    body.querySelectorAll('[data-thumb]').forEach(async (el) => {
+      const id = el.dataset.thumb;
+      const url = id ? await mediaStore.thumbUrl(id) : null;
+      if (url && el.isConnected) el.innerHTML = `<img src="${url}" alt="">`;
+    });
+  }
+  $('[data-body="punch"]').addEventListener('click', (e) => {
+    const fb = e.target.closest('[data-pf]');
+    if (fb) {
+      state.punchFilter = fb.dataset.pf;
+      return renderPunch();
+    }
+    const row = e.target.closest('[data-pl]');
+    if (!row) return;
+    const a = state.annots.find((x) => x.id === row.dataset.pl);
+    if (!a) return;
+    if (e.target.closest('.pl-ic') && punchPhotoId(a)) return openMarkupPhotos(a, 0);
+    if (state.tool !== 'select') setTool('select');
+    if (state.viewMode === 'single' && a.page !== state.current) goToPage(a.page, true);
+    select(a.id);
+    zoomToMarkup(a);
+  });
+
+  /** A small JPEG's pixel size (for placing photos in Excel). */
+  function jpegSize(b) {
+    if (!b || b[0] !== 0xff || b[1] !== 0xd8) return null;
+    let i = 2;
+    while (i + 9 < b.length) {
+      if (b[i] !== 0xff) { i++; continue; }
+      const m = b[i + 1];
+      if (m === 0xff) { i++; continue; }
+      if (m === 0xd8 || m === 0x01 || (m >= 0xd0 && m <= 0xd7)) { i += 2; continue; }
+      if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) return { h: (b[i + 5] << 8) | b[i + 6], w: (b[i + 7] << 8) | b[i + 8] };
+      i += 2 + ((b[i + 2] << 8) | b[i + 3]);
+    }
+    return null;
+  }
+
+  /** Hand a finished file over: the iPad share sheet (Files, OneDrive, Mail…), else a download. */
+  async function deliverFile(blob, name, type, title) {
+    const file = new File([blob], name, { type });
+    if (isIOS && navigator.canShare && navigator.canShare({ files: [file] })) {
+      const r = await shareFile(file, { title, html: `<p><b>${esc(name)}</b> is ready. Save it to Files or OneDrive, or send it by Mail or Teams.</p>`, button: 'Save / Share…' });
+      if (r !== 'unsupported') return;
+    }
+    download(blob, name);
+  }
+
+  /** Punch list as an Excel workbook: one row per item with its photo, plus a count by trade. */
+  async function exportPunchExcel() {
+    const items = punchItems();
+    if (!items.length) return toast('No punch items yet — use the Punch tool, or select a markup and tap Add to punch list', 5000);
+    toast('Building the punch list…', 30000);
+    const S = PE.xlsx.ST;
+    const cols = [
+      ['#', 6, S.intTop], ['Status', 16], ['Description', 46, S.wrap], ['Trade', 16, S.top], ['Location', 22, S.wrap], ['Sheet', 11, S.top], ['Page', 6, S.intTop],
+      ['Photo', 19, S.top], ['Photos', 8, S.intTop], ['Created', 11, S.dateTop], ['Created By', 14, S.top], ['Closed', 11, S.dateTop], ['Photo Files', 28, S.wrap], ['Photo Descriptions', 40, S.wrap],
+    ].map(([header, width, style]) => ({ header, width, style }));
+    const stStyle = { Open: S.stOpen, 'Ready for review': S.stReady, Closed: S.stClosed };
+    const rows = [], styles = [], heights = [], images = [];
+    for (const [k, a] of items.entries()) {
+      const p = a.punch, st = p.status || 'Open';
+      const list = photoList(a);
+      const photos = list.filter((x) => x.media);
+      rows.push([
+        p.no, st, a.comment || '', p.trade || '', p.loc || '', pageLabel(a.page), a.page + 1, '', photos.length || null,
+        a.created ? new Date(a.created) : null, a.author || '', p.closed ? new Date(p.closed) : null,
+        photos.map((x) => x.name).join('\n'), (a.photos || []).filter((x) => x.desc).map((x) => `${x.name}: ${x.desc}`).join('\n'),
+      ]);
+      styles.push([null, stStyle[st] != null ? stStyle[st] : S.top]);
+      const pid = punchPhotoId(a);
+      let t = null;
+      if (pid) {
+        await mediaStore.thumbUrl(pid);
+        const rec = mediaStore.rec(pid);
+        if (rec && rec.thumb) {
+          const bytes = new Uint8Array(await rec.thumb.arrayBuffer());
+          const size = jpegSize(bytes);
+          if (size) t = { bytes, ...size };
+        }
+      }
+      if (t) {
+        const f = Math.min(128 / t.w, 96 / t.h);
+        images.push({ row: k, col: 7, bytes: t.bytes, w: Math.round(t.w * f), h: Math.round(t.h * f) });
+        heights.push(78);
+      } else heights.push(null);
+    }
+    // count by trade and status
+    const byTrade = new Map();
+    for (const a of items) {
+      const t = a.punch.trade || '(no trade)';
+      if (!byTrade.has(t)) byTrade.set(t, { Open: 0, 'Ready for review': 0, Closed: 0 });
+      byTrade.get(t)[a.punch.status || 'Open']++;
+    }
+    const tRows = [...byTrade].sort((x, y) => x[0].localeCompare(y[0])).map(([t, c]) => [t, c.Open, c['Ready for review'], c.Closed, c.Open + c['Ready for review'] + c.Closed]);
+    const tot = (i) => tRows.reduce((s2, r) => s2 + r[i], 0);
+    const title = `${state.fileName} — Punch List (${new Date().toLocaleDateString()})`;
+    const blob = PE.xlsx.workbook([
+      { name: 'Punch List', title, columns: cols, rows, styles, rowHeights: heights, images },
+      {
+        name: 'By Trade', title,
+        columns: [['Trade', 26], ['Open', 10, S.int], ['Ready for review', 16, S.int], ['Closed', 10, S.int], ['Total', 10, S.int]].map(([header, width, style]) => ({ header, width, style })),
+        rows: tRows,
+        footer: [{ values: ['TOTAL', tot(1), tot(2), tot(3), tot(4)], styles: [S.totalText, S.totalInt, S.totalInt, S.totalInt, S.totalInt] }],
+      },
+    ]);
+    const name = `${baseName().replace(/-(markup|flattened)$/i, '')}-punch-list.xlsx`;
+    toast(`Punch list: ${items.length} item${items.length > 1 ? 's' : ''}`);
+    await deliverFile(blob, name, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Punch list ready');
+  }
 
   /* ---------------- photo viewer (full screen) ---------------- */
   const pv = { items: [], i: 0, file: null };
@@ -2113,6 +2419,7 @@
     if (i == null) return;
     const p = pagePoint(e, i);
     if (state.tool === 'image') return pickPhotos({ kind: 'place', page: i, p });
+    if (state.tool === 'punch') return newPunchAt(i, p);
     const bh = badgeHit(i, p, e);
     if (bh) return openMarkupPhotos(bh, firstPhotoIndex(bh));
     const hit = hitAt(i, p, reach(e, 5) / state.scale);
@@ -2124,7 +2431,7 @@
       // tap a selected markup again to edit its text (or see its photo)
       if (hit.type === 'dimension') return openInlineEditor(hit, false);
       if (TEXT_TYPES.has(hit.type)) return editText(hit);
-      if (hit.type === 'image' || hit.type === 'attachment') return openMarkupPhotos(hit, 0);
+      if (hit.type === 'image' || hit.type === 'attachment' || (hit.type === 'punch' && hit.photos)) return openMarkupPhotos(hit, 0);
     }
     if (state.tool !== 'select') setTool('select');
     select(hit.id);
@@ -2212,9 +2519,9 @@
       placeStamp(i, p);
       return;
     }
-    if (t === 'image') {
-      // the photo picker opens when the tap ends (iPad only allows it then)
-      state.drag = { kind: 'photo', page: i, p, pointerId: e.pointerId, pointerType: e.pointerType, x: e.clientX, y: e.clientY };
+    if (t === 'image' || t === 'punch') {
+      // acts when the tap ends (the iPad photo picker only opens then)
+      state.drag = { kind: 'photo', tool: t, page: i, p, pointerId: e.pointerId, pointerType: e.pointerType, x: e.clientX, y: e.clientY };
       return;
     }
     if (MULTI_TOOLS.has(t)) {
@@ -2389,7 +2696,7 @@
     }
     if (dg.kind === 'photo' || dg.kind === 'badge') {
       if (e.type !== 'pointerup' || Math.hypot(e.clientX - dg.x, e.clientY - dg.y) > reach(e, 10)) return;
-      if (dg.kind === 'photo') return pickPhotos({ kind: 'place', page: dg.page, p: dg.p });
+      if (dg.kind === 'photo') return dg.tool === 'punch' ? newPunchAt(dg.page, dg.p) : pickPhotos({ kind: 'place', page: dg.page, p: dg.p });
       return openMarkupPhotos(dg.a, firstPhotoIndex(dg.a));
     }
     if (dg.kind === 'erase') {
@@ -2400,7 +2707,7 @@
       // tap a selected markup again to edit its text (or see its photo)
       if (dg.a.type === 'dimension') return openInlineEditor(dg.a, false);
       if (TEXT_TYPES.has(dg.a.type)) return editText(dg.a);
-      if (dg.a.type === 'image' || dg.a.type === 'attachment') return openMarkupPhotos(dg.a, 0);
+      if (dg.a.type === 'image' || dg.a.type === 'attachment' || (dg.a.type === 'punch' && dg.a.photos)) return openMarkupPhotos(dg.a, 0);
     }
     if (dg.kind === 'handle' && dg.undone) delete dg.a.importedText;
     if (dg.kind === 'move' || dg.kind === 'handle') {
@@ -2424,7 +2731,7 @@
   state.snap = store.get('pe:snap', { markup: true, drawing: true });
   state.repeatTool = store.get('pe:repeat', true);
   const SNAP_PX = 10;
-  const NO_SNAP_TOOLS = new Set(['pen', 'highlight', 'eraser', 'count', 'stamp', 'text', 'select', 'pan', 'image']);
+  const NO_SNAP_TOOLS = new Set(['pen', 'highlight', 'eraser', 'count', 'stamp', 'text', 'select', 'pan', 'image', 'punch']);
   const CELL = 16;
   const cellKey = (gx, gy) => (gx + 4096) * 8192 + (gy + 4096);
   const contentIndex = new Map(); // page -> line segments of the PDF drawing, bucketed in a grid
@@ -2564,6 +2871,7 @@
         if (P.length) { pt(P[0]); pt(P[P.length - 1]); }
         break;
       case 'count':
+      case 'punch':
         P.forEach(pt);
         break;
       case 'rect': case 'cloud': case 'text': case 'stamp': case 'image': case 'attachment':
@@ -2820,7 +3128,7 @@
     const hit = hitAt(i, pagePoint(e, i));
     if (hit && hit.type === 'dimension') openInlineEditor(hit, false);
     else if (hit && TEXT_TYPES.has(hit.type)) editText(hit);
-    else if (hit && (hit.type === 'image' || hit.type === 'attachment')) openMarkupPhotos(hit, 0);
+    else if (hit && (hit.type === 'image' || hit.type === 'attachment' || (hit.type === 'punch' && hit.photos))) openMarkupPhotos(hit, 0);
   }
 
   async function editText(a) {
@@ -2887,6 +3195,7 @@
     b.created = new Date().toISOString();
     delete b.origin;
     b.author = state.author;
+    renumberPunch(b);
     commit(b);
     select(b.id);
   }
@@ -2984,8 +3293,9 @@
       showField(P.fill, hasFill);
       showField(P.fillOpacity, hasFill && !!s.fill);
       showField(P.font, FONT_TYPES.has(tgt.type));
-      showField(P.dash, !['text', 'stamp', 'count', 'highlight'].includes(tgt.type));
-      showField(P.width, tgt.type !== 'calibrate');
+      showField(P.dash, !['text', 'stamp', 'count', 'highlight', 'punch'].includes(tgt.type));
+      showField(P.width, tgt.type !== 'calibrate' && tgt.type !== 'punch');
+      showField(P.stroke, tgt.type !== 'punch'); // a pin's colour is its status
       $('#p-pressure-wrap').hidden = tgt.type !== 'pen';
       P.pressure.checked = s.pressure !== false;
       const isVol = tgt.type === 'volume';
@@ -3002,9 +3312,9 @@
       $('#cutout-row').hidden = !(a.type === 'area' || a.type === 'volume');
       $('[data-action=clear-cutouts]').hidden = !(a.holes && a.holes.length);
       if (document.activeElement !== P.comment) P.comment.value = a.comment || '';
-      const described = a.type === 'image' || a.type === 'attachment';
+      const described = a.type === 'image' || a.type === 'attachment' || !!a.punch;
       $('#p-comment-label').textContent = described ? 'Description' : 'Comment';
-      P.comment.placeholder = described ? 'Describe this photo…' : 'Add a note…';
+      P.comment.placeholder = a.punch ? 'What needs to be fixed?' : described ? 'Describe this photo…' : 'Add a note…';
       if (document.activeElement !== P.text) P.text.value = a.text || '';
       P.status.value = a.status || '';
       $('#p-text-wrap').hidden = !(TEXT_TYPES.has(a.type) || a.type === 'dimension');
@@ -3025,6 +3335,7 @@
     }
     renderPhotoStrip(a);
     $('#photo-size-row').hidden = !(a && a.type === 'image');
+    renderPunchProps(a);
     const stampOn = state.tool === 'stamp' || (a && a.type === 'stamp');
     $('#stamp-box').hidden = !stampOn;
     if (stampOn) {
@@ -3038,6 +3349,27 @@
       sel.value = v;
     }
   }
+
+  /** Punch section of Properties. */
+  function renderPunchProps(a) {
+    const box = $('#p-punch');
+    $('#p-punch-add-row').hidden = !a || !!a.punch;
+    box.hidden = !(a && a.punch);
+    if (!a || !a.punch) return;
+    const p = a.punch;
+    $('#p-punch-no').textContent = '#' + p.no;
+    $('#p-punch-no').style.background = G.PUNCH_COLORS[p.status || 'Open'] || '#777';
+    if (document.activeElement !== $('#p-punch-status')) $('#p-punch-status').value = p.status || 'Open';
+    if (document.activeElement !== $('#p-punch-trade')) $('#p-punch-trade').value = p.trade || '';
+    if (document.activeElement !== $('#p-punch-loc')) $('#p-punch-loc').value = p.loc || '';
+    $('#p-punch-closed').textContent = p.closed ? `Closed ${new Date(p.closed).toLocaleDateString()}` : '';
+    $('[data-action="punch-remove"]').hidden = a.type === 'punch';
+  }
+  $('#p-punch-status').addEventListener('change', (e) => applyProp((s2, a) => a && a.punch && setPunchStatus(a.punch, e.target.value)));
+  $('#p-punch-trade').addEventListener('focus', refreshTradeList);
+  $('#p-punch-trade').addEventListener('input', (e) => applyProp((s2, a) => a && a.punch && (a.punch.trade = e.target.value)));
+  $('#p-punch-trade').addEventListener('change', (e) => rememberTrade(e.target.value.trim()));
+  $('#p-punch-loc').addEventListener('input', (e) => applyProp((s2, a) => a && a.punch && (a.punch.loc = e.target.value)));
 
   /** Photos section of Properties: thumbnails (tap to view) and Add photo. */
   function renderPhotoStrip(a) {
@@ -3371,6 +3703,7 @@
         `<td class="ph-col">${r.photos ? `<button class="ph-count" data-list-photos="${r.a.id}" title="View photos">📷 ${r.photos}</button>` : ''}</td><td title="${esc(r.comment)}">${esc(r.comment)}</td></tr>`)
       .join('');
     if (attachStale || !$('[data-body="attach"]').hidden) renderAttachments();
+    if (punchStale || !$('[data-body="punch"]').hidden) renderPunch();
     $('#markup-count').textContent = state.annots.length;
     const parts = totals(rows).map((t) => `${t.kind}: ${fmtQty(t.kind, t.value, t.unit)}`);
     $('#markup-totals').textContent = parts.length ? 'Totals — ' + parts.join(' · ') : '';
@@ -3727,7 +4060,16 @@
     async open() {
       if (this.db) return this.db;
       if (!('indexedDB' in window)) return null;
-      this.db = await new Promise((res, rej) => {
+      if (this.opening) return this.opening; // one connection, however many parts of the app ask at once
+      this.opening = this.connect().then((db) => {
+        this.db = db;
+        this.opening = null;
+        return db;
+      });
+      return this.opening;
+    },
+    connect() {
+      return new Promise((res, rej) => {
         const r = indexedDB.open('ish-pdf-markup', 4);
         r.onupgradeneeded = () => {
           const db = r.result;
@@ -3747,7 +4089,6 @@
         };
         r.onerror = () => rej(r.error);
       }).catch(() => null);
-      return this.db;
     },
     async run(stores, mode, fn) {
       const db = await this.open();
@@ -4975,6 +5316,7 @@
     $$('.tab-body', panel).forEach((b) => (b.hidden = b.dataset.body !== name));
     if (name === 'search') setTimeout(() => $('#search-input').focus(), 0);
     if (name === 'attach') renderAttachments();
+    if (name === 'punch') renderPunch();
   }
   $$('.tab').forEach((t) => t.addEventListener('click', () => activateTab(t.dataset.tab)));
 
@@ -4982,7 +5324,7 @@
     const rows = [
       ['V', 'Select'], ['H / hold Space', 'Pan'], ['P', 'Pen'], ['I', 'Highlighter'], ['L', 'Line'], ['A', 'Arrow'],
       ['R', 'Rectangle'], ['E', 'Ellipse'], ['C / Shift+C', 'Cloud / Cloud+'], ['N', 'Polyline'], ['G', 'Polygon'],
-      ['T', 'Text box'], ['Q', 'Callout'], ['S', 'Stamp'], ['Shift+P', 'Photo (take or choose one for the drawing)'], ['K', 'Calibrate'], ['M / Shift+M', 'Length / Polylength'],
+      ['T', 'Text box'], ['Q', 'Callout'], ['S', 'Stamp'], ['Shift+P', 'Photo (take or choose one for the drawing)'], ['Shift+O', 'Punch item'], ['K', 'Calibrate'], ['M / Shift+M', 'Length / Polylength'],
       ['Shift+A', 'Perimeter'], ['Shift+R / Shift+E', 'Area (polygon / rectangle)'], ['Shift+V', 'Volume'], ['D', 'Diameter'], ['U', 'Angle'], ['O', 'Count'], ['Enter / double-click', 'Finish polyline, area, count'],
       ['Shift+D', 'Dimension (type your own value)'], ['X', 'Eraser (or flip the pen to its eraser end)'], ['Two fingers', 'Pinch to zoom, drag to scroll'], ['Esc', 'Cancel / deselect'], ['Delete', 'Delete selected'], ['Arrows (+Shift)', 'Nudge selected'],
       ['Ctrl+Z / Ctrl+Y', 'Undo / Redo'], ['Ctrl+C / Ctrl+V / Ctrl+D', 'Copy / Paste / Duplicate'], ['Ctrl+S', 'Save'], ['Ctrl+Shift+S', 'Save As'],
@@ -5026,6 +5368,10 @@
       const a = selected();
       if (a) openMarkupPhotos(a, firstPhotoIndex(a));
     },
+    'punch-add': addToPunch,
+    'punch-remove': removeFromPunch,
+    'punch-list': () => activateTab('punch'),
+    'export-punch': () => exportPunchExcel(),
     'photo-smaller': () => resizePhoto(1 / 1.25),
     'photo-larger': () => resizePhoto(1.25),
     'ask-photo-desc': () => {
@@ -5255,7 +5601,7 @@
     v: 'select', h: 'pan', p: 'pen', i: 'highlight', l: 'line', a: 'arrow', r: 'rect', e: 'ellipse', c: 'cloud',
     n: 'polyline', g: 'polygon', t: 'text', q: 'callout', s: 'stamp', k: 'calibrate', m: 'length', o: 'count',
     'shift+c': 'polycloud', 'shift+m': 'polylength', 'shift+a': 'perimeter', 'shift+r': 'area',
-    'shift+e': 'arearect', 'shift+v': 'volume', d: 'diameter', u: 'angle', x: 'eraser', 'shift+d': 'dimension', 'shift+p': 'image',
+    'shift+e': 'arearect', 'shift+v': 'volume', d: 'diameter', u: 'angle', x: 'eraser', 'shift+d': 'dimension', 'shift+p': 'image', 'shift+o': 'punch',
   };
 
   document.addEventListener('keydown', (e) => {
@@ -5287,6 +5633,7 @@
         mapGeom(b, (p) => [p[0] + off, p[1] + off]);
         b.created = new Date().toISOString();
         delete b.origin;
+        renumberPunch(b);
         commit(b);
         if (state.tool !== 'select') setTool('select');
         return select(b.id);
