@@ -590,15 +590,20 @@ dialog ol.steps li { margin: 4px 0; }
 .hw-bar .grow { flex: 1; }
 .hw-mode { margin: 0; flex-wrap: nowrap; }
 .hw-mode button { padding: 5px 11px; font-size: 13px; }
-.hw-opt { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
-.hw-opt select { font-size: 13px; padding: 4px 6px; border-radius: 6px; }
+.hw-size { display: flex; align-items: center; gap: 4px; }
+.hw-size select { font-size: 13px; padding: 5px 6px; border-radius: 6px; }
+.hw-step { min-width: 36px; font-weight: 600; }
+.hw-keys { display: flex; align-items: center; gap: 6px; }
+.hw-keys[hidden] { display: none; }
+.hw-keys .btn { min-width: 44px; }
+.hw-keys .btn svg { width: 18px; height: 18px; }
 .hw-color { width: 34px; height: 30px; padding: 0 2px; border: 1px solid var(--border); border-radius: 6px; background: none; cursor: pointer; }
 .hw-pad, .hw-text { --rule: #c9d6ea; position: relative; box-sizing: border-box; width: 100%; height: calc(var(--hw-l, 64px) * var(--hw-n, 4)); border: 1px solid var(--border); border-radius: 10px; background-color: #fffef7;
   background-image: linear-gradient(90deg, transparent 40px, #f0b9b9 40px, #f0b9b9 41px, transparent 41px), repeating-linear-gradient(to bottom, transparent 0, transparent calc(var(--hw-l, 64px) - 1px), var(--rule) calc(var(--hw-l, 64px) - 1px), var(--rule) var(--hw-l, 64px)); }
 .hw-pad { touch-action: none; overflow: hidden; cursor: crosshair; }
 .hw-pad[hidden], .hw-text[hidden] { display: none; }
 .hw-pad canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; -webkit-user-drag: none; }
-.hw-text { display: block; resize: none; padding: 0 14px 0 50px; font-size: calc(var(--hw-l, 64px) * 0.46); line-height: var(--hw-l, 64px); color: #1a237e; background-attachment: local; font-family: inherit; }
+.hw-text { display: block; resize: none; tab-size: 4; padding: 0 14px 0 50px; font-size: calc(var(--hw-l, 64px) * 0.46); line-height: var(--hw-l, 64px); color: #1a237e; background-attachment: local; font-family: inherit; }
 .hw-hint { margin-top: 6px; font-size: 12px; color: var(--muted); }
 .hw-ref { display: flex; align-items: center; gap: 10px; margin: 0 0 8px; padding: 6px 10px; border: 1px dashed var(--border); border-radius: 10px; background: #fffef7; }
 .hw-ref[hidden] { display: none; }

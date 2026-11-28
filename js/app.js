@@ -161,7 +161,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.42';
+  const APP_VERSION = '1.43';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -3701,6 +3701,13 @@
    * even line. Text: handwriting in the box becomes typed text (iPad Scribble), or type / dictate; placed as a text box.
    * Convert to text: the same, for a pen markup already on the drawing (it's replaced by the text). */
   const HW = { open: false, mode: 'ink', page: 0, p: [0, 0], strokes: [], cur: null, ref: null, L: 64, N: 4, raf: 0 };
+  /** Font sizes (points). Handwriting goes on the drawing as if written in that size: a ruled line = size / 0.72. */
+  const HW_FONTS = [...$('#hw-size').options].map((o) => +o.value);
+  const nearestFont = (v) => HW_FONTS.reduce((best, s) => (Math.abs(s - v) < Math.abs(best - v) ? s : best), 10);
+  const padFont = () => +$('#hw-size').value || 10;
+  const setPadFont = (v) => ($('#hw-size').value = String(nearestFont(+v || 10)));
+  /** A Tab on the pad: an indent of non-breaking spaces (it shows on the drawing and in Bluebeam as it does here). */
+  const HW_INDENT = '\u00a0\u00a0\u00a0\u00a0';
   const hwCanvas = $('#hw-canvas');
   const r2c = (v) => Math.round(v * 100) / 100;
   /** The pen on the pad: a little bolder than a fine liner, in proportion to the lines. */
@@ -3730,10 +3737,12 @@
     el.style.setProperty('--hw-l', HW.L + 'px');
     el.style.setProperty('--hw-n', HW.N);
     // the size: as picked last time, or for a note being turned into text, about its own
-    const sizes = [10, 14, 20, 28];
-    let size = +store.get('pe:hwSize', 14);
-    if (HW.ref) size = HW.ref.hw && HW.ref.hw.size ? HW.ref.hw.size : sizes.reduce((best, s) => (Math.abs(s - geo(HW.ref).bbox.h) < Math.abs(best - geo(HW.ref).bbox.h) ? s : best), 14);
-    $('#hw-size').value = String(sizes.includes(size) ? size : 14);
+    let font = +store.get('pe:hwFont', 0) || (+store.get('pe:hwSize', 14) * 0.72);
+    if (HW.ref) {
+      const h = HW.ref.hw || {};
+      font = h.font || (h.size ? h.size * 0.72 : Math.max(8, Math.min(36, geo(HW.ref).bbox.h * 0.8)));
+    }
+    setPadFont(font);
     $('#hw-color').value = HW.ref ? HW.ref.style.stroke || '#1a237e' : store.get('pe:hwColor', '#1a237e');
     $('#hw-text').value = '';
     renderPadRef();
@@ -3761,9 +3770,10 @@
     $('#hw-pad').hidden = HW.mode !== 'ink';
     $('#hw-text').hidden = HW.mode !== 'text';
     $('#hw-undo').hidden = HW.mode !== 'ink';
+    $('#hw-keys').hidden = HW.mode !== 'text';
     const text = HW.mode === 'text';
     $('#hw-hint').innerHTML = text
-      ? 'Write in the box with <b>Apple Pencil</b> — iPad turns it into text as you write (Scribble: Settings › Apple Pencil). Or type, or dictate with 🎤. <b>✓ Place</b> puts it on the drawing as a text box.'
+      ? 'Write in the box with <b>Apple Pencil</b> — iPad turns it into text as you write (Scribble: Settings › Apple Pencil). Or type, or dictate with 🎤. The keys: delete (hold to keep deleting), <b>Tab</b> to indent, new line. <b>✓ Place</b> puts it on the drawing as a text box.'
       : `Write big, on the lines${fingersScroll() ? ' — with <b>Apple Pencil</b> (fingers scroll; ⋯ › Fingers)' : ''}. <b>✓ Place</b> puts it on the drawing, small and neat, at the size you pick. <b>Undo</b> takes back a stroke.`;
     if (text && !opening) $('#hw-text').focus();
     else if (text && matchMedia('(hover: hover) and (pointer: fine)').matches) setTimeout(() => $('#hw-text').focus(), 30);
@@ -3841,7 +3851,7 @@
   for (const t of ['touchstart', 'touchmove']) hwCanvas.addEventListener(t, (e) => HW.open && HW.mode === 'ink' && e.preventDefault(), { passive: false });
   // the rest of the sheet too (its buttons and boxes still work), and no press-and-hold menu on it
   $('#hw').addEventListener('touchstart', (e) => {
-    if (!e.target.closest('button, select, input, textarea, label')) e.preventDefault();
+    if (e.target.closest('[data-hw-key], [data-hw-step]') || !e.target.closest('button, select, input, textarea, label')) e.preventDefault();
   }, { passive: false });
   $('#hw').addEventListener('contextmenu', (e) => {
     if (!e.target.closest('textarea')) e.preventDefault();
@@ -3863,7 +3873,7 @@
   function padInkMarkup() {
     const strokes = HW.strokes.filter((s) => s.length);
     if (!strokes.length) return null;
-    const H = +$('#hw-size').value || 14, k = H / HW.L, w = hwWidth();
+    const F = padFont(), H = F / 0.72, k = H / HW.L, w = hwWidth();
     const b = G.bbox(strokes.flat());
     const x0 = b.x - w / 2, y0 = b.y - w / 2;
     const points = [], breaks = [];
@@ -3874,7 +3884,7 @@
     }
     const a = {
       id: uid(), type: 'pen', page: HW.page, points, style: { ...draftStyle('pen'), stroke: hwColor(), width: r2c(Math.max(0.3, w * k)), opacity: 1, pressure: false },
-      subject: G.TYPE_NAMES.pen, label: '', author: state.author, created: new Date().toISOString(), comment: '', status: '', hw: { size: H },
+      subject: G.TYPE_NAMES.pen, label: '', author: state.author, created: new Date().toISOString(), comment: '', status: '', hw: { size: r2c(H), font: F },
     };
     if (breaks.length) a.breaks = breaks;
     return a;
@@ -3883,7 +3893,7 @@
   function padTextMarkup() {
     const text = $('#hw-text').value.replace(/\s+$/, '').replace(/^\s*\n/, '');
     if (!text.trim()) return null;
-    const H = +$('#hw-size').value || 14, fs = Math.round(H * 0.72 * 2) / 2;
+    const fs = padFont();
     const lines = text.split('\n');
     const w = Math.ceil(Math.max(...lines.map((l) => G.textWidth(l, fs))) + 14), h = Math.ceil(8 + fs * 1.2 * lines.length + 2);
     const [x, y] = HW.p;
@@ -3937,7 +3947,7 @@
     if (HW.mode === 'ink') {
       const a = padInkMarkup();
       if (!a) return toast('Write something on the pad first');
-      store.set('pe:hwSize', +$('#hw-size').value);
+      store.set('pe:hwFont', padFont());
       closePad();
       commit(a);
       afterPlace(a);
@@ -3945,7 +3955,7 @@
     }
     const a = padTextMarkup();
     if (!a) return toast('Nothing written in the box yet');
-    store.set('pe:hwSize', +$('#hw-size').value);
+    store.set('pe:hwFont', padFont());
     const ref = HW.ref;
     closePad();
     if (ref && state.annots.includes(ref)) {
@@ -3975,8 +3985,77 @@
   $('#hw-cancel').addEventListener('click', closePad);
   $('#hw-place').addEventListener('click', placePad);
   $('#hw-size').addEventListener('change', () => {
-    store.set('pe:hwSize', +$('#hw-size').value);
+    store.set('pe:hwFont', padFont());
     showPadTarget();
+  });
+  // A− / A+ step through the sizes
+  const padStep = (d) => {
+    const i = HW_FONTS.indexOf(padFont());
+    setPadFont(HW_FONTS[Math.max(0, Math.min(HW_FONTS.length - 1, (i < 0 ? HW_FONTS.indexOf(10) : i) + d))]);
+    store.set('pe:hwFont', padFont());
+    showPadTarget();
+  };
+  /* the keys for the text box (with the Pencil there's no keyboard): delete, Tab, new line — where the cursor is */
+  const hwTa = $('#hw-text');
+  function taEdit(fn) {
+    const v = hwTa.value;
+    const s = hwTa.selectionStart == null ? v.length : hwTa.selectionStart, e = hwTa.selectionEnd == null ? v.length : hwTa.selectionEnd;
+    const r = fn(v, s, e);
+    if (!r) return false;
+    // the cursor goes after what's typed — or, for a change elsewhere on the line, stays where it was
+    hwTa.setRangeText(r[0], r[1], r[2], r[3] || 'end');
+    showPadTarget();
+    return true;
+  }
+  /** Delete what's selected, or the character before the cursor (a whole indent, or an emoji, at once). */
+  const padBackspace = () => taEdit((v, s, e) => {
+    if (s !== e) return ['', s, e];
+    if (s <= 0) return null;
+    if (v.slice(Math.max(0, s - HW_INDENT.length), s) === HW_INDENT) return ['', s - HW_INDENT.length, s];
+    const lo = v.charCodeAt(s - 1), hi = s > 1 ? v.charCodeAt(s - 2) : 0;
+    return ['', s - (lo >= 0xdc00 && lo <= 0xdfff && hi >= 0xd800 && hi <= 0xdbff ? 2 : 1), s];
+  });
+  const padTab = () => taEdit((v, s, e) => [HW_INDENT, s, e]);
+  const padOutdent = () => taEdit((v, s) => {
+    const ls = v.lastIndexOf('\n', s - 1) + 1;
+    return v.slice(ls, ls + HW_INDENT.length) === HW_INDENT ? ['', ls, ls + HW_INDENT.length, 'preserve'] : null;
+  });
+  const padEnter = () => taEdit((v, s, e) => ['\n', s, e]);
+  const HW_KEYS = { bksp: padBackspace, tab: padTab, enter: padEnter };
+  let hwRepeat = 0, hwPressed = null;
+  const stopRepeat = () => {
+    clearTimeout(hwRepeat);
+    clearInterval(hwRepeat);
+    hwRepeat = 0;
+    hwPressed = null;
+  };
+  // keys act as they're pressed and keep the cursor (and the keyboard, if it's up) in the box; ⌫ held keeps deleting
+  $('#hw').addEventListener('pointerdown', (e) => {
+    const k = e.target.closest('[data-hw-key]'), st = e.target.closest('[data-hw-step]');
+    if (!k && !st) return;
+    e.preventDefault();
+    if (st) return padStep(+st.dataset.hwStep);
+    stopRepeat();
+    if (!HW_KEYS[k.dataset.hwKey]() || k.dataset.hwKey !== 'bksp') return;
+    hwPressed = k;
+    hwRepeat = setTimeout(() => (hwRepeat = setInterval(() => padBackspace() || stopRepeat(), 70)), 420);
+  });
+  for (const t of ['pointerup', 'pointercancel']) document.addEventListener(t, () => hwPressed && stopRepeat());
+  // sliding off the key stops it too
+  $('#hw').addEventListener('pointerout', (e) => hwPressed && !(e.relatedTarget && hwPressed.contains(e.relatedTarget)) && stopRepeat());
+  // a key used from a keyboard (Space / Enter on the button)
+  $('#hw').addEventListener('click', (e) => {
+    const k = e.target.closest('[data-hw-key]'), st = e.target.closest('[data-hw-step]');
+    if (e.detail !== 0) return;
+    if (k) HW_KEYS[k.dataset.hwKey]();
+    else if (st) padStep(+st.dataset.hwStep);
+  });
+  // a keyboard's Tab indents in the box (Shift+Tab takes it back)
+  hwTa.addEventListener('keydown', (e) => {
+    if (e.key !== 'Tab' || e.ctrlKey || e.metaKey || e.altKey) return;
+    e.preventDefault();
+    if (e.shiftKey) padOutdent();
+    else padTab();
   });
   $('#hw-color').addEventListener('input', () => {
     store.set('pe:hwColor', hwColor());

@@ -535,7 +535,8 @@ Markup tabs, or **W**) gives you a pad to write on instead:
 2. **✍ Handwriting:** write big and comfortably on the lines. The drawing shows a live preview of
    how it will look there.
    - **Undo** takes back a stroke and **Clear** starts over.
-   - **Size** (S, M, L, XL) is how big one ruled line is on the sheet, and the color is yours to pick.
+   - **Size** is the font size on the sheet, 6 to 72 pt (**A−** / **A+** step through them). Handwriting
+     is placed as if written in that size, and the color is yours to pick.
    - Once you've used Apple Pencil, a hand resting on the pad doesn't write. Writing never selects
      words on the screen, so the iPad's Copy / Look Up menu stays away (from version 1.42: see the
      bottom of the **⋯** menu).
@@ -548,7 +549,12 @@ Markup tabs, or **W**) gives you a pad to write on instead:
 - **Aa Text** on the pad: write in the box with **Apple Pencil**, and iPad turns your handwriting
   into typed text as you write. This is iPad's Scribble, which is on unless it was turned off in
   Settings › Apple Pencil. You can also type, or dictate with the keyboard's 🎤. **✓ Place** puts
-  it on the drawing as a text box sized to it.
+  it on the drawing as a text box sized to it, in the font size you picked.
+  - Keys for when there's no keyboard, all working where the cursor is: **⌫** deletes the
+    character before the cursor (hold it to keep deleting; a whole indent goes at once), **Tab**
+    indents and the **↵** key starts a new line.
+  - On a keyboard, Tab indents in the box and Shift+Tab takes it back.
+  - The indent stays on the drawing and in Bluebeam.
 - **A note already on the drawing:** select it and tap **Aa Convert to text…** in Properties. The
   pad opens in Text, with the handwriting shown above the box. Write it again with the Pencil or
   type it. **✓ Place** replaces the handwriting with the text, in the same spot and color. One

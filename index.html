@@ -596,14 +596,37 @@
         <button type="button" data-hwm="ink" class="active" title="Write by hand: big here, placed small and neat on the drawing">✍ Handwriting</button>
         <button type="button" data-hwm="text" title="Handwriting with Apple Pencil becomes typed text (or type, or dictate)">Aa Text</button>
       </div>
-      <label class="hw-opt" title="How big it is on the drawing">Size <select id="hw-size">
-        <option value="10">S</option>
-        <option value="14">M</option>
-        <option value="20">L</option>
-        <option value="28">XL</option>
-      </select></label>
+      <div class="hw-size" title="Font size on the drawing — handwriting is placed to match">
+        <button type="button" class="btn small hw-step" data-hw-step="-1" title="Smaller" aria-label="Smaller">A−</button>
+        <select id="hw-size" aria-label="Font size">
+          <option value="6">6 pt</option>
+          <option value="7">7 pt</option>
+          <option value="8">8 pt</option>
+          <option value="9">9 pt</option>
+          <option value="10">10 pt</option>
+          <option value="11">11 pt</option>
+          <option value="12">12 pt</option>
+          <option value="14">14 pt</option>
+          <option value="16">16 pt</option>
+          <option value="18">18 pt</option>
+          <option value="20">20 pt</option>
+          <option value="24">24 pt</option>
+          <option value="28">28 pt</option>
+          <option value="32">32 pt</option>
+          <option value="36">36 pt</option>
+          <option value="48">48 pt</option>
+          <option value="60">60 pt</option>
+          <option value="72">72 pt</option>
+        </select>
+        <button type="button" class="btn small hw-step" data-hw-step="1" title="Bigger" aria-label="Bigger">A+</button>
+      </div>
       <input type="color" id="hw-color" class="hw-color" value="#1a237e" title="Color" aria-label="Color" />
       <span class="grow"></span>
+      <div class="hw-keys" id="hw-keys" hidden>
+        <button type="button" class="btn small" data-hw-key="bksp" title="Delete the character before the cursor — hold to keep deleting" aria-label="Backspace"><i data-icon="backspace"></i></button>
+        <button type="button" class="btn small" data-hw-key="tab" title="Indent (Tab) — Shift+Tab on a keyboard takes it back" aria-label="Tab"><i data-icon="tabkey"></i> Tab</button>
+        <button type="button" class="btn small" data-hw-key="enter" title="New line" aria-label="New line"><i data-icon="enterkey"></i></button>
+      </div>
       <button type="button" class="btn small" id="hw-undo" title="Take back the last stroke (Ctrl+Z)"><i data-icon="undo"></i> Undo</button>
       <button type="button" class="btn small" id="hw-clear">Clear</button>
       <button type="button" class="btn small" id="hw-cancel" title="Close without placing it (Esc)">Cancel</button>
