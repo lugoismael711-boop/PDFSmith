@@ -566,7 +566,10 @@
       }
       case 'space': {
         // a named space (floor, unit, room…): light fill, dashed outline, its name in the corner
-        if (p.length < 3) break;
+        if (p.length < 3) {
+          if (p.length === 2) paths.push({ ...base, fill: null, cmds: polyCmds(p, false) }); // still drawing
+          break;
+        }
         paths.push({ ...base, cap: 'butt', fill: fill, fillOpacity, cmds: polyCmds(p, true) });
         const name = (a.space && a.space.name) || '';
         if (name) {

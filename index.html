@@ -109,7 +109,7 @@
         <div class="tab-body spaces-body" data-body="spaces" hidden>
           <div class="sp-levels"><span class="muted small">Levels</span> <b id="sp-levels"></b> <button class="linkish small" data-action="space-levels" title="Name the levels: Floor, Apartment, Room, Closet…">Edit</button></div>
           <div class="row gap sp-actions">
-            <button class="btn small primary" data-tool-btn="space" title="Tap the corners of the floor, apartment or room">⬠ Draw</button>
+            <button class="btn small primary" data-tool-btn="space" title="Tap each corner like a polyline; tap the first corner or ✓ Done to finish">⬠ Draw (polyline)</button>
             <button class="btn small" data-tool-btn="spacerect" title="Drag a rectangle over it">▭ Rectangle</button>
             <button class="btn small" data-action="space-sheet" title="The whole sheet as a space (a floor) — on one or more sheets">Whole sheet</button>
           </div>
@@ -158,6 +158,12 @@
         </div>
         <div id="viewer" tabindex="0">
           <div id="pages"></div>
+        </div>
+        <div id="draft-bar" class="draft-bar" hidden>
+          <span id="draft-info"></span>
+          <button class="btn small" data-draft="undo" title="Take back the last point (Backspace)">↶ Undo point</button>
+          <button class="btn small" data-draft="cancel" title="Stop without keeping it (Esc)">Cancel</button>
+          <button class="btn small primary" id="draft-done" data-draft="done" title="Finish (Enter)">✓ Done</button>
         </div>
       </section>
 
@@ -239,7 +245,7 @@
               <button class="btn small" data-action="clear-cutouts">Remove cutouts</button>
             </div>
             <div class="row gap" id="p-space-from" hidden>
-              <button class="btn small" data-action="space-from" title="Make a space (floor, apartment, room…) with this outline">⬠ Make a space from this shape</button>
+              <button class="btn small" data-action="space-from" title="Make a space (floor, apartment, room…) with this outline — polylines too">⬠ Make a space from this shape</button>
             </div>
             <div class="row gap p-actions">
               <button class="btn small" data-action="duplicate">Duplicate</button>

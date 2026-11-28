@@ -545,3 +545,9 @@ dialog ol.steps li { margin: 4px 0; }
 #sel-props.is-space [data-action='to-chest'] { display: none; }
 .punch-space { margin: 0 0 8px; font-size: 13px; }
 .l-spaces { pointer-events: none; }
+
+/* ✓ Done / Undo point / Cancel while drawing point by point */
+.draft-bar { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 6; display: flex; align-items: center; gap: 8px; padding: 8px 10px 8px 14px; border-radius: 12px; background: var(--panel); color: var(--text); box-shadow: var(--shadow); max-width: calc(100% - 24px); flex-wrap: wrap; justify-content: center; }
+.draft-bar[hidden] { display: none; }
+.draft-bar #draft-info { font-size: 13px; font-weight: 600; }
+.draft-bar .btn { min-height: 36px; }

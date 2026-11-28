@@ -116,11 +116,13 @@ from markups as attachments of the PDF.
   - **Whole sheet** makes the sheet a space, such as *4th floor*. List more pages to give
     them the same space, for example the architectural, electrical and plumbing plans of that
     floor (*4, 12, 20* or *12-14*, or sheet names).
-  - **⬠ Draw** (Shift+S): tap the corners of an apartment, room or closet, then double-tap or press
-    Enter. It snaps to the walls.
+  - **⬠ Draw (polyline)** (Shift+S): tap each corner of the apartment, room or closet, as with a
+    polyline, with a finger or the Pencil. To finish, tap the first corner again (it's drawn
+    larger), tap **✓ Done** on the bar at the bottom, or double-tap. **Undo point** takes back
+    the last corner. It snaps to the walls.
   - **▭ Rectangle:** drag one.
-  - Or select a rectangle, polygon, area or cloud you already drew and tap **⬠ Make a space from
-    this shape**.
+  - Or select a polyline (or a rectangle, polygon, area, cloud or pen outline) you already drew
+    and tap **⬠ Make a space from this shape**.
 - **Naming:** each new space asks for its name and level. The level defaults to the one below the
   space it's drawn in, so a room drawn inside *401* is offered as a Room.
 - **What it does:** every markup drawn inside a space takes all its levels, for example *4th floor ›

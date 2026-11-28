@@ -82,7 +82,7 @@
     select: 'Click a markup to select · drag to move · drag handles to reshape · drag empty space to pan',
     pan: 'Drag to pan · Ctrl+wheel to zoom',
     calibrate: 'Drag (or click two points) along a known dimension',
-    multi: 'Click to add points · double-click or Enter to finish · Backspace removes last · Esc cancels',
+    multi: 'Tap to add points · double-tap, ✓ Done or Enter to finish · Backspace removes the last · Esc cancels',
     count: 'Click each item · Enter or double-click to finish',
     drag: 'Drag to draw (or click start and end) · hold Shift to constrain',
     pen: 'Drag to draw freehand',
@@ -91,7 +91,7 @@
     eraser: 'Drag over markups to erase them · the eraser end of a pen works with any tool',
     image: 'Tap where the photo goes, then take a photo or choose one · to attach photos to a markup, select it and tap Add photo',
     punch: 'Punch: tap the spot that needs fixing, then take a photo and describe it',
-    space: 'Space: tap the corners of the room or area · double-tap or Enter to finish · it snaps to the walls',
+    space: 'Space: tap each corner like a polyline · tap the first corner, double-tap or ✓ Done to finish · it snaps to the walls',
     spacerect: 'Space: drag a rectangle over the room or area',
   };
 
@@ -159,7 +159,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.27';
+  const APP_VERSION = '1.28';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -1384,6 +1384,7 @@
   }
 
   function renderDraft() {
+    updateDraftBar();
     for (const pg of state.pages) {
       if (!pg.layers) continue;
       if (pg.layers.draft.firstChild) pg.layers.draft.innerHTML = '';
@@ -1401,7 +1402,11 @@
       const k = 1 / state.scale;
       let s = '';
       const pts = d.type === 'count' ? [] : d.points.slice(0, -1);
-      for (const p of pts) s += `<circle cx="${p[0]}" cy="${p[1]}" r="${3 * k}" fill="#fff" stroke="${esc(d.style.stroke)}" stroke-width="${k}"/>`;
+      pts.forEach((p, n) => {
+        // the first point of a closed shape is bigger: tap it to close
+        const big = n === 0 && CLOSED_TOOLS.has(d.type) && pts.length >= 3;
+        s += `<circle cx="${p[0]}" cy="${p[1]}" r="${(big ? 7 : 3.5) * k}" fill="${big ? esc(d.style.stroke) : '#fff'}" fill-opacity="${big ? 0.35 : 1}" stroke="${esc(d.style.stroke)}" stroke-width="${(big ? 2 : 1) * k}"/>`;
+      });
       // live measurement readout for in-progress measurement
       const m = G.measure(expandDraft(d), scaleFor(d.page));
       if (m && d.type !== 'count' && d.points.length > 1) setHint(`${TOOL_LABELS[d.type]}: ${m.text}`);
@@ -2114,8 +2119,14 @@
     if (['rect', 'cloud', 'ellipse'].includes(a.type) && a.points[1]) {
       const r = G.rectFrom(a.points[0], a.points[1]);
       pts = [[r.x, r.y], [r.x + r.w, r.y], [r.x + r.w, r.y + r.h], [r.x, r.y + r.h]];
-    } else if (['polygon', 'area', 'volume', 'polycloud', 'perimeter'].includes(a.type) && a.points.length > 2) pts = clone(a.points);
-    if (!pts) return toast('Select a rectangle, polygon, area or cloud to make a space from');
+    } else if (['polygon', 'area', 'volume', 'polycloud', 'perimeter', 'polyline', 'polylength'].includes(a.type) && a.points.length > 2) {
+      pts = a.points.map((q) => [q[0], q[1]]);
+      // a polyline drawn back to where it started: don't repeat the corner
+      if (pts.length > 3 && G.dist(pts[0], pts[pts.length - 1]) < 8 / state.scale) pts.pop();
+    } else if ((a.type === 'pen' || a.type === 'highlight') && a.points.length > 4) {
+      pts = G.simplify(a.points.map((q) => [q[0], q[1]]), 2 / state.scale);
+    }
+    if (!pts || pts.length < 3) return toast('Select a polyline, rectangle, polygon, area, cloud or pen outline to make a space from');
     createSpace({ page: a.page, points: pts });
   }
   async function editSpaceLevels() {
@@ -3474,6 +3485,10 @@
     const p = pagePoint(e, i);
     if (state.tool === 'image') return pickPhotos({ kind: 'place', page: i, p });
     if (state.tool === 'punch') return newPunchAt(i, p);
+    if (MULTI_TOOLS.has(state.tool)) {
+      const sp = snapAt(i, p, e);
+      return multiPointTap(i, sp || p, e, !!sp);
+    }
     const bh = badgeHit(i, p, e);
     if (bh) return openMarkupPhotos(bh, firstPhotoIndex(bh));
     const hit = hitAt(i, p, reach(e, 5) / state.scale);
@@ -3585,32 +3600,7 @@
       state.drag = { kind: 'photo', tool: t, page: i, p, pointerId: e.pointerId, pointerType: e.pointerType, x: e.clientX, y: e.clientY };
       return;
     }
-    if (MULTI_TOOLS.has(t)) {
-      if (state.draft && state.draft.type === t) {
-        const dd = state.draft;
-        if (t === 'count') dd.points.push(p);
-        else {
-          const last = e.shiftKey && !snapped ? constrain(dd.points[dd.points.length - 2], p) : p;
-          dd.points[dd.points.length - 1] = last;
-          dd.points.push(last.slice());
-        }
-        if (t === 'angle' && dd.points.length >= 4) {
-          finishDraft();
-          return;
-        }
-      } else {
-        if (t === 'cutout') {
-          const target = state.annots.find((x) => x.id === state.cutoutTarget);
-          if (!target || target.page !== i) {
-            toast('Click inside the selected area to draw its cutout');
-            return;
-          }
-        }
-        state.draft = { type: t, page: i, points: t === 'count' ? [p] : [p, p.slice()], style: clone(state.toolStyles[t] || DEFAULT_STYLES[t]) };
-      }
-      renderDraft();
-      return;
-    }
+    if (MULTI_TOOLS.has(t)) return multiPointTap(i, p, e, snapped);
     if (DRAG_TOOLS.has(t)) {
       if (d && d.clickMode && d.page === i) {
         const end = e.shiftKey && !snapped ? constrain(d.points[0], p, BOX_TOOLS.has(d.type)) : p;
@@ -3634,6 +3624,77 @@
       renderDraft();
     }
   }
+
+  /* Point-by-point tools (space, polyline, area, polygon, count…): each tap adds a point.
+   * Finish with ✓ Done, a double tap, a tap on the first point (closed shapes), or Enter. */
+  const CLOSED_TOOLS = new Set(['space', 'polygon', 'polycloud', 'area', 'volume', 'perimeter', 'cutout']);
+  let lastPointTap = null;
+  function multiPointTap(i, p, e, snapped) {
+    const t = state.tool;
+    const now = performance.now();
+    const dd = state.draft && state.draft.type === t && state.draft.page === i ? state.draft : null;
+    if (dd) {
+      const prev = lastPointTap;
+      // a double tap finishes (instead of adding the same point twice)
+      if (prev && now - prev.t < 380 && Math.hypot(e.clientX - prev.x, e.clientY - prev.y) < 18) {
+        lastPointTap = null;
+        return finishDraft();
+      }
+      // a tap on the first point closes the shape
+      const placed = t === 'count' ? dd.points.length : dd.points.length - 1;
+      if (CLOSED_TOOLS.has(t) && placed >= 3 && G.dist(p, dd.points[0]) * state.scale <= reach(e, 12)) {
+        lastPointTap = null;
+        return finishDraft();
+      }
+      if (t === 'count') dd.points.push(p);
+      else {
+        const last = e.shiftKey && !snapped ? constrain(dd.points[dd.points.length - 2], p) : p;
+        dd.points[dd.points.length - 1] = last;
+        dd.points.push(last.slice());
+      }
+      lastPointTap = { t: now, x: e.clientX, y: e.clientY };
+      if (t === 'angle' && dd.points.length >= 4) return finishDraft();
+    } else {
+      if (state.draft) finishDraft();
+      if (t === 'cutout') {
+        const target = state.annots.find((x) => x.id === state.cutoutTarget);
+        if (!target || target.page !== i) return toast('Tap inside the selected area to draw its cutout');
+      }
+      state.draft = { type: t, page: i, points: t === 'count' ? [p] : [p, p.slice()], style: clone(state.toolStyles[t] || DEFAULT_STYLES[t]) };
+      lastPointTap = { t: now, x: e.clientX, y: e.clientY };
+    }
+    renderDraft();
+  }
+  function undoDraftPoint() {
+    const d = state.draft;
+    if (!d || !MULTI_TOOLS.has(d.type)) return;
+    const keep = d.type === 'count' ? 1 : 2;
+    if (d.points.length > keep) {
+      d.points.splice(d.points.length - (d.type === 'count' ? 1 : 2), 1);
+      renderDraft();
+    } else cancelDraft();
+  }
+  /** ✓ Done / Undo point / Cancel while a point-by-point shape is being drawn (there's no Enter key on an iPad). */
+  function updateDraftBar() {
+    const d = state.draft, bar = $('#draft-bar');
+    const on = !!(d && MULTI_TOOLS.has(d.type));
+    bar.hidden = !on;
+    if (!on) return;
+    const n = d.type === 'count' ? d.points.length : d.points.length - 1;
+    const need = MIN_POINTS[d.type] || 2;
+    const name = d.type === 'space' ? 'Space' : TOOL_LABELS[d.type] || d.type;
+    $('#draft-info').textContent = n < need
+      ? `${name}: tap ${need - n} more point${need - n > 1 ? 's' : ''}`
+      : `${name}: ${n} point${n > 1 ? 's' : ''}${CLOSED_TOOLS.has(d.type) ? ' — tap the first point or Done' : ' — Done to finish'}`;
+    $('#draft-done').disabled = n < need;
+  }
+  $('#draft-bar').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-draft]');
+    if (!b) return;
+    if (b.dataset.draft === 'done') finishDraft();
+    else if (b.dataset.draft === 'undo') undoDraftPoint();
+    else cancelDraft();
+  });
 
   function onPointerMove(e) {
     if (e.pointerType === 'touch' && touches.has(e.pointerId)) {
@@ -4500,7 +4561,7 @@
   function renderPunchProps(a) {
     const box = $('#p-punch');
     $('#p-punch-add-row').hidden = !a || !!a.punch;
-    $('#p-space-from').hidden = !a || !['rect', 'cloud', 'ellipse', 'polygon', 'area', 'volume', 'polycloud', 'perimeter'].includes(a.type);
+    $('#p-space-from').hidden = !a || !['rect', 'cloud', 'ellipse', 'polygon', 'area', 'volume', 'polycloud', 'perimeter', 'polyline', 'polylength', 'pen'].includes(a.type);
     box.hidden = !(a && a.punch);
     if (!a || !a.punch) return;
     const p = a.punch;
@@ -6864,13 +6925,7 @@
     if (e.key === 'Enter' && state.draft) { e.preventDefault(); return finishDraft(); }
     if (e.key === 'Backspace' && state.draft && MULTI_TOOLS.has(state.draft.type)) {
       e.preventDefault();
-      const d = state.draft;
-      const keep = d.type === 'count' ? 1 : 2;
-      if (d.points.length > keep) {
-        d.points.splice(d.points.length - (d.type === 'count' ? 1 : 2), 1);
-        renderDraft();
-      } else cancelDraft();
-      return;
+      return undoDraftPoint();
     }
     if ((e.key === 'Delete' || e.key === 'Backspace') && state.sel) { e.preventDefault(); return deleteSelected(); }
     if (e.key.startsWith('Arrow') && state.sel) {
