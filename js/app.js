@@ -159,7 +159,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.32';
+  const APP_VERSION = '1.33';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -2352,14 +2352,16 @@
 
   /* ---------------- completion matrix: every space × what's in it (grab bars, cabinets…) ----------------
    * One row per space, each of its levels in its own column (Floor | Unit | Room…), then its finishes
-   * (floor, wall, base) and one column per subject of the markups in it. The same space on several sheets
+   * (floor, wall, base, ceiling) and one column per subject of the markups in it. The same space on several sheets
    * is one row. Done = Bluebeam's own "Completed" review status; a count is one item per point (a point
    * per grab bar…); finishes are checked off on the space itself. */
   const CM_SKIP_TYPES = new Set(['space', 'calibrate', 'punch', 'image', 'attachment']);
   // markups still named after their tool (Pen, Text Box, Length…) are notes and measurements: their columns start hidden
   const CM_QUIET_TYPES = ['pen', 'highlight', 'text', 'callout', 'dimension', 'length', 'polylength', 'perimeter', 'area', 'volume', 'diameter', 'angle', 'line', 'arrow', 'polyline'];
   /** What every room (a space with no spaces inside it) is expected to have. */
-  const FINISHES = [['floor', 'Floor finish'], ['wall', 'Wall finish'], ['base', 'Base']];
+  const FINISHES = [['floor', 'Floor finish'], ['wall', 'Wall finish'], ['base', 'Base'], ['ceiling', 'Ceiling']];
+  /** A typical code for each, as a hint where you type it. */
+  const FIN_EXAMPLE = { floor: 'LVT-1', wall: 'PT-1', base: 'RB-1', ceiling: 'ACT-1' };
   const FIN_NAME = Object.fromEntries(FINISHES);
   const isNA = (v) => /^\s*(n\/?a|none|not applicable)\s*$/i.test(v || '');
   const cm = { filter: '', show: 'all', drawer: null, model: null, list: [] };
@@ -2889,7 +2891,7 @@
     let h = '';
     if (!M.hasSpaces) h += '<div class="cm-note">No spaces yet. Draw the floors, apartments and rooms in the <button class="linkish" data-cm-spaces>Spaces</button> tab — each one gets a row, with each of its levels in a column.</div>';
     if (!M.allRows.length) {
-      h += '<div class="cm-empty"><b>Nothing to check off yet</b><p>Every room gets its floor, wall and base finishes. Mark up what else you track: for example a <b>Count</b> with the subject <i>Grab Bars</i> and a point on each one, or a cloud with the subject <i>Cabinets</i> in each kitchen. Every subject becomes a column.</p></div>';
+      h += '<div class="cm-empty"><b>Nothing to check off yet</b><p>Every room gets its floor, wall, base and ceiling finishes. Mark up what else you track: for example a <b>Count</b> with the subject <i>Grab Bars</i> and a point on each one, or a cloud with the subject <i>Cabinets</i> in each kitchen. Every subject becomes a column.</p></div>';
     } else if (!M.cols.length) {
       h += '<div class="cm-empty"><b>All columns are hidden</b><p>Tap <button class="linkish" data-cm-cols>Columns…</button> to choose what to track.</p></div>';
     } else {
@@ -2990,7 +2992,7 @@
       (pin ? `<button type="button" class="cm-pin" data-pin="${esc(pin.id)}" style="--st:${G.PUNCH_COLORS[pin.punch.status || 'Open'] || '#777'}" title="Show punch item #${pin.punch.no}">#${pin.punch.no}</button>` : '') +
       `<button type="button" class="btn small" data-go="${i}">Show</button></div>`;
   }
-  /** A space's floor, wall and base: what they are (typed here), and a check box when done. */
+  /** A space's floor, wall, base and ceiling: what they are (typed here), and a check box when done. */
   function cmFinHTML(row, items, pins) {
     const fins = FINISHES.filter(([fin]) => cm.model.cols.some((c) => c.fin === fin));
     if (!row.spaces.length || !fins.length) return '';
@@ -2999,7 +3001,7 @@
       const f = row.fin[fin] || {}, own = finOwn(row.spaces, fin);
       const i = items.findIndex((x) => x.fin === fin), it = items[i];
       const pin = it && cmPinOf(it, pins);
-      const ph = !own && f.v ? `${f.v}${f.from ? ` (from ${f.from})` : ''}` : 'e.g. LVT-1 — or N/A';
+      const ph = !own && f.v ? `${f.v}${f.from ? ` (from ${f.from})` : ''}` : `e.g. ${FIN_EXAMPLE[fin]} — or N/A`;
       h += `<div class="cm-it cm-fin${it && it.done ? ' done' : ''}">` +
         (it ? `<button type="button" class="cm-chk" data-chk="${i}" aria-pressed="${it.done ? 'true' : 'false'}" aria-label="${it.done ? 'Done — tap to undo' : 'Check off'}"></button>` : '<span class="cm-chk off" aria-hidden="true"></span>') +
         `<label class="cm-it-main"><b>${esc(label)}</b><input type="text" class="cm-fin-v" data-fin-v="${fin}" value="${esc(own)}" placeholder="${esc(ph)}" autocomplete="off" enterkeyhint="done" />` +
@@ -3098,7 +3100,7 @@
     const cols = [...FINISHES.map(([fin, name]) => ({ key: 'fin:' + fin, fin, name })), ...cmColumns(trackItems())];
     const r = await dialog({
       title: 'Columns',
-      html: '<p class="muted small">Floor, wall and base are on every room. Each markup subject is a column too — tick the ones you track (grab bars, cabinets, appliances…). Notes and measurements start unticked.</p>' +
+      html: '<p class="muted small">Floor, wall, base and ceiling are on every room. Each markup subject is a column too — tick the ones you track (grab bars, cabinets, appliances…). Notes and measurements start unticked.</p>' +
         `<div class="cm-colpick">${cols.map((c, j) => `<label class="check"><input type="checkbox" data-cmcol="${j}"${cmShown(c) ? ' checked' : ''} /> <span>${esc(c.name)}</span>${c.fin ? '' : ` <span class="muted small">${c.n}</span>`}</label>`).join('')}</div>`,
       ok: 'Save',
     });
@@ -3118,7 +3120,7 @@
     refreshTradeList();
     const r = await dialog({
       title: `Punch ${open.length} open item${open.length > 1 ? 's' : ''}`,
-      html: '<p class="muted small">Each one becomes a numbered punch item at its spot on the drawing, with its location — the start of the punch list. A room\'s floor, wall or base gets a pin in the middle of the room. Items already on the punch list are skipped.</p>',
+      html: '<p class="muted small">Each one becomes a numbered punch item at its spot on the drawing, with its location — the start of the punch list. A room\'s floor, wall, base or ceiling gets a pin in the middle of the room. Items already on the punch list are skipped.</p>',
       fields: [
         { name: 'desc', label: 'Description', value: 'Not complete', attrs: { placeholder: 'e.g. Not installed', autocomplete: 'off' } },
         { name: 'trade', label: 'Trade / responsible (optional)', value: '', attrs: { list: 'punch-trades', autocomplete: 'off', placeholder: 'e.g. Carpentry' } },
@@ -3288,7 +3290,7 @@
     let d = null;
     if (cell) {
       const c = M.cols[+cell.dataset.c];
-      // a finish cell opens the space (its floor, wall and base together)
+      // a finish cell opens the space (its floor, wall, base and ceiling together)
       d = { row: M.rows[+cell.dataset.r].key, col: c.fin ? null : c.key };
     } else if (rh) d = { row: M.rows[+rh.dataset.r].key, col: null };
     else if (ch) d = { row: null, col: M.cols[+ch.dataset.c].key };
@@ -5802,7 +5804,7 @@
     $('#p-space-info').innerHTML = `${path.length > 1 ? `In <b>${esc(spaceText(path.slice(0, -1)))}</b><br>` : ''}Location <b>${esc(spaceLocation(path))}</b><br>${inside.length} markup${inside.length === 1 ? '' : 's'} inside${inside.some((x) => x.punch) ? ` · ${inside.filter((x) => x.punch).length} punch` : ''}${m ? ` · ${esc(m.text)}` : ''}`;
     renderSpaceFin(a);
   }
-  /** A space's floor, wall and base: typed here (rooms inside an apartment use the apartment's unless they have their own). */
+  /** A space's floor, wall, base and ceiling: typed here (rooms inside an apartment use the apartment's unless they have their own). */
   function renderSpaceFin(a) {
     const row = spaceRowOf(a);
     $('#p-fin-note').textContent = row.leaf ? 'check each one off when it\'s done' : 'the rooms inside use these unless they have their own';
@@ -5810,7 +5812,7 @@
       const own = finOwn(row.spaces, fin), inh = finValue(row.sg, row.path, fin), d = finDone(row.spaces, fin);
       const inp = $(`#p-space-fin [data-fin-in="${fin}"]`);
       if (document.activeElement !== inp) inp.value = own;
-      inp.placeholder = !own && inh.v ? `${inh.v}${inh.from ? ` (from ${inh.from})` : ''}` : 'e.g. LVT-1, or N/A';
+      inp.placeholder = !own && inh.v ? `${inh.v}${inh.from ? ` (from ${inh.from})` : ''}` : `e.g. ${FIN_EXAMPLE[fin]}, or N/A`;
       const b = $(`#p-space-fin [data-fin-chk="${fin}"]`);
       b.hidden = !row.leaf || isNA(own || inh.v);
       b.setAttribute('aria-pressed', d ? 'true' : 'false');

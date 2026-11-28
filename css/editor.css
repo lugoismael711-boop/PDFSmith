@@ -681,7 +681,7 @@ dialog ol.steps li { margin: 4px 0; }
 .space-fin { margin: 8px 0 6px; padding-top: 8px; border-top: 1px solid var(--border); }
 .sf-head { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; margin-bottom: 6px; font-size: 12.5px; }
 .sf-row { display: flex; align-items: center; gap: 7px; margin-bottom: 6px; font-size: 12.5px; }
-.sf-row > span { flex: none; width: 34px; }
+.sf-row > span { flex: none; width: 44px; }
 .sf-row input { flex: 1; min-width: 0; }
 .fin-chk { flex: none; width: 26px; height: 26px; border-radius: 7px; border: 2px solid var(--muted); background: var(--panel); position: relative; padding: 0; cursor: pointer; }
 .fin-chk[hidden] { display: inline-block; visibility: hidden; }

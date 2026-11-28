@@ -117,7 +117,7 @@ from markups as attachments of the PDF.
   reads **Room 401 Bedroom Closet**. Punch items fill in their location from it, and every Excel
   export has a **Location** column. **Location starts at** (in the same Levels box) chooses the
   level it starts from.
-- **Floor, wall and base:** every space carries them. Select a space to type each finish and, for a
+- **Floor, wall, base and ceiling:** every space carries them. Select a space to type each finish and, for a
   room, check it off when it's done (see [Completion matrix](#completion-matrix-before-the-punch-list)).
 - **Drawing spaces:**
   - **Whole sheet** makes the sheet a space, such as *4th floor*. List more pages to give
@@ -172,7 +172,7 @@ the kitchens. When the work is nearly done, what's left becomes the punch list.
   (Home tab), or **⋯ → Completion matrix**.
 - **Reading it:** one row per room, with each of its levels in its own column, for example
   *Floor 1 | Room 303 | Kitchen*. A space with fewer levels leaves the rest blank, for example
-  *Floor 1 | Corridor |* (blank). Next come **Floor finish**, **Wall finish** and **Base**, one
+  *Floor 1 | Corridor |* (blank). Next come **Floor finish**, **Wall finish**, **Base** and **Ceiling**, one
   column per subject (Cabinets, Grab Bars…), then **Done** with the row's percentage. Rows are
   grouped by floor, each floor showing its own progress. A floor or apartment name repeated from
   the row above is shown lighter, so each new one stands out. Each cell shows *done / total*: green
@@ -180,8 +180,8 @@ the kitchens. When the work is nearly done, what's left becomes the punch list.
   overall count is at the top. Every room gets a row even with nothing in it yet, so nothing is
   missed. Markups that are in an apartment but not in one of its rooms get a row for the apartment
   itself.
-- **Floor, wall and base:** every room (a space with no spaces drawn inside it) is expected to have
-  them. Tap the room to type each finish (for example *LVT-1*, *PT-1*, *4" rubber base*) and check
+- **Floor, wall, base and ceiling:** every room (a space with no spaces drawn inside it) is expected to have
+  them. Tap the room to type each finish (for example *LVT-1*, *PT-1*, *4" rubber base*, *ACT-1*) and check
   it off when it's done. Type a finish on the apartment and its rooms use it unless they have their
   own; it shows in italics. Type **N/A** when a room doesn't have one, and it's left out. The same
   boxes are in Properties when you select a space. In the matrix a finish shows red until it's
@@ -207,7 +207,7 @@ the kitchens. When the work is nearly done, what's left becomes the punch list.
 - **Starting the punch list:** **📍 Punch open items…** makes a punch item for everything shown
   that isn't done, at its spot on the drawing and with its location. It asks for a description (e.g.
   *Not installed*) and a trade. A point of a count gets its own numbered pin, and a room's floor,
-  wall or base gets a pin in the middle of the room; any other markup joins the list itself. Items already on the punch list are skipped, so you can run it again
+  wall, base or ceiling gets a pin in the middle of the room; any other markup joins the list itself. Items already on the punch list are skipped, so you can run it again
   later. The cell list has **📍 Punch open** for just those items.
 
 ### Item details: specification, submittal, approval, RFI, delivery
@@ -230,7 +230,7 @@ Every item you track can hold what you'd keep in a procurement log:
   **Just this one…** sets only what differs (say, one apartment's cabinets arriving later, or their
   own RFI) and the rest comes from the item. **📦 Arrived today** there marks just that one. The
   matrix list shows *This one: RFI 052 · On site 12/5* under it.
-- **Finishes too:** a floor, wall or base finish (*LVT-1*, *PT-1*…) can have the same details: tap
+- **Finishes too:** a floor, wall, base or ceiling finish (*LVT-1*, *PT-1*, *ACT-1*…) can have the same details: tap
   the room, then **Add details for LVT-1…** under the finish, or tap the finish's column heading.
 - **Excel:** the completion workbook adds an **Item Details** sheet (one row per item and finish,
   with its details, how many there are, how many are done, and % complete), and every row of the
