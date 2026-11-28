@@ -30,6 +30,8 @@
     'action:spaces': ['spacetree', 'Spaces', 'Spaces: the levels (Floor › Apartment › Room…) and every space'],
     'action:show-spaces': ['eye', 'Spaces', 'Show or hide the spaces on the drawing (one tap) — they also show while you draw or select one'],
     'action:show-materials': ['layers', 'Materials', 'Show or hide the markups drawn for materials (counts, areas, lengths named after an item) — one tap; single materials in the Completion matrix'],
+    'action:page-labels': ['tag', 'Page Labels', 'Page labels: sheet numbers (A-101, A-102…) instead of 1, 2, 3 — by range, from the title block, or page by page. Saved in the PDF for Bluebeam'],
+    'action:bookmarks': ['bookmark', 'Bookmarks', 'Bookmarks: add, rename, nest and reorder them, or create one per sheet. Saved in the PDF for Bluebeam'],
     'action:completion': ['matrix', 'Completion', "Completion matrix: every space and what's in it (grab bars, cabinets…) — check things off as they're done"],
     'action:punch-list': ['checklist', 'Punch List', 'The punch list: every item with its photo, status and trade'],
     'action:export-punch': ['excel', 'Punch Excel', 'Export the punch list with photos to Excel'],
@@ -112,7 +114,7 @@
     ],
     view: [
       G('Panels', ['action:toggle-left', 'action:toggle-right', 'action:toggle-markups', 'action:show-materials', 'action:show-spaces']),
-      G('Pages', ['action:view-mode', 'action:prev-page', 'action:next-page']),
+      G('Pages', ['action:view-mode', 'action:prev-page', 'action:next-page', 'action:page-labels', 'action:bookmarks']),
       G('Zoom', ['action:zoom-out', 'zoom', 'action:zoom-in', 'action:fit-width', 'action:fit-page']),
       G('Snap & Tools', ['action:snap-markup', 'action:snap-drawing', 'action:repeat-tool']),
       G('Print', ['action:print-preview', 'action:punch-pdf']),

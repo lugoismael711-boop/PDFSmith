@@ -50,6 +50,7 @@
     callout: { stroke: '#e53935', width: 1, opacity: 1, fill: '#ffffff', fillOpacity: 1, fontSize: 11 },
     stamp: { stroke: '#2e7d32', width: 2, opacity: 0.9, fill: null, fillOpacity: 0.1, fontSize: 20 },
     calibrate: { stroke: '#ff6d00', width: 1.5, opacity: 1 },
+    region: { stroke: '#e65100', width: 1.5, opacity: 1, dash: true, fill: '#ff9800', fillOpacity: 0.12 },
     dimension: { stroke: '#e53935', width: 1.5, opacity: 1, fontSize: 12 },
     length: { stroke: '#1e88e5', width: 1.5, opacity: 1, fontSize: 10 },
     polylength: { stroke: '#1e88e5', width: 1.5, opacity: 1, fontSize: 10 },
@@ -66,8 +67,8 @@
     space: { stroke: '#1565c0', width: 1.5, opacity: 0.9, fill: '#1565c0', fillOpacity: 0.07, dash: true, fontSize: 11 },
     spacerect: { stroke: '#1565c0', width: 1.5, opacity: 0.9, fill: '#1565c0', fillOpacity: 0.07, dash: true, fontSize: 11 },
   };
-  const TOOL_LABELS = { select: 'Select', pan: 'Pan', calibrate: 'Calibrate', ...G.TYPE_NAMES, arearect: 'Area (rectangle)', cutout: 'Cutout', eraser: 'Eraser', spacerect: 'Space (rectangle)' };
-  const DRAG_TOOLS = new Set(['pen', 'highlight', 'line', 'arrow', 'rect', 'ellipse', 'cloud', 'text', 'callout', 'length', 'calibrate', 'arearect', 'diameter', 'dimension', 'spacerect']);
+  const TOOL_LABELS = { select: 'Select', pan: 'Pan', calibrate: 'Calibrate', region: 'Page region', ...G.TYPE_NAMES, arearect: 'Area (rectangle)', cutout: 'Cutout', eraser: 'Eraser', spacerect: 'Space (rectangle)' };
+  const DRAG_TOOLS = new Set(['pen', 'highlight', 'line', 'arrow', 'rect', 'ellipse', 'cloud', 'text', 'callout', 'length', 'calibrate', 'arearect', 'diameter', 'dimension', 'spacerect', 'region']);
   const MULTI_TOOLS = new Set(['polycloud', 'polyline', 'polygon', 'polylength', 'perimeter', 'area', 'count', 'volume', 'angle', 'cutout', 'space']);
   const LINE_TOOLS = new Set(['line', 'arrow', 'length', 'calibrate', 'diameter', 'dimension']);
   const BOX_TOOLS = new Set(['rect', 'ellipse', 'cloud', 'text', 'arearect', 'spacerect']);
@@ -159,7 +160,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.36';
+  const APP_VERSION = '1.37';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -190,6 +191,10 @@
     chest: null,
     preset: null,
     pageLabels: null,
+    labelsEdited: false, // page labels changed here: written into the PDF on save
+    bookmarks: null, // [{title, page, left, top, url, open, items}]
+    bookmarksEdited: false,
+    bmSel: null,
     sort: { key: 'idx', dir: 1 },
   };
 
@@ -392,10 +397,19 @@
     state.draft = null;
     state.drag = null;
 
-    try {
-      state.pageLabels = await doc.getPageLabels();
-    } catch (e) {
-      state.pageLabels = null;
+    // page labels: the ones changed here are kept through page edits; otherwise the file's
+    if (!(opts.keepAnnots && state.labelsEdited)) {
+      try {
+        state.pageLabels = await doc.getPageLabels();
+      } catch (e) {
+        state.pageLabels = null;
+      }
+      state.labelsEdited = false;
+    }
+    if (!(opts.keepAnnots && state.bookmarksEdited)) {
+      state.bookmarks = await readOutline(doc);
+      state.bookmarksEdited = false;
+      state.bmSel = null;
     }
     const pages = [];
     for (let i = 1; i <= doc.numPages; i++) {
@@ -449,6 +463,18 @@
       state.docFilesAdded = (saved && saved.docFiles && saved.docFiles.added) || [];
       state.docFilesRemoved = (saved && saved.docFiles && saved.docFiles.removed) || [];
       state.docFilesEdits = (saved && saved.docFiles && saved.docFiles.edits) || {};
+      // page labels and bookmarks changed on this device, not saved into the PDF yet
+      if (saved && Array.isArray(saved.labels) && saved.labels.length === doc.numPages) {
+        state.pageLabels = saved.labels;
+        state.labelsEdited = true;
+      } else if (saved && saved.labels === false) {
+        state.pageLabels = null;
+        state.labelsEdited = true;
+      }
+      if (saved && Array.isArray(saved.bookmarks)) {
+        state.bookmarks = saved.bookmarks;
+        state.bookmarksEdited = true;
+      }
       state.spaceTiers = (saved && saved.spaceTiers) || null;
       state.spaceLocFrom = saved && saved.spaceLocFrom != null ? saved.spaceLocFrom : null;
       // item details (specification, submittals, delivery): this device's, else the ones saved in the PDF
@@ -530,6 +556,8 @@
     updateTitle();
     buildPages();
     buildThumbs();
+    updatePageLab();
+    renderBookmarks();
     setZoom(state.zoomMode || state.scale, null, true);
     state.prebuilt = null;
     schedulePrebuild();
@@ -1061,7 +1089,7 @@
           renderThumb(i, en.target.querySelector('canvas'));
         }
       },
-      { root: wrap.parentElement, rootMargin: '300px' },
+      { root: wrap.closest('.tab-body'), rootMargin: '300px' },
     );
     state.pages.forEach((pg, i) => {
       const d = document.createElement('div');
@@ -1071,7 +1099,10 @@
       const w = 150, h = Math.round((150 * pg.vp.height) / pg.vp.width);
       c.style.width = w + 'px';
       c.style.height = h + 'px';
-      d.append(c, document.createTextNode(pageLabel(i) !== String(i + 1) ? `${pageLabel(i)} · ${i + 1}` : String(i + 1)));
+      const cap = document.createElement('span');
+      cap.className = 'thumb-cap';
+      cap.textContent = thumbCaption(i);
+      d.append(c, cap);
       d.addEventListener('click', () => goToPage(i));
       wrap.append(d);
       thumbObserver.observe(d);
@@ -1240,10 +1271,11 @@
     if (state.current === i && $('#page-input').value == i + 1) return;
     state.current = i;
     $('#page-input').value = i + 1;
+    updatePageLab();
     $$('.thumb').forEach((t) => t.classList.toggle('active', +t.dataset.page === i));
     const t = $(`.thumb[data-page="${i}"]`);
     if (t) {
-      const wrap = t.parentElement.parentElement;
+      const wrap = t.closest('.tab-body');
       const tr = t.getBoundingClientRect(), wr = wrap.getBoundingClientRect();
       if (tr.top < wr.top || tr.bottom > wr.bottom) wrap.scrollTop += tr.top - wr.top - 40;
     }
@@ -1530,7 +1562,7 @@
 
   /* ---------------- history & persistence ---------------- */
   function snapshot() {
-    return JSON.stringify({ annots: state.annots, scales: state.scales, itemTypes: state.itemTypes || {} });
+    return JSON.stringify({ annots: state.annots, scales: state.scales, itemTypes: state.itemTypes || {}, labels: state.pageLabels || null, labelsEdited: !!state.labelsEdited, bookmarks: state.bookmarks || null, bookmarksEdited: !!state.bookmarksEdited });
   }
   function pushUndo() {
     state.undo.push(snapshot());
@@ -1543,6 +1575,17 @@
     state.annots = o.annots;
     state.scales = o.scales;
     state.itemTypes = o.itemTypes || {};
+    if ('labels' in o) {
+      const was = JSON.stringify(state.pageLabels || null);
+      state.pageLabels = o.labels;
+      state.labelsEdited = !!o.labelsEdited;
+      if (JSON.stringify(state.pageLabels || null) !== was) refreshPageLabels();
+    }
+    if ('bookmarks' in o) {
+      state.bookmarks = o.bookmarks;
+      state.bookmarksEdited = !!o.bookmarksEdited;
+      renderBookmarks();
+    }
     if (!selected()) state.sel = null;
     changed();
   }
@@ -1593,7 +1636,7 @@
       if (!state.docKey) return;
       if (state.projectId) projectsDB.patch(state.projectId, state.cloud && state.dirty ? { markups: state.annots.length, unsynced: true } : { markups: state.annots.length });
       const docFiles = { added: state.docFilesAdded || [], removed: state.docFilesRemoved || [], edits: state.docFilesEdits || {} };
-      if (!store.set('pe:doc:' + state.docKey, { annots: state.annots, scales: state.scales, imported: state.importedIds || [], importVersion: IMPORT_VERSION, docFiles, spaceTiers: state.spaceTiers || null, spaceLocFrom: state.spaceLocFrom != null ? state.spaceLocFrom : null, itemTypes: state.itemTypes || {}, matVis: state.matVis || {}, showIn: state.showIn || {}, name: state.fileName, t: Date.now() })) {
+      if (!store.set('pe:doc:' + state.docKey, { annots: state.annots, scales: state.scales, imported: state.importedIds || [], importVersion: IMPORT_VERSION, docFiles, spaceTiers: state.spaceTiers || null, spaceLocFrom: state.spaceLocFrom != null ? state.spaceLocFrom : null, itemTypes: state.itemTypes || {}, matVis: state.matVis || {}, showIn: state.showIn || {}, labels: state.labelsEdited ? state.pageLabels || false : null, bookmarks: state.bookmarksEdited ? state.bookmarks || [] : null, name: state.fileName, t: Date.now() })) {
         toast('Browser storage is full — export your markups (.json) to keep them');
       }
     }, 400);
@@ -1663,6 +1706,7 @@
     setHint(toolHint(t));
     refreshProps();
     if (t !== 'calibrate') state.afterCalibrate = null;
+    if (t !== 'region') state.afterRegion = null;
     Promise.resolve().then(updateItemBar); // leaving an item's mark-up ends its bar
     const spaceTool = (x) => x === 'space' || x === 'spacerect';
     if (wasItem || spaceTool(wasTool) !== spaceTool(t)) renderAllAnnots();
@@ -1699,6 +1743,7 @@
       return { ...d, type: 'area', points: [[r.x, r.y], [r.x + r.w, r.y], [r.x + r.w, r.y + r.h], [r.x, r.y + r.h]] };
     }
     if (d.type === 'cutout') return { ...d, type: 'polygon' };
+    if (d.type === 'region') return { ...d, type: 'rect' };
     if (d.type === 'spacerect') {
       const r = G.rectFrom(d.points[0], d.points[1] || d.points[0]);
       return { ...d, type: 'space', points: [[r.x, r.y], [r.x + r.w, r.y], [r.x + r.w, r.y + r.h], [r.x, r.y + r.h]] };
@@ -1833,6 +1878,7 @@
     }
     if (G.dist(d.points[0], d.points[1]) < 1 / state.scale) return;
     if (d.type === 'calibrate') return calibrate(d);
+    if (d.type === 'region') return regionDone(d);
     if (d.type === 'spacerect') return createSpace(expandDraft(d));
     const a = newMarkup(d);
     commit(a);
@@ -5434,6 +5480,7 @@
         renderDraft();
         setHint(toolHint(t));
         if (d.type === 'calibrate') calibrate(d);
+        else if (d.type === 'region') regionDone(d);
         else if (d.type === 'spacerect' && G.dist(d.points[0], d.points[1]) > 1 / state.scale) createSpace(expandDraft(d));
         else if (G.dist(d.points[0], d.points[1]) > 1 / state.scale) {
           const a = newMarkup(d);
@@ -6323,6 +6370,7 @@
     // marking up an item from the matrix: its own style (what the next markup will look like)
     const pr = state.preset;
     if (pr && pr.item && pr.tool === t && pr.style) return { type: t, style: pr.style, a: null, item: pr };
+    if (t === 'region') return null; // the box read on every page: nothing to style
     if (state.toolStyles[t]) return { type: t, style: state.toolStyles[t], a: null };
     return null;
   }
@@ -6813,6 +6861,508 @@
     if (kind === 'Count') return `${v} ea`;
     return `${v.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${unit}`;
   }
+  /* ---------------- page labels, like Bluebeam's (sheet numbers: A-101, A-102…) ---------------- */
+  const LABEL_STYLES = [
+    { value: '', label: 'None — just the prefix' },
+    { value: 'D', label: '1, 2, 3' },
+    { value: 'r', label: 'i, ii, iii' },
+    { value: 'R', label: 'I, II, III' },
+    { value: 'a', label: 'a, b, c' },
+    { value: 'A', label: 'A, B, C' },
+  ];
+  /** Every page's label (its number where it has none). */
+  const allLabels = () => state.pages.map((_, i) => pageLabel(i));
+  const thumbCaption = (i) => (pageLabel(i) !== String(i + 1) ? `${pageLabel(i)} · ${i + 1}` : String(i + 1));
+  /** The PDF itself changed (labels, bookmarks): unsaved, saved with the drawing's session. */
+  function docMetaChanged() {
+    state.dirty = true;
+    state.editVersion = (state.editVersion || 0) + 1;
+    schedulePrebuild();
+    updateTitle();
+    persist();
+  }
+  function updatePageLab() {
+    const el = $('#page-lab');
+    if (!el) return;
+    const i = state.current, l = state.pages.length ? pageLabel(i) : '';
+    el.hidden = !l || l === String(i + 1);
+    el.textContent = l;
+  }
+  /** Labels everywhere they show: on the pages, the thumbnails, the page box, lists, bookmarks. */
+  function refreshPageLabels() {
+    state.pages.forEach((pg, i) => {
+      const lab = pg.el && pg.el.querySelector('.page-label');
+      if (lab) lab.textContent = pageLabel(i) !== String(i + 1) ? `${pageLabel(i)}  (page ${i + 1})` : `Page ${i + 1}`;
+    });
+    $$('#thumbs .thumb').forEach((d) => {
+      const cap = d.querySelector('.thumb-cap');
+      if (cap) cap.textContent = thumbCaption(+d.dataset.page);
+    });
+    updatePageLab();
+    refreshList();
+    renderBookmarks();
+  }
+  /** New labels, page by page: kept here and written into the PDF on save (Bluebeam shows them). */
+  function setLabels(labels, msg) {
+    const cur = allLabels();
+    labels = labels.map((l, i) => (String(l == null ? '' : l).trim() || String(i + 1)));
+    if (labels.every((l, i) => l === cur[i])) return toast('The page labels are the same');
+    pushUndo();
+    state.pageLabels = labels.every((l, i) => l === String(i + 1)) ? null : labels;
+    state.labelsEdited = true;
+    docMetaChanged();
+    refreshPageLabels();
+    toast(msg || 'Page labels changed', 3500);
+  }
+  /** Bluebeam's Page Labels: a range of pages numbered with a style, a prefix and a first number. */
+  async function pageLabelsDialog() {
+    if (!state.doc) return toast('Open a PDF first');
+    const n = state.pages.length, cur = state.current;
+    let action = null;
+    const pr = dialog({
+      title: 'Page labels',
+      html: '<p class="muted small">Sheet numbers (A-101, A-102…) instead of 1, 2, 3: on the thumbnails, the page box, the lists and the exports. They\'re saved in the PDF, where Bluebeam shows them too.</p>' +
+        '<div class="pl-acts"><button type="button" class="btn small" data-pl="region" title="Read each page\'s sheet number from a box you draw on the title block">📐 From the title block…</button>' +
+        '<button type="button" class="btn small" data-pl="pages" title="Type or fix each page\'s label">✎ Page by page…</button>' +
+        '<button type="button" class="btn small" data-pl="reset" title="Back to 1, 2, 3">Reset to 1, 2, 3</button></div>',
+      fields: [
+        { name: 'which', label: 'Pages', type: 'select', value: n > 1 ? 'all' : 'this', options: [{ value: 'this', label: `This page (${cur + 1}: ${pageLabel(cur)})` }, { value: 'all', label: `All pages (1–${n})` }, { value: 'range', label: 'From … to …' }] },
+        { name: 'from', label: 'From page', type: 'number', value: String(cur + 1), attrs: { min: 1, max: n, inputmode: 'numeric' } },
+        { name: 'to', label: 'To page', type: 'number', value: String(n), attrs: { min: 1, max: n, inputmode: 'numeric' } },
+        { name: 'style', label: 'Numbering', type: 'select', value: 'D', options: LABEL_STYLES },
+        { name: 'prefix', label: 'Prefix (in front of the number)', value: '', attrs: { placeholder: 'e.g. A- (for A-101, A-102…)', autocomplete: 'off', autocapitalize: 'characters' } },
+        { name: 'start', label: 'First number', type: 'number', value: '1', attrs: { min: 1, inputmode: 'numeric' } },
+      ],
+      ok: 'Apply',
+    });
+    const body = $('#dlg-body');
+    const prev = document.createElement('div');
+    prev.className = 'pl-preview';
+    body.append(prev);
+    const val = (k) => body.querySelector(`[name="${k}"]`);
+    const range = () => {
+      const w = val('which').value;
+      if (w === 'this') return [cur, cur];
+      if (w === 'all') return [0, n - 1];
+      let a = Math.max(1, Math.min(n, Math.floor(+val('from').value) || 1)) - 1, b = Math.max(1, Math.min(n, Math.floor(+val('to').value) || n)) - 1;
+      return a <= b ? [a, b] : [b, a];
+    };
+    const make = (k, a) => val('prefix').value + (val('style').value ? PE.pdfio.labelNumber(val('style').value, (Math.floor(+val('start').value) || 1) + k - a) : '');
+    const update = () => {
+      const w = val('which').value;
+      val('from').closest('label').hidden = val('to').closest('label').hidden = w !== 'range';
+      val('start').closest('label').hidden = !val('style').value;
+      const [a, b] = range();
+      const ex = [];
+      for (let k = a; k <= Math.min(b, a + 2); k++) ex.push(make(k, a));
+      if (b > a + 2) ex.push('…', make(b, a));
+      prev.innerHTML = !val('style').value && !val('prefix').value.trim() ? '<span class="muted small">Type a prefix, or pick a numbering</span>'
+        : `<span class="muted small">${b > a ? `Pages ${a + 1}–${b + 1}` : `Page ${a + 1}`}:</span> <b>${esc(ex.join(', ').replace(', …,', ' …'))}</b>`;
+    };
+    const onClick = (e) => {
+      const b = e.target.closest('[data-pl]');
+      if (!b) return;
+      action = b.dataset.pl;
+      $('#dlg').close('x');
+    };
+    body.addEventListener('input', update);
+    body.addEventListener('change', update);
+    body.addEventListener('click', onClick);
+    update();
+    const r = await pr;
+    body.removeEventListener('input', update);
+    body.removeEventListener('change', update);
+    body.removeEventListener('click', onClick);
+    if (action === 'region') return labelsFromRegion();
+    if (action === 'pages') return labelsByPage();
+    if (action === 'reset') return setLabels(state.pages.map((_, i) => String(i + 1)), 'Page labels back to 1, 2, 3');
+    if (!r) return;
+    if (!r.style && !r.prefix.trim()) return toast('Type a prefix, or pick a numbering');
+    const labels = allLabels();
+    const w = r.which, a = w === 'this' ? cur : w === 'all' ? 0 : Math.max(1, Math.min(n, Math.floor(+r.from) || 1)) - 1;
+    const b = w === 'this' ? cur : w === 'all' ? n - 1 : Math.max(1, Math.min(n, Math.floor(+r.to) || n)) - 1;
+    const [lo, hi] = a <= b ? [a, b] : [b, a];
+    const start = Math.max(1, Math.floor(+r.start) || 1);
+    for (let k = lo; k <= hi; k++) labels[k] = r.prefix + (r.style ? PE.pdfio.labelNumber(r.style, start + k - lo) : '');
+    setLabels(labels, `Page labels: ${labels[lo]}${hi > lo ? ' … ' + labels[hi] : ''}`);
+  }
+  /** Every page's label in a list to type or fix (or labels read from the title block, to check). */
+  async function labelsByPage(proposed, note) {
+    const cur = allLabels();
+    const list = proposed || cur;
+    const r = await dialog({
+      title: proposed ? 'Page labels from the title block' : 'Page labels, page by page',
+      html: `<p class="muted small">${note || 'Type each page\'s label (A-101, COVER…). An empty box goes back to its page number.'}</p>` +
+        `<div class="pl-list">${list.map((l, i) => `<label class="pl-row${proposed && l !== cur[i] ? ' new' : ''}"><span class="pl-no">${i + 1}</span><input type="text" data-pl-i="${i}" value="${esc(l)}" placeholder="${i + 1}" autocomplete="off" />${proposed && l !== cur[i] ? `<span class="pl-was">was ${esc(cur[i])}</span>` : ''}</label>`).join('')}</div>`,
+      ok: 'Apply',
+      focus: !proposed,
+    });
+    if (!r) return;
+    const labels = $$('#dlg-body [data-pl-i]').map((el) => el.value);
+    setLabels(labels, 'Page labels saved — they go into the PDF when you save');
+  }
+
+  /* ---------------- reading text in a box on every page (the title block) ---------------- */
+  /** A box drawn on the page; then cb(page, rect in page points). Esc cancels. */
+  function startRegion(hint, cb) {
+    if (!state.doc) return;
+    setTool('region');
+    state.afterRegion = cb;
+    setHint(`${hint} · Esc to cancel`);
+    toast(hint, 5000);
+  }
+  function regionDone(d) {
+    const cb = state.afterRegion;
+    state.afterRegion = null;
+    setTool('select');
+    const r = G.rectFrom(d.points[0], d.points[1]);
+    if (cb && r.w > 1 && r.h > 1) cb(d.page, r);
+  }
+  /** The text inside a box on a page, in reading order (also for title blocks turned sideways). */
+  async function regionText(i, r) {
+    const pg = state.pages[i];
+    if (!pg) return '';
+    let tc;
+    try {
+      tc = await pg.pdfPage.getTextContent();
+    } catch (e) {
+      return '';
+    }
+    const vp = pg.vp, items = [];
+    for (const it of tc.items) {
+      if (!it.str || !it.str.trim() || !it.transform) continue;
+      const [a, b, c, d, e, f] = it.transform;
+      const la = Math.hypot(a, b) || 1, lc = Math.hypot(c, d) || 1;
+      const p0 = vp.convertToViewportPoint(e, f);
+      const q = vp.convertToViewportPoint(e + a / la, f + b / la);
+      const up = vp.convertToViewportPoint(e + c, f + d);
+      const dl = Math.hypot(q[0] - p0[0], q[1] - p0[1]) || 1;
+      const dir = [(q[0] - p0[0]) / dl, (q[1] - p0[1]) / dl];
+      const w = it.width || 0, h = Math.hypot(up[0] - p0[0], up[1] - p0[1]) || lc;
+      const mid = [p0[0] + dir[0] * w / 2 + (up[0] - p0[0]) * 0.35, p0[1] + dir[1] * w / 2 + (up[1] - p0[1]) * 0.35];
+      if (mid[0] < r.x || mid[0] > r.x + r.w || mid[1] < r.y || mid[1] > r.y + r.h) continue;
+      items.push({ s: it.str, p0, dir, w, h });
+    }
+    if (!items.length) return '';
+    // lines across the text's direction (top to bottom), words along it
+    const dir = items[0].dir, perp = [-dir[1], dir[0]];
+    for (const t of items) {
+      t.along = t.p0[0] * dir[0] + t.p0[1] * dir[1];
+      t.across = t.p0[0] * perp[0] + t.p0[1] * perp[1];
+    }
+    items.sort((x, y) => x.across - y.across);
+    const lines = [];
+    for (const t of items) {
+      const L = lines[lines.length - 1];
+      if (L && Math.abs(t.across - L.across) < Math.max(t.h, L.h) * 0.5) L.items.push(t);
+      else lines.push({ across: t.across, h: t.h, items: [t] });
+    }
+    return lines.map((L) => {
+      L.items.sort((x, y) => x.along - y.along);
+      let out = '', end = null;
+      for (const t of L.items) {
+        if (end != null && t.along - end > t.h * 0.2) out += ' ';
+        out += t.s;
+        end = t.along + t.w;
+      }
+      return out;
+    }).join(' ').replace(/\s+/g, ' ').trim();
+  }
+  async function regionTexts(r, what) {
+    const out = [];
+    for (let i = 0; i < state.pages.length; i++) {
+      if (i % 10 === 0 && state.pages.length > 10) toast(`${what} ${i + 1} of ${state.pages.length}…`, 4000);
+      out.push(await regionText(i, r));
+    }
+    return out;
+  }
+  /** Labels from the title block: a box around the sheet number, read on every page. */
+  function labelsFromRegion() {
+    startRegion('Drag a box around the sheet number in the title block', async (page, r) => {
+      const texts = await regionTexts(r, 'Reading sheet numbers:');
+      const found = texts.filter(Boolean).length;
+      if (!found) return toast('No text in that box. Scanned sheets have no text to read — type the labels in Labels… › Page by page', 7000);
+      const cur = allLabels();
+      const proposed = texts.map((t, i) => t.slice(0, 60) || cur[i]);
+      labelsByPage(proposed, `Found on ${found} of ${texts.length} page${texts.length > 1 ? 's' : ''}. Check them and fix any, then Apply. Pages where nothing was found keep their label.`);
+    });
+  }
+
+  /* ---------------- bookmarks, like Bluebeam's Bookmarks panel ---------------- */
+  /** The PDF's outline: titles, the page (and spot) each goes to, nested. */
+  async function readOutline(doc) {
+    let outline;
+    try {
+      outline = await doc.getOutline();
+    } catch (e) {
+      return null;
+    }
+    if (!outline || !outline.length) return null;
+    const conv = async (items, depth) => {
+      const out = [];
+      for (const it of items) {
+        const b = { title: String(it.title || '').trim(), page: null };
+        try {
+          let dest = it.dest;
+          if (typeof dest === 'string') dest = await doc.getDestination(dest);
+          if (Array.isArray(dest) && dest[0] != null) {
+            b.page = typeof dest[0] === 'number' ? dest[0] : await doc.getPageIndex(dest[0]);
+            const kind = dest[1] && dest[1].name;
+            if (kind === 'XYZ') {
+              if (dest[2] != null) b.left = dest[2];
+              if (dest[3] != null) b.top = dest[3];
+            } else if ((kind === 'FitH' || kind === 'FitBH') && dest[2] != null) b.top = dest[2];
+          }
+        } catch (e) {
+          b.page = null;
+        }
+        if (b.page == null && it.url) b.url = it.url;
+        if (it.count != null && it.count < 0) b.open = false;
+        if (it.items && it.items.length && depth < 16) b.items = await conv(it.items, depth + 1);
+        out.push(b);
+      }
+      return out;
+    };
+    try {
+      return await conv(outline, 0);
+    } catch (e) {
+      console.warn('Could not read the bookmarks of this PDF', e);
+      return null;
+    }
+  }
+  const bmKeyPath = (key) => (key == null || key === '' ? [] : String(key).split('.').map(Number));
+  /** A bookmark by its place ("0.2.1"): its list, its index, its parent. */
+  function bmAt(key, root) {
+    const p = bmKeyPath(key);
+    let list = root || state.bookmarks || [], parent = null;
+    if (!p.length) return null;
+    for (let d = 0; d < p.length - 1; d++) {
+      parent = list[p[d]];
+      if (!parent || !parent.items) return null;
+      list = parent.items;
+    }
+    const k = p[p.length - 1];
+    return list[k] ? { list, k, b: list[k], parent, path: p } : null;
+  }
+  function setBookmarks(list, sel, msg) {
+    pushUndo();
+    state.bookmarks = list;
+    state.bookmarksEdited = true;
+    if (sel !== undefined) state.bmSel = sel;
+    docMetaChanged();
+    renderBookmarks();
+    if (msg) toast(msg, 3000);
+  }
+  /** Where a new bookmark goes: the page, at the spot at the top of the screen (in PDF points). */
+  function viewDest(i) {
+    const pg = state.pages[i];
+    const vr = viewer.getBoundingClientRect();
+    const at = pointAtClient(vr.left + 12, vr.top + 12);
+    if (!pg || !at || at.page !== i) return {};
+    const [x, y] = pg.vp.convertToPdfPoint(Math.max(0, at.pt[0]), Math.max(0, at.pt[1]));
+    return { left: Math.round(x), top: Math.round(y) };
+  }
+  function goToBookmark(b) {
+    if (!b) return;
+    if (b.url) return toast(`A link: ${b.url}`, 4000);
+    if (b.page == null || !state.pages[b.page]) return toast('This bookmark doesn\'t go to a page');
+    const pg = state.pages[b.page];
+    if (b.top == null && b.left == null) return goToPage(b.page);
+    if (state.viewMode === 'single' && b.page !== state.current) goToPage(b.page, true);
+    const [x, y] = pg.vp.convertToViewportPoint(b.left || 0, b.top != null ? b.top : pg.pdfPage.view[3]);
+    viewer.scrollTo({ left: b.left != null ? pg.el.offsetLeft + x * state.scale - 12 : viewer.scrollLeft, top: pg.el.offsetTop + Math.max(0, y) * state.scale - 12 });
+    setCurrent(b.page);
+  }
+  function renderBookmarks() {
+    const box = $('#bm-list');
+    if (!box) return;
+    const list = state.bookmarks || [];
+    if (state.bmSel != null && !bmAt(state.bmSel)) state.bmSel = null;
+    let h = '';
+    const walk = (items, path, depth) => items.forEach((b, k) => {
+      const key = path.concat(k).join('.'), kids = !!(b.items && b.items.length);
+      h += `<div class="bm-row${key === state.bmSel ? ' sel' : ''}" data-bm="${key}" style="padding-left:${4 + depth * 16}px" title="${esc(b.title)}">` +
+        (kids ? `<button type="button" class="bm-tw" data-bm-tw="${key}" aria-label="${b.open === false ? 'Open' : 'Close'}">${b.open === false ? '▸' : '▾'}</button>` : '<span class="bm-tw"></span>') +
+        `<span class="bm-title">${esc(b.title || 'Untitled')}</span>${b.page != null ? `<span class="bm-pg">${esc(pageLabel(b.page))}</span>` : b.url ? '<span class="bm-pg">🔗</span>' : ''}</div>`;
+      if (kids && b.open !== false) walk(b.items, path.concat(k), depth + 1);
+    });
+    walk(list, [], 0);
+    box.innerHTML = h || '<div class="bm-empty"><b>No bookmarks yet</b><p class="muted small"><b>＋</b> adds one for the page you\'re on. <b>Create…</b> makes one for every sheet, from its page label or from the title block. They\'re saved in the PDF for Bluebeam.</p></div>';
+    const sel = bmAt(state.bmSel);
+    const can = { edit: !!sel, del: !!sel, up: !!sel && sel.k > 0, down: !!sel && sel.k < sel.list.length - 1, in: !!sel && sel.k > 0, out: !!sel && sel.path.length > 1 };
+    $$('#pg-bookmarks [data-bm-act]').forEach((b) => {
+      if (b.dataset.bmAct in can) b.disabled = !can[b.dataset.bmAct];
+    });
+  }
+  async function addBookmark() {
+    if (!state.doc) return toast('Open a PDF first');
+    const i = state.current;
+    const r = await dialog({
+      title: 'Add bookmark',
+      html: `<p class="muted small">Goes to page ${esc(pageLabel(i))}${pageLabel(i) !== String(i + 1) ? ` (${i + 1})` : ''}, at the spot you're looking at.</p>`,
+      fields: [{ name: 'title', label: 'Title', value: pageLabel(i) !== String(i + 1) ? pageLabel(i) : `Page ${i + 1}`, attrs: { autocomplete: 'off' } }],
+      ok: 'Add',
+    });
+    if (!r) return;
+    const b = { title: r.title.trim() || pageLabel(i), page: i, ...viewDest(i) };
+    const root = clone(state.bookmarks || []);
+    const at = bmAt(state.bmSel, root);
+    let sel;
+    if (at) {
+      at.list.splice(at.k + 1, 0, b);
+      sel = at.path.slice(0, -1).concat(at.k + 1).join('.');
+    } else {
+      root.push(b);
+      sel = String(root.length - 1);
+    }
+    setBookmarks(root, sel, `Bookmark added: ${b.title}`);
+  }
+  async function editBookmark(key) {
+    const at = bmAt(key);
+    if (!at) return;
+    const b = at.b, cur = state.current;
+    const r = await dialog({
+      title: 'Bookmark',
+      fields: [
+        { name: 'title', label: 'Title', value: b.title, attrs: { autocomplete: 'off' } },
+        { name: 'page', label: 'Goes to', type: 'select', value: b.url ? 'url' : b.page != null ? String(b.page) : 'view',
+          options: [...(b.url ? [{ value: 'url', label: `The link (${b.url.slice(0, 40)})` }] : []), { value: 'view', label: `The spot you're looking at (page ${pageLabel(cur)})` }, ...state.pages.map((_, i) => ({ value: String(i), label: `Page ${i + 1}${pageLabel(i) !== String(i + 1) ? ': ' + pageLabel(i) : ''}` }))] },
+      ],
+      ok: 'Save',
+    });
+    if (!r) return;
+    const root = clone(state.bookmarks || []);
+    const x = bmAt(key, root).b;
+    x.title = r.title.trim() || x.title;
+    if (r.page === 'view') {
+      delete x.url;
+      Object.assign(x, { page: cur, left: undefined, top: undefined }, viewDest(cur));
+    } else if (r.page !== 'url' && +r.page !== b.page) {
+      delete x.url;
+      x.page = +r.page;
+      delete x.left;
+      delete x.top;
+    }
+    for (const k of ['left', 'top']) if (x[k] === undefined) delete x[k];
+    setBookmarks(root, key);
+  }
+  async function bookmarkAction(act) {
+    if (!state.doc) return toast('Open a PDF first');
+    if (act === 'add') return addBookmark();
+    if (act === 'create') return createBookmarks();
+    const at = bmAt(state.bmSel);
+    if (!at) return toast('Pick a bookmark first');
+    if (act === 'edit') return editBookmark(state.bmSel);
+    const root = clone(state.bookmarks || []);
+    const x = bmAt(state.bmSel, root), p = x.path;
+    if (act === 'del') {
+      const n = (function cnt(items) { return (items || []).reduce((t, c) => t + 1 + cnt(c.items), 0); })(x.b.items);
+      if (n) {
+        const ok = await dialog({ title: 'Delete bookmark', html: `<p>Delete <b>${esc(x.b.title)}</b> and the ${n} bookmark${n > 1 ? 's' : ''} inside it?</p>`, ok: 'Delete' });
+        if (!ok) return;
+      }
+      x.list.splice(x.k, 1);
+      if (x.parent && !x.parent.items.length) delete x.parent.items;
+      const next = x.list.length ? p.slice(0, -1).concat(Math.min(x.k, x.list.length - 1)).join('.') : p.length > 1 ? p.slice(0, -1).join('.') : null;
+      return setBookmarks(root, next, `Deleted: ${x.b.title}`);
+    }
+    if (act === 'up' || act === 'down') {
+      const j = x.k + (act === 'up' ? -1 : 1);
+      if (j < 0 || j >= x.list.length) return;
+      [x.list[x.k], x.list[j]] = [x.list[j], x.list[x.k]];
+      return setBookmarks(root, p.slice(0, -1).concat(j).join('.'));
+    }
+    if (act === 'in') {
+      // inside the one above it
+      if (x.k < 1) return;
+      const above = x.list[x.k - 1];
+      x.list.splice(x.k, 1);
+      above.items = [...(above.items || []), x.b];
+      delete above.open;
+      return setBookmarks(root, p.slice(0, -1).concat(x.k - 1, above.items.length - 1).join('.'));
+    }
+    if (act === 'out') {
+      // out of its parent, just after it
+      if (p.length < 2) return;
+      const par = bmAt(p.slice(0, -1).join('.'), root);
+      x.list.splice(x.k, 1);
+      if (!x.list.length) delete par.b.items;
+      par.list.splice(par.k + 1, 0, x.b);
+      return setBookmarks(root, par.path.slice(0, -1).concat(par.k + 1).join('.'));
+    }
+  }
+  /** One bookmark per sheet: titled with its page label, or with the text in a box on the title block. */
+  async function createBookmarks() {
+    const r = await dialog({
+      title: 'Create bookmarks',
+      html: '<p class="muted small">One bookmark for every page, like Bluebeam\'s Create Bookmarks. They replace the bookmarks there are now (Undo brings them back).</p>',
+      fields: [
+        { name: 'from', label: 'Titles from', type: 'select', value: 'labels', options: [{ value: 'labels', label: 'The page labels (A-101, A-102…)' }, { value: 'region', label: 'The title block: sheet titles (draw a box)…' }] },
+        { name: 'withLabel', label: 'Start each title with its page label (A-101 First Floor Plan)', type: 'checkbox', value: true },
+      ],
+      ok: 'Create',
+    });
+    if (!r) return;
+    const title = (i, t) => {
+      const l = pageLabel(i) !== String(i + 1) ? pageLabel(i) : `Page ${i + 1}`;
+      return t ? (r.withLabel && !t.startsWith(l) ? `${l} ${t}` : t) : l;
+    };
+    if (r.from === 'labels') return setBookmarks(state.pages.map((_, i) => ({ title: title(i, ''), page: i })), '0', `${state.pages.length} bookmark${state.pages.length > 1 ? 's' : ''} from the page labels`);
+    startRegion('Drag a box around the sheet title in the title block', async (page, rr) => {
+      const texts = await regionTexts(rr, 'Reading sheet titles:');
+      const found = texts.filter(Boolean).length;
+      if (!found) return toast('No text in that box. Scanned sheets have no text to read', 6000);
+      const res = await dialog({
+        title: 'Bookmarks from the title block',
+        html: `<p class="muted small">Found on ${found} of ${texts.length} page${texts.length > 1 ? 's' : ''}. Check the titles and fix any, then Create.</p>` +
+          `<div class="pl-list">${texts.map((t, i) => `<label class="pl-row"><span class="pl-no">${esc(pageLabel(i))}</span><input type="text" data-bm-i="${i}" value="${esc(title(i, t.slice(0, 120)))}" autocomplete="off" /></label>`).join('')}</div>`,
+        ok: 'Create',
+        focus: false,
+      });
+      if (!res) return;
+      const list = $$('#dlg-body [data-bm-i]').map((el) => ({ title: el.value.trim() || title(+el.dataset.bmI, ''), page: +el.dataset.bmI }));
+      setBookmarks(list, '0', `${list.length} bookmark${list.length > 1 ? 's' : ''} from the title block`);
+    });
+  }
+  function setPagesView(v) {
+    state.pagesView = v === 'bookmarks' ? 'bookmarks' : 'thumbs';
+    store.set('pe:pagesView', state.pagesView);
+    $$('#pg-seg [data-pgview]').forEach((b) => b.classList.toggle('active', b.dataset.pgview === state.pagesView));
+    $('#pg-thumbs').hidden = state.pagesView !== 'thumbs';
+    $('#pg-bookmarks').hidden = state.pagesView !== 'bookmarks';
+    if (state.pagesView === 'bookmarks') renderBookmarks();
+  }
+  $('#pg-seg').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-pgview]');
+    if (b) setPagesView(b.dataset.pgview);
+  });
+  $('#pg-bookmarks').addEventListener('click', (e) => {
+    const act = e.target.closest('[data-bm-act]');
+    if (act) return bookmarkAction(act.dataset.bmAct);
+    const tw = e.target.closest('[data-bm-tw]');
+    if (tw) {
+      // open or close (how it shows, saved with the bookmarks)
+      const at = bmAt(tw.dataset.bmTw);
+      if (at) {
+        if (at.b.open === false) delete at.b.open;
+        else at.b.open = false;
+        if (state.bookmarksEdited) persist();
+        renderBookmarks();
+      }
+      return;
+    }
+    const row = e.target.closest('[data-bm]');
+    if (!row) return;
+    state.bmSel = row.dataset.bm;
+    renderBookmarks();
+    goToBookmark(bmAt(state.bmSel) && bmAt(state.bmSel).b);
+  });
+  $('#pg-bookmarks').addEventListener('dblclick', (e) => {
+    const row = e.target.closest('[data-bm]');
+    if (row && !e.target.closest('[data-bm-tw]')) editBookmark(row.dataset.bm);
+  });
+  setPagesView(store.get('pe:pagesView', 'thumbs'));
+
   function pageLabel(i) {
     const l = state.pageLabels && state.pageLabels[i];
     return l ? String(l) : String(i + 1);
@@ -7919,7 +8469,10 @@
     }) : null;
     const punchWhere = (a) => ({ loc: punchLoc(a), above: aboveText(spacePath(a)) });
     const itemsJson = Object.keys(state.itemTypes || {}).length ? JSON.stringify({ v: 1, types: state.itemTypes }) : null;
-    return { ...pre, media, docFiles: docFilesForSave(media), report: {}, spacesJson, spaceOf, punchWhere, detailsLineOf: markupDetailsLine, itemsJson };
+    // page labels and bookmarks: only when changed here (otherwise the file's own stay untouched)
+    const pageLabels = state.labelsEdited ? state.pageLabels || null : undefined;
+    const bookmarks = state.bookmarksEdited ? state.bookmarks || [] : undefined;
+    return { ...pre, media, docFiles: docFilesForSave(media), report: {}, spacesJson, spaceOf, punchWhere, detailsLineOf: markupDetailsLine, itemsJson, pageLabels, bookmarks };
   }
   function noteMissing(report) {
     const n = (report && report.missing && report.missing.length) || 0;
@@ -7936,7 +8489,7 @@
     try {
       const vps = state.pages.map((p) => p.vp);
       const o = await saveOpts();
-      if (flat) return await PE.pdfio.flatten(state.bytes, state.annots, vps, scaleFor, { media: o.media, docFiles: o.docFiles });
+      if (flat) return await PE.pdfio.flatten(state.bytes, state.annots, vps, scaleFor, { media: o.media, docFiles: o.docFiles, pageLabels: o.pageLabels, bookmarks: o.bookmarks });
       const out = await PE.pdfio.annotate(state.bytes, state.annots, vps, scaleFor, o);
       noteMissing(o.report);
       return out;
@@ -8366,12 +8919,14 @@
         state.annots = state.annots.filter((a) => a.page !== i);
         state.annots.forEach((a) => a.page > i && a.page--);
         shiftScales(i, -1);
+        pagesShifted(i, -1);
       } else if (kind === 'insert-blank') {
         const v = pg.pdfPage.view;
         bytes = await PE.pdfio.insertBlank(state.bytes, i, [v[2] - v[0], v[3] - v[1]]);
         if (state.origBytes) orig = await PE.pdfio.insertBlank(state.origBytes, i, [v[2] - v[0], v[3] - v[1]]);
         state.annots.forEach((a) => a.page > i && a.page++);
         shiftScales(i + 1, +1);
+        pagesShifted(i + 1, +1);
       }
     } catch (e) {
       console.error(e);
@@ -8396,6 +8951,37 @@
     rememberProject(state.origBytes || state.bytes, state.fileHandle);
   }
 
+  /** Page labels and bookmarks after a page is deleted (delta -1 at `at`) or inserted (+1 at `at`). */
+  function pagesShifted(at, delta) {
+    if (state.pageLabels) {
+      const labels = allLabels();
+      if (delta < 0) labels.splice(at, 1);
+      else labels.splice(at, 0, String(at + 1));
+      state.pageLabels = labels;
+      state.labelsEdited = true; // pdf-lib leaves the file's own labels where they were
+    }
+    if (state.bookmarks && state.bookmarks.length) {
+      const fix = (items) => {
+        const out = [];
+        for (const b of items) {
+          const kids = b.items ? fix(b.items) : [];
+          if (delta < 0 && b.page === at && !b.url) {
+            out.push(...kids); // its page is gone: the ones inside it move up
+            continue;
+          }
+          const c = { ...b };
+          if (c.page != null && c.page >= at) c.page += delta;
+          if (kids.length) c.items = kids;
+          else delete c.items;
+          out.push(c);
+        }
+        return out;
+      };
+      state.bookmarks = fix(state.bookmarks);
+      state.bookmarksEdited = true;
+      state.bmSel = null;
+    }
+  }
   function shiftScales(from, delta) {
     const np = {};
     for (const [k, v] of Object.entries(state.scales.pages)) {
@@ -8413,6 +8999,24 @@
       const bytes = await PE.pdfio.appendPdf(state.bytes, other);
       const orig = state.origBytes ? await PE.pdfio.appendPdf(state.origBytes, other) : null;
       const first = state.pages.length;
+      // the added sheets bring their own page labels and bookmarks (as when Bluebeam inserts pages)
+      let added = 0, theirLabels = null, theirMarks = null;
+      try {
+        const od = await pdfjsLib.getDocument({ data: other.slice(), isEvalSupported: false }).promise;
+        added = od.numPages;
+        theirLabels = await od.getPageLabels().catch(() => null);
+        theirMarks = await readOutline(od);
+        od.destroy();
+      } catch (e) { /* labels and bookmarks are a bonus */ }
+      if (added && (state.pageLabels || theirLabels)) {
+        state.pageLabels = [...allLabels(), ...Array.from({ length: added }, (_, k) => (theirLabels && theirLabels[k]) || String(first + k + 1))];
+        state.labelsEdited = true;
+      }
+      if (theirMarks && theirMarks.length) {
+        const shift = (items) => items.map((b) => ({ ...b, ...(b.page != null ? { page: b.page + first } : {}), ...(b.items ? { items: shift(b.items) } : {}) }));
+        state.bookmarks = [...(state.bookmarks || []), ...shift(theirMarks)];
+        state.bookmarksEdited = true;
+      }
       state.undo = [];
       state.redo = [];
       state.dirty = true;
@@ -8599,6 +9203,11 @@
     },
     'show-materials': () => setShowMaterials(!state.showMaterials),
     'item-pick-room': startPickRoom,
+    'page-labels': pageLabelsDialog,
+    'bookmarks': () => {
+      activateTab('pages');
+      setPagesView('bookmarks');
+    },
     'item-show-here': () => {
       const p = state.preset;
       if (p && p.room) toggleShowIn(p.room, roomLabel(p.roomPath));
@@ -9098,5 +9707,5 @@
   };
 
   // expose for debugging / automation
-  PE.app = { state, flushOutbox, showOutbox, openFromCloud, openBytes, openFile, save, saveAs, savePdf, buildPdf, sampleDrawing, setTool, setZoom, exportCSV, exportExcel, activatePreset, select, mediaStore, openCompletion, trackItems };
+  PE.app = { state, flushOutbox, showOutbox, openFromCloud, openBytes, openFile, save, saveAs, savePdf, buildPdf, sampleDrawing, setTool, setZoom, goToPage, exportCSV, exportExcel, activatePreset, select, mediaStore, openCompletion, trackItems };
 })();

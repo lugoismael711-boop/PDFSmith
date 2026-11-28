@@ -80,13 +80,33 @@
           <button class="tab" data-tab="spaces" title="Spaces: floors, apartments, rooms…">Spaces</button>
         </div>
         <div class="tab-body" data-body="pages">
-          <div class="page-tools">
-            <button class="mini" data-action="rotate-ccw" title="Rotate current page left"><i data-icon="rotl"></i></button>
-            <button class="mini" data-action="rotate-cw" title="Rotate current page right"><i data-icon="rotr"></i></button>
-            <button class="mini" data-action="delete-page" title="Delete current page"><i data-icon="trash"></i></button>
-            <button class="mini" data-action="append-pdf" title="Append pages from another PDF"><i data-icon="plus"></i></button>
+          <div class="pg-seg" id="pg-seg">
+            <button type="button" class="active" data-pgview="thumbs">Thumbnails</button>
+            <button type="button" data-pgview="bookmarks">Bookmarks</button>
           </div>
-          <div id="thumbs"></div>
+          <div id="pg-thumbs">
+            <div class="page-tools">
+              <button class="mini" data-action="rotate-ccw" title="Rotate current page left"><i data-icon="rotl"></i></button>
+              <button class="mini" data-action="rotate-cw" title="Rotate current page right"><i data-icon="rotr"></i></button>
+              <button class="mini" data-action="delete-page" title="Delete current page"><i data-icon="trash"></i></button>
+              <button class="mini" data-action="append-pdf" title="Append pages from another PDF"><i data-icon="plus"></i></button>
+              <button class="btn small pl-btn" data-action="page-labels" title="Page labels: sheet numbers (A-101…) instead of 1, 2, 3"><i data-icon="tag"></i> Labels…</button>
+            </div>
+            <div id="thumbs"></div>
+          </div>
+          <div id="pg-bookmarks" hidden>
+            <div class="bm-tools">
+              <button class="mini" data-bm-act="add" title="Add a bookmark for the page you're on" aria-label="Add bookmark">＋</button>
+              <button class="mini" data-bm-act="edit" title="Rename, or change where it goes" aria-label="Edit bookmark">✎</button>
+              <button class="mini" data-bm-act="del" title="Delete" aria-label="Delete bookmark"><i data-icon="trash"></i></button>
+              <button class="mini" data-bm-act="up" title="Move up" aria-label="Move up">↑</button>
+              <button class="mini" data-bm-act="down" title="Move down" aria-label="Move down">↓</button>
+              <button class="mini" data-bm-act="in" title="Indent: put it inside the one above" aria-label="Indent">⇥</button>
+              <button class="mini" data-bm-act="out" title="Outdent: take it out of the one it's in" aria-label="Outdent">⇤</button>
+              <button class="btn small" data-bm-act="create" title="One bookmark per sheet, from the page labels or the title block">Create…</button>
+            </div>
+            <div id="bm-list" class="bm-list"></div>
+          </div>
         </div>
         <div class="tab-body" data-body="search" hidden>
           <form id="search-form" class="search-form">
@@ -379,7 +399,7 @@
       <button id="st-outbox" class="st-pill waiting" data-action="outbox" hidden>⏳ 1 save waiting</button>
       <span class="sep"></span>
       <button class="mini" data-action="prev-page" title="Previous page (Page Up)"><i data-icon="chevleft"></i></button>
-      <span>Page <input id="page-input" type="number" min="1" value="1" /> / <span id="page-count">0</span></span>
+      <span>Page <input id="page-input" type="number" min="1" value="1" /> / <span id="page-count">0</span> <b id="page-lab" class="page-lab" hidden></b></span>
       <button class="mini" data-action="next-page" title="Next page (Page Down)"><i data-icon="chevright"></i></button>
       <button class="mini" data-action="view-mode" title="Single page / continuous scrolling"><i data-icon="singlepage"></i></button>
       <span class="sep"></span>

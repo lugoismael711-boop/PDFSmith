@@ -138,6 +138,8 @@
     }
     const df = opts.docFiles || {};
     updateEmbeddedFiles(doc, [...files, ...(df.add || [])], df.remove || [], df.edits);
+    if (opts.pageLabels !== undefined) setPageLabels(doc, opts.pageLabels);
+    if (opts.bookmarks !== undefined) setOutlines(doc, opts.bookmarks);
     doc.setModificationDate(new Date());
     doc.setProducer('PDFSmith');
     return doc.save();
@@ -203,6 +205,128 @@
     return [c.red, c.green, c.blue];
   };
   const txt = (s) => PDFHexString.fromText(String(s == null ? '' : s));
+  /** Plain ASCII as a literal string (what Bluebeam writes), anything else as Unicode. */
+  const ptxt = (s) => (/^[\x20-\x7e]*$/.test(String(s)) ? PDFString.of(String(s).replace(/[\\()]/g, '\\$&')) : txt(s));
+
+  /* ---------------- page labels (/PageLabels, Bluebeam's Page Labels) ---------------- */
+  const ROMAN = [[1000, 'm'], [900, 'cm'], [500, 'd'], [400, 'cd'], [100, 'c'], [90, 'xc'], [50, 'l'], [40, 'xl'], [10, 'x'], [9, 'ix'], [5, 'v'], [4, 'iv'], [1, 'i']];
+  function roman(n) {
+    let s = '';
+    for (const [v, r] of ROMAN) while (n >= v) { s += r; n -= v; }
+    return s;
+  }
+  const letters = (n) => String.fromCharCode(97 + ((n - 1) % 26)).repeat(Math.floor((n - 1) / 26) + 1);
+  /** A page number in a label style: D 1 2 3, r i ii iii, R I II III, a a b c, A A B C ('' = none). */
+  function labelNumber(style, n) {
+    n = Math.max(1, Math.floor(+n) || 1);
+    if (style === 'D') return String(n);
+    if (style === 'r') return roman(n);
+    if (style === 'R') return roman(n).toUpperCase();
+    if (style === 'a') return letters(n);
+    if (style === 'A') return letters(n).toUpperCase();
+    return '';
+  }
+  const rangeLabel = (r, page) => (r.prefix || '') + (r.style ? labelNumber(r.style, r.start + page - r.page) : '');
+  /** The number a whole label is in a style ("iv" → 4, "C" → 3), or 0. */
+  function styledNumber(L, style) {
+    if (style === 'r' || style === 'R') {
+      if (!(style === 'r' ? /^[ivxlcdm]+$/ : /^[IVXLCDM]+$/).test(L)) return 0;
+      const vals = { i: 1, v: 5, x: 10, l: 50, c: 100, d: 500, m: 1000 };
+      const s = L.toLowerCase();
+      let n = 0;
+      for (let k = 0; k < s.length; k++) n += vals[s[k]] < (vals[s[k + 1]] || 0) ? -vals[s[k]] : vals[s[k]];
+      return n > 0 && roman(n) === s ? n : 0;
+    }
+    if (style === 'a' || style === 'A') {
+      if (!(style === 'a' ? /^([a-z])\1*$/ : /^([A-Z])\1*$/).test(L)) return 0;
+      return (L.length - 1) * 26 + (L.toLowerCase().charCodeAt(0) - 96);
+    }
+    return 0;
+  }
+  /** Labels page by page → as few ranges as PDF page labels need ("A-101, A-102, A-103" is one: "A-" from 101). */
+  function labelRanges(labels) {
+    const out = [];
+    let cur = null;
+    labels.forEach((L, i) => {
+      L = String(L == null ? '' : L);
+      if (cur && cur.style && rangeLabel(cur, i) === L) return; // carries on
+      const next = labels[i + 1] != null ? String(labels[i + 1]) : null;
+      const cands = [];
+      const m = /^(.*?)([1-9]\d*)$/.exec(L);
+      if (m) cands.push({ style: 'D', prefix: m[1], start: +m[2] });
+      for (const st of ['r', 'R', 'a', 'A']) {
+        const n = styledNumber(L, st);
+        if (n) cands.push({ style: st, prefix: '', start: n });
+      }
+      // the style the next page's label follows on in (C, D → letters; C, CI → roman)
+      const fit = next != null && cands.find((c) => rangeLabel({ ...c, page: 0 }, 1) === next);
+      cur = { page: i, ...(fit || (m ? cands[0] : { style: '', prefix: L, start: 1 })) };
+      out.push(cur);
+    });
+    return out;
+  }
+  /** Write the page labels (null: none, back to 1, 2, 3). */
+  function setPageLabels(doc, labels) {
+    const N = PDFName.of;
+    const n = doc.getPageCount();
+    if (!labels || !labels.length || labels.every((l, i) => String(l) === String(i + 1))) {
+      doc.catalog.delete(N('PageLabels'));
+      return;
+    }
+    const list = Array.from({ length: n }, (_, i) => (labels[i] != null && String(labels[i]) !== '' ? String(labels[i]) : String(i + 1)));
+    const nums = [];
+    for (const r of labelRanges(list)) {
+      const d = doc.context.obj({ Type: 'PageLabel' });
+      if (r.style) d.set(N('S'), N(r.style));
+      if (r.prefix) d.set(N('P'), ptxt(r.prefix));
+      if (r.style && r.start !== 1) d.set(N('St'), PDFNumber.of(r.start));
+      nums.push(PDFNumber.of(r.page), d);
+    }
+    doc.catalog.set(N('PageLabels'), doc.context.register(doc.context.obj({ Nums: nums })));
+  }
+
+  /* ---------------- bookmarks (/Outlines, Bluebeam's Bookmarks panel) ---------------- */
+  /** How many items show: the open ones' children count too. */
+  const shownCount = (items) => (items || []).reduce((t, b) => t + 1 + (b.open !== false && b.items && b.items.length ? shownCount(b.items) : 0), 0);
+  /** Bookmarks [{title, page, left, top, url, open, items}] → the PDF's outline (null: none). */
+  function setOutlines(doc, list) {
+    const N = PDFName.of, ctx = doc.context;
+    if (!list || !list.length) {
+      doc.catalog.delete(N('Outlines'));
+      return;
+    }
+    const pages = doc.getPages();
+    const rootRef = ctx.nextRef();
+    const build = (items, parentRef) => {
+      const refs = items.map(() => ctx.nextRef());
+      items.forEach((b, k) => {
+        const d = ctx.obj({});
+        d.set(N('Title'), ptxt(b.title || 'Untitled'));
+        d.set(N('Parent'), parentRef);
+        if (k > 0) d.set(N('Prev'), refs[k - 1]);
+        if (k < items.length - 1) d.set(N('Next'), refs[k + 1]);
+        if (b.url) d.set(N('A'), ctx.obj({ S: 'URI', URI: PDFString.of(String(b.url)) }));
+        else if (b.page != null && pages.length) {
+          const pg = pages[Math.max(0, Math.min(pages.length - 1, b.page | 0))];
+          // the spot it was made at (PDF points, from the bottom-left), zoom unchanged; else the whole page
+          const at = b.top != null || b.left != null;
+          d.set(N('Dest'), ctx.obj(at ? [pg.ref, N('XYZ'), b.left != null ? PDFNumber.of(+b.left) : PDFLib.PDFNull, b.top != null ? PDFNumber.of(+b.top) : PDFLib.PDFNull, PDFLib.PDFNull] : [pg.ref, N('Fit')]));
+        }
+        if (b.items && b.items.length) {
+          const kids = build(b.items, refs[k]);
+          d.set(N('First'), kids[0]);
+          d.set(N('Last'), kids[kids.length - 1]);
+          const c = shownCount(b.items);
+          d.set(N('Count'), PDFNumber.of(b.open === false ? -c : c));
+        }
+        ctx.assign(refs[k], d);
+      });
+      return refs;
+    };
+    const top = build(list, rootRef);
+    ctx.assign(rootRef, ctx.obj({ Type: 'Outlines', First: top[0], Last: top[top.length - 1], Count: PDFNumber.of(shownCount(list)) }));
+    doc.catalog.set(N('Outlines'), rootRef);
+  }
 
   const ANNOT_TYPE = {
     pen: 'Ink', highlight: 'Ink', line: 'Line', arrow: 'Line', length: 'Line', rect: 'Square', ellipse: 'Circle',
@@ -689,6 +813,9 @@
     // and the items' details
     if (opts.itemsJson) doc.getInfoDict().set(PDFName.of('IshItems'), txt(opts.itemsJson));
     else if (opts.itemsJson === null) doc.getInfoDict().delete(PDFName.of('IshItems'));
+    // page labels and bookmarks, when they were changed in PDFSmith (else the file's own stay as they are)
+    if (opts.pageLabels !== undefined) setPageLabels(doc, opts.pageLabels);
+    if (opts.bookmarks !== undefined) setOutlines(doc, opts.bookmarks);
     doc.setModificationDate(new Date());
     doc.setProducer('PDFSmith');
     return doc.save();
@@ -1063,5 +1190,5 @@
     return doc.save();
   }
 
-  PE.pdfio = { punchReport, flatten, annotate, extractMarkups, rotatePage, deletePage, appendPdf, insertBlank, newDocument, updateEmbeddedFiles, attachmentDescriptions };
+  PE.pdfio = { punchReport, flatten, annotate, extractMarkups, rotatePage, deletePage, appendPdf, insertBlank, newDocument, updateEmbeddedFiles, attachmentDescriptions, labelNumber, labelRanges, rangeLabel, setPageLabels, setOutlines };
 })();
