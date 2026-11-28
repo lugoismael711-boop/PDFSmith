@@ -607,6 +607,10 @@ dialog ol.steps li { margin: 4px 0; }
 .hw-keys .btn { min-width: 44px; }
 .hw-keys .btn svg { width: 18px; height: 18px; }
 .hw-keys [hidden] { display: none; }
+.hw-tbar { margin-top: -2px; }
+.hw-tbar[hidden] { display: none; }
+.hw-sep { width: 1px; align-self: stretch; margin: 2px 4px; background: var(--border); }
+.hw-mode [hidden] { display: none; }
 #hw-kbd.active { background: var(--accent); border-color: var(--accent); color: #fff; }
 .hw-color { width: 34px; height: 30px; padding: 0 2px; border: 1px solid var(--border); border-radius: 6px; background: none; cursor: pointer; }
 .hw-pad, .hw-text { --rule: #c9d6ea; position: relative; box-sizing: border-box; width: 100%; height: calc(var(--hw-l, 64px) * var(--hw-n, 4)); border: 1px solid var(--border); border-radius: 10px; background-color: #fffef7;

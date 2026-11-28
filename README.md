@@ -575,6 +575,18 @@ Markup tabs, or **W**) gives you a pad to write on instead:
   - The indent stays on the drawing and in Bluebeam.
   - **Font**, **B** (bold) and **I** (italic) set the look, and the box shows it as you write. The pad
     remembers the look.
+  - **Lists, like Word:** **Bullets** and **Numbering** (on the second row) turn the line, or the
+    selected lines, into a list.
+    - **Enter** gives the next item. Enter on an empty item backs out a level, then ends the list.
+    - **Tab** makes an item a child of the one above, and **⇤** (or Shift+Tab) backs it out.
+    - Each level has its own marker: bullets **•**, **–**, **›** and numbers **1.**, **a.**, **i.**.
+    - Numbers follow every change: add, remove or move an item and the rest renumber.
+    - **⌫** right after a marker takes it off.
+    - Tapping Bullets or Numbering again turns the lines back to plain text.
+    - The markers are part of the text, so the list looks the same on the drawing and in Bluebeam.
+- **Editing a text box:** tap a selected text box or callout again, or double-tap it. It opens on
+  the pad with its text, size, color and look, and Scribble, the keys and lists all work there.
+  **✓ Done** updates it in place, and one **Undo** takes the change back.
 - **A note already on the drawing:** select it and tap **Aa Convert to text…** in Properties. The
   pad opens in Text, with the handwriting shown above the box. Write it again with the Pencil or
   type it. **✓ Place** replaces the handwriting with the text, in the same spot and color. One

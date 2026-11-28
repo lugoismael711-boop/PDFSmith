@@ -161,7 +161,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.45';
+  const APP_VERSION = '1.46';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -3492,6 +3492,7 @@
   }
   /** On the drawing? Spaces and materials hide until shown — and show while you draw them or have one selected. */
   function markupShown(a, ignoreSel) {
+    if (HW.edit && a === HW.edit && HW.open) return false;
     if (!ignoreSel && a.id === state.sel) return true;
     // spaces show while you draw them, and while you mark up an item (to see which room you're in)
     if (a.type === 'space') return state.showSpaces !== false || state.tool === 'space' || state.tool === 'spacerect' || !!(state.preset && state.preset.item) || !!state.pickRoom;
@@ -3739,7 +3740,7 @@
   }
   function setPadFace(change) {
     Object.assign(HW.face, change);
-    store.set('pe:hwFace', HW.face);
+    if (!HW.edit) store.set('pe:hwFace', HW.face);
     applyPadFace();
     showPadTarget();
   }
@@ -3757,7 +3758,12 @@
       return padCaret();
     }
     HW.ref = o.ref || null;
-    if (HW.ref) {
+    HW.edit = o.edit || null;
+    if (HW.edit) {
+      const a = HW.edit, i0 = a.type === 'callout' ? 1 : 0, r = G.rectFrom(a.points[i0], a.points[i0 + 1] || a.points[i0]);
+      HW.page = a.page;
+      HW.p = [r.x, r.y];
+    } else if (HW.ref) {
       const b = geo(HW.ref).bbox;
       HW.page = HW.ref.page;
       HW.p = [r2c(b.x), r2c(b.y)];
@@ -3784,12 +3790,33 @@
       font = h.font || (h.size ? h.size * 0.72 : Math.max(8, Math.min(36, geo(HW.ref).bbox.h * 0.8)));
     }
     setPadFont(font);
-    $('#hw-color').value = HW.ref ? HW.ref.style.stroke || '#1a237e' : store.get('pe:hwColor', '#1a237e');
-    $('#hw-text').value = '';
+    if (HW.edit) {
+      // the text box as it is: its text, exact size, color and look (the pad's own are kept for later)
+      const s = HW.edit.style || {}, fsz = +s.fontSize || 12, sel = $('#hw-size');
+      if (![...sel.options].some((op) => +op.value === fsz)) {
+        const op = new Option(`${fsz} pt`, String(fsz));
+        op.dataset.custom = '1';
+        sel.insertBefore(op, [...sel.options].find((x) => +x.value > fsz) || null);
+      }
+      sel.value = String(fsz);
+      HW.faceKept = HW.face;
+      HW.face = { font: s.font === 'times' || s.font === 'cour' ? s.font : 'helv', bold: !!s.bold, italic: !!s.italic };
+    }
+    $('#hw-color').value = HW.edit ? HW.edit.style.textColor || HW.edit.style.stroke || '#111111' : HW.ref ? HW.ref.style.stroke || '#1a237e' : store.get('pe:hwColor', '#1a237e');
+    $('#hw-text').value = HW.edit ? HW.edit.text || '' : '';
+    // editing or turning a note into text: text only
+    $('#hw-mode [data-hwm="ink"]').hidden = !!(HW.edit || HW.ref);
+    $('#hw-place').textContent = HW.edit ? '✓ Done' : '✓ Place';
     renderPadRef();
     el.hidden = false;
     HW.open = true;
-    setPadMode(HW.ref ? 'text' : store.get('pe:hwMode', 'ink'), true);
+    setPadMode(HW.ref || HW.edit ? 'text' : store.get('pe:hwMode', 'ink'), true);
+    if (HW.edit) {
+      const n = hwTa.value.length;
+      hwTa.setSelectionRange(n, n);
+      padCaretInView();
+      renderAnnots(HW.edit.page);
+    }
     sizePad();
     showPadTarget(true);
   }
@@ -3797,6 +3824,14 @@
     if (!HW.open) return;
     HW.open = false;
     HW.cur = null;
+    if (HW.edit) {
+      const a = HW.edit;
+      HW.edit = null;
+      if (HW.faceKept) HW.face = HW.faceKept;
+      HW.faceKept = null;
+      $$('#hw-size option[data-custom]').forEach((op) => op.remove());
+      renderAnnots(a.page);
+    }
     $('#hw').hidden = true;
     $('#hw').style.bottom = '';
     if (document.activeElement === $('#hw-text')) $('#hw-text').blur();
@@ -3806,21 +3841,19 @@
   }
   function setPadMode(m, opening) {
     HW.mode = m === 'text' ? 'text' : 'ink';
-    if (!opening || !HW.ref) store.set('pe:hwMode', HW.mode);
+    if (!opening || !(HW.ref || HW.edit)) store.set('pe:hwMode', HW.mode);
     $$('#hw-mode [data-hwm]').forEach((b) => b.classList.toggle('active', b.dataset.hwm === HW.mode));
     $('#hw-pad').hidden = HW.mode !== 'ink';
     $('#hw-text').hidden = HW.mode !== 'text';
     $('#hw-undo').hidden = HW.mode !== 'ink';
-    // Enter in both (handwriting: the next line); delete, Tab and the keyboard for text
-    $$('#hw-keys [data-hw-text]').forEach((b) => (b.hidden = HW.mode !== 'text'));
-    $('#hw-keys [data-hw-key="enter"]').title = HW.mode === 'text' ? 'New line' : 'Go to the next line (the page scrolls)';
-    $('#hw-face').hidden = HW.mode !== 'text';
+    // text: its own row (font, lists, keys); handwriting: Next line
+    $('#hw-tbar').hidden = HW.mode !== 'text';
+    $('#hw-next').hidden = HW.mode !== 'ink';
     applyPadFace();
     const text = HW.mode === 'text';
     $('#hw-hint').innerHTML = text
-      ? 'Write in the box with <b>Apple Pencil</b> — iPad turns it into text as you write (Scribble: Settings › Apple Pencil). The blue cursor shows where you are; tap the box to move it. <b>Enter</b> starts a new line, <b>Tab</b> indents, ⌫ deletes (hold it). <b>Keyboard</b> brings up the keyboard. <b>✓ Place</b> puts it on the drawing as a text box.'
+      ? 'Write in the box with <b>Apple Pencil</b> — iPad turns it into text as you write (Scribble: Settings › Apple Pencil). The blue cursor shows where you are; tap the box to move it. <b>Bullets</b> and <b>Numbering</b> make a list: <b>Enter</b> gives the next item, <b>Tab</b> makes it a child, ⇤ (Shift+Tab) backs out, Enter on an empty item ends the list. ⌫ deletes (hold it). <b>Keyboard</b> brings up the keyboard.'
       : `Write big, on the lines${fingersScroll() ? ' — with <b>Apple Pencil</b> (a finger scrolls the page)' : ''}; the page gives you new lines as you go, or tap <b>Enter</b>. <b>✓ Place</b> puts it on the drawing, small and neat, at the size you pick. <b>Undo</b> takes back a stroke.`;
-    $('#hw-keys').hidden = false;
     if (text) padCaret();
     else sizePad();
     showPadTarget();
@@ -3984,13 +4017,24 @@
     const text = $('#hw-text').value.replace(/\s+$/, '').replace(/^\s*\n/, '');
     if (!text.trim()) return null;
     const fs = padFont();
-    const st = { ...draftStyle('text'), stroke: hwColor(), fontSize: fs };
+    const st = HW.edit ? { ...HW.edit.style, fontSize: fs } : { ...draftStyle('text'), stroke: hwColor(), fontSize: fs };
+    if (HW.edit) {
+      if (HW.edit.type === 'callout' && st.textColor) st.textColor = hwColor();
+      else st.stroke = hwColor();
+    }
     delete st.font;
     delete st.bold;
     delete st.italic;
     if (HW.face.font !== 'helv') st.font = HW.face.font;
     if (HW.face.bold) st.bold = true;
     if (HW.face.italic) st.italic = true;
+    if (HW.edit) {
+      const b = clone(HW.edit);
+      b.text = text;
+      b.style = st;
+      fitTextBox(b);
+      return b;
+    }
     const lines = text.split('\n');
     const w = Math.ceil(Math.max(...lines.map((l) => G.textWidth(l, fs, st.bold, st.italic, st.font))) + 14), h = Math.ceil(8 + fs * 1.2 * lines.length + 2);
     const [x, y] = HW.p;
@@ -4051,6 +4095,19 @@
     }
     const a = padTextMarkup();
     if (!a) return toast('Nothing written in the box yet');
+    const ed = HW.edit;
+    if (ed) {
+      // the text box itself gets the new text and look (one undo step)
+      closePad();
+      if (!state.annots.includes(ed)) return;
+      pushUndo();
+      ed.text = a.text;
+      ed.style = a.style;
+      ed.points = a.points;
+      changed([ed.page]);
+      select(ed.id);
+      return toast('Text updated', 2000);
+    }
     store.set('pe:hwFont', padFont());
     const ref = HW.ref;
     closePad();
@@ -4087,14 +4144,14 @@
   $('#hw-place').addEventListener('click', placePad);
   $('#hw-font').addEventListener('change', () => setPadFace({ font: $('#hw-font').value }));
   $('#hw-size').addEventListener('change', () => {
-    store.set('pe:hwFont', padFont());
+    if (!HW.edit) store.set('pe:hwFont', padFont());
     showPadTarget();
   });
   // A− / A+ step through the sizes
   const padStep = (d) => {
     const i = HW_FONTS.indexOf(padFont());
     setPadFont(HW_FONTS[Math.max(0, Math.min(HW_FONTS.length - 1, (i < 0 ? HW_FONTS.indexOf(10) : i) + d))]);
-    store.set('pe:hwFont', padFont());
+    if (!HW.edit) store.set('pe:hwFont', padFont());
     showPadTarget();
   };
   /* the keys for the text box (with the Pencil there's no keyboard): delete, Tab, new line — where the cursor is */
@@ -4106,6 +4163,7 @@
     if (!r) return false;
     // the cursor goes after what's typed — or, for a change elsewhere on the line, stays where it was
     hwTa.setRangeText(r[0], r[1], r[2], r[3] || 'end');
+    listTidy();
     showPadTarget();
     padCaretInView();
     return true;
@@ -4171,7 +4229,132 @@
     return v.slice(ls, ls + HW_INDENT.length) === HW_INDENT ? ['', ls, ls + HW_INDENT.length, 'preserve'] : null;
   });
   const padEnter = () => taEdit((v, s, e) => ['\n', s, e]);
-  const HW_KEYS = { bksp: padBackspace, tab: padTab, enter: () => (HW.mode === 'text' ? padEnter() : (padNextLine(), true)) };
+  /* ---------------- lists in the text box, like Word: bullets and numbering, with children ----------------
+   * An item is a line: an indent for each level, its marker and a non-breaking space, then its text. Bullets by level
+   * • – › and numbers 1. a. i. (then again); numbers count up within each list and each level, and follow every change.
+   * The markers are characters of the text, so the list looks the same on the drawing, in the PDF and in Bluebeam. */
+  const LIST_BUL = ['•', '–', '›'];
+  const alpha = (n) => {
+    let s = '';
+    for (n = Math.max(1, n); n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(97 + ((n - 1) % 26)) + s;
+    return s;
+  };
+  const roman = (n) => {
+    let s = '', v = Math.max(1, Math.min(3999, n));
+    for (const [k, r] of [[1000, 'm'], [900, 'cm'], [500, 'd'], [400, 'cd'], [100, 'c'], [90, 'xc'], [50, 'l'], [40, 'xl'], [10, 'x'], [9, 'ix'], [5, 'v'], [4, 'iv'], [1, 'i']]) {
+      while (v >= k) {
+        s += r;
+        v -= k;
+      }
+    }
+    return s;
+  };
+  const numTok = (n, lvl) => (lvl % 3 === 0 ? String(n) : lvl % 3 === 1 ? alpha(n) : roman(n)) + '.';
+  /** A line: its level (indents), a bullet or numbered item or neither, where its text starts. */
+  function listLine(line) {
+    let lvl = 0, i = 0;
+    while (line.startsWith(HW_INDENT, i)) {
+      lvl++;
+      i += HW_INDENT.length;
+    }
+    const rest = line.slice(i);
+    let m = /^[•–›]\u00a0/.exec(rest);
+    if (m) return { lvl, kind: 'bullet', prefix: i + m[0].length, content: rest.slice(m[0].length) };
+    m = /^(\d+|[a-z]+)\.\u00a0/.exec(rest);
+    if (m) return { lvl, kind: 'number', prefix: i + m[0].length, content: rest.slice(m[0].length) };
+    return { lvl, kind: null, prefix: i, content: rest };
+  }
+  const listItem = (lvl, kind, n, content) => HW_INDENT.repeat(lvl) + (kind === 'bullet' ? LIST_BUL[lvl % 3] + '\u00a0' : kind === 'number' ? numTok(n || 1, lvl) + '\u00a0' : '') + content;
+  /** Every item with its level's marker; numbers counted within each list (a plain line ends one) and each level. */
+  function listNormalize(v) {
+    const cnt = [];
+    return v.split('\n').map((ln) => {
+      const p = listLine(ln);
+      if (!p.kind) {
+        if (!p.lvl) cnt.length = 0;
+        return ln;
+      }
+      cnt.length = p.lvl + 1;
+      cnt[p.lvl] = p.kind === 'number' ? (cnt[p.lvl] || 0) + 1 : 0;
+      return listItem(p.lvl, p.kind, cnt[p.lvl], p.content);
+    }).join('\n');
+  }
+  /** Where a place in the text is: its line, and how far into that line's text (after any marker). */
+  function caretAt(v, pos) {
+    const ls = v.lastIndexOf('\n', pos - 1) + 1, le = v.indexOf('\n', ls);
+    return { li: v.slice(0, ls).split('\n').length - 1, co: pos - ls - listLine(v.slice(ls, le < 0 ? v.length : le)).prefix };
+  }
+  /** The box gets the text (tidied), the cursor a line and a place in its text. */
+  function listSet(v, li, co) {
+    const nv = listNormalize(v);
+    if (nv !== hwTa.value) hwTa.value = nv;
+    const lines = nv.split('\n'), k = Math.max(0, Math.min(li, lines.length - 1));
+    let pos = 0;
+    for (let i = 0; i < k; i++) pos += lines[i].length + 1;
+    const p = listLine(lines[k]);
+    pos += p.prefix + Math.max(0, Math.min(co, p.content.length));
+    hwTa.setSelectionRange(pos, pos);
+    showPadTarget();
+    padCaretInView();
+    return true;
+  }
+  /** After any change: markers and numbers right again (the cursor stays in its place). */
+  function listTidy() {
+    const v = hwTa.value;
+    if (listNormalize(v) === v) return;
+    const at = caretAt(v, hwTa.selectionEnd);
+    listSet(v, at.li, at.co);
+  }
+  /** fn on the lines the cursor or the selection is on (null: not for these lines). */
+  function listLines(fn) {
+    const v = hwTa.value, s = hwTa.selectionStart, e = hwTa.selectionEnd;
+    const ls = v.lastIndexOf('\n', s - 1) + 1, le0 = v.indexOf('\n', e), le = le0 < 0 ? v.length : le0;
+    const at = caretAt(v, e);
+    const out = fn(v.slice(ls, le).split('\n').map(listLine));
+    if (!out) return false;
+    return listSet(v.slice(0, ls) + out.map((p) => listItem(p.lvl, p.kind, 1, p.content)).join('\n') + v.slice(le), at.li, at.co);
+  }
+  /** Bullets / Numbering: the lines become items of that kind — or, already all of it, plain text again. */
+  const listToggle = (kind) => listLines((ps) => {
+    const all = ps.every((p) => p.kind === kind);
+    return ps.map((p) => ({ ...p, kind: all ? null : kind }));
+  });
+  /** Tab on an item: a child of the one above; ⇤ / Shift+Tab: back out a level. Not in a list: null. */
+  const listShift = (d) => listLines((ps) => (ps.some((p) => p.kind) ? ps.map((p) => (p.kind ? { ...p, lvl: Math.max(0, Math.min(8, p.lvl + d)) } : p)) : null));
+  /** Enter in a list: the next item (the rest of the line goes with it); on an empty item, out a level or out of the list. */
+  function listEnter() {
+    const v = hwTa.value, s = hwTa.selectionStart, e = hwTa.selectionEnd;
+    const ls = v.lastIndexOf('\n', s - 1) + 1, le0 = v.indexOf('\n', ls), le = le0 < 0 ? v.length : le0;
+    if (e > le) return false;
+    const p = listLine(v.slice(ls, le));
+    if (!p.kind) return false;
+    const at = caretAt(v, e);
+    if (!p.content.trim()) {
+      const q = p.lvl ? { ...p, lvl: p.lvl - 1 } : { ...p, kind: null };
+      return listSet(v.slice(0, ls) + listItem(q.lvl, q.kind, 1, '') + v.slice(le), at.li, 0);
+    }
+    const cut = Math.max(ls + p.prefix, s);
+    return listSet(v.slice(0, cut) + '\n' + listItem(p.lvl, p.kind, 1, v.slice(Math.max(cut, e), le)) + v.slice(le), at.li + 1, 0);
+  }
+  /** ⌫ right after an item's marker: the marker goes (the text stays, at its level). */
+  function listBackspace() {
+    const v = hwTa.value, s = hwTa.selectionStart;
+    if (s !== hwTa.selectionEnd) return false;
+    const ls = v.lastIndexOf('\n', s - 1) + 1, le0 = v.indexOf('\n', ls), le = le0 < 0 ? v.length : le0;
+    const p = listLine(v.slice(ls, le));
+    if (!p.kind || s !== ls + p.prefix) return false;
+    return listSet(v.slice(0, ls) + listItem(p.lvl, null, 1, p.content) + v.slice(le), caretAt(v, s).li, 0);
+  }
+  const padBksp = () => listBackspace() || padBackspace();
+  const HW_KEYS = {
+    bksp: padBksp,
+    tab: () => listShift(1) || padTab(),
+    outdent: () => listShift(-1) || padOutdent(),
+    enter: () => listEnter() || padEnter(),
+    bullets: () => listToggle('bullet'),
+    numbers: () => listToggle('number'),
+    next: () => (padNextLine(), true),
+  };
   let hwRepeat = 0, hwPressed = null;
   const stopRepeat = () => {
     clearTimeout(hwRepeat);
@@ -4189,7 +4372,7 @@
     stopRepeat();
     if (!HW_KEYS[k.dataset.hwKey]() || k.dataset.hwKey !== 'bksp') return;
     hwPressed = k;
-    hwRepeat = setTimeout(() => (hwRepeat = setInterval(() => padBackspace() || stopRepeat(), 70)), 420);
+    hwRepeat = setTimeout(() => (hwRepeat = setInterval(() => padBksp() || stopRepeat(), 70)), 420);
   });
   for (const t of ['pointerup', 'pointercancel']) document.addEventListener(t, () => hwPressed && stopRepeat());
   // sliding off the key stops it too
@@ -4204,13 +4387,21 @@
   });
   // a keyboard's Tab indents in the box (Shift+Tab takes it back)
   hwTa.addEventListener('keydown', (e) => {
-    if (e.key !== 'Tab' || e.ctrlKey || e.metaKey || e.altKey) return;
-    e.preventDefault();
-    if (e.shiftKey) padOutdent();
-    else padTab();
+    if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === 'Tab') {
+      e.preventDefault();
+      if (e.shiftKey) listShift(-1) || padOutdent();
+      else listShift(1) || padTab();
+    } else if (e.key === 'Enter' && !e.shiftKey) {
+      if (listEnter()) e.preventDefault();
+    } else if (e.key === 'Backspace') {
+      if (listBackspace()) e.preventDefault();
+    }
   });
+  // writing (Scribble), typing or pasting: the markers and numbers follow
+  hwTa.addEventListener('input', (e) => !e.isComposing && listTidy());
   $('#hw-color').addEventListener('input', () => {
-    store.set('pe:hwColor', hwColor());
+    if (!HW.edit) store.set('pe:hwColor', hwColor());
     padDraw();
     showPadTarget();
   });
@@ -7171,6 +7362,7 @@
   }
 
   async function editText(a) {
+    if (a.type === 'text' || a.type === 'callout') return openPad({ edit: a });
     const r = await dialog({ title: `Edit ${G.TYPE_NAMES[a.type]}`, fields: [{ name: 't', label: 'Text', type: 'textarea', value: a.text || '' }] });
     if (!r) return;
     pushUndo();
