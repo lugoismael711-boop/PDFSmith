@@ -2701,10 +2701,10 @@
     else delete a.item;
     changed([a.page]);
   }
-  function detailFields(cur, base) {
+  function detailFields(cur, base, finish) {
     const ph = (f, ex) => (base && base[f] ? `${base[f]} (for all)` : ex);
     return [
-      { name: 'spec', label: 'Specification / description', type: 'textarea', rows: 3, value: cur.spec || '', attrs: { placeholder: ph('spec', 'e.g. Bobrick B-6806, 36" stainless, peened grip') } },
+      { name: 'spec', label: 'Specification / description', type: 'textarea', rows: 3, value: cur.spec || '', attrs: { placeholder: ph('spec', finish ? 'e.g. Shaw Floorte Pro 5, Weathered Oak, 7" x 48" planks' : 'e.g. Bobrick B-6806, 36" stainless, peened grip') } },
       { name: 'sub', label: 'Submittal #', value: cur.sub || '', attrs: { placeholder: ph('sub', 'e.g. 10 28 00-001'), autocomplete: 'off' } },
       { name: 'appr', label: 'Approval', type: 'select', value: cur.appr || '', options: [{ value: '', label: base && base.appr ? `Same as all (${base.appr})` : '—' }, ...APPROVALS.map((v) => ({ value: v, label: v }))] },
       { name: 'rfi', label: 'RFI #', value: cur.rfi || '', attrs: { placeholder: ph('rfi', 'e.g. 045'), autocomplete: 'off' } },
@@ -2717,8 +2717,15 @@
   async function editTypeDetails(key, name) {
     const r = await dialog({
       title: `${name} — details`,
-      html: `<p class="muted small">For every ${esc(name)}. One that differs (say, arriving later) can have its own: select it on the drawing and use <b>Just this one…</b> in Properties.</p>`,
-      fields: detailFields(typeDetails(key), null),
+      html: key.startsWith('fin:')
+        ? (() => {
+          // a finish: where it's used, and how many of those rooms are done
+          const rooms = (cm.model ? cm.model.allRows : []).filter((r) => Object.values(r.fin || {}).some((f) => finTypeKey(f.v) === key));
+          const where = rooms.map((r) => pathText(r.path.slice(1)) || pathText(r.path)).slice(0, 6).join(', ');
+          return `<p class="muted small">The finish <b>${esc(name)}</b> wherever it's used${rooms.length ? ` — ${rooms.length} room${rooms.length > 1 ? 's' : ''}: ${esc(where)}${rooms.length > 6 ? '…' : ''}` : ''}. Each room's ${esc(name)} is still checked off in that room.</p>`;
+        })()
+        : `<p class="muted small">For every ${esc(name)}. One that differs (say, arriving later) can have its own: select it on the drawing and use <b>Just this one…</b> in Properties.</p>`,
+      fields: detailFields(typeDetails(key), null, key.startsWith('fin:')),
       ok: 'Save',
       focus: false,
     });
