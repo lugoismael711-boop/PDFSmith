@@ -38,7 +38,7 @@ npm start
 | **Markups list** | Sortable and filterable table with subject, sheet/page label, label, measurement, author, date, status and comment, plus live totals |
 | **Excel export** | **Export to Excel** builds a `.xlsx` workbook like Bluebeam's Markups Summary: a *Summary* sheet with quantities grouped by subject and label plus totals, a *By Page* sheet, and a *Markups* sheet with every markup's length, perimeter, area, depth, volume, count, scale, author, date, status and comments. CSV is also available |
 | **Tool Chest** | Tool sets ready for takeoff and review: Markup, Review Stamps, Areas & Volumes (flooring, ceilings, concrete), Linear and Counts. Each tool remembers its color, settings, subject and label, so quantities group correctly in the summary. Save your own tools, then **Export** a set to a tool set file (`.json`) that teammates can **Import** |
-| **Spaces** | Like Bluebeam's Spaces: name your levels (Floor › Apartment › Room › Closet…), draw the spaces, and every markup inside one shows where it is, e.g. *4th floor › 401 › Bedroom 2 › Closet right*. The path appears in Properties, the markups list, Excel (a column per level plus a **By Space** sheet), the punch list and its PDF; see [Spaces](#spaces) |
+| **Spaces** | Like Bluebeam's Spaces: name your levels (Floor › Apartment › Room › Closet…), draw the spaces, and every markup inside one shows where it is, e.g. *4th floor › 401 › Bedroom 2 › Closet right*. The path appears in Properties, the markups list, Excel (a column per level plus a **By Space** sheet), the punch list and its PDF. Every space tool is on the ribbon's own **Spaces** tab; see [Spaces](#spaces) |
 | **Completion matrix** | Before the punch list (like a Studio Session for completion): every room down the side with each level in its own column (*Floor 1 \| Room 303 \| Kitchen*), its floor, wall and base finishes, the things you track across the top (grab bars, cabinets…), and how many of each are done. Each item holds its specification, submittal and approval, RFI, and order and delivery dates, and takes its quantity (EA, SF, LF) from what you draw for it, room by room. Tap a cell to check items off. It uses Bluebeam's own **Completed** status, so the office sees the same check-offs. **Excel** and **📍 Punch open items** are one tap away; see [Completion matrix](#completion-matrix-before-the-punch-list) |
 | **Punch list** | Tap the spot with the **Punch** tool, add a photo, description and trade, and a numbered pin goes on the drawing. Any markup can join the list too. The **Punch** tab tracks Open, Ready for review and Closed items, and **Export Excel** writes the list with a photo in every row; see [Punch list](#punch-list) |
 | **Photos & attachments** | Put photos on the drawing with the **Photo** tool, attach photos to any markup, and attach photos or files (PDFs, spreadsheets…) to the whole PDF. All of it is saved inside the PDF where Bluebeam can open it; see [Photos and attachments](#photos-and-attachments) |
@@ -110,7 +110,16 @@ from markups as attachments of the PDF.
 
 ## Spaces
 
-- **Levels:** in the **Spaces** tab on the left, tap **Edit** next to *Levels* and type one level per
+- **The Spaces tab of the ribbon** (between Measure and View) has every space tool in one place:
+  - **Draw:** **Space** (tap the corners), **Space Rect**, **Sheet Space** (the whole sheet) and
+    **From Markup** (select a shape first).
+  - **Organize:** **Space List** (the Spaces tab on the left) and **Levels**.
+  - **Show:** **Spaces**, **Materials** and **What's Here** (see
+    [Marking up room by room](#marking-up-room-by-room)).
+  - **Completion:** the **Completion** matrix and **Matrix Excel**, its workbook straight away.
+  - **Snap:** **Snap Markup**, **Snap Drawing** and **Repeat Tool**, to trace walls.
+- **Levels:** in the **Spaces** tab on the left, tap **Edit** next to *Levels* (or **Levels** in the
+  ribbon) and type one level per
   line, top first. The default is Floor, Apartment, Room, Area; you could use, say, Floor, Unit,
   Room, Closet. Use as many levels as you need.
 - **Location:** the spaces below the floor read as the location: *Room 401 › Bedroom › Closet*
@@ -171,8 +180,9 @@ the kitchens. When the work is nearly done, what's left becomes the punch list.
   point on each grab bar, or a cloud or stamp with the subject *Cabinets* in each kitchen. Every
   point of a count is checked off on its own. Saving these as tools in the **Tool Chest** keeps the
   subjects the same everywhere.
-- **Open it:** **▦ Completion matrix** at the top of the Spaces tab, **Completion** in the ribbon
-  (Home tab), or **⋯ → Completion matrix**.
+- **Open it:** **▦ Completion matrix** at the top of the Spaces tab on the left, **Completion** in
+  the ribbon (Home and Spaces tabs), or **⋯ → Completion matrix**. **Matrix Excel** in the ribbon's
+  Spaces tab saves the workbook without opening the matrix.
 - **Reading it:** one row per room, with each of its levels in its own column, for example
   *Floor 1 | Room 303 | Kitchen*. A space with fewer levels leaves the rest blank, for example
   *Floor 1 | Corridor |* (blank). Next come **Floor finish**, **Wall finish**, **Base** and **Ceiling**, one
@@ -293,6 +303,13 @@ Each item can take its quantity from what you draw for it: a **count** (EA), an 
   is in the room's list in the matrix (**👁 Show what's marked up here**) and in Properties when a
   space is selected. It includes the spaces inside the room (a closet in a bedroom) and stays on
   until you turn it off; the **Materials** switch turns it off for every room at once.
+- **What's Here in the ribbon** (Spaces tab) works any time, not only while marking up an item:
+  - Tap it, then tap rooms on the plan. The rooms show while you pick. Each room you tap shows
+    everything marked up in it and gets an orange outline; tap a room again to hide it.
+  - The bar at the bottom counts the rooms shown. **Hide all** turns them all off; **✓ Done** (or
+    **Esc**) stops picking, and what's shown stays shown.
+  - With a space selected, it switches that space at once. The button stays lit while any room is
+    shown.
 - After each markup, the note says where it was counted: *LVT-1: +48 SF in 401 Kitchen — 1,250 SF
   in all*. Marking up an item keeps its tool until **✓ Done**, even with Repeat Tool off.
 
@@ -306,7 +323,7 @@ Each item can take its quantity from what you draw for it: a **count** (EA), an 
   Item details. **＋ Item** asks for its color straight away. Undo works on all of these.
 - **Hidden until you show them:** markups drawn for materials (counts, areas and lengths named
   after an item) and spaces stay hidden, so the plan stays clean. One tap shows them:
-  **Materials** and **Spaces** in the ribbon (Home and View tabs), the same two switches at the
+  **Materials** and **Spaces** in the ribbon (Home, Spaces and View tabs), the same two switches at the
   top of the matrix, and *Show spaces* in the Spaces tab. They also show on their own while you
   work with them: an item while you're marking it up, spaces while you draw one, and any markup
   or space while it's selected (picked in the list, the matrix or the Spaces tab). Hidden
@@ -461,8 +478,9 @@ the oldest first.
 
 ## Ribbon, snapping and repeat
 
-- **Ribbon:** tools sit on Office-style tabs (**Home, Markup, Measure, View**), each with its icon
-  and name, grouped and captioned. The **Labels** button (top right, or View → Display) switches to
+- **Ribbon:** tools sit on Office-style tabs (**Home, Markup, Measure, Spaces, View**), each with its
+  icon and name, grouped and captioned. The space tools have their own **Spaces** tab (see
+  [Spaces](#spaces)). The **Labels** button (top right, or View → Display) switches to
   a compact icons-only toolbar and back. The app remembers your choice and your last tab.
   Zoom and single-page view are also in the status bar at the bottom.
 - **Snap to Markup:** points you place jump to corners, endpoints and edges of existing markups.

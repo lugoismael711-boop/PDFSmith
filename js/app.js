@@ -160,7 +160,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.37';
+  const APP_VERSION = '1.38';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -480,6 +480,13 @@
       // item details (specification, submittals, delivery): this device's, else the ones saved in the PDF
       state.matVis = (saved && saved.matVis) || {};
       state.showIn = (saved && saved.showIn) || {};
+      // a new drawing: no room picking left over from the last one
+      if (state.pickRoom) {
+        state.pickRoom = false;
+        viewer.classList.remove('picking-room');
+        $('#here-bar').hidden = true;
+        updateItemBar();
+      }
       const savedTypes = saved && saved.itemTypes;
       state.itemTypes = savedTypes && Object.keys(savedTypes).length ? savedTypes : fileItems && fileItems.types && typeof fileItems.types === 'object' ? fileItems.types : {};
       // a finish (LVT-1) and a markup subject (LVT-1) are one product: older "fin:" entries join it
@@ -558,6 +565,7 @@
     buildThumbs();
     updatePageLab();
     renderBookmarks();
+    updateToggleButtons();
     setZoom(state.zoomMode || state.scale, null, true);
     state.prebuilt = null;
     schedulePrebuild();
@@ -1332,10 +1340,11 @@
       else main += svg;
       if (hasBadge(a)) withPhotos.push(a);
     }
-    const fk = state.preset && state.preset.room;
-    if (fk) {
+    const fk = state.preset && state.preset.room, shownIn = state.pickRoom === 'show' ? state.showIn || {} : null;
+    if (fk || shownIn) {
       for (const { a } of spacesOnPage(i)) {
-        if (spaceKeyOf(a) !== fk) continue;
+        const k = spaceKeyOf(a);
+        if (k !== fk && !(shownIn && shownIn[k])) continue;
         spaces += `<path class="room-focus" d="M${a.points.map((q) => `${q[0]} ${q[1]}`).join(' L')} Z" fill="#ffb300" fill-opacity="0.1" stroke="#ff8f00" stroke-width="4" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`;
       }
     }
@@ -1617,6 +1626,7 @@
       'repeat-tool': state.repeatTool !== false,
       'show-spaces': state.showSpaces !== false,
       'show-materials': !!state.showMaterials,
+      'show-here': state.pickRoom === 'show' || Object.values(state.showIn || {}).some(Boolean),
       labels: !!(PE.ribbon && PE.ribbon.labels),
       theme: root.dataset.theme === 'dark' || (!root.dataset.theme && matchMedia('(prefers-color-scheme: dark)').matches),
     };
@@ -1689,8 +1699,10 @@
     renderSnap(null);
     state.tool = t;
     state.preset = null;
+    const wasPicking = state.pickRoom;
     state.pickRoom = false;
     viewer.classList.remove('picking-room');
+    if (wasPicking === 'show') updateHereBar();
     if (document.querySelector('#chest .chest-item.active')) highlightChest();
     $$('.tool').forEach((b) => b.classList.toggle('active', b.dataset.tool === t));
     viewer.classList.toggle('tool-pan', t === 'pan');
@@ -2315,7 +2327,7 @@
   /** Use the outline of a rectangle, polygon, area or cloud as a space. */
   function spaceFromMarkup() {
     const a = selected();
-    if (!a) return;
+    if (!a) return toast('Select the shape first (a rectangle, polygon, area, cloud, polyline or pen outline), then tap From Markup', 4500);
     let pts = null;
     if (['rect', 'cloud', 'ellipse'].includes(a.type) && a.points[1]) {
       const r = G.rectFrom(a.points[0], a.points[1]);
@@ -3070,7 +3082,7 @@
     const tot = productTotal(p.item);
     const sc = scaleFor(state.current);
     let room;
-    if (state.pickRoom) room = '<button type="button" class="btn small cbi-pick picking" data-action="item-pick-room" title="Tap a room on the plan (tap here to stop)">📍 Tap a room…</button>';
+    if (state.pickRoom === true) room = '<button type="button" class="btn small cbi-pick picking" data-action="item-pick-room" title="Tap a room on the plan (tap here to stop)">📍 Tap a room…</button>';
     else if (p.room) {
       const q = roomQty(p.item, p.room), on = !!(state.showIn && state.showIn[p.room]);
       room = `<button type="button" class="btn small cbi-pick" data-action="item-pick-room" title="${esc(spaceText(p.roomPath))} — tap to pick another room">📍 <span class="cbi-rn">${esc(roomLabel(p.roomPath))}</span>${q.size ? ` · ${esc(fmtQ(q))}` : ''}</button>` +
@@ -3186,7 +3198,7 @@
   function markupShown(a, ignoreSel) {
     if (!ignoreSel && a.id === state.sel) return true;
     // spaces show while you draw them, and while you mark up an item (to see which room you're in)
-    if (a.type === 'space') return state.showSpaces !== false || state.tool === 'space' || state.tool === 'spacerect' || !!(state.preset && state.preset.item);
+    if (a.type === 'space') return state.showSpaces !== false || state.tool === 'space' || state.tool === 'spacerect' || !!(state.preset && state.preset.item) || !!state.pickRoom;
     if (a.hidden) return false;
     if (!isMaterial(a)) return true;
     const key = markupTypeKey(a);
@@ -3269,6 +3281,8 @@
     updateItemBar();
     renderCompletion();
     refreshProps();
+    updateHereBar();
+    updateToggleButtons();
     persist();
     if (name) toast(on ? `${name}: everything marked up here is shown` : `${name}: showing only what's shown everywhere`, 3000);
   }
@@ -3320,14 +3334,16 @@
   function startPickRoom() {
     const p = state.preset;
     if (!p || !p.item) return;
-    if (state.pickRoom) return cancelPickRoom();
-    if (!state.annots.some((a) => a.type === 'space' && a.space && a.points.length > 2)) return toast('No rooms yet — draw them in the Spaces tab first', 4000);
+    if (state.pickRoom === true) return cancelPickRoom();
+    if (!hasRooms()) return toast('No rooms yet — draw them in the Spaces tab first', 4000);
+    if (state.pickRoom === 'show') endShowPick();
     state.pickRoom = true;
     viewer.classList.add('picking-room');
     setHint(`Tap the room you'll mark up ${p.subject} in`);
     updateItemBar();
   }
   function cancelPickRoom() {
+    if (state.pickRoom === 'show') return endShowPick();
     state.pickRoom = false;
     viewer.classList.remove('picking-room');
     const p = state.preset;
@@ -3338,9 +3354,65 @@
   function pickRoomAt(i, pt) {
     const path = spacePathAt(i, pt);
     if (!path.length) return toast('No room there — tap inside a room (rooms are drawn in the Spaces tab)', 3500);
+    if (state.pickRoom === 'show') return toggleShowIn(spKey(path), roomLabel(path));
     focusRoom(spKey(path), path, i);
     toast(`${roomLabel(path)} — mark up ${state.preset.subject} here`, 2500);
   }
+
+  const hasRooms = () => state.annots.some((a) => a.type === 'space' && a.space && a.points.length > 2);
+  /** What's here (Spaces tab): the selected space, the room you're marking up in, or tap rooms on the plan. */
+  function showHere() {
+    if (!state.doc) return toast('Open a PDF first');
+    if (state.pickRoom === 'show') return endShowPick();
+    const a = selected(), p = state.preset;
+    if (a && a.type === 'space' && a.space) return toggleShowIn(spaceKeyOf(a), roomLabel(spacePath(a)));
+    if (p && p.item && p.room && !state.pickRoom) return toggleShowIn(p.room, roomLabel(p.roomPath));
+    if (!hasRooms()) return toast('No rooms yet — draw them first: Space, Space Rect or Sheet Space', 4000);
+    if (state.draft) finishDraft();
+    if (state.pickRoom) cancelPickRoom();
+    state.pickRoom = 'show';
+    viewer.classList.add('picking-room');
+    setHint("Tap a room: everything marked up in it shows — tap it again to hide · Esc when done");
+    renderAllAnnots();
+    updateHereBar();
+    updateToggleButtons();
+  }
+  function endShowPick() {
+    state.pickRoom = false;
+    viewer.classList.remove('picking-room');
+    const p = state.preset;
+    setHint(p && p.item ? `${p.subject}${p.room ? ' in ' + roomLabel(p.roomPath) : ''}: ${toolHint(p.tool)}` : toolHint(state.tool));
+    renderAllAnnots();
+    updateHereBar();
+    updateToggleButtons();
+  }
+  /** Back to showing only what's shown everywhere. */
+  function clearShowIn() {
+    state.showIn = {};
+    renderAllAnnots();
+    updateItemBar();
+    renderCompletion();
+    refreshProps();
+    updateHereBar();
+    updateToggleButtons();
+    persist();
+    toast("Rooms: showing only what's shown everywhere", 2500);
+  }
+  function updateHereBar() {
+    const bar = $('#here-bar');
+    const on = state.pickRoom === 'show';
+    bar.hidden = !on;
+    if (!on) return;
+    const n = new Set(Object.keys(state.showIn || {}).filter((k) => state.showIn[k])).size;
+    $('#here-info').textContent = `👁 Tap a room to see what's marked up in it${n ? ` · ${n} room${n > 1 ? 's' : ''} shown` : ''}`;
+    $('#here-clear').hidden = !n;
+  }
+  $('#here-bar').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-here]');
+    if (!b) return;
+    if (b.dataset.here === 'clear') clearShowIn();
+    else endShowPick();
+  });
 
   /** Check items off (or back on): one undo step. */
   function setDone(items, on) {
@@ -3767,7 +3839,7 @@
 
   /** The matrix as Excel: the Completion sheet (a column per level, finishes, items, % done) and every item on an Items sheet. */
   async function exportCompletionExcel() {
-    const M = cm.model || cmModel();
+    const M = $('#completion').hidden ? cmModel() : cm.model || cmModel();
     if (!M.cols.length || !M.rows.length) return toast('Nothing to export yet');
     const S = PE.xlsx.ST;
     const T = M.tierCols;
@@ -9202,6 +9274,8 @@
       if (p && p.item && !materialShown(p.item)) toast(`${p.subject} hidden again — one tap on Materials shows it`, 3500);
     },
     'show-materials': () => setShowMaterials(!state.showMaterials),
+    'show-here': showHere,
+    'export-completion': () => exportCompletionExcel(),
     'item-pick-room': startPickRoom,
     'page-labels': pageLabelsDialog,
     'bookmarks': () => {

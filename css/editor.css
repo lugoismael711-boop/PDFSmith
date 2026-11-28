@@ -585,7 +585,7 @@ dialog ol.steps li { margin: 4px 0; }
 /* ✓ Done / Undo point / Cancel while drawing point by point */
 .draft-bar { position: absolute; left: 12px; right: 12px; margin: 0 auto; width: fit-content; bottom: 14px; z-index: 6; display: flex; align-items: center; gap: 8px; padding: 8px 10px 8px 14px; border-radius: 12px; background: var(--panel); color: var(--text); box-shadow: var(--shadow); max-width: calc(100% - 24px); flex-wrap: wrap; justify-content: center; }
 .draft-bar[hidden] { display: none; }
-.draft-bar #draft-info { font-size: 13px; font-weight: 600; }
+.draft-bar #draft-info, .here-bar #here-info { font-size: 13px; font-weight: 600; }
 .draft-bar .btn { min-height: 36px; }
 .reshape-box { margin: 0 0 8px; }
 .reshape-box .row.gap { margin-top: 6px; }

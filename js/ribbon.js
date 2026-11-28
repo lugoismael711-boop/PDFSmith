@@ -27,12 +27,16 @@
     space: ['space', 'Space', 'Space (Shift+S) — tap the corners of a floor, apartment, room or closet; markups inside take its name'],
     spacerect: ['spacerect', 'Space Rect', 'Space — drag a rectangle over the room'],
     'action:space-sheet': ['spacesheet', 'Sheet Space', 'The whole sheet as a space (a floor) — on one or more sheets'],
-    'action:spaces': ['spacetree', 'Spaces', 'Spaces: the levels (Floor › Apartment › Room…) and every space'],
+    'action:space-from': ['spacefrom', 'From Markup', 'Make a space from the selected shape — a rectangle, polygon, area, cloud, polyline or pen outline'],
+    'action:spaces': ['spacetree', 'Space List', 'Spaces: the levels (Floor › Apartment › Room…) and every space — tap one to go to it'],
+    'action:space-levels': ['levels', 'Levels', 'Name the levels: Floor, Apartment, Room, Closet… and where a location starts'],
+    'action:show-here': ['roomeye', "What's Here", "Everything already marked up in a room, even materials hidden elsewhere: tap here, then tap rooms on the plan (or select a space first)"],
     'action:show-spaces': ['eye', 'Spaces', 'Show or hide the spaces on the drawing (one tap) — they also show while you draw or select one'],
     'action:show-materials': ['layers', 'Materials', 'Show or hide the markups drawn for materials (counts, areas, lengths named after an item) — one tap; single materials in the Completion matrix'],
     'action:page-labels': ['tag', 'Page Labels', 'Page labels: sheet numbers (A-101, A-102…) instead of 1, 2, 3 — by range, from the title block, or page by page. Saved in the PDF for Bluebeam'],
     'action:bookmarks': ['bookmark', 'Bookmarks', 'Bookmarks: add, rename, nest and reorder them, or create one per sheet. Saved in the PDF for Bluebeam'],
     'action:completion': ['matrix', 'Completion', "Completion matrix: every space and what's in it (grab bars, cabinets…) — check things off as they're done"],
+    'action:export-completion': ['excel', 'Matrix Excel', "The completion matrix as an Excel workbook: every space, what's in it, how much and what's done"],
     'action:punch-list': ['checklist', 'Punch List', 'The punch list: every item with its photo, status and trade'],
     'action:export-punch': ['excel', 'Punch Excel', 'Export the punch list with photos to Excel'],
     'action:punch-pdf': ['printer', 'Punch PDF', 'Punch list as a PDF report with photos — print preview first'],
@@ -99,7 +103,6 @@
       G('Text', ['text', 'callout', 'stamp', 'dimension']),
       G('Photos', ['image', 'action:add-photo', 'action:attachments']),
       G('Punch', ['punch', 'action:punch-list', 'action:export-punch', 'action:punch-pdf']),
-      G('Spaces', ['space', 'spacerect', 'action:space-sheet', 'action:spaces', 'action:completion']),
       G('Snap', ['action:snap-markup', 'action:snap-drawing', 'action:repeat-tool']),
     ],
     measure: [
@@ -108,9 +111,17 @@
       G('Linear', ['dimension', 'length', 'polylength', 'perimeter']),
       G('Area & Volume', ['area', 'arearect', 'volume']),
       G('Other', ['diameter', 'angle', 'count']),
-      G('Spaces', ['space', 'action:spaces', 'action:completion']),
       G('Snap', ['action:snap-markup', 'action:snap-drawing', 'action:repeat-tool']),
       G('Report', ['action:export-excel', 'action:export-csv']),
+    ],
+    // floors, apartments, rooms… and what's marked up in them
+    spaces: [
+      G('Select', ['select', 'pan']),
+      G('Draw', ['space', 'spacerect', 'action:space-sheet', 'action:space-from']),
+      G('Organize', ['action:spaces', 'action:space-levels']),
+      G('Show', ['action:show-spaces', 'action:show-materials', 'action:show-here']),
+      G('Completion', ['action:completion', 'action:export-completion']),
+      G('Snap', ['action:snap-markup', 'action:snap-drawing', 'action:repeat-tool']),
     ],
     view: [
       G('Panels', ['action:toggle-left', 'action:toggle-right', 'action:toggle-markups', 'action:show-materials', 'action:show-spaces']),
@@ -121,7 +132,7 @@
       G('Display', ['action:labels', 'action:theme']),
     ],
   };
-  const TAB_NAMES = { home: 'Home', markup: 'Markup', measure: 'Measure', view: 'View' };
+  const TAB_NAMES = { home: 'Home', markup: 'Markup', measure: 'Measure', spaces: 'Spaces', view: 'View' };
 
   // compact (icons only) bar: every tool once, like the classic toolbar
   const COMPACT = [
