@@ -3,7 +3,15 @@
 (function () {
   'use strict';
   const PE = (window.PE = window.PE || {});
-  const { PDFDocument, StandardFonts, rgb, degrees, BlendMode, LineCapStyle, pushGraphicsState, popGraphicsState } = PDFLib;
+  const { PDFDocument, StandardFonts, rgb, degrees, BlendMode, LineCapStyle, pushGraphicsState, popGraphicsState, setGraphicsState, concatTransformationMatrix, drawObject } = PDFLib;
+  const isPng = (b) => b && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47;
+  async function embedPicture(doc, bytes) {
+    try {
+      return isPng(bytes) ? await doc.embedPng(bytes) : await doc.embedJpg(bytes);
+    } catch (e) {
+      return null;
+    }
+  }
 
   function hexToRgb(hex) {
     const h = String(hex || '#000000').replace('#', '');
@@ -40,14 +48,18 @@
    * @param {Array} viewports   pdf.js viewports at scale 1 (one per page)
    * @param {Function} scaleFor (pageIndex) => scale object
    */
-  async function flatten(bytes, annots, viewports, scaleFor) {
+  async function flatten(bytes, annots, viewports, scaleFor, opts) {
+    opts = opts || {};
+    const media = opts.media || new Map();
     const doc = await PDFDocument.load(bytes, { ignoreEncryption: true });
     const font = await doc.embedFont(StandardFonts.Helvetica);
     const bold = await doc.embedFont(StandardFonts.HelveticaBold);
     const pages = doc.getPages();
     const touched = new Set();
+    // photos lie underneath the other markups, as on screen
+    const ordered = [...annots.filter((a) => a.type === 'image'), ...annots.filter((a) => a.type !== 'image')];
 
-    for (const a of annots) {
+    for (const a of ordered) {
       const page = pages[a.page];
       const vp = viewports[a.page];
       if (!page || !vp) continue;
@@ -62,6 +74,20 @@
       };
       const rot = ((vp.rotation % 360) + 360) % 360;
       const ops = PE.geo.shapeOps(a, { scale: scaleFor(a.page) });
+
+      if (a.type === 'image') {
+        const m = a.media && media.get(a.media);
+        const img = m && m.bytes ? await embedPicture(doc, m.bytes) : null;
+        if (img) {
+          const r = PE.geo.rectFrom(a.points[0], a.points[1] || a.points[0]);
+          const BL = toPdf(r.x, r.y + r.h), BR = toPdf(r.x + r.w, r.y + r.h), TL = toPdf(r.x, r.y);
+          const op = a.style && a.style.opacity != null ? +a.style.opacity : 1;
+          const im = page.node.newXObject('Im', img.ref);
+          const gs = page.node.newExtGState('GS', doc.context.obj({ Type: 'ExtGState', ca: op, CA: op }));
+          page.pushOperators(pushGraphicsState(), setGraphicsState(gs),
+            concatTransformationMatrix(BR[0] - BL[0], BR[1] - BL[1], TL[0] - BL[0], TL[1] - BL[1], BL[0], BL[1]), drawObject(im), popGraphicsState());
+        }
+      }
 
       for (const p of ops.paths) {
         if (!p.cmds.length) continue;
@@ -96,6 +122,21 @@
         });
       }
     }
+    // photos and files on markups can't be seen on a flattened page: keep them as attachments of the PDF
+    const files = [];
+    for (const a of annots) {
+      const what = [a.subject || PE.geo.TYPE_NAMES[a.type], a.label].filter(Boolean).join(' - ');
+      (a.photos || []).forEach((ph, i) => {
+        const m = media.get(ph.id);
+        if (m && m.bytes) files.push({ bytes: m.bytes, type: m.type, name: ph.name || `Photo ${i + 1}.jpg`, desc: `Photo ${i + 1} of ${a.photos.length} - ${what}, page ${a.page + 1}`, date: ph.added });
+      });
+      if (a.type === 'attachment' && a.media) {
+        const m = media.get(a.media);
+        if (m && m.bytes) files.push({ bytes: m.bytes, type: a.mime || m.type, name: a.fileName || m.name, desc: a.comment || `Page ${a.page + 1}` });
+      }
+    }
+    const df = opts.docFiles || {};
+    updateEmbeddedFiles(doc, [...files, ...(df.add || [])], df.remove || []);
     doc.setModificationDate(new Date());
     doc.setProducer('PDFSmith');
     return doc.save();
@@ -166,8 +207,83 @@
     pen: 'Ink', highlight: 'Ink', line: 'Line', arrow: 'Line', length: 'Line', rect: 'Square', ellipse: 'Circle',
     cloud: 'Polygon', polycloud: 'Polygon', polygon: 'Polygon', area: 'Polygon', polyline: 'PolyLine',
     polylength: 'PolyLine', perimeter: 'PolyLine', text: 'FreeText', callout: 'FreeText', stamp: 'Stamp', count: 'Circle',
-    volume: 'Polygon', diameter: 'Circle', angle: 'PolyLine', dimension: 'Line',
+    volume: 'Polygon', diameter: 'Circle', angle: 'PolyLine', dimension: 'Line', image: 'Stamp', attachment: 'FileAttachment',
   };
+
+  /* ---------- embedded files (photos and attachments travel inside the PDF) ---------- */
+  const safeAscii = (n) => String(n).replace(/[^\x20-\x7e]/g, '_').replace(/[()\\]/g, '_');
+  /** File specification with the file embedded: what a file attachment or the Attachments panel opens. */
+  function fileSpec(ctx, f) {
+    const when = PDFString.fromDate(f.date ? new Date(f.date) : new Date());
+    const ef = ctx.register(ctx.stream(f.bytes, {
+      Type: 'EmbeddedFile', Subtype: f.type || 'application/octet-stream',
+      Params: ctx.obj({ Size: f.bytes.length, CreationDate: when, ModDate: when }),
+    }));
+    const name = String(f.name || 'attachment');
+    const spec = { Type: 'Filespec', F: PDFString.of(safeAscii(name)), UF: txt(name), EF: ctx.obj({ F: ef, UF: ef }) };
+    if (f.desc) spec.Desc = txt(f.desc);
+    return ctx.obj(spec);
+  }
+  const strText = (v) => (v instanceof PDFString || v instanceof PDFHexString ? v.decodeText() : '');
+  function nameTree(node, out, depth) {
+    if (!(node instanceof PDFDict) || depth > 32) return out;
+    const arr = node.lookup(PDFName.of('Names'));
+    if (arr instanceof PDFArray) for (let i = 0; i + 1 < arr.size(); i += 2) out.push({ key: arr.get(i), text: strText(arr.lookup(i)), value: arr.get(i + 1) });
+    const kids = node.lookup(PDFName.of('Kids'));
+    if (kids instanceof PDFArray) for (let i = 0; i < kids.size(); i++) nameTree(kids.lookup(i), out, depth + 1);
+    return out;
+  }
+  /** Add files to, or remove them from, the PDF's own attachments (Bluebeam's / Acrobat's Attachments panel). */
+  function updateEmbeddedFiles(doc, add, remove) {
+    add = add || [];
+    const gone = new Set(remove || []);
+    if (!add.length && !gone.size) return;
+    const ctx = doc.context, N = (k) => PDFName.of(k);
+    let names = doc.catalog.lookup(N('Names'));
+    if (!(names instanceof PDFDict)) {
+      if (!add.length) return;
+      names = ctx.obj({});
+      doc.catalog.set(N('Names'), names);
+    }
+    let root = names.lookup(N('EmbeddedFiles'));
+    if (!(root instanceof PDFDict)) {
+      if (!add.length) return;
+      root = ctx.obj({});
+      names.set(N('EmbeddedFiles'), ctx.register(root));
+    }
+    const entries = nameTree(root, [], 0).filter((e) => !gone.has(e.text));
+    const used = new Set(entries.map((e) => e.text));
+    for (const f of add) {
+      const base = String(f.name || 'attachment');
+      let key = base;
+      for (let n = 2; used.has(key); n++) key = base.replace(/(\.[^.]*)?$/, (ext) => ` (${n})${ext || ''}`);
+      used.add(key);
+      entries.push({ key: txt(key), text: key, value: ctx.register(fileSpec(ctx, { ...f, name: key })) });
+    }
+    entries.sort((x, y) => (x.text < y.text ? -1 : x.text > y.text ? 1 : 0));
+    root.delete(N('Kids'));
+    root.delete(N('Limits'));
+    root.set(N('Names'), ctx.obj(entries.flatMap((e) => [e.key, e.value])));
+  }
+
+  /** Photos on a markup are saved as file attachments (camera icons) right beside it. */
+  function photoItems(a, vp, scale, media) {
+    const b = PE.geo.markupBBox(a, { scale });
+    const W = 18, H = 15, gap = 3;
+    let x = b.x + b.w + gap;
+    if (x + W > vp.width) x = Math.max(0, b.x - gap - W);
+    const what = [a.subject || PE.geo.TYPE_NAMES[a.type], a.label].filter(Boolean).join(' – ');
+    return a.photos.map((ph, i) => {
+      const y = Math.max(0, Math.min(vp.height - H, b.y + i * (H + gap)));
+      const m = media.get(ph.id);
+      return {
+        type: 'attachment', id: `${a.id}-photo${i + 1}`, page: a.page, points: [[x, y], [x + W, y + H]],
+        style: { stroke: '#1f6feb', width: 1, opacity: 1 }, mime: (m && m.type) || 'image/jpeg', media: ph.id,
+        fileName: ph.name || `Photo ${i + 1}.jpg`, subject: 'Photo', author: a.author || '', created: ph.added || a.created,
+        comment: `Photo ${i + 1} of ${a.photos.length} — ${what}`, photo: { of: a, n: i + 1 },
+      };
+    });
+  }
 
   function measureDict(ctx, scale) {
     const fmt = (u, c) => ctx.obj({ Type: 'NumberFormat', U: PDFString.of(u), C: c, D: 100, F: 'D', RT: PDFString.of(''), RD: PDFString.of('.') });
@@ -188,19 +304,39 @@
    * opts.patch — Map markup id -> ref: edited markups, updated inside the original object so the
    *              other program's own data (Bluebeam's dimension settings etc.) survives
    * Any other markup of a kind PDFSmith reads is replaced by PDFSmith's version (or removed if deleted).
+   * opts.media    — Map media id -> {bytes, name, type}: photos and attached files
+   * opts.docFiles — {add: [{bytes, name, type, desc}], remove: [names]} for the PDF's own attachments
+   * opts.report   — filled with {missing: [...]} photos/files that could not be found
    */
   async function annotate(bytes, annots, viewports, scaleFor, opts) {
     opts = opts || {};
     const keep = opts.keep || new Set();
     const patch = opts.patch || new Map();
+    const media = opts.media || new Map();
+    const report = opts.report || {};
+    report.missing = [];
     const doc = await PDFDocument.load(opts.base || bytes, { ignoreEncryption: true });
     const ctx = doc.context;
     if (opts.base) pruneManaged(doc, keep, new Set(patch.values()));
     const font = await doc.embedFont(StandardFonts.Helvetica);
     const bold = await doc.embedFont(StandardFonts.HelveticaBold);
     const pages = doc.getPages();
-
+    const pictures = new Map(); // media id -> embedded image (once per file, however often it's used)
+    const pictureFor = async (id) => {
+      if (!pictures.has(id)) {
+        const m = media.get(id);
+        pictures.set(id, m && m.bytes ? await embedPicture(doc, m.bytes) : null);
+      }
+      return pictures.get(id);
+    };
+    const list = [];
+    const front = new Map(); // page -> photos put first in its markup list
     for (const a of annots) {
+      list.push(a);
+      if (a.photos && a.photos.length && viewports[a.page]) list.push(...photoItems(a, viewports[a.page], scaleFor(a.page), media));
+    }
+
+    for (const a of list) {
       // another program's markup that wasn't touched: its original object stays in the file as is
       if (opts.base && a.origin && keep.has(a.origin.ref)) continue;
       const page = pages[a.page];
@@ -212,6 +348,18 @@
       const scale = scaleFor(a.page);
       const ops = PE.geo.shapeOps(a, { scale });
       const s = a.style || {};
+      const patchRef = patch.get(a.id) && parseRef(patch.get(a.id));
+      const orig = patchRef && ctx.lookup(patchRef);
+      // a file attachment carries its file (an edited original keeps the one it had)
+      let spec = null;
+      if (a.type === 'attachment' && !(orig instanceof PDFDict && orig.has(PDFName.of('FS')))) {
+        const m = a.media && media.get(a.media);
+        if (!m || !m.bytes) {
+          report.missing.push(a.fileName || 'attachment');
+          continue;
+        }
+        spec = fileSpec(ctx, { bytes: m.bytes, name: a.fileName || m.name, type: a.mime || m.type, desc: a.comment, date: a.created });
+      }
 
       // Split counts into one marker annotation per item.
       const parts = a.type === 'count'
@@ -234,6 +382,23 @@
         let cs = '';
         const xs = [], ys = [];
         const ext = (pt, pad) => { xs.push(pt[0] - pad, pt[0] + pad); ys.push(pt[1] - pad, pt[1] + pad); };
+        const xobjects = {};
+        if (a.type === 'image') {
+          // the photo itself, mapped onto its box (upright as shown, on rotated pages too)
+          const r = PE.geo.rectFrom(part.pts[0], part.pts[1] || part.pts[0]);
+          const BL = P([r.x, r.y + r.h]), BR = P([r.x + r.w, r.y + r.h]), TL = P([r.x, r.y]), TR = P([r.x + r.w, r.y]);
+          [BL, BR, TL, TR].forEach((q) => ext(q, 0));
+          const img = a.media ? await pictureFor(a.media) : null;
+          const op = s.opacity == null ? 1 : +s.opacity;
+          const xy = (q) => `${num(q[0])} ${num(q[1])}`;
+          if (img) {
+            xobjects.Im0 = img.ref;
+            cs += `q /${gsFor(op, op)} gs ${num(BR[0] - BL[0])} ${num(BR[1] - BL[1])} ${num(TL[0] - BL[0])} ${num(TL[1] - BL[1])} ${xy(BL)} cm /Im0 Do Q\n`;
+          } else {
+            report.missing.push(a.fileName || 'photo');
+            cs += `q 0.88 0.88 0.88 rg ${xy(BL)} m ${xy(BR)} l ${xy(TR)} l ${xy(TL)} l h f 0.55 0.55 0.55 RG 1 w ${xy(BL)} m ${xy(TR)} l ${xy(BR)} m ${xy(TL)} l S Q\n`;
+          }
+        }
         for (const p of part.ops.paths) {
           if (!p || !p.cmds.length) continue;
           const stroke = p.stroke && p.width > 0, fill = !!p.fill;
@@ -273,9 +438,11 @@
         const rect = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
         const extG = {};
         Object.values(gs).forEach((v) => (extG[v.name] = v.dict));
+        const res = { ExtGState: ctx.obj(extG), Font: ctx.obj({ Helv: font.ref, HelvB: bold.ref }) };
+        if (Object.keys(xobjects).length) res.XObject = ctx.obj(xobjects);
         const ap = ctx.register(ctx.stream(cs, {
           Type: 'XObject', Subtype: 'Form', BBox: rect,
-          Resources: ctx.obj({ ExtGState: ctx.obj(extG), Font: ctx.obj({ Helv: font.ref, HelvB: bold.ref }) }),
+          Resources: ctx.obj(res),
         }));
 
         // ---- annotation dictionary ----
@@ -398,17 +565,31 @@
             d.Name = String(a.text || 'Stamp').replace(/[^A-Za-z0-9]+/g, '') || 'Stamp';
             contents = [a.text, a.comment].filter(Boolean).join('\n');
             break;
+          case 'image':
+            d.Name = 'Image';
+            contents = a.comment || '';
+            break;
+          case 'attachment':
+            // Bluebeam / Acrobat open the file on double-click and list it in their Attachments panel
+            d.Name = 'Paperclip';
+            if (spec) d.FS = spec;
+            contents = a.comment || a.fileName || '';
+            break;
         }
         d.Contents = txt(contents);
         // App data so this app can restore the markup exactly when the file comes back.
         // `sig` lets the importer detect edits made in another program.
         const data = { v: 1, sig: sigOf(d.Rect, contents, d.C, a.subject || PE.geo.TYPE_NAMES[a.type], a.author || '', d.CA), scale };
-        if (a.type === 'count') Object.assign(data, { group: a.id, part: part.n, of: a.points.length, markup: { ...a, points: [] } });
+        if (a.photo) {
+          // a photo on a markup: which markup it belongs to, so PDFSmith puts it back there
+          const par = a.photo.of;
+          Object.assign(data, { photoOf: par.id, mediaId: a.media, name: a.fileName, n: a.photo.n, added: a.created });
+          if (par.origin) Object.assign(data, { ofRef: par.origin.ref, ofPart: par.origin.part || 0 });
+          delete data.scale;
+        } else if (a.type === 'count') Object.assign(data, { group: a.id, part: part.n, of: a.points.length, markup: { ...a, points: [] } });
         else data.markup = a;
         d[APP_KEY] = txt(JSON.stringify(data));
         let ref;
-        const patchRef = patch.get(a.id) && parseRef(patch.get(a.id));
-        const orig = patchRef && ctx.lookup(patchRef);
         if (orig instanceof PDFDict) {
           // edited markup from another program: update it in place, keep everything else it stores
           ref = patchRef;
@@ -419,6 +600,14 @@
         } else {
           ref = ctx.register(ctx.obj(d));
           page.node.addAnnot(ref);
+          if (a.type === 'image') {
+            // first in the page's list = drawn underneath the other markups (as PDFSmith shows it)
+            const arr = page.node.Annots();
+            const at = front.get(a.page) || 0;
+            arr.remove(arr.size() - 1);
+            arr.insert(at, ref);
+            front.set(a.page, at + 1);
+          }
         }
         // Review status as a standard state reply (what Acrobat and Revu use for status)
         if (a.status && (!part.n || part.n === 1)) {
@@ -433,6 +622,8 @@
         }
       }
     }
+    const df = opts.docFiles || {};
+    updateEmbeddedFiles(doc, df.add, df.remove);
     doc.setModificationDate(new Date());
     doc.setProducer('PDFSmith');
     return doc.save();
@@ -478,7 +669,8 @@
           if (!e.d || remove.has(e)) continue;
           const irt = e.d.get(N('IRT'));
           const parent = e.d.get(N('Parent'));
-          if ((irt && (gone.has(String(irt)) || repliesGone.has(String(irt)))) || (subtypeOf(e.d) === 'Popup' && parent && gone.has(String(parent)))) {
+          const reply = irt && subtypeOf(e.d) === 'Text'; // other annotations linked to a markup (grouped ones) stay
+          if ((reply && (gone.has(String(irt)) || repliesGone.has(String(irt)))) || (subtypeOf(e.d) === 'Popup' && parent && gone.has(String(parent)))) {
             remove.add(e);
             if (e.key) gone.add(e.key);
           }
@@ -495,7 +687,7 @@
    * (and their popups / replies) removed, so they are not drawn twice.
    * Links, form fields and unsupported markups are left untouched.
    * ------------------------------------------------------------------ */
-  const IMPORTABLE = new Set(['Square', 'Circle', 'Line', 'PolyLine', 'Polygon', 'Ink', 'FreeText', 'Stamp']);
+  const IMPORTABLE = new Set(['Square', 'Circle', 'Line', 'PolyLine', 'Polygon', 'Ink', 'FreeText', 'Stamp', 'FileAttachment']);
 
   async function extractMarkups(bytes) {
     const doc = await PDFDocument.load(bytes, { ignoreEncryption: true, updateMetadata: false });
@@ -509,6 +701,43 @@
     const arrOf = (v) => (v instanceof PDFArray ? v.asArray().map((x) => ctx.lookup(x)) : null);
     const nums = (v) => { const a = arrOf(v); return a ? a.map((x) => numOf(x) || 0) : null; };
     const keyOf = (raw) => (raw instanceof PDFRef ? raw.toString() : null);
+    const streamBytes = (st) => {
+      try {
+        return st.dict.has(N('Filter')) ? PDFLib.decodePDFRawStream(st).decode() : st.contents.slice();
+      } catch (e) {
+        return null;
+      }
+    };
+    /** The file inside a file attachment annotation. */
+    function attachedFile(d) {
+      const fs = look(d, 'FS');
+      if (!(fs instanceof PDFDict)) return { name: strOf(fs) || 'Attachment', desc: '', type: '', bytes: null };
+      const ef = look(fs, 'EF');
+      const st = ef instanceof PDFDict ? ef.lookup(N('F')) || ef.lookup(N('UF')) : null;
+      const ok = st instanceof PDFLib.PDFRawStream;
+      return {
+        name: strOf(look(fs, 'UF')) || strOf(look(fs, 'F')) || 'Attachment',
+        desc: strOf(look(fs, 'Desc')),
+        type: ok ? nameOf(st.dict.lookup(N('Subtype'))) : '',
+        bytes: ok ? streamBytes(st) : null,
+      };
+    }
+    /** The JPEG drawn by a PDFSmith photo stamp. */
+    function stampPicture(d) {
+      const ap = look(d, 'AP');
+      const n = ap instanceof PDFDict ? ap.lookup(N('N')) : null;
+      const res = n && n.dict ? n.dict.lookup(N('Resources')) : null;
+      const xo = res instanceof PDFDict ? res.lookup(N('XObject')) : null;
+      if (!(xo instanceof PDFDict)) return null;
+      for (const [, v] of xo.entries()) {
+        const im = ctx.lookup(v);
+        if (!(im instanceof PDFLib.PDFRawStream) || nameOf(im.dict.lookup(N('Subtype'))) !== 'Image') continue;
+        const f = im.dict.lookup(N('Filter'));
+        const filters = f instanceof PDFName ? [nameOf(f)] : (arrOf(f) || []).map(nameOf);
+        if (filters.length === 1 && filters[0] === 'DCTDecode') return { name: 'Photo.jpg', type: 'image/jpeg', bytes: im.contents.slice() };
+      }
+      return null;
+    }
 
     function read(d, st, page) {
       let json = null;
@@ -561,6 +790,8 @@
         replies: [],
       };
       item.sigOk = !!(json && json.sig === sigOf(item.rect, item.contents, item.color, item.subj, item.author, item.ca));
+      if (st === 'FileAttachment') item.file = attachedFile(d);
+      else if (st === 'Stamp' && json && json.markup && json.markup.type === 'image') item.file = stampPicture(d);
       return item;
     }
 
@@ -595,7 +826,7 @@
         if (!e.d || removed.has(e)) continue;
         const irt = e.d.get(N('IRT'));
         const parent = irt && byKey.get(String(irt));
-        if (!parent) continue;
+        if (!parent || nameOf(look(e.d, 'Subtype')) !== 'Text') continue; // grouped markups aren't replies
         parent.replies.push({
           author: strOf(look(e.d, 'T')),
           contents: strOf(look(e.d, 'Contents')),
@@ -621,5 +852,5 @@
     return { items, bytes: changed ? await doc.save() : null };
   }
 
-  PE.pdfio = { flatten, annotate, extractMarkups, rotatePage, deletePage, appendPdf, insertBlank, newDocument };
+  PE.pdfio = { flatten, annotate, extractMarkups, rotatePage, deletePage, appendPdf, insertBlank, newDocument, updateEmbeddedFiles };
 })();

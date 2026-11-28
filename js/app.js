@@ -61,6 +61,7 @@
     diameter: { stroke: '#1e88e5', width: 1.5, opacity: 1, fill: null, fillOpacity: 0.25, fontSize: 10 },
     angle: { stroke: '#f4511e', width: 1.5, opacity: 1, fontSize: 10 },
     cutout: { stroke: '#d32f2f', width: 1, opacity: 1, dash: true },
+    image: { stroke: '#1f6feb', width: 0, opacity: 1 },
   };
   const TOOL_LABELS = { select: 'Select', pan: 'Pan', calibrate: 'Calibrate', ...G.TYPE_NAMES, arearect: 'Area (rectangle)', cutout: 'Cutout', eraser: 'Eraser' };
   const DRAG_TOOLS = new Set(['pen', 'highlight', 'line', 'arrow', 'rect', 'ellipse', 'cloud', 'text', 'callout', 'length', 'calibrate', 'arearect', 'diameter', 'dimension']);
@@ -85,6 +86,7 @@
     stamp: 'Click to place stamp',
     dimension: 'Draw the dimension line, then type its value — or press Done to leave it blank',
     eraser: 'Drag over markups to erase them · the eraser end of a pen works with any tool',
+    image: 'Tap where the photo goes, then take a photo or choose one · to attach photos to a markup, select it and tap Add photo',
   };
 
   const T = (name, tool, style, extra) => ({ name, tool, style: { ...DEFAULT_STYLES[tool], ...style }, ...(extra || {}) });
@@ -151,7 +153,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.19';
+  const APP_VERSION = '1.20';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -324,7 +326,7 @@
     return task.promise;
   }
 
-  const IMPORT_SUBTYPES = new Set(['Square', 'Circle', 'Line', 'PolyLine', 'Polygon', 'Ink', 'FreeText', 'Stamp']);
+  const IMPORT_SUBTYPES = new Set(['Square', 'Circle', 'Line', 'PolyLine', 'Polygon', 'Ink', 'FreeText', 'Stamp', 'FileAttachment']);
   async function hasMarkups(doc) {
     for (let i = 1; i <= doc.numPages; i++) {
       const anns = await (await doc.getPage(i)).getAnnotations();
@@ -366,6 +368,7 @@
     const keepPage = opts.keepPage != null ? opts.keepPage : 0;
     if (state.doc) state.doc.destroy();
     state.doc = doc;
+    if (!opts.keepAnnots) mediaStore.dropImported();
     state.bytes = work;
     if (!opts.keepAnnots) state.origBytes = work !== bytes ? bytes : null;
     state.fileName = name || state.fileName;
@@ -386,12 +389,30 @@
     }
     state.pages = pages;
 
+    // files attached to the PDF itself (Bluebeam's and Acrobat's Attachments panel)
+    state.docFilesFromPdf = [];
+    try {
+      const atts = await doc.getAttachments();
+      for (const [key, f] of Object.entries(atts || {})) {
+        if (!f || !f.content) continue;
+        const name = f.filename || key;
+        const type = guessMime(name);
+        const id = 'd' + hashBytes(f.content);
+        mediaStore.adopt(id, { bytes: f.content, name, type });
+        state.docFilesFromPdf.push({ key, name, type, size: f.content.length, media: id, fromFile: true });
+      }
+    } catch (e) {
+      console.warn('Could not read the attachments of this PDF', e);
+    }
+
     if (!opts.keepAnnots) {
       state.docKey = hashBytes(bytes);
       const saved = store.get('pe:doc:' + state.docKey, null);
       state.annots = (saved && saved.annots) || [];
       state.scales = (saved && saved.scales) || { all: G.DEFAULT_SCALE, pages: {} };
       state.importedIds = (saved && saved.imported) || [];
+      state.docFilesAdded = (saved && saved.docFiles && saved.docFiles.added) || [];
+      state.docFilesRemoved = (saved && saved.docFiles && saved.docFiles.removed) || [];
       state.undo = [];
       state.redo = [];
       state.sel = null;
@@ -548,6 +569,13 @@
         const hl = /highlight/i.test(it.subj) || (op < 0.75 && style.width >= 6);
         return (it.ink || []).map((s) => pairs(s)).filter((p) => p.length).map((pts) => ({ ...base, type: hl ? 'highlight' : 'pen', points: pts, style: { ...style }, subject: it.subj || (hl ? 'Highlight' : 'Pen') }));
       }
+      case 'Stamp':
+        return one('stamp', box(false));
+      case 'FileAttachment': {
+        const f = it.file || {};
+        const pdfIcon = { ...style, stroke: pdfColor(it.color) || '#1f6feb', width: 1, fill: null, dash: false };
+        return one('attachment', box(false), { fileName: f.name || 'Attachment', mime: f.type || guessMime(f.name), media: f.id || null, style: pdfIcon });
+      }
       case 'FreeText': {
         const fsM = /([\d.]+)\s+Tf/.exec(it.da || '') || /font-size:\s*([\d.]+)/.exec(it.ds || '') || /([\d.]+)pt/.exec(it.ds || '');
         const colM = /([\d.]+)\s+([\d.]+)\s+([\d.]+)\s+rg/.exec(it.da || '');
@@ -571,10 +599,21 @@
     const groups = new Map();
     const pageScales = {};
     const ids = new Set();
+    const photos = []; // PDFSmith photos on markups, re-attached below
     for (const it of items) {
       const pg = state.pages[it.page];
       if (!pg) continue;
       const j = it.json && it.json.v === 1 ? it.json : null;
+      // the file inside a file attachment (or a photo stamp) is kept for this session
+      if (it.file && it.file.bytes) {
+        const mid = (j && (j.mediaId || (j.markup && j.markup.media))) || 'f' + hashBytes(it.file.bytes);
+        mediaStore.adopt(mid, it.file);
+        it.file.id = mid;
+      }
+      if (j && j.photoOf) {
+        photos.push({ it, j });
+        continue;
+      }
       if (it.measure && it.measure.unitsPerPt > 0 && unitFrom(it.measure.unit)) {
         const sc = { unitsPerPt: it.measure.unitsPerPt, unit: unitFrom(it.measure.unit) };
         sc.name = scaleName(sc);
@@ -608,7 +647,7 @@
           const holes = m.holes && m.points && m.points.length === points.length
             ? m.holes.map((h) => h.map((q) => [q[0] + points[0][0] - m.points[0][0], q[1] + points[0][1] - m.points[0][1]]))
             : m.holes;
-          if (m.type === 'stamp') points = (() => { const r = it.rect; const a = pg.vp.convertToViewportPoint(r[0], r[1]), b = pg.vp.convertToViewportPoint(r[2], r[3]); return [[Math.min(a[0], b[0]), Math.min(a[1], b[1])], [Math.max(a[0], b[0]), Math.max(a[1], b[1])]].map((p) => p.map(r2)); })();
+          if (m.type === 'stamp' || m.type === 'image' || m.type === 'attachment') points = (() => { const r = it.rect; const a = pg.vp.convertToViewportPoint(r[0], r[1]), b = pg.vp.convertToViewportPoint(r[2], r[3]); return [[Math.min(a[0], b[0]), Math.min(a[1], b[1])], [Math.max(a[0], b[0]), Math.max(a[1], b[1])]].map((p) => p.map(r2)); })();
           const comment = MEASURE_SET.has(m.type) ? (it.contents || '').split('\n').slice(1).join('\n') : m.type === 'text' || m.type === 'callout' || m.type === 'stamp' ? m.comment : it.contents;
           res = [{
             ...m, points, holes, subject: it.subj || m.subject, author: it.author || m.author, comment: comment == null ? m.comment : comment,
@@ -627,11 +666,39 @@
       }
       res.forEach((a, k) => {
         a.page = it.page;
-        a.id = (j && j.markup && j.markup.id) || (it.nm ? it.nm + (res.length > 1 ? '-' + k : '') : '') || uid();
+        // a markup without an id of its own gets one from its place in the file, the same every time it's opened
+        const at = it.ref ? `r${it.page}-${it.ref.replace(/ 0 R$/, '').replace(/\D+/g, '_')}` : '';
+        a.id = (j && j.markup && j.markup.id) || (it.nm ? it.nm + (res.length > 1 ? '-' + k : '') : '') || (at ? at + (res.length > 1 ? '-' + k : '') : '') || uid();
         applyReplies(a, it.replies);
-        if (!j && it.ref) a.origin = { ref: it.ref, parts: res.length, sig: originSig(a) };
+        if (!j && it.ref) a.origin = { ref: it.ref, parts: res.length, part: k, sig: originSig(a) };
         out.push(a);
       });
+    }
+    // photos go back on the markup they were taken for, in order; one whose markup is gone stays as an attachment
+    const byMarkup = new Map();
+    for (const { it, j } of photos) {
+      const parent = out.find((a) => a.id === j.photoOf) ||
+        (j.ofRef ? out.find((a) => a.origin && a.origin.ref === j.ofRef && (a.origin.part || 0) === (j.ofPart || 0)) : null);
+      const id = it.file && it.file.id;
+      if (!id) continue;
+      if (parent) {
+        if (!byMarkup.has(parent)) byMarkup.set(parent, []);
+        byMarkup.get(parent).push({ n: j.n || 0, ph: { id, name: j.name || (it.file && it.file.name) || 'Photo.jpg', added: j.added || pdfDate(it.created) } });
+      } else {
+        const r = it.rect, pg = state.pages[it.page];
+        const c0 = pg.vp.convertToViewportPoint(r[0], r[1]), c1 = pg.vp.convertToViewportPoint(r[2], r[3]);
+        out.push({
+          id: it.nm || uid(), type: 'attachment', page: it.page,
+          points: [[Math.min(c0[0], c1[0]), Math.min(c0[1], c1[1])], [Math.max(c0[0], c1[0]), Math.max(c0[1], c1[1])]].map((q) => q.map(r2)),
+          style: { stroke: '#1f6feb', width: 1, opacity: 1 }, subject: 'Photo', label: '', author: it.author || '', created: pdfDate(it.created),
+          comment: it.contents || '', status: '', media: id, fileName: j.name || 'Photo.jpg', mime: it.file.type || 'image/jpeg',
+        });
+      }
+    }
+    for (const a of out) {
+      const list = byMarkup.get(a);
+      if (list) a.photos = list.sort((x, y) => x.n - y.n).map((x) => x.ph);
+      else delete a.photos; // only the photos really in the PDF
     }
     for (const [gid, g] of groups) {
       const base = g.markup || { type: 'count', style: { ...DEFAULT_STYLES.count }, subject: 'Count', author: state.author, created: new Date().toISOString(), comment: '', status: '' };
@@ -651,6 +718,15 @@
       }
     }
     return out;
+  }
+
+  function guessMime(name) {
+    const ext = (/\.([a-z0-9]+)$/i.exec(name || '') || [])[1];
+    return {
+      jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', heic: 'image/heic', webp: 'image/webp', pdf: 'application/pdf',
+      txt: 'text/plain', csv: 'text/csv', doc: 'application/msword', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      xls: 'application/vnd.ms-excel', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', mp4: 'video/mp4', mov: 'video/quicktime', zip: 'application/zip',
+    }[(ext || '').toLowerCase()] || 'application/octet-stream';
   }
 
   /** Everything about a markup that, if changed in PDFSmith, means the original has to be updated. */
@@ -711,22 +787,24 @@
       const hl = svgEl('svg', { class: 'overlay hl', viewBox: vb, preserveAspectRatio: 'none', style: 'mix-blend-mode:multiply;pointer-events:none' });
       const svg = svgEl('svg', { class: 'overlay', viewBox: vb, preserveAspectRatio: 'none' });
       const layers = {
+        images: svgEl('g', { class: 'l-images' }),
         search: svgEl('g', { class: 'l-search' }),
         annots: svgEl('g', { class: 'l-annots' }),
+        badges: svgEl('g', { class: 'l-badges' }),
         sel: svgEl('g', { class: 'l-sel' }),
         draft: svgEl('g', { class: 'l-draft' }),
         snap: svgEl('g', { class: 'l-snap snap-mark' }),
         hl: svgEl('g'),
         hlDraft: svgEl('g'),
       };
-      svg.append(layers.search, layers.annots, layers.sel, layers.draft, layers.snap);
+      svg.append(layers.images, layers.search, layers.annots, layers.badges, layers.sel, layers.draft, layers.snap);
       hl.append(layers.hl, layers.hlDraft);
       const lab = document.createElement('div');
       lab.className = 'page-label';
       lab.textContent = pageLabel(i) !== String(i + 1) ? `${pageLabel(i)}  (page ${i + 1})` : `Page ${i + 1}`;
       el.append(canvas, hl, svg, lab);
       pagesEl.append(el);
-      Object.assign(pg, { el, canvas, svg, layers, renderedScale: null });
+      Object.assign(pg, { el, canvas, svg, layers, renderedScale: null, imgEls: new Map() });
       svg.addEventListener('pointerdown', (e) => onPointerDown(e, i));
       svg.addEventListener('dblclick', (e) => onDblClick(e, i));
       svg.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -803,6 +881,7 @@
     applyScale.t = setTimeout(() => visible.forEach(renderPage), 120);
     renderSel();
     renderDraft();
+    renderAllBadges();
   }
 
   /* ---------------- thumbnails ---------------- */
@@ -1046,14 +1125,116 @@
     const pg = state.pages[i];
     if (!pg || !pg.layers) return;
     let main = '', hl = '';
+    const withPhotos = [];
     for (const a of state.annots) {
       if (a.page !== i) continue;
-      const svg = opsToSVG(geo(a).ops, a.id);
+      const g = geo(a);
+      const svg = a.type === 'image' ? photoFrameSVG(a, g) : opsToSVG(g.ops, a.id);
       if (a.type === 'highlight') hl += svg;
       else main += svg;
+      if (a.photos && a.photos.length) withPhotos.push(a);
     }
     pg.layers.annots.innerHTML = main;
     pg.layers.hl.innerHTML = hl;
+    pg.layers.badges.innerHTML = withPhotos.length ? badgesSVG(withPhotos) : '';
+    renderImages(i);
+  }
+
+  /* Photos on the drawing: kept as live <image> elements (moving one doesn't reload the picture). */
+  const XLINK = 'http://www.w3.org/1999/xlink';
+  function renderImages(i) {
+    const pg = state.pages[i];
+    const els = pg.imgEls;
+    const want = [];
+    for (const a of state.annots) {
+      if (a.page !== i || a.type !== 'image') continue;
+      const url = mediaStore.url(a.media);
+      if (!url) continue;
+      let el = els.get(a.id);
+      if (!el) {
+        el = svgEl('image', { preserveAspectRatio: 'none' });
+        els.set(a.id, el);
+      }
+      if (el.getAttribute('href') !== url) {
+        el.setAttribute('href', url);
+        el.setAttributeNS(XLINK, 'xlink:href', url);
+      }
+      const r = G.rectFrom(a.points[0], a.points[1] || a.points[0]);
+      el.setAttribute('x', r.x);
+      el.setAttribute('y', r.y);
+      el.setAttribute('width', Math.max(0.1, r.w));
+      el.setAttribute('height', Math.max(0.1, r.h));
+      el.setAttribute('opacity', a.style && a.style.opacity != null ? a.style.opacity : 1);
+      want.push(el);
+    }
+    const keep = new Set(want);
+    for (const [id, el] of els) {
+      if (keep.has(el)) continue;
+      el.remove();
+      els.delete(id);
+    }
+    const kids = pg.layers.images.children;
+    if (kids.length !== want.length || want.some((el, k) => kids[k] !== el)) want.forEach((el) => pg.layers.images.append(el));
+  }
+
+  /** A photo's frame (and a placeholder until the picture is loaded). */
+  function photoFrameSVG(a, g) {
+    let s = `<g data-id="${a.id}">`;
+    if (!mediaStore.url(a.media)) {
+      const gone = !a.media || mediaStore.missing.has(a.media);
+      if (!gone) mediaStore.load(a.media).then((m) => m && renderAnnots(a.page));
+      const r = G.rectFrom(a.points[0], a.points[1] || a.points[0]);
+      const fs = Math.max(3, Math.min(r.w / 11, r.h / 4, 14));
+      s += `<rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" fill="#e3e6ea" stroke="#9aa3ad" stroke-width="${Math.max(0.4, fs / 12)}"/>` +
+        `<text x="${r.x + r.w / 2}" y="${r.y + r.h / 2 + fs * 0.35}" font-size="${fs}" text-anchor="middle" fill="#5f6b77" font-family="Helvetica, Arial, sans-serif">${gone ? 'Photo not on this device' : 'Loading photo…'}</text>`;
+    }
+    return s + opsToSVG(g.ops) + '</g>';
+  }
+
+  /* Camera badge on markups that have photos (same size on screen at any zoom; tap to view). */
+  const BADGE_PX = 11;
+  function badgeCenter(a) {
+    const b = geo(a).bbox;
+    return [b.x + b.w, b.y];
+  }
+  function badgesSVG(list) {
+    const k = 1 / state.scale, r = BADGE_PX * k;
+    let s = '';
+    for (const a of list) {
+      const [cx, cy] = badgeCenter(a);
+      const n = a.photos.length;
+      s += `<g class="ph-badge"><circle cx="${cx}" cy="${cy}" r="${r}" fill="#1f6feb" stroke="#fff" stroke-width="${1.5 * k}"/>` +
+        `<path transform="translate(${cx - r * 0.62} ${cy - r * 0.62}) scale(${(r * 1.24) / 24})" d="M3 8h4l2-3h6l2 3h4v11H3z" fill="#fff"/>` +
+        `<circle cx="${cx}" cy="${cy + r * 0.08}" r="${r * 0.26}" fill="#1f6feb"/>`;
+      if (n > 1) {
+        s += `<circle cx="${cx + r * 0.85}" cy="${cy - r * 0.85}" r="${r * 0.58}" fill="#e53935" stroke="#fff" stroke-width="${k}"/>` +
+          `<text x="${cx + r * 0.85}" y="${cy - r * 0.85 + r * 0.25}" font-size="${r * 0.72}" text-anchor="middle" fill="#fff" font-weight="bold" font-family="Helvetica, Arial, sans-serif">${n}</text>`;
+      }
+      s += '</g>';
+    }
+    return s;
+  }
+  function renderAllBadges() {
+    const by = new Map();
+    for (const a of state.annots) {
+      if (!a.photos || !a.photos.length) continue;
+      if (!by.has(a.page)) by.set(a.page, []);
+      by.get(a.page).push(a);
+    }
+    for (const pg of state.pages) {
+      if (!pg.layers) continue;
+      const list = by.get(pg.index);
+      if (list) pg.layers.badges.innerHTML = badgesSVG(list);
+      else if (pg.layers.badges.firstChild) pg.layers.badges.innerHTML = '';
+    }
+  }
+  function badgeHit(i, p, e) {
+    const r = (BADGE_PX + reach(e, 3)) / state.scale;
+    for (let k = state.annots.length - 1; k >= 0; k--) {
+      const a = state.annots[k];
+      if (a.page === i && a.photos && a.photos.length && G.dist(badgeCenter(a), p) <= r) return a;
+    }
+    return null;
   }
 
   function renderAllAnnots() {
@@ -1170,7 +1351,8 @@
     saveTimer = setTimeout(() => {
       if (!state.docKey) return;
       if (state.projectId) projectsDB.patch(state.projectId, state.cloud && state.dirty ? { markups: state.annots.length, unsynced: true } : { markups: state.annots.length });
-      if (!store.set('pe:doc:' + state.docKey, { annots: state.annots, scales: state.scales, imported: state.importedIds || [], importVersion: IMPORT_VERSION, name: state.fileName, t: Date.now() })) {
+      const docFiles = { added: state.docFilesAdded || [], removed: state.docFilesRemoved || [] };
+      if (!store.set('pe:doc:' + state.docKey, { annots: state.annots, scales: state.scales, imported: state.importedIds || [], importVersion: IMPORT_VERSION, docFiles, name: state.fileName, t: Date.now() })) {
         toast('Browser storage is full — export your markups (.json) to keep them');
       }
     }, 400);
@@ -1236,6 +1418,14 @@
     }
     setHint(toolHint(t));
     refreshProps();
+  }
+
+  function keepAspect(o, p, ar) {
+    const dx = p[0] - o[0], dy = p[1] - o[1];
+    let w = Math.abs(dx), h = Math.abs(dy);
+    if (w / Math.max(h, 1e-6) > ar) h = w / ar;
+    else w = h * ar;
+    return [o[0] + Math.sign(dx || 1) * w, o[1] + Math.sign(dy || 1) * h];
   }
 
   function constrain(from, to, box) {
@@ -1405,6 +1595,251 @@
     place(newMarkup({ type: 'stamp', page: i, points: [[p[0] - w / 2, p[1] - h / 2], [p[0] + w / 2, p[1] + h / 2]], style: s, text, subtext: sub }));
   }
 
+  /* ---------------- photos: take or choose, put on the drawing or on a markup ---------------- */
+  let photoTarget = null;
+  /** Opens the camera / photo library (iPad only allows this straight from a tap). */
+  function pickPhotos(target) {
+    if (!state.doc) return toast('Open a PDF first');
+    photoTarget = target;
+    const inp = $('#photo-input');
+    inp.value = '';
+    inp.click();
+  }
+  function pickFiles(target) {
+    if (!state.doc) return toast('Open a PDF first');
+    photoTarget = target;
+    const inp = $('#attach-input');
+    inp.value = '';
+    inp.click();
+  }
+  async function addPicked(files, target, asPhotos) {
+    if (!files.length || !target) return;
+    const noun = asPhotos ? 'photo' : 'file';
+    toast(files.length > 1 ? `Adding ${files.length} ${noun}s…` : `Adding ${noun}…`, 30000);
+    const recs = [];
+    let failed = 0;
+    for (const f of files) {
+      try {
+        recs.push(asPhotos ? await photoFromFile(f) : await fileFromFile(f));
+      } catch (e) {
+        console.warn(e);
+        failed++;
+      }
+    }
+    if (!recs.length) return toast(asPhotos ? "Couldn't read that photo — try a JPEG or PNG" : "Couldn't read that file", 5000);
+    if (target.kind === 'place') placePhotos(target.page, target.p, recs);
+    else if (target.kind === 'markup') attachPhotos(target.id, recs);
+    else if (target.kind === 'doc') addDocFiles(recs);
+    if (failed) setTimeout(() => toast(`${failed} ${noun}${failed > 1 ? 's' : ''} could not be read`, 4000), 2700);
+  }
+
+  /** Photo tool: the picture goes on the drawing, centred where you tapped. */
+  function placePhotos(page, p, recs) {
+    const pg = state.pages[page];
+    if (!pg) return;
+    pushUndo();
+    const W = pg.vp.width, H = pg.vp.height;
+    const long = Math.max(36, Math.min(Math.min(W, H) * 0.5, 240 / state.scale));
+    const off = 18 / state.scale;
+    const made = recs.map((r, i) => {
+      const k = long / Math.max(r.w || 4, r.h || 3);
+      const w = (r.w || 4) * k, h = (r.h || 3) * k;
+      const x0 = Math.max(0, Math.min(W - w, p[0] - w / 2 + i * off));
+      const y0 = Math.max(0, Math.min(H - h, p[1] - h / 2 + i * off));
+      const a = newMarkup({ type: 'image', page, points: [[x0, y0], [x0 + w, y0 + h]], style: clone(state.toolStyles.image) });
+      a.media = r.id;
+      a.fileName = r.name;
+      state.annots.push(a);
+      return a;
+    });
+    changed([page]);
+    toast(made.length > 1 ? `Placed ${made.length} photos` : 'Photo placed — with Select, drag it to move or drag a corner to resize', 4000);
+    afterPlace(made[made.length - 1]);
+  }
+
+  function attachPhotos(id, recs) {
+    const a = state.annots.find((x) => x.id === id);
+    if (!a) return toast('That markup is gone');
+    pushUndo();
+    a.photos = [...(a.photos || []), ...recs.map((r) => ({ id: r.id, name: r.name, added: r.added }))];
+    changed([a.page]);
+    toast(`${recs.length > 1 ? recs.length + ' photos' : 'Photo'} attached to ${a.subject || G.TYPE_NAMES[a.type]} — saved with the PDF for Bluebeam`, 4000);
+  }
+
+  function removePhoto(markupId, mediaId) {
+    const a = state.annots.find((x) => x.id === markupId);
+    if (!a || !a.photos) return;
+    pushUndo();
+    a.photos = a.photos.filter((ph) => ph.id !== mediaId);
+    if (!a.photos.length) delete a.photos;
+    changed([a.page]);
+  }
+
+  /** Everything to show in the photo viewer for a markup: its own photo/file, then attached photos. */
+  function photoList(a) {
+    const what = a.subject || G.TYPE_NAMES[a.type];
+    const items = [];
+    if ((a.type === 'image' || a.type === 'attachment') && a.media) {
+      items.push({ media: a.media, name: a.fileName || (a.type === 'image' ? 'Photo' : 'Attachment'), caption: `${a.type === 'image' ? 'On the drawing' : what} · page ${pageLabel(a.page)}` });
+    }
+    (a.photos || []).forEach((ph, k) => items.push({
+      media: ph.id, name: ph.name || `Photo ${k + 1}`, caption: `On ${what}${a.label ? ' – ' + a.label : ''} · page ${pageLabel(a.page)}`,
+      remove: () => removePhoto(a.id, ph.id),
+    }));
+    return items;
+  }
+  function openMarkupPhotos(a, index) {
+    const items = photoList(a);
+    if (!items.length) return toast('No photos on this markup yet — tap Add photo in Properties');
+    openViewer(items, index == null ? 0 : index);
+  }
+  /** First attached photo (after the markup's own picture, if it is one). */
+  const firstPhotoIndex = (a) => ((a.type === 'image' || a.type === 'attachment') && a.media ? 1 : 0);
+
+  /* ---------------- photo viewer (full screen) ---------------- */
+  const pv = { items: [], i: 0, file: null };
+  function openViewer(items, index) {
+    if (!items.length) return;
+    pv.items = items;
+    pv.i = Math.max(0, Math.min(items.length - 1, index || 0));
+    $('#photo-viewer').hidden = false;
+    showViewerItem();
+  }
+  async function showViewerItem() {
+    const it = pv.items[pv.i];
+    if (!it) return closeViewer();
+    const many = pv.items.length > 1;
+    $('#pv-name').textContent = it.name || 'Photo';
+    $('#pv-sub').textContent = [it.caption, many ? `${pv.i + 1} of ${pv.items.length}` : ''].filter(Boolean).join(' · ');
+    $('#pv-prev').hidden = $('#pv-next').hidden = !many;
+    $('#pv-del').hidden = !it.remove;
+    const img = $('#pv-img'), card = $('#pv-file');
+    pvReset();
+    img.hidden = true;
+    card.hidden = true;
+    pv.file = null;
+    $('#pv-save').disabled = true;
+    const m = await mediaStore.load(it.media);
+    if (pv.items[pv.i] !== it || $('#photo-viewer').hidden) return;
+    if (m) pv.file = new File([m.blob], it.name || m.name || 'attachment', { type: m.type || 'application/octet-stream' });
+    $('#pv-save').disabled = !pv.file;
+    if (m && /^image\/(jpeg|png|gif|webp|bmp)/.test(m.type || '')) {
+      img.src = mediaStore.url(it.media);
+      img.hidden = false;
+    } else {
+      card.hidden = false;
+      card.innerHTML = m
+        ? `<div class="pv-file-ext">${esc(fileExt(it.name || m.name))}</div><div><b>${esc(it.name || m.name)}</b></div><div class="muted small">${esc(fmtSize(m.size || m.blob.size))}</div>` +
+          `<p class="muted small">Tap <b>Save / Share</b> to open it in another app or save it to Files.</p>`
+        : `<p>This ${it.name ? esc(it.name) : 'file'} isn't on this device.</p><p class="muted small">Open the PDF it was added to (it travels inside the PDF once saved).</p>`;
+    }
+  }
+  function closeViewer() {
+    $('#photo-viewer').hidden = true;
+    $('#pv-img').removeAttribute('src');
+    pv.items = [];
+    pv.file = null;
+  }
+  function viewerStep(d) {
+    if (pv.items.length < 2) return;
+    pv.i = (pv.i + d + pv.items.length) % pv.items.length;
+    showViewerItem();
+  }
+  $('#pv-close').addEventListener('click', closeViewer);
+  $('#pv-prev').addEventListener('click', () => viewerStep(-1));
+  $('#pv-next').addEventListener('click', () => viewerStep(1));
+  $('#pv-save').addEventListener('click', () => {
+    const f = pv.file;
+    if (!f) return;
+    // iPad: the share sheet (Save Image, Save to Files, AirDrop, Mail…) — it must open straight from the tap
+    if ((isIOS || navigator.maxTouchPoints > 1) && navigator.canShare && navigator.canShare({ files: [f] })) {
+      navigator.share({ files: [f] }).catch((e) => e && e.name !== 'AbortError' && download(f, f.name));
+    } else download(f, f.name);
+  });
+  $('#pv-del').addEventListener('click', () => {
+    const it = pv.items[pv.i];
+    if (!it || !it.remove || !confirm(`Remove ${it.name || 'this photo'}?`)) return;
+    it.remove();
+    pv.items.splice(pv.i, 1);
+    if (!pv.items.length) return closeViewer();
+    pv.i = Math.min(pv.i, pv.items.length - 1);
+    showViewerItem();
+  });
+  // pinch / double-tap / wheel to zoom into a photo, drag to look around, swipe for the next one
+  const pvz = { s: 1, x: 0, y: 0, pts: new Map(), g: null, lastTap: 0 };
+  const pvStage = $('#pv-stage'), pvImg = $('#pv-img');
+  function pvApply() {
+    pvImg.style.transform = pvz.s === 1 && !pvz.x && !pvz.y ? '' : `translate(${pvz.x}px, ${pvz.y}px) scale(${pvz.s})`;
+  }
+  function pvReset() {
+    pvz.s = 1;
+    pvz.x = pvz.y = 0;
+    pvApply();
+  }
+  /** Zoom to s keeping the photo point under `at` (screen) where it is. */
+  function pvZoomAt(s, at, from) {
+    const f = from || { s: pvz.s, x: pvz.x, y: pvz.y, at };
+    const r = pvImg.getBoundingClientRect();
+    const cx = r.left + r.width / 2 - pvz.x, cy = r.top + r.height / 2 - pvz.y; // centre without the pan
+    s = Math.max(1, Math.min(8, s));
+    pvz.x = s === 1 ? 0 : at[0] - cx - (s / f.s) * (f.at[0] - cx - f.x);
+    pvz.y = s === 1 ? 0 : at[1] - cy - (s / f.s) * (f.at[1] - cy - f.y);
+    pvz.s = s;
+    pvApply();
+  }
+  pvStage.addEventListener('pointerdown', (e) => {
+    if (pvImg.hidden) return;
+    try { pvStage.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+    pvz.pts.set(e.pointerId, [e.clientX, e.clientY]);
+    const pts = [...pvz.pts.values()];
+    pvz.g = pts.length === 2
+      ? { kind: 'pinch', d0: Math.hypot(pts[1][0] - pts[0][0], pts[1][1] - pts[0][1]) || 1, from: { s: pvz.s, x: pvz.x, y: pvz.y, at: [(pts[0][0] + pts[1][0]) / 2, (pts[0][1] + pts[1][1]) / 2] } }
+      : { kind: 'pan', p0: [e.clientX, e.clientY], x0: pvz.x, y0: pvz.y, t0: performance.now() };
+  });
+  pvStage.addEventListener('pointermove', (e) => {
+    if (!pvz.pts.has(e.pointerId) || !pvz.g) return;
+    pvz.pts.set(e.pointerId, [e.clientX, e.clientY]);
+    const pts = [...pvz.pts.values()];
+    if (pvz.g.kind === 'pinch' && pts.length >= 2) {
+      const d = Math.hypot(pts[1][0] - pts[0][0], pts[1][1] - pts[0][1]) || 1;
+      pvZoomAt((pvz.g.from.s * d) / pvz.g.d0, [(pts[0][0] + pts[1][0]) / 2, (pts[0][1] + pts[1][1]) / 2], pvz.g.from);
+    } else if (pvz.g.kind === 'pan' && pvz.s > 1) {
+      pvz.x = pvz.g.x0 + e.clientX - pvz.g.p0[0];
+      pvz.y = pvz.g.y0 + e.clientY - pvz.g.p0[1];
+      pvApply();
+    }
+  });
+  const pvEnd = (e) => {
+    if (!pvz.pts.has(e.pointerId)) return;
+    pvz.pts.delete(e.pointerId);
+    const g = pvz.g;
+    if (pvz.pts.size) {
+      const [q] = [...pvz.pts.values()];
+      pvz.g = { kind: 'pan', p0: q, x0: pvz.x, y0: pvz.y, t0: 0 }; // one finger left after a pinch: keep panning
+      return;
+    }
+    pvz.g = null;
+    if (!g || g.kind !== 'pan' || e.type !== 'pointerup') return;
+    const dx = e.clientX - g.p0[0], dy = e.clientY - g.p0[1];
+    if (pvz.s === 1 && Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) return viewerStep(dx < 0 ? 1 : -1);
+    if (Math.hypot(dx, dy) < 8 && g.t0) {
+      // double tap: zoom in there, or back out
+      const now = performance.now();
+      if (now - pvz.lastTap < 350) {
+        pvz.lastTap = 0;
+        if (pvz.s > 1) pvReset();
+        else pvZoomAt(2.5, [e.clientX, e.clientY]);
+      } else pvz.lastTap = now;
+    }
+  };
+  pvStage.addEventListener('pointerup', pvEnd);
+  pvStage.addEventListener('pointercancel', pvEnd);
+  pvStage.addEventListener('wheel', (e) => {
+    if (pvImg.hidden) return;
+    e.preventDefault();
+    pvZoomAt(pvz.s * Math.exp(-e.deltaY * 0.0022), [e.clientX, e.clientY]);
+  }, { passive: false });
+
   /* ---------------- dimension value: type it right on the line ---------------- */
   function closeInlineEditor(save) {
     if (state.inlineEditor) state.inlineEditor.finish(save);
@@ -1538,15 +1973,20 @@
   function fingerTap(e) {
     const i = pageUnder(e);
     if (i == null) return;
-    const hit = hitAt(i, pagePoint(e, i), reach(e, 5) / state.scale);
+    const p = pagePoint(e, i);
+    if (state.tool === 'image') return pickPhotos({ kind: 'place', page: i, p });
+    const bh = badgeHit(i, p, e);
+    if (bh) return openMarkupPhotos(bh, firstPhotoIndex(bh));
+    const hit = hitAt(i, p, reach(e, 5) / state.scale);
     if (!hit) {
       if (state.sel) select(null);
       return;
     }
     if (state.sel === hit.id) {
-      // tap a selected markup again to edit its text
+      // tap a selected markup again to edit its text (or see its photo)
       if (hit.type === 'dimension') return openInlineEditor(hit, false);
       if (TEXT_TYPES.has(hit.type)) return editText(hit);
+      if (hit.type === 'image' || hit.type === 'attachment') return openMarkupPhotos(hit, 0);
     }
     if (state.tool !== 'select') setTool('select');
     select(hit.id);
@@ -1554,11 +1994,13 @@
 
   function hitAt(i, p, tolerance) {
     const tol = tolerance || 5 / state.scale;
-    for (let k = state.annots.length - 1; k >= 0; k--) {
-      const a = state.annots[k];
-      if (a.page !== i) continue;
-      const g = geo(a);
-      if (G.hitTest(a, p, tol, g.ctx, g.ops, g.bbox)) return a;
+    for (const photos of [false, true]) { // photos are drawn underneath the other markups
+      for (let k = state.annots.length - 1; k >= 0; k--) {
+        const a = state.annots[k];
+        if (a.page !== i || (a.type === 'image') !== photos) continue;
+        const g = geo(a);
+        if (G.hitTest(a, p, tol, g.ctx, g.ops, g.bbox)) return a;
+      }
     }
     return null;
   }
@@ -1599,10 +2041,16 @@
         const hp = handlePoints(a);
         for (let k = 0; k < hp.length; k++) {
           if (G.dist(hp[k], p) <= reach(e, 7) / state.scale) {
-            state.drag = { kind: 'handle', a, k, undone: false, page: i, pointerId: e.pointerId, pointerType: e.pointerType, orig: clone(a.points) };
+            const r = a.type === 'image' ? G.rectFrom(a.points[0], a.points[1]) : null;
+            state.drag = { kind: 'handle', a, k, undone: false, page: i, pointerId: e.pointerId, pointerType: e.pointerType, orig: clone(a.points), aspect: r && r.h > 0 ? r.w / r.h : null };
             return;
           }
         }
+      }
+      const bh = badgeHit(i, p, e);
+      if (bh) {
+        state.drag = { kind: 'badge', a: bh, page: i, pointerId: e.pointerId, pointerType: e.pointerType, x: e.clientX, y: e.clientY };
+        return;
       }
       const hit = hitAt(i, p, reach(e, 5) / state.scale);
       if (hit) {
@@ -1621,6 +2069,11 @@
 
     if (t === 'stamp') {
       placeStamp(i, p);
+      return;
+    }
+    if (t === 'image') {
+      // the photo picker opens when the tap ends (iPad only allows it then)
+      state.drag = { kind: 'photo', page: i, p, pointerId: e.pointerId, pointerType: e.pointerType, x: e.clientX, y: e.clientY };
       return;
     }
     if (MULTI_TOOLS.has(t)) {
@@ -1714,8 +2167,9 @@
       }
       const a = dg.a;
       let q = p;
-      const sq = a.type === 'pen' || a.type === 'highlight' ? null : snapAt(dg.page, p, e, a.id);
+      const sq = a.type === 'pen' || a.type === 'highlight' || a.type === 'image' ? null : snapAt(dg.page, p, e, a.id);
       if (sq) q = sq;
+      else if (a.type === 'image' && dg.aspect && !e.shiftKey) q = keepAspect(a.points[1 - dg.k], p, dg.aspect);
       else if (e.shiftKey && a.points.length === 2) q = constrain(a.points[1 - dg.k], p, BOX_TOOLS.has(a.type) || a.type === 'stamp');
       a.points[dg.k] = q;
       renderAnnots(a.page);
@@ -1777,14 +2231,20 @@
     if (dg.kind === 'pan' && dg.pointerType === 'touch' && e.type === 'pointerup' && Math.hypot(e.clientX - dg.x, e.clientY - dg.y) < 10 && performance.now() - dg.t0 < 600) {
       return fingerTap(e);
     }
+    if (dg.kind === 'photo' || dg.kind === 'badge') {
+      if (e.type !== 'pointerup' || Math.hypot(e.clientX - dg.x, e.clientY - dg.y) > reach(e, 10)) return;
+      if (dg.kind === 'photo') return pickPhotos({ kind: 'place', page: dg.page, p: dg.p });
+      return openMarkupPhotos(dg.a, firstPhotoIndex(dg.a));
+    }
     if (dg.kind === 'erase') {
       if (dg.undone) changed([dg.page]);
       return;
     }
     if (dg.kind === 'move' && !dg.undone && dg.wasSelected && e.type === 'pointerup') {
-      // tap a selected markup again to edit its text
+      // tap a selected markup again to edit its text (or see its photo)
       if (dg.a.type === 'dimension') return openInlineEditor(dg.a, false);
       if (TEXT_TYPES.has(dg.a.type)) return editText(dg.a);
+      if (dg.a.type === 'image' || dg.a.type === 'attachment') return openMarkupPhotos(dg.a, 0);
     }
     if (dg.kind === 'handle' && dg.undone) delete dg.a.importedText;
     if (dg.kind === 'move' || dg.kind === 'handle') {
@@ -1808,7 +2268,7 @@
   state.snap = store.get('pe:snap', { markup: true, drawing: true });
   state.repeatTool = store.get('pe:repeat', true);
   const SNAP_PX = 10;
-  const NO_SNAP_TOOLS = new Set(['pen', 'highlight', 'eraser', 'count', 'stamp', 'text', 'select', 'pan']);
+  const NO_SNAP_TOOLS = new Set(['pen', 'highlight', 'eraser', 'count', 'stamp', 'text', 'select', 'pan', 'image']);
   const CELL = 16;
   const cellKey = (gx, gy) => (gx + 4096) * 8192 + (gy + 4096);
   const contentIndex = new Map(); // page -> line segments of the PDF drawing, bucketed in a grid
@@ -1950,7 +2410,7 @@
       case 'count':
         P.forEach(pt);
         break;
-      case 'rect': case 'cloud': case 'text': case 'stamp':
+      case 'rect': case 'cloud': case 'text': case 'stamp': case 'image': case 'attachment':
         if (P[1]) box(P[0], P[1]);
         break;
       case 'ellipse':
@@ -2189,6 +2649,7 @@
     const hit = hitAt(i, pagePoint(e, i));
     if (hit && hit.type === 'dimension') openInlineEditor(hit, false);
     else if (hit && TEXT_TYPES.has(hit.type)) editText(hit);
+    else if (hit && (hit.type === 'image' || hit.type === 'attachment')) openMarkupPhotos(hit, 0);
   }
 
   async function editText(a) {
@@ -2386,6 +2847,7 @@
               : a.type === 'count' ? `Count: ${m.text}` : `${G.TYPE_NAMES[a.type]}: ${esc(m.text)}`;
       }
     }
+    renderPhotoStrip(a);
     const stampOn = state.tool === 'stamp' || (a && a.type === 'stamp');
     $('#stamp-box').hidden = !stampOn;
     if (stampOn) {
@@ -2399,6 +2861,39 @@
       sel.value = v;
     }
   }
+
+  /** Photos section of Properties: thumbnails (tap to view) and Add photo. */
+  function renderPhotoStrip(a) {
+    const box = $('#p-photos');
+    if (!a) {
+      box.hidden = true;
+      return;
+    }
+    box.hidden = false;
+    const items = photoList(a);
+    const n = (a.photos || []).length;
+    $('#p-photo-count').textContent = n ? String(n) : '';
+    $('#p-photo-count').hidden = !n;
+    const strip = $('#p-photo-strip');
+    const key = a.id + '|' + items.map((x) => x.media).join(',');
+    if (strip.dataset.key === key) return;
+    strip.dataset.key = key;
+    strip.hidden = !items.length;
+    strip.innerHTML = items.map((it, k) => `<button type="button" class="ph-thumb" data-pv="${k}" title="${esc(it.name)}"><span class="ph-wait">${esc(fileExt(it.name))}</span></button>`).join('');
+    items.forEach(async (it, k) => {
+      const url = await mediaStore.thumbUrl(it.media);
+      const b = strip.querySelector(`[data-pv="${k}"]`);
+      if (!b || strip.dataset.key !== key) return;
+      if (url) b.innerHTML = `<img src="${url}" alt="">`;
+      else if (!mediaStore.rec(it.media)) b.classList.add('missing');
+    });
+  }
+  const fileExt = (name) => ((/\.([a-z0-9]{1,5})$/i.exec(name || '') || [])[1] || 'file').toUpperCase();
+  $('#p-photo-strip').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-pv]');
+    const a = selected();
+    if (b && a) openMarkupPhotos(a, +b.dataset.pv);
+  });
 
   let propUndoArmed = true;
   function applyProp(fn) {
@@ -2522,6 +3017,90 @@
     $('#scale-preset').focus();
   });
 
+  /* ---------------- files attached to the whole PDF (Bluebeam's Attachments panel) ---------------- */
+  function docFiles() {
+    const gone = new Set(state.docFilesRemoved || []);
+    return [...(state.docFilesFromPdf || []).filter((f) => !gone.has(f.key)), ...(state.docFilesAdded || [])];
+  }
+  function docFilesChanged() {
+    state.dirty = true;
+    state.editVersion = (state.editVersion || 0) + 1;
+    schedulePrebuild();
+    updateTitle();
+    persist();
+    renderAttachments();
+  }
+  function addDocFiles(recs) {
+    state.docFilesAdded = [...(state.docFilesAdded || []), ...recs.map((r) => ({ media: r.id, name: r.name, type: r.type, size: r.size, added: r.added }))];
+    docFilesChanged();
+    activateTab('attach');
+    toast(`${recs.length > 1 ? recs.length + ' files' : recs[0].name} attached to this PDF — Bluebeam shows it under Attachments`, 4500);
+  }
+  function removeDocFile(f) {
+    if (f.fromFile) state.docFilesRemoved = [...(state.docFilesRemoved || []), f.key];
+    else state.docFilesAdded = (state.docFilesAdded || []).filter((x) => x !== f);
+    docFilesChanged();
+  }
+  function docFileItems() {
+    return docFiles().map((f) => ({ media: f.media, name: f.name, caption: 'Attached to this PDF', remove: () => removeDocFile(f) }));
+  }
+
+  let attachStale = true;
+  function renderAttachments() {
+    const body = $('[data-body="attach"]');
+    if (!body || body.hidden) {
+      attachStale = true;
+      return;
+    }
+    attachStale = false;
+    const files = docFiles();
+    $('#att-doc').innerHTML = files.length
+      ? files.map((f, k) => `<div class="att-row" data-att-doc="${k}"><span class="att-ic" data-thumb="${esc(f.media)}">${esc(fileExt(f.name))}</span>` +
+        `<span class="att-name"><b>${esc(f.name)}</b><span class="muted small">${esc(fmtSize(f.size))}${f.fromFile ? '' : ' · new'}</span></span>` +
+        `<button class="mini" data-att-del="${k}" title="Remove from this PDF"><i data-icon="trash"></i></button></div>`).join('')
+      : '<p class="muted small">No files attached to this PDF yet.</p>';
+    const list = state.annots.filter((a) => (a.photos && a.photos.length) || a.type === 'image' || a.type === 'attachment');
+    $('#att-markups').innerHTML = list.length
+      ? list.map((a) => {
+        const n = (a.photos || []).length;
+        const first = a.media || (a.photos && a.photos[0] && a.photos[0].id) || '';
+        const what = a.type === 'image' ? 'On the drawing' : a.type === 'attachment' ? esc(a.fileName || 'File') : `${n} photo${n > 1 ? 's' : ''}`;
+        return `<div class="att-row" data-att-mk="${esc(a.id)}"><button class="att-ic" data-thumb="${esc(first)}" data-att-view="${esc(a.id)}" title="View">${a.type === 'attachment' ? esc(fileExt(a.fileName)) : 'IMG'}</button>` +
+          `<span class="att-name"><b>${esc(a.subject || G.TYPE_NAMES[a.type])}${a.label ? ' – ' + esc(a.label) : ''}</b><span class="muted small">Page ${esc(pageLabel(a.page))} · ${what}</span></span></div>`;
+      }).join('')
+      : '<p class="muted small">To attach photos to a markup, select it and tap <b>Add photo</b> in Properties. The Photo tool puts a photo on the drawing.</p>';
+    PE.icons.hydrate(body);
+    body.querySelectorAll('[data-thumb]').forEach(async (el) => {
+      const id = el.dataset.thumb;
+      const url = id ? await mediaStore.thumbUrl(id) : null;
+      if (url && el.isConnected) el.innerHTML = `<img src="${url}" alt="">`;
+    });
+  }
+  $('[data-body="attach"]').addEventListener('click', (e) => {
+    const del = e.target.closest('[data-att-del]');
+    if (del) {
+      const f = docFiles()[+del.dataset.attDel];
+      if (f && confirm(`Remove ${f.name} from this PDF?`)) removeDocFile(f);
+      return;
+    }
+    const view = e.target.closest('[data-att-view]');
+    if (view) {
+      const a = state.annots.find((x) => x.id === view.dataset.attView);
+      if (a) openMarkupPhotos(a, 0);
+      return;
+    }
+    const doc = e.target.closest('[data-att-doc]');
+    if (doc) return openViewer(docFileItems(), +doc.dataset.attDoc);
+    const mk = e.target.closest('[data-att-mk]');
+    if (mk) {
+      const a = state.annots.find((x) => x.id === mk.dataset.attMk);
+      if (!a) return;
+      if (state.tool !== 'select') setTool('select');
+      select(a.id);
+      zoomToMarkup(a);
+    }
+  });
+
   /* ---------------- markups list ---------------- */
   /** Quantity of a markup for lists, totals and exports. */
   function qty(a, m) {
@@ -2551,7 +3130,8 @@
       a, idx: idx + 1, subject: a.subject || G.TYPE_NAMES[a.type], page: a.page + 1, pageLabel: pageLabel(a.page),
       label: a.label || (a.type === 'stamp' ? a.text : (a.text || '').replace(/\s+/g, ' ')),
       measure: m ? m.text : '', m, q: qty(a, m), author: a.author || '', date: a.created || '',
-      status: a.status || '', comment: a.comment || '',
+      status: a.status || '', comment: a.comment || '', photos: (a.photos || []).length,
+      photoNames: (a.photos || []).map((ph) => ph.name).concat(a.type === 'image' || a.type === 'attachment' ? [a.fileName || ''] : []).filter(Boolean).join(', '),
     };
   }
 
@@ -2590,8 +3170,10 @@
     tb.innerHTML = rows
       .map((r) => `<tr data-id="${r.a.id}" class="${r.a.id === state.sel ? 'sel' : ''}"><td>${r.idx}</td><td>${esc(r.subject)}</td><td title="Page ${r.page}">${esc(r.pageLabel)}</td>` +
         `<td title="${esc(r.label)}">${esc(r.label)}</td><td>${esc(r.measure)}</td><td><span class="swatch" style="background:${esc(r.a.style.stroke)}"></span></td>` +
-        `<td>${esc(r.author)}</td><td>${r.date ? esc(new Date(r.date).toLocaleString()) : ''}</td><td>${esc(r.status)}</td><td title="${esc(r.comment)}">${esc(r.comment)}</td></tr>`)
+        `<td>${esc(r.author)}</td><td>${r.date ? esc(new Date(r.date).toLocaleString()) : ''}</td><td>${esc(r.status)}</td>` +
+        `<td class="ph-col">${r.photos ? `<button class="ph-count" data-list-photos="${r.a.id}" title="View photos">📷 ${r.photos}</button>` : ''}</td><td title="${esc(r.comment)}">${esc(r.comment)}</td></tr>`)
       .join('');
+    if (attachStale || !$('[data-body="attach"]').hidden) renderAttachments();
     $('#markup-count').textContent = state.annots.length;
     const parts = totals(rows).map((t) => `${t.kind}: ${fmtQty(t.kind, t.value, t.unit)}`);
     $('#markup-totals').textContent = parts.length ? 'Totals — ' + parts.join(' · ') : '';
@@ -2602,6 +3184,7 @@
     if (!tr) return;
     const a = state.annots.find((x) => x.id === tr.dataset.id);
     if (!a) return;
+    if (e.target.closest('[data-list-photos]')) return openMarkupPhotos(a, firstPhotoIndex(a));
     if (state.tool !== 'select') setTool('select');
     select(a.id);
     zoomToMarkup(a);
@@ -2623,12 +3206,12 @@
 
   function exportCSV() {
     if (!state.annots.length) return toast('No markups to export');
-    const head = ['#', 'Subject', 'Label', 'Type', 'Page', 'Page Label', 'Measurement', 'Quantity', 'Unit', 'Color', 'Author', 'Date', 'Status', 'Comment'];
+    const head = ['#', 'Subject', 'Label', 'Type', 'Page', 'Page Label', 'Measurement', 'Quantity', 'Unit', 'Color', 'Author', 'Date', 'Status', 'Comment', 'Photos', 'Photo Files'];
     const lines = [head.join(',')];
     state.annots.forEach((a, i) => {
       const r = rowData(a, i);
       lines.push([r.idx, r.subject, r.label, G.TYPE_NAMES[a.type], r.page, r.pageLabel, r.measure, r.q ? +r.q.value.toFixed(4) : '', r.q ? r.q.unit : '',
-        a.style.stroke, r.author, r.date, r.status, r.comment].map(csvCell).join(','));
+        a.style.stroke, r.author, r.date, r.status, r.comment, r.photos || '', r.photoNames].map(csvCell).join(','));
     });
     download('﻿' + lines.join('\r\n'), `${baseName()}-markups.csv`, 'text/csv');
   }
@@ -2645,6 +3228,7 @@
       ['#', 5, S.int], ['Subject', 22], ['Label', 22], ['Type', 12], ['Page', 7, S.int], ['Page Label', 12], ['Measurement', 18],
       ['Length', 11], ['Length Unit', 8], ['Perimeter', 11], ['Area', 11], ['Area Unit', 8], ['Depth', 9], ['Volume', 11], ['Volume Unit', 9],
       ['Count', 8, S.int], ['Angle (°)', 9], ['Scale', 18], ['Color', 9], ['Author', 16], ['Date', 17, S.date], ['Status', 11], ['Comments', 40, S.wrap], ['Text', 30, S.wrap],
+      ['Photos', 8, S.int], ['Photo Files', 34, S.wrap],
     ].map(([header, width, style]) => ({ header, width, style }));
     const mRows = rows.map((r) => {
       const a = r.a, m = r.m, raw = (m && m.raw) || {}, U = m && G.UNITS[m.unit];
@@ -2661,6 +3245,7 @@
         m ? scaleFor(a.page).name || scaleName(scaleFor(a.page)) : '',
         a.style.stroke || '', r.author, r.date ? new Date(r.date) : null, r.status, r.comment,
         a.type === 'text' || a.type === 'callout' || a.type === 'stamp' || a.type === 'dimension' ? a.text || '' : '',
+        r.photos || null, r.photoNames,
       ];
     });
 
@@ -2946,14 +3531,23 @@
       if (this.db) return this.db;
       if (!('indexedDB' in window)) return null;
       this.db = await new Promise((res, rej) => {
-        const r = indexedDB.open('ish-pdf-markup', 3);
+        const r = indexedDB.open('ish-pdf-markup', 4);
         r.onupgradeneeded = () => {
           const db = r.result;
           if (!db.objectStoreNames.contains('projects')) db.createObjectStore('projects', { keyPath: 'id' });
           if (!db.objectStoreNames.contains('files')) db.createObjectStore('files', { keyPath: 'id' });
           if (!db.objectStoreNames.contains('outbox')) db.createObjectStore('outbox', { keyPath: 'id' });
+          if (!db.objectStoreNames.contains('media')) db.createObjectStore('media', { keyPath: 'id' });
         };
-        r.onsuccess = () => res(r.result);
+        r.onsuccess = () => {
+          const db = r.result;
+          // a newer PDFSmith in another tab needs to upgrade the database: let it
+          db.onversionchange = () => {
+            db.close();
+            if (this.db === db) this.db = null;
+          };
+          res(db);
+        };
         r.onerror = () => rej(r.error);
       }).catch(() => null);
       return this.db;
@@ -3006,6 +3600,180 @@
       });
     },
   };
+
+  /* ---------------- photos & attached files ----------------
+   * Photos taken here are kept on this device (IndexedDB) and saved inside the PDF.
+   * Files found inside the open PDF are only kept in memory: the PDF has them. */
+  const PHOTO_MAX = 2560, THUMB_MAX = 240;
+  const mediaStore = {
+    mem: new Map(), // id -> {blob, name, type, size, w, h, thumb, added, local, url, thumbUrl}
+    pending: new Map(),
+    missing: new Set(),
+    rec(id) {
+      return (id && this.mem.get(id)) || null;
+    },
+    /** A file that came out of the open PDF. */
+    adopt(id, f) {
+      if (this.mem.has(id) || !f || !f.bytes) return;
+      const type = f.type || guessMime(f.name);
+      this.mem.set(id, { blob: new Blob([f.bytes], { type }), name: f.name || 'Attachment', type, size: f.bytes.length });
+      this.missing.delete(id);
+    },
+    put(rec) {
+      rec.local = true;
+      this.mem.set(rec.id, rec);
+      this.missing.delete(rec.id);
+      const { url, thumbUrl, u8, ...data } = rec;
+      return projectsDB.run(['media'], 'readwrite', (t) => t.objectStore('media').put({ ...data, t: Date.now() }));
+    },
+    load(id) {
+      if (!id) return Promise.resolve(null);
+      if (this.mem.has(id)) return Promise.resolve(this.mem.get(id));
+      if (!this.pending.has(id)) {
+        const p = projectsDB.run(['media'], 'readonly', (t) => t.objectStore('media').get(id)).then((r) => {
+          this.pending.delete(id);
+          if (this.mem.has(id)) return this.mem.get(id);
+          if (r && r.blob) {
+            this.mem.set(id, r);
+            return r;
+          }
+          this.missing.add(id);
+          return null;
+        });
+        this.pending.set(id, p);
+      }
+      return this.pending.get(id);
+    },
+    url(id) {
+      const r = this.rec(id);
+      if (!r) return null;
+      if (!r.url) r.url = URL.createObjectURL(r.blob);
+      return r.url;
+    },
+    async thumbUrl(id) {
+      const r = await this.load(id);
+      if (!r || !/^image\/(jpeg|png|gif|webp|bmp)/.test(r.type || '')) return null;
+      if (!r.thumb) {
+        try {
+          r.thumb = (await toJpeg(await decodeImage(r.blob), THUMB_MAX, 0.8)).blob;
+        } catch (e) {
+          return null;
+        }
+        if (r.local) this.put(r); // keep the small version for next time
+      }
+      if (!r.thumbUrl) r.thumbUrl = URL.createObjectURL(r.thumb);
+      return r.thumbUrl;
+    },
+    async bytes(id) {
+      const r = await this.load(id);
+      if (!r) return null;
+      if (!r.u8) r.u8 = new Uint8Array(await r.blob.arrayBuffer()); // kept: the iPad save is rebuilt after every change
+      return { bytes: r.u8, name: r.name, type: r.type };
+    },
+    /** Forget files of the previously open PDF. */
+    dropImported() {
+      for (const [id, r] of this.mem) {
+        if (r.local) continue;
+        if (r.url) URL.revokeObjectURL(r.url);
+        if (r.thumbUrl) URL.revokeObjectURL(r.thumbUrl);
+        this.mem.delete(id);
+      }
+      this.missing.clear();
+    },
+  };
+
+  function decodeImage(blob) {
+    return new Promise((res, rej) => {
+      const url = URL.createObjectURL(blob);
+      const img = new Image();
+      img.onload = () => {
+        URL.revokeObjectURL(url);
+        res(img);
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(url);
+        rej(new Error('This picture format is not supported'));
+      };
+      img.src = url;
+    });
+  }
+  /** Re-encode as JPEG, at most maxSide pixels (keeps PDFs small; turns the photo upright). */
+  function toJpeg(img, maxSide, quality) {
+    const k = Math.min(1, maxSide / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+    const w = Math.max(1, Math.round(img.naturalWidth * k)), h = Math.max(1, Math.round(img.naturalHeight * k));
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    const g = c.getContext('2d');
+    g.fillStyle = '#ffffff';
+    g.fillRect(0, 0, w, h);
+    g.drawImage(img, 0, 0, w, h);
+    return new Promise((res, rej) => c.toBlob((b) => (b ? res({ blob: b, w, h }) : rej(new Error('Could not read the photo'))), 'image/jpeg', quality));
+  }
+  function photoName(file) {
+    const n = String((file && file.name) || '');
+    if (n && !/^(image|photo)[\s_-]*\d*\.(jpe?g|png|heic|heif)$/i.test(n)) return n.replace(/\.[^.]*$/, '') + '.jpg';
+    const d = new Date(file && file.lastModified ? file.lastModified : Date.now());
+    const z = (v) => String(v).padStart(2, '0');
+    return `Photo ${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())} ${z(d.getHours())}.${z(d.getMinutes())}.${z(d.getSeconds())}.jpg`;
+  }
+  async function photoFromFile(file) {
+    const img = await decodeImage(file);
+    const full = await toJpeg(img, PHOTO_MAX, 0.85);
+    const thumb = (await toJpeg(img, THUMB_MAX, 0.8)).blob;
+    const rec = { id: 'p' + uid(), blob: full.blob, thumb, name: photoName(file), type: 'image/jpeg', w: full.w, h: full.h, size: full.blob.size, added: new Date().toISOString() };
+    await mediaStore.put(rec);
+    return rec;
+  }
+  async function fileFromFile(file) {
+    const type = file.type || guessMime(file.name);
+    const rec = { id: 'a' + uid(), blob: new Blob([await file.arrayBuffer()], { type }), name: file.name || 'Attachment', type, size: file.size, added: new Date().toISOString() };
+    await mediaStore.put(rec);
+    return rec;
+  }
+  function fmtSize(n) {
+    if (!(n >= 0)) return '';
+    return n < 1024 ? `${n} B` : n < 1048576 ? `${Math.round(n / 1024)} KB` : `${(n / 1048576).toFixed(1)} MB`;
+  }
+
+  /** Remove stored photos that no markup on this device uses any more (after a few days). */
+  async function cleanMedia() {
+    const keys = await projectsDB.run(['media'], 'readonly', (t) => t.objectStore('media').getAllKeys());
+    if (!keys || !keys.length) return;
+    const used = new Set();
+    const note = (o) => {
+      if (!o) return;
+      for (const a of o.annots || []) {
+        if (a.media) used.add(a.media);
+        for (const ph of a.photos || []) used.add(ph.id);
+      }
+      for (const f of (o.docFiles && o.docFiles.added) || []) used.add(f.media);
+    };
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && k.startsWith('pe:doc:')) note(store.get(k, null));
+      }
+    } catch (e) {
+      return;
+    }
+    note({ annots: state.annots, docFiles: { added: state.docFilesAdded } });
+    for (const u of [...state.undo, ...state.redo]) {
+      try { note(JSON.parse(u)); } catch (e) { /* ignore */ }
+    }
+    const stale = keys.filter((k) => !used.has(k));
+    if (!stale.length) return;
+    const before = Date.now() - 3 * 86400000;
+    await projectsDB.run(['media'], 'readwrite', (t) => {
+      const os = t.objectStore('media');
+      for (const k of stale) {
+        const r = os.get(k);
+        r.onsuccess = () => {
+          if (r.result && (r.result.t || 0) < before) os.delete(k);
+        };
+      }
+    });
+  }
 
   /* ---------------- saves waiting for a connection (outbox) ---------------- */
   const outbox = {
@@ -3372,6 +4140,42 @@
     }
   }
 
+  /** The photos and files the PDF needs (bytes), read from this device. */
+  async function mediaForSave(keep) {
+    const ids = new Set();
+    for (const a of state.annots) {
+      const untouched = keep && a.origin && keep.has(a.origin.ref); // an original attachment keeps its own file
+      if ((a.type === 'image' || a.type === 'attachment') && a.media && !untouched) ids.add(a.media);
+      for (const ph of a.photos || []) ids.add(ph.id);
+    }
+    for (const f of state.docFilesAdded || []) ids.add(f.media);
+    const out = new Map();
+    for (const id of ids) {
+      const b = await mediaStore.bytes(id);
+      if (b) out.set(id, b);
+    }
+    return out;
+  }
+  function docFilesForSave(media) {
+    return {
+      add: (state.docFilesAdded || []).map((f) => {
+        const b = media.get(f.media);
+        return b && { bytes: b.bytes, name: f.name, type: f.type || b.type, date: f.added };
+      }).filter(Boolean),
+      remove: state.docFilesRemoved || [],
+    };
+  }
+  /** Everything annotate() needs to write the markups, photos and attachments. */
+  async function saveOpts() {
+    const pre = preserveOpts();
+    const media = await mediaForSave(pre.keep);
+    return { ...pre, media, docFiles: docFilesForSave(media), report: {} };
+  }
+  function noteMissing(report) {
+    const n = (report && report.missing && report.missing.length) || 0;
+    state.saveNote = n ? ` — ${n} photo${n > 1 ? 's' : ''} or file${n > 1 ? 's' : ''} weren't found on this device and were left out` : '';
+  }
+
   async function buildPdf(flat) {
     if (!state.doc) {
       toast('Open a PDF first');
@@ -3381,7 +4185,11 @@
     toast('Saving…', 10000);
     try {
       const vps = state.pages.map((p) => p.vp);
-      return flat ? await PE.pdfio.flatten(state.bytes, state.annots, vps, scaleFor) : await PE.pdfio.annotate(state.bytes, state.annots, vps, scaleFor, preserveOpts());
+      const o = await saveOpts();
+      if (flat) return await PE.pdfio.flatten(state.bytes, state.annots, vps, scaleFor, { media: o.media, docFiles: o.docFiles });
+      const out = await PE.pdfio.annotate(state.bytes, state.annots, vps, scaleFor, o);
+      noteMissing(o.report);
+      return out;
     } catch (e) {
       console.error(e);
       toast('Save failed: ' + (e.message || e), 6000);
@@ -3396,7 +4204,8 @@
   function markSaved(name) {
     state.dirty = false;
     updateTitle();
-    toast(`Saved ${name}`);
+    toast(`Saved ${name}${state.saveNote || ''}`, state.saveNote ? 7000 : 2600);
+    state.saveNote = '';
   }
 
   /** Ctrl+S: write back to the file that was opened (like Bluebeam); otherwise Save As. */
@@ -3435,8 +4244,12 @@
     const version = state.editVersion || 0, key = state.docKey;
     prebuilding = true;
     try {
-      const out = await PE.pdfio.annotate(state.bytes, state.annots, state.pages.map((p) => p.vp), scaleFor, preserveOpts());
-      if (key === state.docKey) state.prebuilt = { version, key, bytes: out };
+      const o = await saveOpts();
+      const out = await PE.pdfio.annotate(state.bytes, state.annots, state.pages.map((p) => p.vp), scaleFor, o);
+      if (key === state.docKey) {
+        state.prebuilt = { version, key, bytes: out };
+        noteMissing(o.report);
+      }
     } catch (e) {
       state.prebuilt = null;
     } finally {
@@ -3963,6 +4776,7 @@
     $$('.tab', panel).forEach((t) => t.classList.toggle('active', t === btn));
     $$('.tab-body', panel).forEach((b) => (b.hidden = b.dataset.body !== name));
     if (name === 'search') setTimeout(() => $('#search-input').focus(), 0);
+    if (name === 'attach') renderAttachments();
   }
   $$('.tab').forEach((t) => t.addEventListener('click', () => activateTab(t.dataset.tab)));
 
@@ -3970,7 +4784,7 @@
     const rows = [
       ['V', 'Select'], ['H / hold Space', 'Pan'], ['P', 'Pen'], ['I', 'Highlighter'], ['L', 'Line'], ['A', 'Arrow'],
       ['R', 'Rectangle'], ['E', 'Ellipse'], ['C / Shift+C', 'Cloud / Cloud+'], ['N', 'Polyline'], ['G', 'Polygon'],
-      ['T', 'Text box'], ['Q', 'Callout'], ['S', 'Stamp'], ['K', 'Calibrate'], ['M / Shift+M', 'Length / Polylength'],
+      ['T', 'Text box'], ['Q', 'Callout'], ['S', 'Stamp'], ['Shift+P', 'Photo (take or choose one for the drawing)'], ['K', 'Calibrate'], ['M / Shift+M', 'Length / Polylength'],
       ['Shift+A', 'Perimeter'], ['Shift+R / Shift+E', 'Area (polygon / rectangle)'], ['Shift+V', 'Volume'], ['D', 'Diameter'], ['U', 'Angle'], ['O', 'Count'], ['Enter / double-click', 'Finish polyline, area, count'],
       ['Shift+D', 'Dimension (type your own value)'], ['X', 'Eraser (or flip the pen to its eraser end)'], ['Two fingers', 'Pinch to zoom, drag to scroll'], ['Esc', 'Cancel / deselect'], ['Delete', 'Delete selected'], ['Arrows (+Shift)', 'Nudge selected'],
       ['Ctrl+Z / Ctrl+Y', 'Undo / Redo'], ['Ctrl+C / Ctrl+V / Ctrl+D', 'Copy / Paste / Duplicate'], ['Ctrl+S', 'Save'], ['Ctrl+Shift+S', 'Save As'],
@@ -4005,6 +4819,18 @@
     'delete-page': () => pageOp('delete-page'),
     delete: deleteSelected,
     'add-cutout': startCutout,
+    'add-photo': () => {
+      const a = selected();
+      if (!a) return toast('Select a markup first, then tap Add photo — or use the Photo tool to put a photo on the drawing', 4500);
+      pickPhotos({ kind: 'markup', id: a.id });
+    },
+    'view-photos': () => {
+      const a = selected();
+      if (a) openMarkupPhotos(a, firstPhotoIndex(a));
+    },
+    'attach-doc-photo': () => pickPhotos({ kind: 'doc' }),
+    'attach-doc-file': () => pickFiles({ kind: 'doc' }),
+    attachments: () => activateTab('attach'),
     outbox: showOutbox,
     'outbox-later': () => {
       outboxSnoozed = true;
@@ -4157,6 +4983,16 @@
     if (e.target.files[0]) importJSON(e.target.files[0]);
     e.target.value = '';
   });
+  $('#photo-input').addEventListener('change', (e) => {
+    const files = [...e.target.files];
+    e.target.value = '';
+    addPicked(files, photoTarget, true);
+  });
+  $('#attach-input').addEventListener('change', (e) => {
+    const files = [...e.target.files];
+    e.target.value = '';
+    addPicked(files, photoTarget, false);
+  });
   document.addEventListener('change', (e) => {
     if (!e.target.matches('.zoom-select') || e.target.value === 'custom') return;
     setZoom(e.target.value.startsWith('fit') ? e.target.value : +e.target.value);
@@ -4214,13 +5050,21 @@
     v: 'select', h: 'pan', p: 'pen', i: 'highlight', l: 'line', a: 'arrow', r: 'rect', e: 'ellipse', c: 'cloud',
     n: 'polyline', g: 'polygon', t: 'text', q: 'callout', s: 'stamp', k: 'calibrate', m: 'length', o: 'count',
     'shift+c': 'polycloud', 'shift+m': 'polylength', 'shift+a': 'perimeter', 'shift+r': 'area',
-    'shift+e': 'arearect', 'shift+v': 'volume', d: 'diameter', u: 'angle', x: 'eraser', 'shift+d': 'dimension',
+    'shift+e': 'arearect', 'shift+v': 'volume', d: 'diameter', u: 'angle', x: 'eraser', 'shift+d': 'dimension', 'shift+p': 'image',
   };
 
   document.addEventListener('keydown', (e) => {
     const inField = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName) || $('#dlg').open;
     const mod = e.ctrlKey || e.metaKey;
     const key = e.key.toLowerCase();
+    if (!$('#photo-viewer').hidden && !$('#dlg').open) {
+      if (e.key === 'Escape') return closeViewer();
+      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+        e.preventDefault();
+        return viewerStep(e.key === 'ArrowRight' ? 1 : -1);
+      }
+      if (!mod) return; // the drawing behind doesn't get keys while a photo is open
+    }
     if (mod && key === 'o') { e.preventDefault(); return pickAndOpen(); }
     if (mod && key === 's') { e.preventDefault(); return e.shiftKey ? saveAs() : save(); }
     if (inField) return;
@@ -4352,6 +5196,7 @@
   refreshAll();
   updateTitle();
   setTool('select');
+  setTimeout(() => cleanMedia().catch(() => {}), 8000);
 
   // Installable app + offline support (only when served from a website, not file:// or the desktop shell)
   let installPrompt = null;
@@ -4398,5 +5243,5 @@
   };
 
   // expose for debugging / automation
-  PE.app = { state, flushOutbox, showOutbox, openFromCloud, openBytes, openFile, save, saveAs, savePdf, sampleDrawing, setTool, setZoom, exportCSV, exportExcel, activatePreset, select };
+  PE.app = { state, flushOutbox, showOutbox, openFromCloud, openBytes, openFile, save, saveAs, savePdf, buildPdf, sampleDrawing, setTool, setZoom, exportCSV, exportExcel, activatePreset, select, mediaStore };
 })();

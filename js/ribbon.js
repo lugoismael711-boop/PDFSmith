@@ -22,6 +22,9 @@
     text: ['text', 'Text Box', 'Text box (T)'],
     callout: ['callout', 'Callout', 'Callout (Q) — drag from arrow tip to box'],
     stamp: ['stamp', 'Stamp', 'Stamp (S)'],
+    image: ['camera', 'Photo', 'Photo (Shift+P) — tap the drawing, then take a photo or choose one'],
+    'action:add-photo': ['cameraplus', 'Attach Photo', 'Attach photos to the selected markup (they open in Bluebeam too)'],
+    'action:attachments': ['clip', 'Attachments', 'Photos and files attached to this PDF and its markups'],
     dimension: ['dimension', 'Dimension', 'Dimension (Shift+D) — draw the line, then type its value or leave it blank'],
     calibrate: ['calibrate', 'Calibrate', 'Calibrate scale (K)'],
     length: ['length', 'Length', 'Length (M)'],
@@ -69,6 +72,7 @@
       G('File', ['action:home', 'action:open', 'action:cloud-open', 'action:save']),
       G('Select', ['select', 'pan']),
       G('Markup', ['pen', 'highlight', 'eraser', 'text', 'callout', 'cloud', 'stamp']),
+      G('Photos', ['image', 'action:add-photo']),
       G('Measure', ['dimension', 'length', 'area', 'count']),
       G('Snap', ['action:snap-markup', 'action:snap-drawing', 'action:repeat-tool']),
     ],
@@ -78,6 +82,7 @@
       G('Shapes', ['line', 'arrow', 'rect', 'ellipse', 'polyline', 'polygon']),
       G('Clouds', ['cloud', 'polycloud']),
       G('Text', ['text', 'callout', 'stamp', 'dimension']),
+      G('Photos', ['image', 'action:add-photo', 'action:attachments']),
       G('Snap', ['action:snap-markup', 'action:snap-drawing', 'action:repeat-tool']),
     ],
     measure: [
@@ -102,7 +107,7 @@
   // compact (icons only) bar: every tool once, like the classic toolbar
   const COMPACT = [
     G('', ['select', 'pan']),
-    G('', ['pen', 'highlight', 'eraser', 'line', 'arrow', 'rect', 'ellipse', 'cloud', 'polycloud', 'polyline', 'polygon', 'text', 'callout', 'stamp']),
+    G('', ['pen', 'highlight', 'eraser', 'line', 'arrow', 'rect', 'ellipse', 'cloud', 'polycloud', 'polyline', 'polygon', 'text', 'callout', 'stamp', 'image', 'action:add-photo']),
     G('', ['dimension', 'calibrate', 'length', 'polylength', 'perimeter', 'area', 'arearect', 'volume', 'diameter', 'angle', 'count']),
     G('', ['action:snap-markup', 'action:snap-drawing', 'action:repeat-tool']),
     G('', ['action:view-mode', 'action:zoom-out', 'zoom', 'action:zoom-in']),

@@ -38,6 +38,7 @@ npm start
 | **Markups list** | Sortable and filterable table with subject, sheet/page label, label, measurement, author, date, status and comment, plus live totals |
 | **Excel export** | **Export to Excel** builds a `.xlsx` workbook like Bluebeam's Markups Summary: a *Summary* sheet with quantities grouped by subject and label plus totals, a *By Page* sheet, and a *Markups* sheet with every markup's length, perimeter, area, depth, volume, count, scale, author, date, status and comments. CSV is also available |
 | **Tool Chest** | Tool sets ready for takeoff and review: Markup, Review Stamps, Areas & Volumes (flooring, ceilings, concrete), Linear and Counts. Each tool remembers its color, settings, subject and label, so quantities group correctly in the summary. Save your own tools, then **Export** a set to a tool set file (`.json`) that teammates can **Import** |
+| **Photos & attachments** | Put photos on the drawing with the **Photo** tool, attach photos to any markup, and attach photos or files (PDFs, spreadsheets…) to the whole PDF. All of it is saved inside the PDF where Bluebeam can open it; see [Photos and attachments](#photos-and-attachments) |
 | **Pages** | Rotate, delete, insert a blank page, append another PDF |
 | **Search** | Find text across the document with highlighted hits |
 | **Saving** | **Ctrl+S** saves back into the PDF you opened, as Bluebeam does (Chrome and Edge; other browsers download a copy). **Ctrl+Shift+S** saves a copy elsewhere. Markups stay editable in Bluebeam Revu and Acrobat, with author, subject, comments, status and measurement scale. A dot next to the file name shows unsaved changes. Recent projects open with one tap from the start screen. **⋯ → Share PDF** sends the file through the system share menu, and **Save flattened copy** burns markups into the page. Work also auto-saves in the browser |
@@ -57,6 +58,41 @@ device, and markups save automatically as you work.
 - **PDFs opened from the Files app:** when the connection returns, a bar appears. Tap **Save to
   Files** to finish; iPad needs that tap. Then swap the files as described above.
 - **Details:** tap **⏳** to see what's waiting, upload it now, or discard it.
+
+## Photos and attachments
+
+- **Photo on the drawing:** pick the **Photo** tool (Home or Markup tab, or Shift+P) and tap where
+  the photo goes. On iPad you choose **Take Photo** or **Photo Library**. The photo lands at a
+  readable size; with Select, drag it to move it or drag a corner to resize it (it keeps its
+  proportions; hold Shift to stretch it). Photos lie underneath your other markups, so clouds and
+  arrows drawn over a photo stay visible.
+- **Photos on a markup:** select any markup (a cloud, a count, a Bluebeam rectangle…) and tap
+  **📷 Add photo** in Properties, or **Attach Photo** in the ribbon. You can pick several at once. A
+  blue camera badge appears on the markup; tap it to see its photos. The **Photos** column of the
+  markups list and the Excel/CSV export show how many photos each markup has, and their names.
+- **Viewing:** photos open full screen. Pinch or double-tap to zoom in, drag to look around, and
+  swipe or use ‹ › for the next photo. **Save / Share** sends the photo to Photos, Files, Mail or
+  AirDrop. **Remove** takes it off the markup (Undo brings it back).
+- **Files on the whole PDF:** the **Attachments** tab on the left lists the files attached to the
+  PDF itself (and every photo in it). **Add photo** and **Add file** attach more; the trash button
+  removes one.
+
+**In Bluebeam:**
+
+- A photo placed on the drawing is an image markup: it shows on the sheet and can be moved,
+  resized or deleted there.
+- Each photo attached to a markup is saved as a small camera icon right beside that markup. It
+  is a standard PDF file attachment: double-click it in Bluebeam to open the photo. It also
+  appears in Bluebeam's **File Attachments** list, with a comment such as
+  *Photo 1 of 2 — Revision Cloud*.
+- Files attached to the whole PDF are in Bluebeam's **File Attachments** panel too.
+- When the PDF comes back to PDFSmith, the photos go back onto their markups. That works on
+  another iPad as well, because the photos travel inside the PDF. Attachments added in Bluebeam
+  open in PDFSmith as paperclip markups you can tap to view or share.
+
+Photos are reduced to at most 2560 pixels on the long side (about 0.5–1 MB each) so drawings
+stay a manageable size. A **flattened copy** burns placed photos into the page and keeps photos
+from markups as attachments of the PDF.
 
 ## Keeping Bluebeam's markups intact
 
@@ -170,8 +206,10 @@ and Ctrl+S save.
 
 - Bluebeam keeps a count as its own grouped object. Counts saved from here open as separate
   numbered circles, each with "Count n of N" in its comment.
-- Bluebeam sticky notes, image stamps, text highlights/strikeouts and its own count markups open as
-  view-only. They stay in the PDF and are saved back unchanged.
+- Bluebeam sticky notes, its own image stamps, text highlights/strikeouts and its own count markups
+  open as view-only. They stay in the PDF and are saved back unchanged.
+- Photos and files added in Bluebeam open in PDFSmith when they are file attachments in the PDF.
+  Images placed with Bluebeam's own tools are view-only here (see above).
 - Replies made in Bluebeam are merged into the markup's comment, so they go back to Bluebeam as
   part of the comment rather than as separate replies.
 - Text search needs a text layer, so scanned drawings must go through OCR first.

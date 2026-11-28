@@ -213,6 +213,52 @@
     return ellipseCmds({ x: c[0] - rad, y: c[1] - rad, w: rad * 2, h: rad * 2 });
   }
 
+  function roundRectCmds(r, rad) {
+    const k = Math.max(0, Math.min(rad, r.w / 2, r.h / 2)), o = k * (1 - KAPPA);
+    const x0 = r.x, y0 = r.y, x1 = r.x + r.w, y1 = r.y + r.h;
+    return [
+      ['M', x0 + k, y0], ['L', x1 - k, y0], ['C', x1 - o, y0, x1, y0 + o, x1, y0 + k],
+      ['L', x1, y1 - k], ['C', x1, y1 - o, x1 - o, y1, x1 - k, y1],
+      ['L', x0 + k, y1], ['C', x0 + o, y1, x0, y1 - o, x0, y1 - k],
+      ['L', x0, y0 + k], ['C', x0, y0 + o, x0 + o, y0, x0 + k, y0], ['Z'],
+    ];
+  }
+
+  /** Circular arc from angle a0 to a1 (radians, y down) as cubic segments, continuing the current path. */
+  function arcCmds(c, rad, a0, a1) {
+    const out = [];
+    const n = Math.max(1, Math.ceil(Math.abs(a1 - a0) / (Math.PI / 2) - 1e-9));
+    const d = (a1 - a0) / n, k = (4 / 3) * Math.tan(d / 4);
+    for (let i = 0; i < n; i++) {
+      const t0 = a0 + d * i, t1 = t0 + d;
+      const p0 = [c[0] + rad * Math.cos(t0), c[1] + rad * Math.sin(t0)];
+      const p3 = [c[0] + rad * Math.cos(t1), c[1] + rad * Math.sin(t1)];
+      out.push(['C', p0[0] - k * rad * Math.sin(t0), p0[1] + k * rad * Math.cos(t0), p3[0] + k * rad * Math.sin(t1), p3[1] - k * rad * Math.cos(t1), p3[0], p3[1]]);
+    }
+    return out;
+  }
+
+  /** File attachment icon in box r: a camera for photos, a paper clip for other files. */
+  function attachmentIcon(r, color, opacity, photo) {
+    const paths = [];
+    const m = Math.min(r.w, r.h);
+    paths.push({ stroke: color, width: Math.max(0.6, m * 0.06), opacity, fill: photo ? color : '#ffffff', fillOpacity: opacity, dash: null, cap: 'round', cmds: roundRectCmds(r, m * 0.22) });
+    if (photo) {
+      const u = (fx, fy) => [r.x + r.w * fx, r.y + r.h * fy];
+      paths.push({ stroke: null, width: 0, opacity, fill: '#ffffff', fillOpacity: opacity, cmds: polyCmds([u(0.17, 0.36), u(0.36, 0.36), u(0.42, 0.24), u(0.58, 0.24), u(0.64, 0.36), u(0.83, 0.36), u(0.83, 0.8), u(0.17, 0.8)], true) });
+      paths.push({ stroke: null, width: 0, opacity, fill: color, fillOpacity: opacity, cmds: circleCmds(u(0.5, 0.58), m * 0.15) });
+    } else {
+      const ox = r.x + (r.w - m) / 2, oy = r.y + (r.h - m) / 2;
+      const u = (fx, fy) => [ox + m * fx, oy + m * fy];
+      const cmds = [['M', ...u(0.58, 0.3)], ['L', ...u(0.58, 0.66)]];
+      cmds.push(...arcCmds(u(0.5, 0.66), m * 0.08, 0, Math.PI), ['L', ...u(0.42, 0.24)]);
+      cmds.push(...arcCmds(u(0.56, 0.24), m * 0.14, Math.PI, Math.PI * 2), ['L', ...u(0.7, 0.72)]);
+      cmds.push(...arcCmds(u(0.5, 0.72), m * 0.2, 0, Math.PI), ['L', ...u(0.3, 0.36)]);
+      paths.push({ stroke: color, width: m * 0.075, opacity, fill: null, dash: null, cap: 'round', cmds });
+    }
+    return paths;
+  }
+
   /** Revision cloud: scalloped arcs bulging outward along a polygon. */
   function cloudCmds(pts, arc) {
     const n = pts.length;
@@ -518,6 +564,17 @@
         if (sub) texts.push({ x: r.x + r.w / 2, y: r.y + r.h * 0.55 + fs * 0.6, text: sub, size: Math.max(6, fs * 0.42), color: stroke, align: 'center', opacity });
         break;
       }
+      case 'image': {
+        // a photo placed on the drawing; the picture itself is drawn by the viewer/exporter
+        const r = rectFrom(p[0], p[1] || p[0]);
+        paths.push({ ...base, fill: null, cap: 'butt', cmds: rectCmds(r) });
+        break;
+      }
+      case 'attachment': {
+        const r = rectFrom(p[0], p[1] || p[0]);
+        paths.push(...attachmentIcon(r, stroke, opacity, /^image\//.test(a.mime || '')));
+        break;
+      }
       case 'dimension': {
         // Dimension line with arrows at both ends and a value you type (not measured).
         const a0 = p[0], a1 = p[1] || p[0];
@@ -635,7 +692,7 @@
     return { x: b.x - pad, y: b.y - pad, w: b.w + pad * 2, h: b.h + pad * 2 };
   }
 
-  const BOX_TYPES = new Set(['text', 'callout', 'stamp', 'count']);
+  const BOX_TYPES = new Set(['text', 'callout', 'stamp', 'count', 'image', 'attachment']);
 
   /** Hit test in page space; tol in page units. */
   function hitTest(a, pt, tol, ctx, ops, bb) {
@@ -683,11 +740,12 @@
     cloud: 'Cloud', polycloud: 'Cloud+', polyline: 'Polyline', polygon: 'Polygon', text: 'Text Box',
     callout: 'Callout', stamp: 'Stamp', length: 'Length', polylength: 'Polylength', perimeter: 'Perimeter',
     area: 'Area', count: 'Count', volume: 'Volume', diameter: 'Diameter', angle: 'Angle', dimension: 'Dimension',
+    image: 'Photo', attachment: 'Attachment',
   };
 
   PE.geo = {
     dist, bbox, rectFrom, polyLength, polyArea, centroid, distToSeg, pointInPoly, textWidth, wrapText, simplify,
-    shapeOps, markupBBox, hitTest, cmdsToD, flatten, measure, fmtLength, fmtArea, fmtVolume, fmtFtIn, parseLength, netArea,
+    shapeOps, markupBBox, hitTest, cmdsToD, flatten, measure, attachmentIcon, fmtLength, fmtArea, fmtVolume, fmtFtIn, parseLength, netArea,
     UNITS, SCALE_PRESETS, DEFAULT_SCALE, MEASURE_TYPES, TYPE_NAMES,
   };
 })();

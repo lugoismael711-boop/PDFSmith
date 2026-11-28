@@ -63,6 +63,9 @@
     trash: '<path d="M4 7h16M10 3h4l1 4H9zM6 7l1 14h10l1-14"/>',
     search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/>',
     chev: '<path d="M6 9l6 6 6-6"/>',
+    camera: '<path d="M3 8h4l2-3h6l2 3h4v11H3z"/><circle cx="12" cy="13" r="3.5"/>',
+    cameraplus: '<path d="M13 19H3V8h4l2-3h6l2 3h4v4"/><circle cx="11" cy="13" r="3"/><path d="M19 15v6M16 18h6"/>',
+    clip: '<path d="M15 7v9a3 3 0 01-6 0V5.5a2 2 0 014 0V15a1 1 0 01-2 0V8"/>',
   };
   function hydrate(root) {
     (root || document).querySelectorAll('i[data-icon]').forEach((el) => {
