@@ -45,6 +45,7 @@
     callout: '<rect x="9" y="3" width="12" height="9"/><path d="M9 10L3 20"/><path d="M3 20l1-4 3 2z" fill="currentColor"/>',
     stamp: '<path d="M9 3h6v5l-1 2h3l1 5H6l1-5h3L9 8z"/><path d="M5 19h14v2H5z"/>',
     calibrate: '<path d="M3 15l12-12 6 6-12 12z"/><path d="M7 11l2 2M10 8l2 2M13 5l2 2"/>',
+    viewport: '<path d="M3 7V4h3M18 4h3v3M21 17v3h-3M6 20H3v-3" /><path d="M7 9h10v6H7z" stroke-dasharray="2 2" /><path d="M9 12h6M9 12l1.5-1.5M9 12l1.5 1.5" />',
     length: '<path d="M4 12h16"/><path d="M4 8v8M20 8v8"/><path d="M8 12l-2-2M8 12l-2 2" />',
     polylength: '<path d="M3 17l6-8 6 6 6-9"/><circle cx="3" cy="17" r="1.4" fill="currentColor"/><circle cx="9" cy="9" r="1.4" fill="currentColor"/><circle cx="15" cy="15" r="1.4" fill="currentColor"/><circle cx="21" cy="6" r="1.4" fill="currentColor"/>',
     perimeter: '<path d="M4 6h16v12H4z" stroke-dasharray="3 2"/><circle cx="4" cy="6" r="1.4" fill="currentColor"/><circle cx="20" cy="18" r="1.4" fill="currentColor"/>',

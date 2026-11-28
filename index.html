@@ -42,6 +42,7 @@
               <hr />
               <button data-action="attachments">Attachments: photos &amp; files in this PDF</button>
               <button data-action="ask-photo-desc">Ask for photo descriptions (on/off)</button>
+              <button data-action="ask-scale">Ask for the scale when measuring (on/off)</button>
               <button data-action="spaces">Spaces: floors, apartments, rooms…</button>
               <button data-action="completion">Completion matrix: check off items in each space…</button>
               <button data-action="export-punch">Export punch list (Excel, with photos)</button>
@@ -252,6 +253,11 @@
                 <button class="btn small" data-action="item-hide-one" title="Hide or show just this markup on the drawing">🚫 Hide this one</button>
               </div>
             </div>
+            <div id="p-viewport" class="vp-props" hidden>
+              <label class="block">Viewport name <input type="text" id="p-vp-name" autocomplete="off" placeholder="e.g. Detail 3" /></label>
+              <div class="muted small" id="p-vp-info"></div>
+              <button type="button" class="btn small" data-action="vp-calibrate" title="Drag along a dimension you know inside this viewport">Calibrate in this viewport…</button>
+            </div>
             <div id="p-space" class="space-box" hidden>
               <label class="block">Space name <input type="text" id="p-space-name" autocomplete="off" /></label>
               <label class="block">Level <select id="p-space-tier"></select></label>
@@ -339,6 +345,10 @@
             <div class="row gap">
               <button class="btn small" data-tool-btn="calibrate">Calibrate…</button>
               <label class="check small"><input type="checkbox" id="scale-all" checked /> All pages</label>
+            </div>
+            <div class="vp-box">
+              <div class="vp-head"><span class="muted small" id="vp-count"></span><button class="btn small" data-tool-btn="viewport" title="Draw a box around a detail drawn at its own scale">＋ Viewport</button></div>
+              <div class="vp-list" id="vp-list"></div>
             </div>
           </div>
           <div id="stamp-box" hidden>

@@ -33,7 +33,7 @@ npm start
 | --- | --- |
 | **Viewing** | Continuous scrolling or **single page view** (one page at a time; turn pages with ‹ ›, arrow keys, Page Up/Down or by scrolling past the end). Hide either side panel with the toolbar buttons at each end or the `[` and `]` keys; the drawing refits to the space. Page thumbnails, fit width/page, Ctrl+wheel zoom around the cursor, pan (Space/H/middle mouse), light and dark themes |
 | **Markups** | Text boxes and callouts in **bold**, *italic*, and Helvetica, Times or Courier (Properties › Font, B, I; Bluebeam keeps them). Pen, **✍ Write** (a pad to write notes big and place them small and neat, or turn handwriting into text; see [Writing notes by hand](#writing-notes-by-hand--write)), highlighter, line, arrow, rectangle, ellipse, revision cloud, Cloud+ (polygon cloud), polyline, polygon, text box, callout, stamps (Approved, Approved as Noted, Revise & Resubmit, Rejected, custom…). **Dimension** (Shift+D) draws a dimension line with arrows: when you lift the pen, a box opens to type its value (such as `8'-6"`) or leave it blank. Tap a selected dimension again to change the value |
-| **Measurement** | Calibrate from a known dimension or pick a preset scale (architectural, engineering, metric), per page or all pages. Length, polylength, perimeter, area (polygon or rectangle), volume (area × depth, in cubic yards for imperial), diameter (with circle area), angle and count. Cutouts subtract openings from areas and volumes. Feet-inches output to 1/16" |
+| **Measurement** | Calibrate from a known dimension or pick a preset scale (architectural, engineering, metric), per page or all pages; measuring on a sheet with no scale asks for one, like Bluebeam. **Viewports** give a detail drawn at another scale its own scale (see [Viewports](#viewports-details-at-another-scale)), saved in the PDF for Bluebeam. Length, polylength, perimeter, area (polygon or rectangle), volume (area × depth, in cubic yards for imperial), diameter (with circle area), angle and count. Cutouts subtract openings from areas and volumes. Feet-inches output to 1/16" |
 | **Editing** | Select, move, reshape with vertex handles, nudge with arrow keys, copy/paste/duplicate, undo/redo, color, fill, line width, opacity, dash, font size |
 | **Markups list** | Sortable and filterable table with subject, sheet/page label, label, measurement, author, date, status and comment, plus live totals |
 | **Excel export** | **Export to Excel** builds a `.xlsx` workbook like Bluebeam's Markups Summary: a *Summary* sheet with quantities grouped by subject and label plus totals, a *By Page* sheet, and a *Markups* sheet with every markup's length, perimeter, area, depth, volume, count, scale, author, date, status and comments. CSV is also available |
@@ -637,7 +637,11 @@ Works with Apple Pencil (iPad), Surface Pen, Wacom and other styluses in Chrome,
 ## Measuring tips
 
 1. Choose the sheet's scale in **Properties → Measurement scale**, such as `1/4" = 1'-0"`.
-   Presets assume the PDF is at true sheet size, which is normal for CAD-exported sets.
+   Presets assume the PDF is at true sheet size, which is normal for CAD-exported sets. Pick a
+   measuring tool on a sheet that has no scale yet and you're asked for it (once per sheet): a scale
+   from the list, **Calibrate on the drawing…**, or **Viewports** for details at other scales.
+   **Not now** measures at paper size; **⋯ → Ask for the scale when measuring** turns the question
+   off or on.
 2. If the scale is unknown or the PDF was resized, use **Calibrate (K)**. Drag along a known
    dimension and enter its real length.
 3. Use **Length (M)**, **Area (Shift+R)**, **Volume (Shift+V)** or **Count (O)**, or pick a
@@ -646,6 +650,31 @@ Works with Apple Pencil (iPad), Surface Pen, Wacom and other styluses in Chrome,
 4. For an opening inside an area (a shaft or column), select the area and click **+ Cutout**.
 5. Set a volume's depth in **Properties → Depth**, such as `0'-4"`.
 6. Click **Export to Excel** for the quantity summary.
+
+## Viewports: details at another scale
+
+A sheet often has details drawn at other scales than the plan: an enlarged plan at 1/2" = 1'-0", a
+wall section at 3/4", a stair at 1". A **viewport** is a box around one of them with its own scale,
+like Bluebeam's.
+
+- **Measure → Viewport (Shift+K):** drag a box around the detail, then give it a name (*Detail 3*,
+  *Enlarged plan*) and its scale, or **Calibrate on a dimension inside it…**.
+- **What uses it:** a measurement uses the scale of the viewport it starts in. Everywhere else on
+  the sheet uses the sheet's scale. A viewport drawn inside another (a detail within a detail) wins
+  inside it. Lengths, areas and volumes show their values in the right scale in the markups list,
+  Excel, the completion matrix and Bluebeam.
+- **On the drawing:** a dashed frame with a tab showing its name and scale. It isn't printed or
+  flattened, and isn't a markup in the lists. The status bar shows which viewport the pointer is in.
+- **Change it:** select it by its frame or its tab. Properties has its name, how many measurements
+  use it, and **Calibrate in this viewport…**. The **Measurement scale** box sets its scale. Drag a
+  corner to resize it, drag it to move it, or delete it. Selecting a measurement inside a viewport
+  shows the viewport's scale in the scale box, and changing it changes the viewport's.
+- **The page's viewports** are listed under Measurement scale (tap one to go to it), with
+  **＋ Viewport**.
+- **In the PDF:** viewports are saved in each page's viewport list (`/VP`, with a name, box and
+  scale), where Bluebeam and Acrobat read them. Viewports in a PDF from Bluebeam open here as
+  viewports, and one covering the whole page sets that page's scale. Each measurement also carries
+  its own scale. **Delete all markups** leaves viewports and spaces alone.
 
 ## Keyboard shortcuts
 

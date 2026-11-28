@@ -46,6 +46,7 @@
     'action:attachments': ['clip', 'Attachments', 'Photos and files attached to this PDF and its markups'],
     dimension: ['dimension', 'Dimension', 'Dimension (Shift+D) — draw the line, then type its value or leave it blank'],
     calibrate: ['calibrate', 'Calibrate', 'Calibrate scale (K)'],
+    viewport: ['viewport', 'Viewport', 'Viewport (Shift+K) — a box around a detail drawn at its own scale: measurements inside it use that scale'],
     length: ['length', 'Length', 'Length (M)'],
     polylength: ['polylength', 'Polylength', 'Polylength (Shift+M)'],
     perimeter: ['perimeter', 'Perimeter', 'Perimeter (Shift+A)'],
@@ -108,7 +109,7 @@
     ],
     measure: [
       G('Select', ['select', 'pan']),
-      G('Scale', ['calibrate']),
+      G('Scale', ['calibrate', 'viewport']),
       G('Linear', ['dimension', 'length', 'polylength', 'perimeter']),
       G('Area & Volume', ['area', 'arearect', 'volume']),
       G('Other', ['diameter', 'angle', 'count']),
@@ -139,7 +140,7 @@
   const COMPACT = [
     G('', ['select', 'pan']),
     G('', ['pen', 'write', 'highlight', 'eraser', 'line', 'arrow', 'rect', 'ellipse', 'cloud', 'polycloud', 'polyline', 'polygon', 'text', 'callout', 'stamp', 'image', 'action:add-photo', 'punch', 'space']),
-    G('', ['dimension', 'calibrate', 'length', 'polylength', 'perimeter', 'area', 'arearect', 'volume', 'diameter', 'angle', 'count']),
+    G('', ['dimension', 'calibrate', 'viewport', 'length', 'polylength', 'perimeter', 'area', 'arearect', 'volume', 'diameter', 'angle', 'count']),
     G('', ['action:snap-markup', 'action:snap-drawing', 'action:repeat-tool']),
     G('', ['action:view-mode', 'action:zoom-out', 'zoom', 'action:zoom-in']),
   ];

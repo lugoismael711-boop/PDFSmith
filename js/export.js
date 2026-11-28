@@ -58,7 +58,7 @@
     const pages = doc.getPages();
     const touched = new Set();
     // photos lie underneath the other markups, as on screen
-    const ordered = [...annots.filter((a) => a.type === 'image'), ...annots.filter((a) => a.type !== 'image' && a.type !== 'space')];
+    const ordered = [...annots.filter((a) => a.type === 'image'), ...annots.filter((a) => a.type !== 'image' && a.type !== 'space' && a.type !== 'viewport')];
 
     for (const a of ordered) {
       const page = pages[a.page];
@@ -74,7 +74,7 @@
         return [q[0], -q[1]]; // drawSvgPath flips y
       };
       const rot = ((vp.rotation % 360) + 360) % 360;
-      const ops = PE.geo.shapeOps(a, { scale: scaleFor(a.page) });
+      const ops = PE.geo.shapeOps(a, { scale: scaleFor(a.page, a) });
 
       if (a.type === 'image') {
         const m = a.media && media.get(a.media);
@@ -529,9 +529,9 @@
     const list = [];
     const front = new Map(); // page -> photos put first in its markup list
     for (const a of annots) {
-      if (a.type === 'space') continue; // spaces are kept in the document info, not as markups
+      if (a.type === 'space' || a.type === 'viewport') continue; // spaces are kept in the document info, viewports in the page's /VP
       list.push(a);
-      if (a.photos && a.photos.length && viewports[a.page]) list.push(...photoItems(a, viewports[a.page], scaleFor(a.page), media, opts.spaceOf ? opts.spaceOf(a) : ''));
+      if (a.photos && a.photos.length && viewports[a.page]) list.push(...photoItems(a, viewports[a.page], scaleFor(a.page, a), media, opts.spaceOf ? opts.spaceOf(a) : ''));
     }
 
     for (const a of list) {
@@ -543,7 +543,7 @@
       const P = (pt) => vp.convertToPdfPoint(pt[0], pt[1]);
       const flat = (pts) => pts.flatMap((pt) => P(pt));
       const rot = ((vp.rotation % 360) + 360) % 360;
-      const scale = scaleFor(a.page);
+      const scale = scaleFor(a.page, a);
       const ops = PE.geo.shapeOps(a, { scale });
       const s = a.style || {};
       const patchRef = patch.get(a.id) && parseRef(patch.get(a.id));
@@ -861,9 +861,117 @@
     // page labels and bookmarks, when they were changed in PDFSmith (else the file's own stay as they are)
     if (opts.pageLabels !== undefined) setPageLabels(doc, opts.pageLabels);
     if (opts.bookmarks !== undefined) setOutlines(doc, opts.bookmarks);
+    if (opts.scaleViewports) setViewports(doc, opts.scaleViewports);
     doc.setModificationDate(new Date());
     doc.setProducer('PDFSmith');
     return doc.save();
+  }
+
+  /* ---------------- viewports (/VP): a detail on a sheet with its own scale, as Bluebeam and Acrobat keep it ---------------- */
+  const vpArea = (b) => Math.abs((b[2] - b[0]) * (b[3] - b[1]));
+  /** A viewport's box, lower-left and upper-right. */
+  function vpBox(d) {
+    const v = d.lookup(PDFName.of('BBox'));
+    if (!(v instanceof PDFArray) || v.size() < 4) return null;
+    const n = v.asArray().slice(0, 4).map((x) => (x instanceof PDFNumber ? x.asNumber() : NaN));
+    if (n.some((x) => !isFinite(x))) return null;
+    return [Math.min(n[0], n[2]), Math.min(n[1], n[3]), Math.max(n[0], n[2]), Math.max(n[1], n[3])];
+  }
+  /** The scale a measure dictionary gives: units per point and the unit (as the markups' are read). */
+  function measureFrom(meas, ctx) {
+    const N = (k) => PDFName.of(k);
+    const fmts = (k) => {
+      const v = meas.lookup(N(k));
+      return (v instanceof PDFArray ? v.asArray().map((x) => ctx.lookup(x)) : []).filter((x) => x instanceof PDFDict).map((x) => {
+        const c = x.lookup(N('C')), u = x.lookup(N('U'));
+        return { C: c instanceof PDFNumber ? c.asNumber() : 0, U: u instanceof PDFString || u instanceof PDFHexString ? u.decodeText() : '' };
+      });
+    };
+    const X = fmts('X'), D = fmts('D');
+    if (!X[0] || !(X[0].C > 0)) return null;
+    const dC = D[0] && D[0].C > 0 ? D[0].C : 1;
+    const r = meas.lookup(N('R'));
+    return { unitsPerPt: X[0].C * dC, unit: (D[0] && D[0].U) || X[0].U, name: r instanceof PDFString || r instanceof PDFHexString ? r.decodeText() : '' };
+  }
+  const isRL = (meas) => {
+    const st = meas.lookup(PDFName.of('Subtype'));
+    return !(st instanceof PDFName) || st.decodeText() === 'RL';
+  };
+  const pageArea = (page) => {
+    const b = page.getCropBox();
+    return Math.max(1, b.width * b.height);
+  };
+  /** Each page's viewports with a scale (a box over the whole page is the page's scale). */
+  function readViewports(doc) {
+    const ctx = doc.context, N = (k) => PDFName.of(k);
+    const out = [];
+    doc.getPages().forEach((page, pi) => {
+      const arr = page.node.lookup(N('VP'));
+      if (!(arr instanceof PDFArray)) return;
+      arr.asArray().forEach((raw, k) => {
+        const d = ctx.lookup(raw);
+        if (!(d instanceof PDFDict)) return;
+        const meas = d.lookup(N('Measure'));
+        const bbox = vpBox(d);
+        if (!bbox || !(meas instanceof PDFDict) || !isRL(meas)) return;
+        const measure = measureFrom(meas, ctx);
+        if (!measure) return;
+        const nm = d.lookup(N('Name'));
+        out.push({ page: pi, k, bbox, measure, name: nm instanceof PDFString || nm instanceof PDFHexString ? nm.decodeText() : '', full: vpArea(bbox) >= 0.9 * pageArea(page) });
+      });
+    });
+    return out;
+  }
+  async function extractViewports(bytes) {
+    const doc = await PDFDocument.load(bytes, { ignoreEncryption: true, updateMetadata: false });
+    return doc.isEncrypted ? [] : readViewports(doc);
+  }
+  /** Every page's viewports into its /VP, for Bluebeam and Acrobat. What PDFSmith doesn't manage stays as it was
+   *  (map viewports, and a box over the whole page — its scale brought up to date); a viewport unchanged since the
+   *  file was opened keeps its own entry (and whatever else the other program keeps in it). Readers take the last
+   *  viewport that holds a point, so the bigger ones go first and a detail inside another wins. */
+  function setViewports(doc, sv) {
+    const ctx = doc.context, N = (k) => PDFName.of(k);
+    const near = (a, b) => Math.abs(a - b) <= 0.5;
+    doc.getPages().forEach((page, i) => {
+      const mine = ((sv.pages && sv.pages[i]) || []).map((v) => ({ ...v, raw: null }));
+      const orig = page.node.lookup(N('VP'));
+      if (!(orig instanceof PDFArray) && !mine.length) return;
+      const keep = [];
+      if (orig instanceof PDFArray) {
+        for (const raw of orig.asArray()) {
+          const d = ctx.lookup(raw);
+          if (!(d instanceof PDFDict)) continue;
+          const meas = d.lookup(N('Measure'));
+          const bbox = vpBox(d);
+          if (!(meas instanceof PDFDict) || !isRL(meas) || !bbox) {
+            keep.push(raw);
+            continue;
+          }
+          const m = measureFrom(meas, ctx);
+          if (vpArea(bbox) >= 0.9 * pageArea(page)) {
+            const ps = sv.pageScales && sv.pageScales[i];
+            if (ps && (!m || Math.abs(m.unitsPerPt - ps.unitsPerPt) / ps.unitsPerPt > 1e-6)) d.set(N('Measure'), measureDict(ctx, ps));
+            keep.push(raw);
+            continue;
+          }
+          // a detail: kept as it is when PDFSmith still has it unchanged
+          const nm = d.lookup(N('Name'));
+          const name = nm instanceof PDFString || nm instanceof PDFHexString ? nm.decodeText() : '';
+          const same = mine.find((v) => !v.raw && v.name === name && m && Math.abs(m.unitsPerPt - v.scale.unitsPerPt) / v.scale.unitsPerPt < 1e-6 && v.bbox.every((x, j) => near(x, bbox[j])));
+          if (same) same.raw = raw;
+        }
+      }
+      const ours = mine.sort((a, b) => vpArea(b.bbox) - vpArea(a.bbox)).map((v) => v.raw || ctx.register(ctx.obj({
+        Type: 'Viewport',
+        BBox: v.bbox.map((x) => Math.round(x * 1000) / 1000),
+        Name: ptxt(v.name || 'Viewport'),
+        Measure: measureDict(ctx, v.scale),
+      })));
+      const all = [...keep, ...ours];
+      if (all.length) page.node.set(N('VP'), ctx.obj(all));
+      else page.node.delete(N('VP'));
+    });
   }
 
   function parseRef(str) {
@@ -928,7 +1036,8 @@
 
   async function extractMarkups(bytes) {
     const doc = await PDFDocument.load(bytes, { ignoreEncryption: true, updateMetadata: false });
-    if (doc.isEncrypted) return { items: [], bytes: null };
+    if (doc.isEncrypted) return { items: [], bytes: null, viewports: [] };
+    const viewports = readViewports(doc);
     const ctx = doc.context;
     const N = (k) => PDFName.of(k);
     const look = (d, k) => (d ? d.lookup(N(k)) : undefined);
@@ -1086,7 +1195,7 @@
         changed = true;
       }
     });
-    return { items, bytes: changed ? await doc.save() : null };
+    return { items, bytes: changed ? await doc.save() : null, viewports };
   }
 
   /* ------------------------------------------------------------------
@@ -1235,5 +1344,5 @@
     return doc.save();
   }
 
-  PE.pdfio = { punchReport, flatten, annotate, extractMarkups, rotatePage, deletePage, appendPdf, insertBlank, newDocument, updateEmbeddedFiles, attachmentDescriptions, labelNumber, labelRanges, rangeLabel, setPageLabels, setOutlines };
+  PE.pdfio = { punchReport, flatten, annotate, extractMarkups, extractViewports, rotatePage, deletePage, appendPdf, insertBlank, newDocument, updateEmbeddedFiles, attachmentDescriptions, labelNumber, labelRanges, rangeLabel, setPageLabels, setOutlines };
 })();

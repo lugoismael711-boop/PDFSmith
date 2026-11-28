@@ -600,6 +600,18 @@
         }
         break;
       }
+      case 'viewport': {
+        // a detail drawn at its own scale (Bluebeam's viewport): a dashed frame, its name and scale on a tab
+        const r = rectFrom(p[0], p[1] || p[0]);
+        paths.push({ ...base, fill: null, cap: 'butt', cmds: rectCmds(r) });
+        if (ctx.preview || r.w < 2 || r.h < 2) break;
+        const v = a.vp || {};
+        const label = [v.name || 'Viewport', (v.scale && v.scale.name) || ''].filter(Boolean).join(' · ');
+        const tw = textWidth(label, fs, true) + fs * 0.9, th = fs * 1.5;
+        paths.push({ stroke: null, width: 0, opacity, fill: stroke, fillOpacity: 0.92 * opacity, dash: null, cap: 'butt', cmds: rectCmds({ x: r.x, y: r.y, w: tw, h: th }) });
+        texts.push({ x: r.x + fs * 0.45, y: r.y + fs * 1.06, text: label, size: fs, color: '#ffffff', bold: true, opacity: 1 });
+        break;
+      }
       case 'punch': {
         // punch list pin: a disc in the item's status colour with its number
         const c = p[0];
@@ -789,7 +801,7 @@
     cloud: 'Cloud', polycloud: 'Cloud+', polyline: 'Polyline', polygon: 'Polygon', text: 'Text Box',
     callout: 'Callout', stamp: 'Stamp', length: 'Length', polylength: 'Polylength', perimeter: 'Perimeter',
     area: 'Area', count: 'Count', volume: 'Volume', diameter: 'Diameter', angle: 'Angle', dimension: 'Dimension',
-    image: 'Photo', attachment: 'Attachment', punch: 'Punch', space: 'Space',
+    image: 'Photo', attachment: 'Attachment', punch: 'Punch', space: 'Space', viewport: 'Viewport',
   };
 
   PE.geo = {

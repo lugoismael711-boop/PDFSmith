@@ -66,14 +66,19 @@
     punch: { stroke: '#d32f2f', width: 1, opacity: 1, fontSize: 14 },
     space: { stroke: '#1565c0', width: 1.5, opacity: 0.9, fill: '#1565c0', fillOpacity: 0.07, dash: true, fontSize: 11 },
     spacerect: { stroke: '#1565c0', width: 1.5, opacity: 0.9, fill: '#1565c0', fillOpacity: 0.07, dash: true, fontSize: 11 },
+    viewport: { stroke: '#00838f', width: 1.25, opacity: 0.95, dash: true, fontSize: 10 },
   };
   const TOOL_LABELS = { select: 'Select', pan: 'Pan', calibrate: 'Calibrate', region: 'Page region', ...G.TYPE_NAMES, arearect: 'Area (rectangle)', cutout: 'Cutout', eraser: 'Eraser', spacerect: 'Space (rectangle)', write: 'Write' };
-  const DRAG_TOOLS = new Set(['pen', 'highlight', 'line', 'arrow', 'rect', 'ellipse', 'cloud', 'text', 'callout', 'length', 'calibrate', 'arearect', 'diameter', 'dimension', 'spacerect', 'region']);
+  const DRAG_TOOLS = new Set(['pen', 'highlight', 'line', 'arrow', 'rect', 'ellipse', 'cloud', 'text', 'callout', 'length', 'calibrate', 'arearect', 'diameter', 'dimension', 'spacerect', 'region', 'viewport']);
   const MULTI_TOOLS = new Set(['polycloud', 'polyline', 'polygon', 'polylength', 'perimeter', 'area', 'count', 'volume', 'angle', 'cutout', 'space']);
   const LINE_TOOLS = new Set(['line', 'arrow', 'length', 'calibrate', 'diameter', 'dimension']);
-  const BOX_TOOLS = new Set(['rect', 'ellipse', 'cloud', 'text', 'arearect', 'spacerect']);
+  const BOX_TOOLS = new Set(['rect', 'ellipse', 'cloud', 'text', 'arearect', 'spacerect', 'viewport']);
   const FILL_TYPES = new Set(['rect', 'ellipse', 'cloud', 'polycloud', 'polygon', 'text', 'callout', 'stamp', 'area', 'count', 'arearect', 'volume', 'diameter', 'space', 'spacerect']);
-  const FONT_TYPES = new Set(['dimension', 'text', 'callout', 'stamp', 'length', 'polylength', 'perimeter', 'area', 'count', 'arearect', 'volume', 'diameter', 'angle', 'punch', 'space', 'spacerect']);
+  const FONT_TYPES = new Set(['dimension', 'text', 'callout', 'stamp', 'length', 'polylength', 'perimeter', 'area', 'count', 'arearect', 'volume', 'diameter', 'angle', 'punch', 'space', 'spacerect', 'viewport']);
+  /** Not markups in the lists and exports: spaces (rooms…) and viewports (a detail's scale). */
+  const listed = (a) => a.type !== 'space' && a.type !== 'viewport';
+  /** Measuring tools that need the sheet's scale (Count and Angle don't). */
+  const SCALE_TOOLS = new Set(['length', 'polylength', 'perimeter', 'area', 'arearect', 'volume', 'diameter']);
   // tools that create a markup of a different type
   const TOOL_TYPE = { arearect: 'area', spacerect: 'space' };
   const toolType = (t) => TOOL_TYPE[t] || t;
@@ -95,6 +100,7 @@
     punch: 'Punch: tap the spot that needs fixing, then take a photo and describe it',
     space: 'Space: tap each corner like a polyline · tap the first corner, double-tap or ✓ Done to finish · it snaps to the walls',
     spacerect: 'Space: drag a rectangle over the room or area',
+    viewport: 'Viewport: drag a box around a detail drawn at its own scale — measurements you start inside it use that scale',
   };
 
   const T = (name, tool, style, extra) => ({ name, tool, style: { ...DEFAULT_STYLES[tool], ...style }, ...(extra || {}) });
@@ -161,7 +167,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.50';
+  const APP_VERSION = '1.51';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -318,8 +324,50 @@
   }
 
   /* ---------------- scale helpers ---------------- */
-  function scaleFor(i) {
+  /** A page's own scale (Calibrate, or the scale list), whatever viewports it has. */
+  function pageScale(i) {
     return state.scales.pages[i] || state.scales.all || G.DEFAULT_SCALE;
+  }
+  /** The scale a markup measures in: a viewport's own; else that of the viewport it starts in (like Bluebeam);
+   *  else its page's. Without a markup: the page's. */
+  function scaleFor(i, a) {
+    if (a && a.type === 'viewport') return (a.vp && a.vp.scale) || pageScale(i);
+    const p0 = a && a.points && a.points[0];
+    const v = p0 ? viewportAt(i, p0) : null;
+    return v ? v.vp.scale : pageScale(i);
+  }
+  /** The scale at a spot on a page. */
+  function scaleAt(i, p) {
+    const v = p ? viewportAt(i, p) : null;
+    return v ? v.vp.scale : pageScale(i);
+  }
+  /* ---------------- viewports: a detail on a sheet drawn at its own scale (Bluebeam's viewports) ---------------- */
+  let vpIndex = null;
+  function viewportsOn(i) {
+    const ann = state.annots, v = state.editVersion || 0;
+    if (!vpIndex || vpIndex.ann !== ann || vpIndex.n !== ann.length || vpIndex.v !== v) {
+      const m = new Map();
+      for (const a of ann) {
+        if (a.type !== 'viewport' || !a.vp || !a.vp.scale || !a.points || a.points.length < 2) continue;
+        if (!m.has(a.page)) m.set(a.page, []);
+        m.get(a.page).push(a);
+      }
+      vpIndex = { ann, n: ann.length, v, m };
+    }
+    return vpIndex.m.get(i) || [];
+  }
+  /** The viewport a spot is in — the smallest, where they overlap — or null. */
+  function viewportAt(i, p) {
+    let best = null, area = Infinity;
+    for (const v of viewportsOn(i)) {
+      const r = G.rectFrom(v.points[0], v.points[1]);
+      if (p[0] < r.x || p[0] > r.x + r.w || p[1] < r.y || p[1] > r.y + r.h) continue;
+      if (r.w * r.h < area) {
+        best = v;
+        area = r.w * r.h;
+      }
+    }
+    return best;
   }
   function scaleName(s) {
     const preset = G.SCALE_PRESETS.find((p) => p.unit === s.unit && Math.abs(p.unitsPerPt - s.unitsPerPt) / p.unitsPerPt < 1e-6);
@@ -334,9 +382,9 @@
   /* ---------------- geometry cache ---------------- */
   const geoCache = new WeakMap();
   function geo(a) {
-    const sc = scaleFor(a.page);
+    const sc = scaleFor(a.page, a);
     // everything the drawing depends on (a pin's colour and number come from its punch status)
-    const sig = JSON.stringify([a.type, a.points, a.breaks || 0, a.holes, a.style, a.text, a.subtext, a.importedText, sc.unitsPerPt, sc.unit, a.type === 'punch' && a.punch ? [a.punch.no, a.punch.status] : 0, a.mime || 0, a.space ? [a.space.name, a.space.tier] : 0]);
+    const sig = JSON.stringify([a.type, a.points, a.breaks || 0, a.holes, a.style, a.text, a.subtext, a.importedText, sc.unitsPerPt, sc.unit, a.type === 'punch' && a.punch ? [a.punch.no, a.punch.status] : 0, a.mime || 0, a.space ? [a.space.name, a.space.tier] : 0, a.vp ? [a.vp.name, sc.name] : 0]);
     let c = geoCache.get(a);
     if (!c || c.sig !== sig) {
       const ctx = { scale: sc };
@@ -369,9 +417,24 @@
     return false;
   }
 
+  /** Could the file have viewports (/VP)? A quick look first, so a file without any opens as fast as before. */
+  function mayHaveViewports(u8) {
+    const has = (s) => {
+      const c0 = s.charCodeAt(0);
+      for (let i = u8.indexOf(c0); i >= 0 && i < u8.length - s.length; i = u8.indexOf(c0, i + 1)) {
+        let k = 1;
+        while (k < s.length && u8[i + k] === s.charCodeAt(k)) k++;
+        if (k === s.length) return true;
+      }
+      return false;
+    };
+    // its pages may sit in compressed object streams, where a look can't find it: read those that aren't huge
+    return has('/VP') || (u8.length < 30e6 && has('/ObjStm'));
+  }
+  let importVps = null; // the file's viewports, while its markups are read
   async function openBytes(bytes, name, opts) {
     opts = opts || {};
-    let doc, work = bytes, imported = null;
+    let doc, work = bytes, imported = null, fileVps = null;
     try {
       doc = await loadPdfJs(bytes);
     } catch (e) {
@@ -384,6 +447,7 @@
       try {
         if (await hasMarkups(doc)) {
           const ex = await PE.pdfio.extractMarkups(bytes);
+          fileVps = ex.viewports || null;
           if (ex.items.length) {
             imported = ex.items;
             if (ex.bytes) {
@@ -397,6 +461,13 @@
       } catch (e) {
         console.warn('Could not import markups from this PDF', e);
         imported = null;
+      }
+      if (!fileVps && mayHaveViewports(bytes)) {
+        try {
+          fileVps = await PE.pdfio.extractViewports(bytes);
+        } catch (e) {
+          console.warn('Could not read the viewports of this PDF', e);
+        }
       }
     }
     const keepPage = opts.keepPage != null ? opts.keepPage : 0;
@@ -470,6 +541,7 @@
 
     if (!opts.keepAnnots) {
       state.docKey = hashBytes(bytes);
+      state.scaleAsked = new Set(); // a new drawing: its sheets haven't been asked about their scale
       const saved = store.get('pe:doc:' + state.docKey, null);
       state.annots = (saved && saved.annots) || [];
       state.scales = (saved && saved.scales) || { all: G.DEFAULT_SCALE, pages: {} };
@@ -531,7 +603,9 @@
         const sc = state.scales;
         const defaultScale = !Object.keys(sc.pages || {}).length && sc.all && sc.all.unit === G.DEFAULT_SCALE.unit && Math.abs(sc.all.unitsPerPt - G.DEFAULT_SCALE.unitsPerPt) < 1e-9;
         // Add markups from the file that this session hasn't seen (or deleted) yet.
+        importVps = fileVps;
         const fromFile = importMarkups(imported, !restored || defaultScale);
+        importVps = null;
         // "Phase: …" typed in Bluebeam for an item that has no phase yet
         for (const [k, ph] of linePhases) if (!phaseOf(k) && cleanPhase(ph)) assignPhase(k, ph);
         const have = new Set(state.annots.map((a) => a.id));
@@ -543,6 +617,33 @@
         }
         state.importedIds = [...seen, ...fromFile.map((a) => a.id)].filter((v, i, arr) => arr.indexOf(v) === i);
         persist();
+      }
+      // the file's viewports (a detail with its own scale, as Bluebeam and Acrobat keep them); one over the
+      // whole page is that page's scale
+      if (fileVps && fileVps.length) {
+        const have = new Set(state.annots.map((a) => a.id)), seen = new Set(state.importedIds || []);
+        const r2 = (n) => Math.round(n * 100) / 100;
+        for (const v of fileVps) {
+          const pg = pages[v.page], unit = unitFrom(v.measure.unit);
+          if (!pg || !unit || !(v.measure.unitsPerPt > 0)) continue;
+          const sc = { unitsPerPt: v.measure.unitsPerPt, unit };
+          const pre = G.SCALE_PRESETS.find((p) => p.unit === unit && Math.abs(p.unitsPerPt - sc.unitsPerPt) / p.unitsPerPt < 1e-6);
+          sc.name = pre ? pre.name : v.measure.name || scaleName(sc);
+          if (v.full) {
+            // a box over the whole page: the page's scale (a drawing reopened here keeps the scales set on it)
+            if (!restored) state.scales.pages[v.page] = sc;
+            continue;
+          }
+          const id = `vp${v.page}-${v.k}`;
+          if (have.has(id) || seen.has(id)) continue;
+          const c0 = pg.vp.convertToViewportPoint(v.bbox[0], v.bbox[1]), c1 = pg.vp.convertToViewportPoint(v.bbox[2], v.bbox[3]);
+          state.annots.push({
+            id, type: 'viewport', page: v.page, points: [[r2(Math.min(c0[0], c1[0])), r2(Math.min(c0[1], c1[1]))], [r2(Math.max(c0[0], c1[0])), r2(Math.max(c0[1], c1[1]))]],
+            style: { ...DEFAULT_STYLES.viewport }, subject: 'Viewport', label: '', author: '', created: new Date().toISOString(), comment: '', status: '',
+            vp: { name: v.name || 'Viewport', scale: sc },
+          });
+          (state.importedIds = state.importedIds || []).push(id);
+        }
       }
       if (fileSpaces && Array.isArray(fileSpaces.spaces)) {
         if (!state.spaceTiers && Array.isArray(fileSpaces.tiers) && fileSpaces.tiers.length) state.spaceTiers = fileSpaces.tiers;
@@ -755,12 +856,15 @@
       // "Spec: … · Submittal: … · Approval: …" ends the comment of a markup with item details
       const det = it.st === 'FreeText' ? null : parseDetailsLine(it.contents);
       if (det) it.contents = det.rest;
-      if (it.measure && it.measure.unitsPerPt > 0 && unitFrom(it.measure.unit)) {
+      // (one measured inside a viewport has the viewport's scale, not the page's)
+      const r = it.rect, mid = [(r[0] + r[2]) / 2, (r[1] + r[3]) / 2];
+      const inVp = importVps && importVps.some((v) => v.page === it.page && !v.full && mid[0] >= v.bbox[0] && mid[0] <= v.bbox[2] && mid[1] >= v.bbox[1] && mid[1] <= v.bbox[3]);
+      if (!inVp && it.measure && it.measure.unitsPerPt > 0 && unitFrom(it.measure.unit)) {
         const sc = { unitsPerPt: it.measure.unitsPerPt, unit: unitFrom(it.measure.unit) };
         sc.name = scaleName(sc);
         pageScales[it.page] = pageScales[it.page] || sc;
       }
-      if (j && j.scale && j.scale.unitsPerPt) pageScales[it.page] = j.scale;
+      if (!inVp && j && j.scale && j.scale.unitsPerPt) pageScales[it.page] = j.scale;
       // count markers from this app: regroup into one count
       if (j && j.group) {
         const r = it.rect;
@@ -1536,7 +1640,7 @@
 
   function handlePoints(a) {
     if (a.type === 'pen' || a.type === 'highlight') return [];
-    if (a.type === 'image') return photoCorners(a);
+    if (a.type === 'image' || a.type === 'viewport') return photoCorners(a);
     if (a.type === 'punch') return [];
     return a.points;
   }
@@ -1556,8 +1660,8 @@
     const b = geo(a).bbox;
     const pad = 3 * k;
     let s = `<rect x="${b.x - pad}" y="${b.y - pad}" width="${b.w + pad * 2}" height="${b.h + pad * 2}" fill="none" stroke="#1f6feb" stroke-width="${k}" stroke-dasharray="${4 * k} ${3 * k}"/>`;
-    if (a.type === 'image') {
-      // big square corner handles: drag any corner to resize the photo
+    if (a.type === 'image' || a.type === 'viewport') {
+      // big square corner handles: drag any corner to resize the photo (or the viewport)
       const h = 7 * k;
       for (const p of handlePoints(a)) s += `<rect x="${p[0] - h}" y="${p[1] - h}" width="${h * 2}" height="${h * 2}" rx="${2 * k}" fill="#fff" stroke="#1f6feb" stroke-width="${2 * k}"/>`;
     } else {
@@ -1587,7 +1691,7 @@
     if (!d) return;
     const pg = state.pages[d.page];
     if (!pg) return;
-    const ops = G.shapeOps(expandDraft(d), { scale: scaleFor(d.page), preview: true });
+    const ops = G.shapeOps(expandDraft(d), { scale: scaleFor(d.page, d), preview: true });
     const svg = opsToSVG(ops);
     if (d.type === 'highlight') pg.layers.hlDraft.innerHTML = svg;
     else pg.layers.draft.innerHTML = svg;
@@ -1601,7 +1705,7 @@
         s += `<circle cx="${p[0]}" cy="${p[1]}" r="${(big ? 7 : 3.5) * k}" fill="${big ? esc(d.style.stroke) : '#fff'}" fill-opacity="${big ? 0.35 : 1}" stroke="${esc(d.style.stroke)}" stroke-width="${(big ? 2 : 1) * k}"/>`;
       });
       // live measurement readout for in-progress measurement
-      const m = G.measure(expandDraft(d), scaleFor(d.page));
+      const m = G.measure(expandDraft(d), scaleFor(d.page, d));
       if (m && d.type !== 'count' && d.points.length > 1) setHint(`${TOOL_LABELS[d.type]}: ${m.text}`);
       pg.layers.draft.insertAdjacentHTML('beforeend', s);
     }
@@ -1730,6 +1834,7 @@
     if (t === 'count') return HINTS.count;
     if (MULTI_TOOLS.has(t)) return HINTS.multi;
     if (t === 'pen' || t === 'highlight') return HINTS.pen;
+    if (t === 'viewport') return HINTS.viewport;
     if (DRAG_TOOLS.has(t)) return t === 'calibrate' ? HINTS.calibrate : HINTS.drag;
     return HINTS[t] || '';
   }
@@ -1759,8 +1864,13 @@
     }
     setHint(toolHint(t));
     refreshProps();
-    if (t !== 'calibrate') state.afterCalibrate = null;
+    if (t !== 'calibrate') {
+      state.afterCalibrate = null;
+      state.calibrateIn = null;
+    }
+    if (t !== 'viewport') state.afterViewport = null;
     if (t !== 'region') state.afterRegion = null;
+    if (SCALE_TOOLS.has(t) && t !== wasTool && state.pages.length) Promise.resolve().then(() => state.tool === t && needsScaleAt(state.current, null) && askMeasureScale(state.current, t));
     Promise.resolve().then(updateItemBar); // leaving an item's mark-up ends its bar
     const spaceTool = (x) => x === 'space' || x === 'spacerect';
     if (wasItem || spaceTool(wasTool) !== spaceTool(t)) renderAllAnnots();
@@ -1843,7 +1953,7 @@
   let spaceNoteTimer = 0;
   /** "Cloud — in 4th floor › 401 › Bedroom 2" in the status bar for a moment. */
   function noteSpace(a) {
-    if (!a || a.type === 'space') return;
+    if (!a || a.type === 'space' || a.type === 'viewport') return;
     const sp = spaceOf(a);
     if (!sp) return;
     setHint(`${a.subject || G.TYPE_NAMES[a.type]} — in ${sp}`);
@@ -1934,6 +2044,7 @@
     if (d.type === 'calibrate') return calibrate(d);
     if (d.type === 'region') return regionDone(d);
     if (d.type === 'spacerect') return createSpace(expandDraft(d));
+    if (d.type === 'viewport') return createViewport(d);
     const a = newMarkup(d);
     commit(a);
     if (a.type === 'dimension') openInlineEditor(a, true);
@@ -2574,7 +2685,7 @@
    * (floor, wall, base, ceiling) and one column per subject of the markups in it. The same space on several sheets
    * is one row. Done = Bluebeam's own "Completed" review status; a count is one item per point (a point
    * per grab bar…); finishes are checked off on the space itself. */
-  const CM_SKIP_TYPES = new Set(['space', 'calibrate', 'punch', 'image', 'attachment']);
+  const CM_SKIP_TYPES = new Set(['space', 'calibrate', 'punch', 'image', 'attachment', 'viewport']);
   // markups still named after their tool (Pen, Text Box, Length…) are notes and measurements: their columns start hidden
   const CM_QUIET_TYPES = ['pen', 'highlight', 'text', 'callout', 'dimension', 'length', 'polylength', 'perimeter', 'area', 'volume', 'diameter', 'angle', 'line', 'arrow', 'polyline'];
   /** What every room (a space with no spaces inside it) is expected to have. */
@@ -3260,7 +3371,7 @@
     if (a.type === 'count') return { kind: 'count', v: k >= 0 ? 1 : a.points.length, unit: 'EA' };
     const kind = TOOL_MEASURE[a.type];
     if (kind !== 'area' && kind !== 'length') return null;
-    const m = G.measure(a, scaleFor(a.page));
+    const m = G.measure(a, scaleFor(a.page, a));
     if (!m) return null;
     const v = kind === 'area' ? m.raw.area : m.raw.length;
     return isFinite(v) ? { kind, v, unit: unitLabel(kind, m.unit) } : null;
@@ -3332,6 +3443,104 @@
     toast(`Scale: ${sc.name}${r.all ? ' (all pages)' : ''}`);
     return true;
   }
+  const presetScale = (k) => {
+    const x = G.SCALE_PRESETS[k] || G.SCALE_PRESETS[0];
+    return { name: x.name, unitsPerPt: x.unitsPerPt, unit: x.unit };
+  };
+  const QUARTER = Math.max(1, G.SCALE_PRESETS.findIndex((x) => x.name === '1/4" = 1\'-0"'));
+  /** A viewport drawn: its name and scale (one from the list, or calibrate on a dimension inside it). */
+  async function createViewport(d) {
+    const r0 = G.rectFrom(d.points[0], d.points[1] || d.points[0]);
+    if (r0.w * state.scale < 12 || r0.h * state.scale < 12) return toast('Drag a box around the detail');
+    const n = state.annots.filter((x) => x.type === 'viewport').length + 1;
+    const ps = pageScale(d.page);
+    const k = scaleSet(d.page) ? G.SCALE_PRESETS.findIndex((p) => p.unit === ps.unit && Math.abs(p.unitsPerPt - ps.unitsPerPt) / p.unitsPerPt < 1e-6) : QUARTER;
+    const r = await dialog({
+      title: 'New viewport',
+      html: '<p class="muted small">A detail drawn at its own scale. Measurements you start inside this box use its scale; the rest of the sheet keeps the sheet\'s scale.</p>',
+      fields: [
+        { name: 'name', label: 'Name', value: `Viewport ${n}`, attrs: { autocomplete: 'off', placeholder: 'e.g. Detail 3, Enlarged plan' } },
+        { name: 'sc', label: 'Scale', type: 'select', value: String(k >= 0 ? k : QUARTER), options: [...G.SCALE_PRESETS.map((x, j) => ({ value: String(j), label: x.name })), { value: 'cal', label: 'Calibrate on a dimension inside it…' }] },
+      ],
+      ok: 'Add viewport',
+    });
+    if (!r) return;
+    const name = String(r.name || '').trim() || `Viewport ${n}`;
+    const a = newMarkup({ ...d, type: 'viewport', points: [[r0.x, r0.y], [r0.x + r0.w, r0.y + r0.h]] });
+    a.subject = 'Viewport';
+    a.vp = { name, scale: r.sc === 'cal' ? { ...ps, name: ps.name || scaleName(ps) } : presetScale(+r.sc) };
+    commit(a);
+    const next = state.afterViewport;
+    state.afterViewport = null;
+    if (r.sc === 'cal') {
+      setTool('calibrate');
+      state.calibrateIn = a.id;
+      if (next) state.afterCalibrate = next;
+      setHint(`Calibrate ${name}: drag along a dimension you know inside it`);
+      return;
+    }
+    toast(`${name}: ${a.vp.scale.name} — measurements you start inside it use this scale`, 4000);
+    if (next) return next();
+    afterPlace(a);
+  }
+  /** About to measure where there's no scale: a sheet that isn't scaled, outside its viewports — not asked yet. */
+  function needsScaleAt(i, p) {
+    if (!store.get('pe:askScale', true) || state.scaleAsking || $('#dlg').open) return false;
+    if (!state.scaleAsked) state.scaleAsked = new Set();
+    if (state.scaleAsked.has(i) || scaleSet(i)) return false;
+    // inside a viewport, its scale; on a sheet with viewports, only measuring outside them asks
+    return !(p ? viewportAt(i, p) : viewportsOn(i).length);
+  }
+  /** Like Bluebeam: measuring on a sheet with no scale asks for one — from the list, calibrate, or viewports. */
+  async function askMeasureScale(page, tool) {
+    state.scaleAsking = true;
+    if (!state.scaleAsked) state.scaleAsked = new Set();
+    state.scaleAsked.add(page);
+    try {
+      const anyScaled = state.pages.some((_, k) => scaleSet(k));
+      const r = await dialog({
+        title: 'Set the scale',
+        html: `<p class="muted small">Page <b>${esc(pageLabel(page))}</b> isn't scaled yet, so measurements would come out at their size on paper. Pick the scale printed on the sheet, or calibrate on a dimension you know.</p>` +
+          '<p class="muted small">Details drawn at other scales on this sheet? Choose <b>Viewports</b> and draw a box around each one — what you measure inside it uses its scale.</p>',
+        fields: [
+          { name: 'sc', label: 'Scale', type: 'select', value: String(QUARTER), options: [
+            ...G.SCALE_PRESETS.map((x, k) => ({ value: String(k), label: k ? x.name : 'Actual size (1:1) — measure on paper' })),
+            { value: 'cal', label: 'Calibrate on the drawing…' },
+            { value: 'vp', label: 'Viewports: a box around each detail…' },
+          ] },
+          { name: 'all', label: 'All pages', type: 'checkbox', value: !anyScaled },
+          { name: 'stop', label: "Don't ask again", type: 'checkbox', value: false },
+        ],
+        ok: 'Continue',
+        cancel: 'Not now',
+      });
+      if (!r) return;
+      if (r.stop) {
+        store.set('pe:askScale', false);
+        toast('OK — to be asked again: ⋯ menu → Ask for the scale when measuring', 5000);
+      }
+      if (r.sc === 'cal') {
+        setTool('calibrate');
+        state.afterCalibrate = () => setTool(tool);
+        setHint('Calibrate: drag along a dimension you know — then measure');
+        return;
+      }
+      if (r.sc === 'vp') {
+        setTool('viewport');
+        state.afterViewport = () => setTool(tool);
+        return;
+      }
+      const sc = presetScale(+r.sc);
+      pushUndo();
+      if (r.all) state.scales = { all: sc, pages: {} };
+      else state.scales.pages[page] = sc;
+      state.annots.forEach((a) => (r.all || a.page === page) && delete a.importedText);
+      changed();
+      toast(`Scale: ${sc.name}${r.all ? ' (all pages)' : ` (page ${pageLabel(page)})`} — go ahead and measure`, 3500);
+    } finally {
+      state.scaleAsking = false;
+    }
+  }
   /** Mark up an item on the plan: its measuring tool, its name and color on what you draw; from a room, there. */
   async function markupItem(key, name, tool, roomKey) {
     const t0 = typeDetails(key);
@@ -3347,7 +3556,7 @@
     const row = roomKey && cm.model ? cm.model.allRows.find((r) => r.key === roomKey) : null;
     const sp = row && row.spaces[0];
     const page = sp ? sp.page : state.current;
-    if (tool !== 'count' && !scaleSet(page)) {
+    if (tool !== 'count' && !scaleSet(page) && !(sp && viewportAt(page, G.centroid(sp.points)))) {
       const ok = await askScale(page, name);
       if (!ok) return;
       if (ok === 'calibrate') {
@@ -3505,6 +3714,7 @@
   function markupShown(a, ignoreSel) {
     if (HW.edit && a === HW.edit && HW.open) return false;
     if (!ignoreSel && a.id === state.sel) return true;
+    if (a.type === 'viewport') return true;
     // spaces show while you draw them, and while you mark up an item (to see which room you're in)
     if (a.type === 'space') return state.showSpaces !== false || state.tool === 'space' || state.tool === 'spacerect' || !!(state.preset && state.preset.item) || !!state.pickRoom;
     if (a.hidden) return false;
@@ -4087,7 +4297,7 @@
     if (a) {
       const b = geo(a).bbox, m = 3 / state.scale;
       s += `<rect x="${b.x - m}" y="${b.y - m}" width="${b.w + m * 2}" height="${b.h + m * 2}" fill="#1f6feb" fill-opacity="0.06" stroke="#1f6feb" stroke-width="${1 / state.scale}" stroke-dasharray="${4 / state.scale} ${3 / state.scale}"/>`;
-      s += opsToSVG(G.shapeOps(a, { scale: scaleFor(a.page) }));
+      s += opsToSVG(G.shapeOps(a, { scale: scaleFor(a.page, a) }));
     }
     pg.layers.draft.innerHTML = s + '</g>';
     if (reveal) revealPadTarget();
@@ -6519,14 +6729,21 @@
 
   async function calibrate(d) {
     const distPt = G.dist(d.points[0], d.points[1]);
-    const cur = scaleFor(d.page);
+    // in a viewport (the one being calibrated, or the one the line starts in): that viewport's scale
+    const asked = state.calibrateIn && state.annots.find((x) => x.id === state.calibrateIn && x.type === 'viewport');
+    const inVp = asked && asked.page === d.page ? asked : viewportAt(d.page, d.points[0]);
+    state.calibrateIn = null;
+    const cur = inVp ? inVp.vp.scale : pageScale(d.page);
+    const unset = cur.unit === G.DEFAULT_SCALE.unit && Math.abs(cur.unitsPerPt - G.DEFAULT_SCALE.unitsPerPt) < 1e-12;
     const r = await dialog({
-      title: 'Calibrate scale',
+      title: inVp ? `Calibrate ${inVp.vp.name}` : 'Calibrate scale',
       html: `<p class="muted small">Measured ${(distPt / 72).toFixed(3)}" on paper. Enter the real-world length of the line you drew.</p>`,
       fields: [
         { name: 'len', label: 'Known length', type: 'number', value: '', attrs: { step: 'any', min: '0', required: 'required' } },
-        { name: 'unit', label: 'Units', type: 'select', value: cur.unit === 'in' && cur === G.DEFAULT_SCALE ? 'ft' : cur.unit, options: Object.keys(G.UNITS).map((u) => ({ value: u, label: G.UNITS[u].label })) },
-        { name: 'all', label: 'Apply to all pages', type: 'checkbox', value: $('#scale-all').checked },
+        { name: 'unit', label: 'Units', type: 'select', value: unset ? 'ft' : cur.unit, options: Object.keys(G.UNITS).map((u) => ({ value: u, label: G.UNITS[u].label })) },
+        inVp
+          ? { name: 'to', label: 'Apply to', type: 'select', value: 'vp', options: [{ value: 'vp', label: `Viewport: ${inVp.vp.name}` }, { value: 'page', label: `Page ${pageLabel(d.page)}, outside its viewports` }, { value: 'all', label: 'All pages, outside viewports' }] }
+          : { name: 'all', label: 'Apply to all pages', type: 'checkbox', value: $('#scale-all').checked },
       ],
     });
     if (!r) return;
@@ -6535,11 +6752,17 @@
     const sc = { unitsPerPt: len / distPt, unit: r.unit };
     sc.name = scaleName(sc);
     pushUndo();
-    if (r.all) state.scales = { all: sc, pages: {} };
-    else state.scales.pages[d.page] = sc;
-    state.annots.forEach((a) => (r.all || a.page === d.page) && delete a.importedText);
-    changed();
-    toast(`Scale set: ${sc.name}`);
+    if (inVp && r.to === 'vp') {
+      setViewportScale(inVp, sc);
+      toast(`${inVp.vp.name}: ${sc.name}`);
+    } else {
+      const all = inVp ? r.to === 'all' : r.all;
+      if (all) state.scales = { all: sc, pages: {} };
+      else state.scales.pages[d.page] = sc;
+      state.annots.forEach((a) => (all || a.page === d.page) && delete a.importedText);
+      changed();
+      toast(`Scale set: ${sc.name}`);
+    }
     if (state.afterCalibrate) {
       const next = state.afterCalibrate;
       state.afterCalibrate = null;
@@ -6566,7 +6789,7 @@
   }
 
   function eraseAt(i, p, dg, pointerType) {
-    const hit = hitAt(i, p, (pointerType === 'pen' ? 7 : 6) / state.scale, { noSpaces: true });
+    const hit = hitAt(i, p, (pointerType === 'pen' ? 7 : 6) / state.scale, { noSpaces: true, noViewports: true });
     if (!hit) return;
     if (!dg.undone) {
       pushUndo();
@@ -6619,7 +6842,7 @@
     for (const photos of [false, true]) { // photos are drawn underneath the other markups
       for (let k = state.annots.length - 1; k >= 0; k--) {
         const a = state.annots[k];
-        if (a.page !== i || a.type === 'space' || (a.type === 'image') !== photos || !markupShown(a)) continue;
+        if (a.page !== i || a.type === 'space' || (a.type === 'image') !== photos || (opts && opts.noViewports && a.type === 'viewport') || !markupShown(a)) continue;
         const g = geo(a);
         if (G.hitTest(a, p, tol, g.ctx, g.ops, g.bbox)) return a;
       }
@@ -6683,10 +6906,10 @@
               return;
             }
             lastVertexTap = { id: a.id, k, t: now };
-            const r = a.type === 'image' ? G.rectFrom(a.points[0], a.points[1]) : null;
+            const r = a.type === 'image' || a.type === 'viewport' ? G.rectFrom(a.points[0], a.points[1]) : null;
             state.drag = {
               kind: 'handle', a, k, undone: false, page: i, pointerId: e.pointerId, pointerType: e.pointerType, orig: clone(a.points),
-              aspect: r && r.h > 0 ? r.w / r.h : null, anchor: r ? hp[(k + 2) % 4] : null,
+              aspect: r && r.h > 0 && a.type === 'image' ? r.w / r.h : null, anchor: r ? hp[(k + 2) % 4] : null,
             };
             return;
           }
@@ -6736,6 +6959,10 @@
       state.drag = { kind: 'photo', tool: t, page: i, p, pointerId: e.pointerId, pointerType: e.pointerType, x: e.clientX, y: e.clientY };
       return;
     }
+    if (!(d && d.page === i) && SCALE_TOOLS.has(t) && needsScaleAt(i, p)) {
+      askMeasureScale(i, t);
+      return;
+    }
     if (MULTI_TOOLS.has(t)) return multiPointTap(i, p, e, snapped);
     if (DRAG_TOOLS.has(t)) {
       if (d && d.clickMode && d.page === i) {
@@ -6747,6 +6974,7 @@
         if (d.type === 'calibrate') calibrate(d);
         else if (d.type === 'region') regionDone(d);
         else if (d.type === 'spacerect' && G.dist(d.points[0], d.points[1]) > 1 / state.scale) createSpace(expandDraft(d));
+        else if (d.type === 'viewport') createViewport(d);
         else if (G.dist(d.points[0], d.points[1]) > 1 / state.scale) {
           const a = newMarkup(d);
           commit(a);
@@ -6912,7 +7140,7 @@
         dg.undone = true;
       }
       const a = dg.a;
-      if (a.type === 'image' && dg.anchor) {
+      if ((a.type === 'image' || a.type === 'viewport') && dg.anchor) {
         const o = dg.anchor;
         let q = dg.aspect && !e.shiftKey ? keepAspect(o, p, dg.aspect) : p;
         const min = 12 / state.scale; // never smaller than a fingertip
@@ -7234,7 +7462,7 @@
     };
     if (state.snap.markup) {
       for (const a of state.annots) {
-        if (a.page !== i || a.id === excludeId || !markupShown(a)) continue; // not to what you can't see
+        if (a.page !== i || a.id === excludeId || a.type === 'viewport' || !markupShown(a)) continue; // not to what you can't see, nor a viewport's frame
         const b = geo(a).bbox;
         if (p[0] < b.x - tol || p[0] > b.x + b.w + tol || p[1] < b.y - tol || p[1] > b.y + b.h + tol) continue;
         for (const sg of markupSnapSegs(a)) test(sg[0], sg[1], sg[2], sg[3], 'markup');
@@ -7478,10 +7706,12 @@
   }
 
   function updateCursorStatus(p, i) {
-    const sc = scaleFor(i);
-    const x = p[0] * sc.unitsPerPt, y = p[1] * sc.unitsPerPt;
+    const v = viewportAt(i, p);
+    const sc = v ? v.vp.scale : pageScale(i);
+    const o = v ? G.rectFrom(v.points[0], v.points[1]) : { x: 0, y: 0 };
+    const x = (p[0] - o.x) * sc.unitsPerPt, y = (p[1] - o.y) * sc.unitsPerPt;
     const sp = spacesOnPage(i).length ? spaceText(spacePathAt(i, p)) : '';
-    $('#st-cursor').textContent = `${sp ? sp + '   ' : ''}X ${G.fmtLength(x, sc)}  Y ${G.fmtLength(y, sc)}`;
+    $('#st-cursor').textContent = `${v ? v.vp.name + ' (' + (sc.name || scaleName(sc)) + ')   ' : ''}${sp ? sp + '   ' : ''}X ${G.fmtLength(x, sc)}  Y ${G.fmtLength(y, sc)}`;
   }
 
   async function onDblClick(e, i) {
@@ -7540,6 +7770,7 @@
         : toolHint(state.tool));
     renderSel();
     refreshProps();
+    refreshScaleUI(); // a viewport (or a markup in one) selected: the scale box is its scale
     refreshList();
     const a = selected();
     if (a) {
@@ -7600,7 +7831,7 @@
     setTool('select');
     state.sel = a.id;
     changed([a.page]);
-    toast(`Cutout added — net ${G.measure(a, scaleFor(a.page)).text}`);
+    toast(`Cutout added — net ${G.measure(a, scaleFor(a.page, a)).text}`);
   }
 
   function nudge(dx, dy) {
@@ -7650,7 +7881,7 @@
     const grid = $('#props');
     grid.hidden = !tgt;
     const a = tgt && tgt.a;
-    $('#props-title').textContent = a ? `${a.subject || G.TYPE_NAMES[a.type]} — selected` : tgt && tgt.item ? `${tgt.item.subject} — ${TOOL_LABELS[tgt.type]}` : tgt ? `${TOOL_LABELS[tgt.type]} tool` : state.tool === 'select' ? 'Nothing selected' : TOOL_LABELS[state.tool];
+    $('#props-title').textContent = a && a.type === 'viewport' ? `${(a.vp && a.vp.name) || 'Viewport'} — viewport` : a ? `${a.subject || G.TYPE_NAMES[a.type]} — selected` : tgt && tgt.item ? `${tgt.item.subject} — ${TOOL_LABELS[tgt.type]}` : tgt ? `${TOOL_LABELS[tgt.type]} tool` : state.tool === 'select' ? 'Nothing selected' : TOOL_LABELS[state.tool];
     if (tgt) {
       const s = tgt.style;
       P.stroke.value = s.stroke || '#000000';
@@ -7684,7 +7915,7 @@
       const isVol = tgt.type === 'volume';
       $('#p-depth-wrap').hidden = !isVol;
       if (isVol && document.activeElement !== P.depth) {
-        const sc = scaleFor(tgt.a ? tgt.a.page : state.current);
+        const sc = tgt.a ? scaleFor(tgt.a.page, tgt.a) : scaleFor(state.current);
         P.depth.value = G.fmtLength(+s.depth || 0, sc);
       }
     }
@@ -7702,7 +7933,7 @@
       P.status.value = a.status || '';
       $('#p-text-wrap').hidden = !(TEXT_TYPES.has(a.type) || a.type === 'dimension');
       $('#to-dimension-row').hidden = a.type !== 'length';
-      const m = G.measure(a, scaleFor(a.page));
+      const m = G.measure(a, scaleFor(a.page, a));
       const mb = $('#p-measure');
       mb.hidden = !m;
       if (m) {
@@ -7718,6 +7949,8 @@
     }
     const isSpace = !!(a && a.type === 'space');
     $('#sel-props').classList.toggle('is-space', isSpace);
+    $('#sel-props').classList.toggle('is-viewport', !!(a && a.type === 'viewport'));
+    renderVpProps(a);
     renderPhotoStrip(isSpace ? null : a);
     $('#photo-size-row').hidden = !(a && a.type === 'image');
     renderPunchProps(isSpace ? null : a);
@@ -7742,6 +7975,21 @@
     }
   }
 
+  /** Properties: a viewport's name, and what measures in its scale. */
+  function renderVpProps(a) {
+    const box = $('#p-viewport');
+    box.hidden = !(a && a.type === 'viewport' && a.vp);
+    if (box.hidden) return;
+    if (document.activeElement !== $('#p-vp-name')) $('#p-vp-name').value = a.vp.name || '';
+    const n = state.annots.filter((x) => x.page === a.page && x !== a && G.MEASURE_TYPES.has(x.type) && x.type !== 'count' && x.type !== 'angle' && x.points && x.points[0] && viewportAt(x.page, x.points[0]) === a).length;
+    $('#p-vp-info').textContent = `Scale ${a.vp.scale.name || scaleName(a.vp.scale)} — set it below. ${n ? `${n} measurement${n > 1 ? 's' : ''} inside use${n > 1 ? '' : 's'} it` : 'Measurements you start inside it use it'}; everything else on the sheet uses the sheet's scale.`;
+  }
+  $('#p-vp-name').addEventListener('input', (e) => applyProp((s, a) => a && a.type === 'viewport' && (a.vp = { ...a.vp, name: e.target.value })));
+  $('#p-vp-name').addEventListener('change', (e) => {
+    const a = selected();
+    if (a && a.type === 'viewport' && !e.target.value.trim()) applyProp((s, x) => x && x.type === 'viewport' && (x.vp = { ...x.vp, name: 'Viewport' }));
+  });
+
   /** Properties: a space's name and level; for other markups, the spaces they're in. */
   function renderSpaceProps(a) {
     const box = $('#p-space'), of = $('#p-spaceof');
@@ -7755,8 +8003,8 @@
     const tiers = spaceTiers();
     sel.innerHTML = [...tiers.map((n, i) => `<option value="${i}">${i + 1}. ${esc(n)}</option>`), ...(a.space.tier >= tiers.length ? [`<option value="${a.space.tier}">${a.space.tier + 1}. Level ${a.space.tier + 1}</option>`] : [])].join('');
     sel.value = String(a.space.tier);
-    const inside = state.annots.filter((x) => x.type !== 'space' && spacePath(x).some((y) => y.id === a.id));
-    const m = G.measure({ type: 'area', points: a.points }, scaleFor(a.page));
+    const inside = state.annots.filter((x) => listed(x) && spacePath(x).some((y) => y.id === a.id));
+    const m = G.measure({ type: 'area', points: a.points }, scaleFor(a.page, a));
     const on = !!(state.showIn && state.showIn[spaceKeyOf(a)]), sb = $('#p-space-showin');
     sb.classList.toggle('on', on);
     sb.setAttribute('aria-pressed', on ? 'true' : 'false');
@@ -7937,7 +8185,7 @@
   P.label.addEventListener('input', () => applyProp((s, a) => a && (a.label = P.label.value)));
   P.depth.addEventListener('change', () => {
     const tgt = propTarget();
-    const sc = scaleFor(tgt && tgt.a ? tgt.a.page : state.current);
+    const sc = tgt && tgt.a ? scaleFor(tgt.a.page, tgt.a) : scaleFor(state.current);
     const v = G.parseLength(P.depth.value, sc.unit);
     if (!(v >= 0)) return toast(`Enter a depth such as 0'-4" or 0.33 (${sc.unit})`);
     applyProp((st) => (st.depth = v));
@@ -7992,10 +8240,16 @@
   });
 
   /* ---------------- scale UI ---------------- */
-  function refreshScaleUI() {
+  /** What the scale list shows and sets: the selected viewport (or the one the selected markup starts in), else the page. */
+  function scaleTarget() {
     const a = selected();
     const i = a ? a.page : state.current;
-    const sc = scaleFor(i);
+    const v = !a ? null : a.type === 'viewport' ? a : a.points && a.points[0] ? viewportAt(a.page, a.points[0]) : null;
+    return { i, v };
+  }
+  function refreshScaleUI() {
+    const { i, v } = scaleTarget();
+    const sc = v ? v.vp.scale : pageScale(i);
     const sel = $('#scale-preset');
     sel.innerHTML = '';
     let found = false;
@@ -8016,8 +8270,32 @@
       op.selected = true;
       sel.prepend(op);
     }
-    $('#scale-page').textContent = state.pages.length ? `(page ${i + 1})` : '';
-    $('#st-scale').textContent = `Scale: ${sc.name || scaleName(sc)}`;
+    $('#scale-page').textContent = v ? `(viewport: ${v.vp.name})` : state.pages.length ? `(page ${i + 1})` : '';
+    $('#scale-all').closest('label').hidden = !!v;
+    $('#st-scale').textContent = `Scale: ${v ? v.vp.name + ': ' : ''}${sc.name || scaleName(sc)}`;
+    renderVpList(i, v);
+  }
+  /** The scale box: this page's viewports (tap one to go to it) and ＋ Viewport. */
+  function renderVpList(i, cur) {
+    const vps = state.pages.length ? viewportsOn(i) : [];
+    $('#vp-count').textContent = vps.length ? `Viewports on this page (${vps.length})` : 'Details at another scale? Draw a viewport around each.';
+    const h = vps.map((v) => `<button type="button" class="vp-item${v === cur ? ' on' : ''}" data-vp-go="${esc(v.id)}" title="Go to ${esc(v.vp.name)}"><b>${esc(v.vp.name)}</b><span>${esc(v.vp.scale.name || scaleName(v.vp.scale))}</span></button>`).join('');
+    if ($('#vp-list').innerHTML !== h) $('#vp-list').innerHTML = h;
+  }
+  $('#vp-list').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-vp-go]');
+    const a = b && state.annots.find((x) => x.id === b.dataset.vpGo);
+    if (!a) return;
+    if (state.tool !== 'select') setTool('select');
+    select(a.id);
+    fitToMarkup(a);
+  });
+  /** A viewport's new scale; what's measured inside it follows. */
+  function setViewportScale(v, sc) {
+    const inside = state.annots.filter((a) => a.page === v.page && a !== v && a.points && a.points[0] && viewportAt(a.page, a.points[0]) === v);
+    v.vp = { ...v.vp, scale: sc };
+    inside.forEach((a) => delete a.importedText);
+    changed([v.page]);
   }
 
   $('#scale-preset').addEventListener('change', (e) => {
@@ -8026,8 +8304,12 @@
     const p = G.SCALE_PRESETS[+v];
     const sc = { name: p.name, unitsPerPt: p.unitsPerPt, unit: p.unit };
     pushUndo();
-    const a = selected();
-    const i = a ? a.page : state.current;
+    const tg = scaleTarget();
+    if (tg.v) {
+      setViewportScale(tg.v, sc);
+      return toast(`${tg.v.vp.name}: ${sc.name}`);
+    }
+    const i = tg.i;
     if ($('#scale-all').checked) state.scales = { all: sc, pages: {} };
     else state.scales.pages[i] = sc;
     state.annots.forEach((a) => ($('#scale-all').checked || a.page === i) && delete a.importedText);
@@ -8681,7 +8963,7 @@
     return d ? `${a.status ? a.status + ' · ' : ''}${d} of ${a.points.length} completed` : a.status || '';
   }
   function rowData(a, idx) {
-    const m = G.measure(a, scaleFor(a.page));
+    const m = G.measure(a, scaleFor(a.page, a));
     const r = {
       a, idx: idx + 1, subject: a.subject || G.TYPE_NAMES[a.type], page: a.page + 1, pageLabel: pageLabel(a.page),
       label: a.label || (a.type === 'stamp' ? a.text : (a.text || '').replace(/\s+/g, ' ')),
@@ -8697,7 +8979,7 @@
   function listRows() {
     const q = $('#markup-filter').value.trim().toLowerCase();
     const pageOnly = $('#markup-page-only').checked;
-    let rows = state.annots.filter((a) => a.type !== 'space').map(rowData);
+    let rows = state.annots.filter(listed).map(rowData);
     if (pageOnly) rows = rows.filter((r) => r.a.page === state.current);
     if (q) rows = rows.filter((r) => [r.subject, r.label, r.comment, r.author, r.status, r.measure, r.pageLabel, r.space].join(' ').toLowerCase().includes(q));
     const { key, dir } = state.sort;
@@ -8736,7 +9018,7 @@
     if (punchStale || !$('[data-body="punch"]').hidden) renderPunch();
     if (spacesStale || !$('[data-body="spaces"]').hidden) renderSpaces();
     if (!$('#completion').hidden) renderCompletion();
-    $('#markup-count').textContent = state.annots.filter((a) => a.type !== 'space').length;
+    $('#markup-count').textContent = state.annots.filter(listed).length;
     const parts = totals(rows).map((t) => `${t.kind}: ${fmtQty(t.kind, t.value, t.unit)}`);
     $('#markup-totals').textContent = parts.length ? 'Totals — ' + parts.join(' · ') : '';
   }
@@ -8767,11 +9049,11 @@
   }
 
   function exportCSV() {
-    if (!state.annots.some((a) => a.type !== 'space')) return toast('No markups to export');
+    if (!state.annots.some(listed)) return toast('No markups to export');
     const tiers = tierList();
     const head = ['#', 'Subject', 'Label', 'Type', 'Page', 'Page Label', 'Space', ...tiers, 'Location', 'Measurement', 'Quantity', 'Unit', 'Color', 'Author', 'Date', 'Status', 'Comment', 'Photos', 'Photo Files', 'Photo Descriptions'];
     const lines = [head.join(',')];
-    state.annots.filter((a) => a.type !== 'space').forEach((a, i) => {
+    state.annots.filter(listed).forEach((a, i) => {
       const r = rowData(a, i);
       lines.push([r.idx, r.subject, r.label, G.TYPE_NAMES[a.type], r.page, r.pageLabel, r.space, ...spaceColumns(r.spacePath), a.punch ? punchLoc(a) : spaceLocation(r.spacePath), r.measure, r.q ? +r.q.value.toFixed(4) : '', r.q ? r.q.unit : '',
         a.style.stroke, r.author, r.date, r.status, r.comment, r.photos || '', r.photoNames, r.photoDescs].map(csvCell).join(','));
@@ -8781,9 +9063,9 @@
 
   /** Bluebeam-style Markups Summary as an Excel workbook: Summary, By Page and Markups sheets. */
   function exportExcel() {
-    if (!state.annots.some((a) => a.type !== 'space')) return toast('No markups to export');
+    if (!state.annots.some(listed)) return toast('No markups to export');
     const S = PE.xlsx.ST;
-    const rows = state.annots.filter((a) => a.type !== 'space').map(rowData);
+    const rows = state.annots.filter(listed).map(rowData);
     const hasSpaces = state.annots.some((a) => a.type === 'space');
     const tiers = hasSpaces ? tierList() : [];
     const withDetails = state.annots.some((a) => holdsDetails(a) && hasDetails(detailsOf(a)));
@@ -8809,7 +9091,7 @@
         a.type === 'volume' ? n4(raw.depth) : null,
         a.type === 'volume' ? n4(raw.volume) : null, a.type === 'volume' && U ? U.vol : '',
         a.type === 'count' ? raw.count : null, a.type === 'angle' ? n4(raw.angle) : null,
-        m ? scaleFor(a.page).name || scaleName(scaleFor(a.page)) : '',
+        m ? scaleFor(a.page, a).name || scaleName(scaleFor(a.page, a)) : '',
         a.style.stroke || '', r.author, r.date ? new Date(r.date) : null, r.status, r.comment,
         a.type === 'text' || a.type === 'callout' || a.type === 'stamp' || a.type === 'dimension' ? a.text || '' : '',
         r.photos || null, r.photoNames, r.photoDescs,
@@ -9780,7 +10062,21 @@
     // page labels and bookmarks: only when changed here (otherwise the file's own stay untouched)
     const pageLabels = state.labelsEdited ? state.pageLabels || null : undefined;
     const bookmarks = state.bookmarksEdited ? state.bookmarks || [] : undefined;
-    return { ...pre, media, docFiles: docFilesForSave(media), report: {}, spacesJson, spaceOf, punchWhere, detailsLineOf: markupDetailsLine, itemsJson, pageLabels, bookmarks };
+    return { ...pre, media, docFiles: docFilesForSave(media), report: {}, spacesJson, spaceOf, punchWhere, detailsLineOf: markupDetailsLine, itemsJson, pageLabels, bookmarks, scaleViewports: viewportsForSave() };
+  }
+  /** Each page's viewports in PDF space (and the page scales), for the file's /VP. */
+  function viewportsForSave() {
+    const pages = {}, pageScales = {};
+    state.pages.forEach((pg, i) => {
+      if (scaleSet(i)) pageScales[i] = pageScale(i);
+      const list = viewportsOn(i).map((v) => {
+        const r = G.rectFrom(v.points[0], v.points[1]);
+        const a = pg.vp.convertToPdfPoint(r.x, r.y), b = pg.vp.convertToPdfPoint(r.x + r.w, r.y + r.h);
+        return { bbox: [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])], name: v.vp.name || 'Viewport', scale: v.vp.scale };
+      });
+      if (list.length) pages[i] = list;
+    });
+    return { pages, pageScales };
   }
   function noteMissing(report) {
     const n = (report && report.missing && report.missing.length) || 0;
@@ -10448,7 +10744,7 @@
     const rows = [
       ['V', 'Select'], ['H / hold Space', 'Pan'], ['P', 'Pen'], ['I', 'Highlighter'], ['L', 'Line'], ['A', 'Arrow'],
       ['R', 'Rectangle'], ['E', 'Ellipse'], ['C / Shift+C', 'Cloud / Cloud+'], ['N', 'Polyline'], ['G', 'Polygon'],
-      ['T', 'Text box'], ['Q', 'Callout'], ['S', 'Stamp'], ['Shift+P', 'Photo (take or choose one for the drawing)'], ['Shift+O', 'Punch item'], ['Shift+S', 'Space'], ['K', 'Calibrate'], ['M / Shift+M', 'Length / Polylength'],
+      ['T', 'Text box'], ['Q', 'Callout'], ['S', 'Stamp'], ['Shift+P', 'Photo (take or choose one for the drawing)'], ['Shift+O', 'Punch item'], ['Shift+S', 'Space'], ['K', 'Calibrate'], ['Shift+K', 'Viewport (a detail at its own scale)'], ['M / Shift+M', 'Length / Polylength'],
       ['Shift+A', 'Perimeter'], ['Shift+R / Shift+E', 'Area (polygon / rectangle)'], ['Shift+V', 'Volume'], ['D', 'Diameter'], ['U', 'Angle'], ['O', 'Count'], ['Enter / double-click', 'Finish polyline, area, count'],
       ['Shift+D', 'Dimension (type your own value)'], ['X', 'Eraser (or flip the pen to its eraser end)'], ['Two fingers', 'Pinch to zoom, drag to scroll'], ['Esc', 'Cancel / deselect'], ['Delete', 'Delete selected'], ['Arrows (+Shift)', 'Nudge selected'],
       ['Ctrl+Z / Ctrl+Y', 'Undo / Redo'], ['Two-finger tap / three-finger tap', 'Undo / Redo (iPad)'], ['Ctrl+C / Ctrl+V / Ctrl+D', 'Copy / Paste / Duplicate'], ['Ctrl+S', 'Save'], ['Ctrl+Shift+S', 'Save As'],
@@ -10565,6 +10861,20 @@
     'print-preview': () => openPreview('drawing'),
     'photo-smaller': () => resizePhoto(1 / 1.25),
     'photo-larger': () => resizePhoto(1.25),
+    'vp-calibrate': () => {
+      const a = selected();
+      if (!a || a.type !== 'viewport') return;
+      fitToMarkup(a);
+      setTool('calibrate');
+      state.calibrateIn = a.id;
+      setHint(`Calibrate ${a.vp.name}: drag along a dimension you know inside it`);
+    },
+    'ask-scale': () => {
+      const on = !store.get('pe:askScale', true);
+      store.set('pe:askScale', on);
+      if (on) state.scaleAsked = new Set();
+      toast(on ? 'PDFSmith will ask for the scale when you measure on a sheet that has none' : "PDFSmith won't ask for the scale (set it in Properties, or Calibrate)", 4500);
+    },
     'ask-photo-desc': () => {
       const on = !store.get('pe:askPhotoDesc', true);
       store.set('pe:askPhotoDesc', on);
@@ -10667,11 +10977,11 @@
       }
     },
     'clear-markups': () => {
-      const n = state.annots.filter((a) => a.type !== 'space').length;
+      const n = state.annots.filter(listed).length;
       if (!n) return;
-      if (!confirm(`Delete all ${n} markups?${state.annots.length > n ? ' (Spaces stay.)' : ''}`)) return;
+      if (!confirm(`Delete all ${n} markups?${state.annots.length > n ? ' (Spaces and viewports stay.)' : ''}`)) return;
       pushUndo();
-      state.annots = state.annots.filter((a) => a.type === 'space');
+      state.annots = state.annots.filter((a) => !listed(a));
       state.sel = null;
       changed();
     },
@@ -10793,7 +11103,7 @@
     v: 'select', h: 'pan', p: 'pen', i: 'highlight', l: 'line', a: 'arrow', r: 'rect', e: 'ellipse', c: 'cloud',
     n: 'polyline', g: 'polygon', t: 'text', q: 'callout', s: 'stamp', k: 'calibrate', m: 'length', o: 'count',
     'shift+c': 'polycloud', 'shift+m': 'polylength', 'shift+a': 'perimeter', 'shift+r': 'area',
-    'shift+e': 'arearect', 'shift+v': 'volume', d: 'diameter', u: 'angle', x: 'eraser', 'shift+d': 'dimension', 'shift+p': 'image', 'shift+o': 'punch', 'shift+s': 'space', w: 'write',
+    'shift+e': 'arearect', 'shift+v': 'volume', d: 'diameter', u: 'angle', x: 'eraser', 'shift+d': 'dimension', 'shift+p': 'image', 'shift+o': 'punch', 'shift+s': 'space', w: 'write', 'shift+k': 'viewport',
   };
 
   const inFieldNow = () => /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);

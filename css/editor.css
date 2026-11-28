@@ -648,6 +648,19 @@ dialog ol.steps li { margin: 4px 0; }
 .space-box { border: 1px solid var(--border); border-radius: 8px; padding: 8px; margin-bottom: 10px; background: var(--panel-2); }
 #sel-props.is-space > :not(#p-space):not(.p-actions):not(hr):not(#p-reshape) { display: none !important; }
 #sel-props.is-space [data-action='to-chest'] { display: none; }
+/* a viewport: its name, what uses its scale, calibrate in it (its scale is in the scale box below) */
+#sel-props.is-viewport > :not(#p-viewport):not(.p-actions):not(hr) { display: none !important; }
+#sel-props.is-viewport [data-action='to-chest'] { display: none; }
+.vp-props { display: flex; flex-direction: column; gap: 6px; margin: 4px 0 8px; }
+.vp-props .btn { align-self: flex-start; }
+.vp-box { margin-top: 8px; }
+.vp-head { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
+.vp-head .btn { flex: none; }
+.vp-list { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
+.vp-list:empty { display: none; }
+.vp-item { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; text-align: left; padding: 6px 8px; border: 1px solid var(--border); border-left: 3px solid #00838f; border-radius: 6px; background: var(--panel); color: var(--text); font: inherit; font-size: 13px; cursor: pointer; }
+.vp-item span { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.vp-item.on { border-color: var(--accent); border-left-color: var(--accent); }
 .punch-space { margin: 0 0 8px; font-size: 13px; }
 .l-spaces { pointer-events: none; }
 
