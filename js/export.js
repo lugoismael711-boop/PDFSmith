@@ -624,6 +624,9 @@
         // punch items: number, status, trade and location lead the comment Bluebeam shows
         const where = a.punch && !a.photo && opts.punchWhere ? opts.punchWhere(a) : null;
         if (a.punch && !a.photo) contents = punchLine(a.punch, where) + (contents ? `\n${contents}` : '');
+        // item details (specification, submittal, approval, RFI, delivery) as the comment's last line
+        const detLine = !a.photo && opts.detailsLineOf ? opts.detailsLineOf(a) : '';
+        if (detLine) contents = (contents ? contents + '\n' : '') + detLine;
         d.Contents = txt(contents);
         // App data so this app can restore the markup exactly when the file comes back.
         // `sig` lets the importer detect edits made in another program.
@@ -683,6 +686,9 @@
     updateEmbeddedFiles(doc, df.add, df.remove, df.edits);
     // PDFSmith's spaces (floor › apartment › room…) travel in the document info
     if (opts.spacesJson) doc.getInfoDict().set(PDFName.of('IshSpaces'), txt(opts.spacesJson));
+    // and the items' details
+    if (opts.itemsJson) doc.getInfoDict().set(PDFName.of('IshItems'), txt(opts.itemsJson));
+    else if (opts.itemsJson === null) doc.getInfoDict().delete(PDFName.of('IshItems'));
     doc.setModificationDate(new Date());
     doc.setProducer('PDFSmith');
     return doc.save();

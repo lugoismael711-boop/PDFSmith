@@ -39,7 +39,7 @@ npm start
 | **Excel export** | **Export to Excel** builds a `.xlsx` workbook like Bluebeam's Markups Summary: a *Summary* sheet with quantities grouped by subject and label plus totals, a *By Page* sheet, and a *Markups* sheet with every markup's length, perimeter, area, depth, volume, count, scale, author, date, status and comments. CSV is also available |
 | **Tool Chest** | Tool sets ready for takeoff and review: Markup, Review Stamps, Areas & Volumes (flooring, ceilings, concrete), Linear and Counts. Each tool remembers its color, settings, subject and label, so quantities group correctly in the summary. Save your own tools, then **Export** a set to a tool set file (`.json`) that teammates can **Import** |
 | **Spaces** | Like Bluebeam's Spaces: name your levels (Floor › Apartment › Room › Closet…), draw the spaces, and every markup inside one shows where it is, e.g. *4th floor › 401 › Bedroom 2 › Closet right*. The path appears in Properties, the markups list, Excel (a column per level plus a **By Space** sheet), the punch list and its PDF; see [Spaces](#spaces) |
-| **Completion matrix** | Before the punch list: every room down the side with each level in its own column (*Floor 1 \| Room 303 \| Kitchen*), its floor, wall and base finishes, the things you track across the top (grab bars, cabinets…), and how many of each are done. Tap a cell to check items off. It uses Bluebeam's own **Completed** status, so the office sees the same check-offs. **Excel** and **📍 Punch open items** are one tap away; see [Completion matrix](#completion-matrix-before-the-punch-list) |
+| **Completion matrix** | Before the punch list (like a Studio Session for completion): every room down the side with each level in its own column (*Floor 1 \| Room 303 \| Kitchen*), its floor, wall and base finishes, the things you track across the top (grab bars, cabinets…), and how many of each are done. Each item holds its specification, submittal and approval, RFI, and order and delivery dates. Tap a cell to check items off. It uses Bluebeam's own **Completed** status, so the office sees the same check-offs. **Excel** and **📍 Punch open items** are one tap away; see [Completion matrix](#completion-matrix-before-the-punch-list) |
 | **Punch list** | Tap the spot with the **Punch** tool, add a photo, description and trade, and a numbered pin goes on the drawing. Any markup can join the list too. The **Punch** tab tracks Open, Ready for review and Closed items, and **Export Excel** writes the list with a photo in every row; see [Punch list](#punch-list) |
 | **Photos & attachments** | Put photos on the drawing with the **Photo** tool, attach photos to any markup, and attach photos or files (PDFs, spreadsheets…) to the whole PDF. All of it is saved inside the PDF where Bluebeam can open it; see [Photos and attachments](#photos-and-attachments) |
 | **Pages** | Rotate, delete, insert a blank page, append another PDF |
@@ -209,6 +209,38 @@ the kitchens. When the work is nearly done, what's left becomes the punch list.
   *Not installed*) and a trade. A point of a count gets its own numbered pin, and a room's floor,
   wall or base gets a pin in the middle of the room; any other markup joins the list itself. Items already on the punch list are skipped, so you can run it again
   later. The cell list has **📍 Punch open** for just those items.
+
+### Item details: specification, submittal, approval, RFI, delivery
+
+Every item you track can hold what you'd keep in a procurement log:
+
+| Field | For example |
+| --- | --- |
+| Specification / description | *Merillat Classic, maple, Spice finish; soft-close hinges* |
+| Submittal # and approval | *06 41 00-001* — Not submitted, Submitted, Approved, Approved as noted, Revise & resubmit or Rejected |
+| RFI # | *045* |
+| Ordered, arrived on site | dates (installed is the check-off) |
+| Notes | supplier, lead time, delivery ticket… |
+
+- **For every one of an item:** tap the item's column heading in the matrix (e.g. *Cabinets*). The
+  card at the top shows its details: tap **Add details…** / **Edit details…**, or **📦 Arrived
+  today** when the delivery comes in. The heading then shows the approval (*As noted*,
+  *Revise*…) and the delivery date (📦 12/3) at a glance.
+- **Just one that differs:** select it on the drawing; Properties shows its **Item details**.
+  **Just this one…** sets only what differs (say, one apartment's cabinets arriving later, or their
+  own RFI) and the rest comes from the item. **📦 Arrived today** there marks just that one. The
+  matrix list shows *This one: RFI 052 · On site 12/5* under it.
+- **Finishes too:** a floor, wall or base finish (*LVT-1*, *PT-1*…) can have the same details: tap
+  the room, then **Add details for LVT-1…** under the finish, or tap the finish's column heading.
+- **Excel:** the completion workbook adds an **Item Details** sheet (one row per item and finish,
+  with its details, how many there are, how many are done, and % complete), and every row of the
+  **Items** sheet has its details. The markup summary (**Export to Excel**) gets the same columns.
+- **In Bluebeam:** the details are the last line of each markup's comment, for example
+  *Spec: … · Submittal: 06 41 00-001 · Approval: Approved as noted · RFI: 045 · On site: 2026-12-03*,
+  so they show in Bluebeam's markups list. Change that line in Bluebeam (a new approval, an
+  arrival date) and PDFSmith reads it back for that markup. A markup drawn in Bluebeam whose
+  comment ends with such a line, for example *Submittal: 99 · Approval: Rejected*, gets those
+  details too.
 
 **In Bluebeam:** a check-off is Bluebeam's **Completed** status, with its date and name, so the
 Status column of Bluebeam's markups list shows the same thing. Each point of a count is its own

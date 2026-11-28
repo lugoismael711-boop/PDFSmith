@@ -159,7 +159,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.31';
+  const APP_VERSION = '1.32';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -399,7 +399,14 @@
     state.pages = pages;
 
     // spaces saved in the PDF by PDFSmith
-    let fileSpaces = null;
+    let fileSpaces = null, fileItems = null;
+    try {
+      const meta = await doc.getMetadata();
+      const js = meta && meta.info && meta.info.Custom && meta.info.Custom.IshItems;
+      if (js) fileItems = JSON.parse(js);
+    } catch (e) {
+      fileItems = null;
+    }
     try {
       const meta = await doc.getMetadata();
       const js = meta && meta.info && meta.info.Custom && meta.info.Custom.IshSpaces;
@@ -438,6 +445,9 @@
       state.docFilesEdits = (saved && saved.docFiles && saved.docFiles.edits) || {};
       state.spaceTiers = (saved && saved.spaceTiers) || null;
       state.spaceLocFrom = saved && saved.spaceLocFrom != null ? saved.spaceLocFrom : null;
+      // item details (specification, submittals, delivery): this device's, else the ones saved in the PDF
+      const savedTypes = saved && saved.itemTypes;
+      state.itemTypes = savedTypes && Object.keys(savedTypes).length ? savedTypes : fileItems && fileItems.types && typeof fileItems.types === 'object' ? fileItems.types : {};
       state.undo = [];
       state.redo = [];
       state.sel = null;
@@ -658,6 +668,9 @@
       // "Punch #12 · Open · Trade: …" leads the comment of punch items saved by PDFSmith
       const pl = parsePunchLine(it.contents);
       if (pl) it.contents = pl.rest;
+      // "Spec: … · Submittal: … · Approval: …" ends the comment of a markup with item details
+      const det = it.st === 'FreeText' ? null : parseDetailsLine(it.contents);
+      if (det) it.contents = det.rest;
       if (it.measure && it.measure.unitsPerPt > 0 && unitFrom(it.measure.unit)) {
         const sc = { unitsPerPt: it.measure.unitsPerPt, unit: unitFrom(it.measure.unit) };
         sc.name = scaleName(sc);
@@ -728,7 +741,11 @@
         const at = it.ref ? `r${it.page}-${it.ref.replace(/ 0 R$/, '').replace(/\D+/g, '_')}` : '';
         a.id = (j && j.markup && j.markup.id) || (it.nm ? it.nm + (res.length > 1 ? '-' + k : '') : '') || (at ? at + (res.length > 1 ? '-' + k : '') : '') || uid();
         applyReplies(a, it.replies);
-        if (!j && it.ref) a.origin = { ref: it.ref, parts: res.length, part: k, sig: originSig(a) };
+        if (det && !(j && it.sigOk)) {
+          if (holdsDetails(a)) detailsFromLine(a, det.fields);
+          else a.comment = (a.comment ? a.comment + '\n' : '') + det.line; // not an item: the line stays in its comment
+        }
+        if (!j && it.ref) a.origin = { ref: it.ref, parts: res.length, part: k, sig: originSig(a), det: det ? det.line : '' };
         out.push(a);
       });
     }
@@ -835,7 +852,7 @@
     const keep = new Set(), patch = new Map();
     for (const [ref, list] of groups) {
       const parts = list[0].origin.parts || 1;
-      if (list.length === parts && list.every((a) => originSig(a) === a.origin.sig)) keep.add(ref);
+      if (list.length === parts && list.every((a) => originSig(a) === a.origin.sig && markupDetailsLine(a) === (a.origin.det || ''))) keep.add(ref);
       else if (list.length === 1 && parts === 1) patch.set(list[0].id, ref);
     }
     return { base: state.origBytes, keep, patch };
@@ -1492,7 +1509,7 @@
 
   /* ---------------- history & persistence ---------------- */
   function snapshot() {
-    return JSON.stringify({ annots: state.annots, scales: state.scales });
+    return JSON.stringify({ annots: state.annots, scales: state.scales, itemTypes: state.itemTypes || {} });
   }
   function pushUndo() {
     state.undo.push(snapshot());
@@ -1504,6 +1521,7 @@
     const o = JSON.parse(snap);
     state.annots = o.annots;
     state.scales = o.scales;
+    state.itemTypes = o.itemTypes || {};
     if (!selected()) state.sel = null;
     changed();
   }
@@ -1553,7 +1571,7 @@
       if (!state.docKey) return;
       if (state.projectId) projectsDB.patch(state.projectId, state.cloud && state.dirty ? { markups: state.annots.length, unsynced: true } : { markups: state.annots.length });
       const docFiles = { added: state.docFilesAdded || [], removed: state.docFilesRemoved || [], edits: state.docFilesEdits || {} };
-      if (!store.set('pe:doc:' + state.docKey, { annots: state.annots, scales: state.scales, imported: state.importedIds || [], importVersion: IMPORT_VERSION, docFiles, spaceTiers: state.spaceTiers || null, spaceLocFrom: state.spaceLocFrom != null ? state.spaceLocFrom : null, name: state.fileName, t: Date.now() })) {
+      if (!store.set('pe:doc:' + state.docKey, { annots: state.annots, scales: state.scales, imported: state.importedIds || [], importVersion: IMPORT_VERSION, docFiles, spaceTiers: state.spaceTiers || null, spaceLocFrom: state.spaceLocFrom != null ? state.spaceLocFrom : null, itemTypes: state.itemTypes || {}, name: state.fileName, t: Date.now() })) {
         toast('Browser storage is full — export your markups (.json) to keep them');
       }
     }, 400);
@@ -2573,6 +2591,186 @@
     return { cols: colTot, allCols, rows: ordered, allRows, groups, tierCols, nameAt, total, done, items: all, hasSpaces: sg.byKey.size > 0 };
   }
 
+  /* ---------------- item details: specification, submittal, approval, RFI, delivery ----------------
+   * Kept per item (a subject such as Cabinets, or a finish such as LVT-1) for every one of them, and on a
+   * single markup where it differs (say, one apartment's cabinets arriving later). In the PDF they're the
+   * last line of the markup's comment, so Bluebeam shows them, and changes made there come back. */
+  const DETAIL_FIELDS = [
+    ['spec', 'Specification', 'Spec'], ['sub', 'Submittal #', 'Submittal'], ['appr', 'Approval', 'Approval'], ['rfi', 'RFI #', 'RFI'],
+    ['ordered', 'Ordered', 'Ordered'], ['onsite', 'Arrived on site', 'On site'], ['notes', 'Notes', 'Notes'],
+  ];
+  const DATE_FIELDS = new Set(['ordered', 'onsite']);
+  const APPROVALS = ['Not submitted', 'Submitted', 'Approved', 'Approved as noted', 'Revise & resubmit', 'Rejected'];
+  const APPR_COLOR = { 'Not submitted': '#78838f', Submitted: '#1f6feb', Approved: '#2e7d32', 'Approved as noted': '#558b2f', 'Revise & resubmit': '#e65100', Rejected: '#c62828' };
+  const APPR_SHORT = { 'Approved as noted': 'As noted', 'Revise & resubmit': 'Revise' };
+  const markupTypeKey = (a) => cmSubject(a).toLowerCase();
+  const finTypeKey = (v) => (v && !isNA(v) ? 'fin:' + String(v).trim().toLowerCase() : null);
+  const typeKeyOf = (it) => (it.fin ? finTypeKey(it.value) : it.subject.toLowerCase());
+  const typeDetails = (key) => (key && state.itemTypes && state.itemTypes[key]) || {};
+  /** Markups that can hold details (not text boxes: in the PDF their comment is the text you see). */
+  const holdsDetails = (a) => isTracked(a) && a.type !== 'text' && a.type !== 'callout';
+  /** What applies to a markup: its item's details, with anything set on the markup itself on top. */
+  function detailsOf(a) {
+    const d = { ...typeDetails(markupTypeKey(a)) };
+    if (a.item) for (const [f] of DETAIL_FIELDS) if (a.item[f]) d[f] = a.item[f];
+    return d;
+  }
+  const itemDetails = (it) => (it.fin ? typeDetails(typeKeyOf(it)) : detailsOf(it.a));
+  const hasDetails = (d) => !!d && DETAIL_FIELDS.some(([f]) => d[f]);
+  const ymdDate = (ymd) => {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd || '');
+    return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null;
+  };
+  const dayOf = (ymd) => {
+    const d = ymdDate(ymd);
+    return d ? d.toLocaleDateString() : ymd || '';
+  };
+  const shortDay = (ymd) => {
+    const d = ymdDate(ymd);
+    return d ? d.toLocaleDateString(undefined, { month: 'numeric', day: 'numeric' }) : ymd || '';
+  };
+  const todayYMD = () => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  };
+  /** "Spec: … · Submittal: 10 28 00-001 · Approval: Approved · RFI: 45 · On site: 2026-12-03" — what Bluebeam shows. */
+  /** A value as it reads on that one line (line breaks and " · " flattened). */
+  const lineValue = (v) => String(v == null ? '' : v).replace(/\s*\r?\n\s*/g, '; ').replace(/\s+·\s+/g, ', ').trim();
+  function detailsLine(d) {
+    return DETAIL_FIELDS.filter(([f]) => d && d[f]).map(([f, , short]) => `${short}: ${lineValue(d[f])}`).join(' · ');
+  }
+  const markupDetailsLine = (a) => (holdsDetails(a) ? detailsLine(detailsOf(a)) : '');
+  /** The same line read back from a comment (as PDFSmith writes it, or typed in Bluebeam). */
+  function parseDetailsLine(contents) {
+    const lines = String(contents || '').replace(/\r\n?/g, '\n').split('\n');
+    const last = lines[lines.length - 1].trim();
+    if (!last) return null;
+    const names = new Map(DETAIL_FIELDS.map(([f, , short]) => [short.toLowerCase(), f]));
+    [['specification', 'spec'], ['submittal #', 'sub'], ['rfi #', 'rfi'], ['arrived on site', 'onsite'], ['arrived', 'onsite']].forEach(([k, f]) => names.set(k, f));
+    const fields = {};
+    for (const part of last.split(' · ')) {
+      const m = /^([A-Za-z #]+?):\s*(.*)$/.exec(part.trim());
+      const f = m && names.get(m[1].trim().toLowerCase());
+      if (!f) return null;
+      let v = m[2].trim();
+      if (f === 'appr') v = APPROVALS.find((x) => x.toLowerCase() === v.toLowerCase()) || v;
+      if (DATE_FIELDS.has(f)) {
+        const us = /^(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})$/.exec(v);
+        if (us) v = `${us[3].length === 2 ? '20' + us[3] : us[3]}-${us[1].padStart(2, '0')}-${us[2].padStart(2, '0')}`;
+      }
+      if (v) fields[f] = v;
+    }
+    return Object.keys(fields).length ? { fields, line: last, rest: lines.slice(0, -1).join('\n') } : null;
+  }
+  /** Details read from a markup's comment: whatever differs from its item's becomes the markup's own. */
+  function detailsFromLine(a, fields) {
+    const t = typeDetails(markupTypeKey(a)), own = {};
+    for (const [f] of DETAIL_FIELDS) if (fields[f] && lineValue(fields[f]) !== lineValue(t[f])) own[f] = fields[f];
+    if (Object.keys(own).length) a.item = own;
+    else delete a.item;
+  }
+  const cleanDetails = (r) => {
+    const out = {};
+    for (const [f] of DETAIL_FIELDS) {
+      const v = String(r && r[f] != null ? r[f] : '').trim();
+      if (v) out[f] = v;
+    }
+    return out;
+  };
+  function setTypeDetails(key, d) {
+    const next = cleanDetails(d);
+    if (JSON.stringify(next) === JSON.stringify(cleanDetails(typeDetails(key)))) return;
+    pushUndo();
+    const all = { ...(state.itemTypes || {}) };
+    if (Object.keys(next).length) all[key] = next;
+    else delete all[key];
+    state.itemTypes = all;
+    changed();
+  }
+  function setOwnDetails(a, d) {
+    const next = cleanDetails(d);
+    if (JSON.stringify(next) === JSON.stringify(cleanDetails(a.item))) return;
+    pushUndo();
+    if (Object.keys(next).length) a.item = next;
+    else delete a.item;
+    changed([a.page]);
+  }
+  function detailFields(cur, base) {
+    const ph = (f, ex) => (base && base[f] ? `${base[f]} (for all)` : ex);
+    return [
+      { name: 'spec', label: 'Specification / description', type: 'textarea', rows: 3, value: cur.spec || '', attrs: { placeholder: ph('spec', 'e.g. Bobrick B-6806, 36" stainless, peened grip') } },
+      { name: 'sub', label: 'Submittal #', value: cur.sub || '', attrs: { placeholder: ph('sub', 'e.g. 10 28 00-001'), autocomplete: 'off' } },
+      { name: 'appr', label: 'Approval', type: 'select', value: cur.appr || '', options: [{ value: '', label: base && base.appr ? `Same as all (${base.appr})` : '—' }, ...APPROVALS.map((v) => ({ value: v, label: v }))] },
+      { name: 'rfi', label: 'RFI #', value: cur.rfi || '', attrs: { placeholder: ph('rfi', 'e.g. 045'), autocomplete: 'off' } },
+      { name: 'ordered', label: 'Ordered', type: 'date', value: cur.ordered || '' },
+      { name: 'onsite', label: 'Arrived on site', type: 'date', value: cur.onsite || '' },
+      { name: 'notes', label: 'Notes', type: 'textarea', rows: 2, value: cur.notes || '', attrs: { placeholder: ph('notes', 'Supplier, lead time, delivery ticket…') } },
+    ];
+  }
+  /** Details for every one of an item (Cabinets, LVT-1…). */
+  async function editTypeDetails(key, name) {
+    const r = await dialog({
+      title: `${name} — details`,
+      html: `<p class="muted small">For every ${esc(name)}. One that differs (say, arriving later) can have its own: select it on the drawing and use <b>Just this one…</b> in Properties.</p>`,
+      fields: detailFields(typeDetails(key), null),
+      ok: 'Save',
+      focus: false,
+    });
+    if (r) setTypeDetails(key, r);
+  }
+  /** Details for one markup, only where it differs from its item's. */
+  async function editOwnDetails(a) {
+    const name = cmSubject(a), base = typeDetails(markupTypeKey(a));
+    const r = await dialog({
+      title: `This ${name} — details`,
+      html: `<p class="muted small">Only where this one differs from every ${esc(name)}${hasDetails(base) ? ` (${esc(factsText(base) || base.spec || '')})` : ''}. Leave a box empty to use the item's.</p>`,
+      fields: detailFields(a.item || {}, base),
+      ok: 'Save',
+      focus: false,
+    });
+    if (r) setOwnDetails(a, r);
+  }
+  /** "Submittal 10 28 00-001 · Approved · RFI 45 · On site 12/3/2026" */
+  function factsText(d) {
+    return [d.sub ? `Submittal ${d.sub}` : '', d.appr || '', d.rfi ? `RFI ${d.rfi}` : '', d.ordered ? `Ordered ${dayOf(d.ordered)}` : '', d.onsite ? `On site ${dayOf(d.onsite)}` : ''].filter(Boolean).join(' · ');
+  }
+  /** Approval and delivery at a glance. */
+  function typeChips(d, long) {
+    const out = [];
+    if (d.appr) out.push(`<span class="appr" style="--ap:${APPR_COLOR[d.appr] || '#78838f'}" title="${esc(['Submittal', d.sub, '—', d.appr].filter(Boolean).join(' '))}">${esc(long ? d.appr : APPR_SHORT[d.appr] || d.appr)}</span>`);
+    if (d.onsite) out.push(`<span class="dchip onsite" title="Arrived on site ${esc(dayOf(d.onsite))}">📦 ${esc(long ? dayOf(d.onsite) : shortDay(d.onsite))}</span>`);
+    else if (d.ordered) out.push(`<span class="dchip" title="Ordered ${esc(dayOf(d.ordered))}">Ordered ${esc(long ? dayOf(d.ordered) : shortDay(d.ordered))}</span>`);
+    return out.length ? `<span class="cm-tchips">${out.join('')}</span>` : '';
+  }
+  function detailsBody(d) {
+    const rows = [];
+    if (d.spec) rows.push(`<div class="dt-spec">${esc(d.spec)}</div>`);
+    const facts = [d.sub ? `Submittal <b>${esc(d.sub)}</b>` : '', d.rfi ? `RFI <b>${esc(d.rfi)}</b>` : '', d.ordered ? `Ordered ${esc(dayOf(d.ordered))}` : '', d.onsite ? `On site <b>${esc(dayOf(d.onsite))}</b>` : ''].filter(Boolean);
+    if (facts.length) rows.push(`<div class="dt-facts">${facts.join(' · ')}</div>`);
+    if (d.notes) rows.push(`<div class="dt-notes">${esc(d.notes)}</div>`);
+    return rows.join('');
+  }
+  /** The card at the top of the matrix list: an item's details, Edit, Arrived today. */
+  function detailsCard(key, name, d) {
+    const empty = !hasDetails(d);
+    return '<div class="cm-det">' +
+      `<div class="cm-det-head"><b>${esc(name)}</b>${typeChips(d, true)}</div>` +
+      (empty ? '<div class="muted small">No details yet: specification, submittal and approval, RFI, ordered, arrived on site.</div>' : detailsBody(d)) +
+      `<div class="row gap cm-det-acts"><button type="button" class="btn small" data-det-edit="${esc(key)}" data-det-name="${esc(name)}">${empty ? 'Add details…' : 'Edit details…'}</button>` +
+      (d.onsite ? '' : `<button type="button" class="btn small" data-det-today="${esc(key)}" title="Every ${esc(name)} arrived on site today">📦 Arrived today</button>`) + '</div></div>';
+  }
+  const DETAIL_COLS = (S) => [
+    { header: 'Specification', width: 34, style: S.wrap }, { header: 'Submittal #', width: 14, style: S.top }, { header: 'Approval', width: 17, style: S.top },
+    { header: 'RFI #', width: 10, style: S.top }, { header: 'Ordered', width: 11, style: S.dateTop }, { header: 'Arrived on site', width: 13, style: S.dateTop },
+    { header: 'Notes', width: 30, style: S.wrap },
+  ];
+  const apprStyle = (v) => {
+    const S = PE.xlsx.ST;
+    return v === 'Approved' || v === 'Approved as noted' ? S.stClosed : v === 'Submitted' || v === 'Revise & resubmit' ? S.stReady : v === 'Rejected' ? S.stOpen : null;
+  };
+  /** For Excel: specification … notes. */
+  const detailCells = (d) => [d.spec || '', d.sub || '', d.appr || '', d.rfi || '', ymdDate(d.ordered) || d.ordered || null, ymdDate(d.onsite) || d.onsite || null, d.notes || ''];
+
   /** Check items off (or back on): one undo step. */
   function setDone(items, on) {
     const list = items.filter((it) => !!it.done !== on);
@@ -2657,6 +2855,7 @@
   function closeCompletion(keepBack) {
     $('#completion').hidden = true;
     $('#cm-back').hidden = !keepBack;
+    if (!keepBack) cm.drawer = null; // ✕ starts fresh next time; "Back to Completion" returns to the same list
   }
   const cmBar = (d, n) => `<i class="cm-prog"><i style="width:${cmPct(d, n)}%"></i></i>`;
   const rowTitle = (r) => (r.path.length ? r.path[r.path.length - 1].name : 'Not in a space');
@@ -2685,7 +2884,7 @@
       h += '<table class="cm-table"><thead><tr>';
       T.forEach((t, k) => (h += `<th class="cm-tc cm-corner${k === nT - 1 ? ' last' : ''}" style="${pin(k)}">${esc(tierName(t))}</th>`));
       M.cols.forEach((c, j) => {
-        h += `<th class="cm-col${c.fin ? ' fin' : ''}${cur.col === c.key && cur.row == null ? ' cur' : ''}" data-c="${j}" title="${esc(c.name)} in every space"><span class="cm-cn">${esc(c.name)}</span><span class="cm-cc">${c.done}/${c.n}</span>${cmBar(c.done, c.n)}</th>`;
+        h += `<th class="cm-col${c.fin ? ' fin' : ''}${cur.col === c.key && cur.row == null ? ' cur' : ''}" data-c="${j}" title="${esc(c.name)} in every space"><span class="cm-cn">${esc(c.name)}</span><span class="cm-cc">${c.done}/${c.n}</span>${cmBar(c.done, c.n)}${c.fin ? '' : typeChips(typeDetails(c.key))}</th>`;
       });
       h += '<th class="cm-pcol">Done</th></tr></thead><tbody>';
       if (!M.rows.length) h += `<tr><td class="cm-none-row" colspan="${nT + M.cols.length + 1}">No spaces match.</td></tr>`;
@@ -2772,6 +2971,7 @@
       `<button type="button" class="cm-chk" data-chk="${i}" aria-pressed="${it.done ? 'true' : 'false'}" aria-label="${it.done ? 'Done — tap to undo' : 'Check off'}"></button>` +
       `<div class="cm-it-main" data-chk="${i}"><b>${esc(cmItemName(it))}</b><span class="muted small">${esc(sheetText(it.page))}</span>` +
       (!it.fin && a.comment && it.k < 0 && !a.punch ? `<span class="cm-it-note">${esc(a.comment.slice(0, 160))}</span>` : '') +
+      (!it.fin && a.item ? `<span class="cm-it-own">This one: ${esc(factsText(a.item) || (a.item.spec ? 'its own specification' : 'its own notes'))}</span>` : '') +
       (it.done ? `<span class="cm-it-when">✓ Completed${info.when ? ' ' + esc(cmDay(info.when)) : ''}${info.by ? ' · ' + esc(info.by) : ''}</span>` : '') +
       '</div>' +
       (pin ? `<button type="button" class="cm-pin" data-pin="${esc(pin.id)}" style="--st:${G.PUNCH_COLORS[pin.punch.status || 'Open'] || '#777'}" title="Show punch item #${pin.punch.no}">#${pin.punch.no}</button>` : '') +
@@ -2790,7 +2990,11 @@
       h += `<div class="cm-it cm-fin${it && it.done ? ' done' : ''}">` +
         (it ? `<button type="button" class="cm-chk" data-chk="${i}" aria-pressed="${it.done ? 'true' : 'false'}" aria-label="${it.done ? 'Done — tap to undo' : 'Check off'}"></button>` : '<span class="cm-chk off" aria-hidden="true"></span>') +
         `<label class="cm-it-main"><b>${esc(label)}</b><input type="text" class="cm-fin-v" data-fin-v="${fin}" value="${esc(own)}" placeholder="${esc(ph)}" autocomplete="off" enterkeyhint="done" />` +
-        (it && it.done ? `<span class="cm-it-when">✓ Completed ${esc(cmDay(it.at))}${it.by ? ' · ' + esc(it.by) : ''}</span>` : '') + '</label>' +
+        (it && it.done ? `<span class="cm-it-when">✓ Completed ${esc(cmDay(it.at))}${it.by ? ' · ' + esc(it.by) : ''}</span>` : '') +
+        (f.v && !f.na ? (() => {
+          const dk = finTypeKey(f.v), dd = typeDetails(dk);
+          return `<span class="cm-fin-det">${typeChips(dd)}<button type="button" class="linkish small" data-det-edit="${esc(dk)}" data-det-name="${esc(f.v)}">${hasDetails(dd) ? 'Details' : 'Add details'} for ${esc(f.v)}…</button></span>`;
+        })() : '') + '</label>' +
         (pin ? `<button type="button" class="cm-pin" data-pin="${esc(pin.id)}" style="--st:${G.PUNCH_COLORS[pin.punch.status || 'Open'] || '#777'}" title="Show punch item #${pin.punch.no}">#${pin.punch.no}</button>` : '') +
         '</div>';
     }
@@ -2820,13 +3024,24 @@
     $('#cm-dpunch').textContent = `📍 Punch open (${open})`;
     $('#cm-dpunch').disabled = !open;
     const focused = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.finV : null;
-    let h = row && !col ? cmFinHTML(row, items, pins) : '';
+    let h = '';
+    if (col && !col.fin) h += detailsCard(col.key, col.name, typeDetails(col.key));
+    else if (col && col.fin) {
+      // each finish in the column (LVT-1, CPT-1…) with its details
+      const codes = new Map();
+      for (const it of items) {
+        const k = typeKeyOf(it);
+        if (k && !codes.has(k)) codes.set(k, it.value.trim());
+      }
+      for (const [k, v] of codes) h += detailsCard(k, v, typeDetails(k));
+    }
+    if (row && !col) h += cmFinHTML(row, items, pins);
     let last = null;
     items.forEach((it, i) => {
       if (it.fin && row && !col) return; // listed with the finishes above
       const head = !col ? it.subject : !row ? (it.row.path.length ? pathText(it.row.path) : 'Not in a space') : null;
       if (head != null && head !== last) {
-        h += `<div class="cm-ih">${esc(head)}</div>`;
+        h += `<div class="cm-ih">${esc(head)}${!col && !it.fin ? typeChips(typeDetails(it.subject.toLowerCase())) : ''}</div>`;
         last = head;
       }
       h += cmItemHTML(it, i, pins);
@@ -2973,7 +3188,10 @@
           iRows.push([...spaceColumns(it.path), it.path.length ? spaceLocation(it.path) : '', cmItemName(it), it.fin ? FIN_NAME[it.fin] : it.subject,
             it.fin ? it.value || '' : it.k < 0 ? a.label || '' : '', it.k >= 0 ? it.k + 1 : null, it.done ? 'Completed' : 'Open', info.when ? new Date(info.when) : null,
             info.by, pageLabel(it.page), it.page + 1, pin ? pin.punch.no : null, it.fin || it.k >= 0 ? '' : a.comment || '']);
-          iStyles.push([...tiers.map(() => null), null, null, null, null, null, it.done ? S.stClosed : S.stOpen]);
+          iRows[iRows.length - 1].push(...detailCells(itemDetails(it)));
+          const st = [...tiers.map(() => null), null, null, null, null, null, it.done ? S.stClosed : S.stOpen];
+          st[tiers.length + 14] = apprStyle(itemDetails(it).appr);
+          iStyles.push(st);
         }
       }
     }
@@ -2986,10 +3204,40 @@
         { header: 'Status', width: 12, style: S.top }, { header: 'Completed', width: 12, style: S.dateTop }, { header: 'By', width: 14, style: S.top },
         { header: 'Sheet', width: 11, style: S.top }, { header: 'Page', width: 6, style: S.intTop }, { header: 'Punch #', width: 8, style: S.intTop },
         { header: 'Comment', width: 40, style: S.wrap },
+        ...DETAIL_COLS(S),
       ],
       rows: iRows, styles: iStyles,
     };
-    const blob = PE.xlsx.workbook([matrix, list]);
+    // one row per item: its details, and how far along it is
+    const dRows = [], dStyles = [];
+    const addType = (name, d, n, done) => {
+      dRows.push([name, ...detailCells(d), n, done, n ? done / n : null]);
+      const st = [];
+      st[3] = apprStyle(d.appr);
+      dStyles.push(st);
+    };
+    for (const c of M.cols) if (!c.fin) addType(c.name, typeDetails(c.key), c.n, c.done);
+    const fins = new Map();
+    for (const r of M.rows) {
+      for (const c of M.cols) {
+        if (!c.fin) continue;
+        for (const it of (r.cells.get(c.key) || { items: [] }).items) {
+          const k = typeKeyOf(it);
+          if (!k) continue;
+          if (!fins.has(k)) fins.set(k, { name: `${it.value.trim()} (${FIN_NAME[it.fin].toLowerCase()})`, k, n: 0, done: 0 });
+          const e = fins.get(k);
+          e.n++;
+          if (it.done) e.done++;
+        }
+      }
+    }
+    for (const e of fins.values()) addType(e.name, typeDetails(e.k), e.n, e.done);
+    const details = {
+      name: 'Item Details', title: `${state.fileName} — Items: specification, submittals, delivery`,
+      columns: [{ header: 'Item', width: 24, style: S.top }, ...DETAIL_COLS(S), { header: 'Items', width: 8, style: S.int }, { header: 'Done', width: 8, style: S.int }, { header: '% Complete', width: 11, style: S.pct }],
+      rows: dRows, styles: dStyles,
+    };
+    const blob = PE.xlsx.workbook([matrix, details, list]);
     const name = `${baseName().replace(/-(markup|flattened)$/i, '')}-completion.xlsx`;
     toast(`Completion: ${M.rows.length} space${M.rows.length > 1 ? 's' : ''}, ${M.total} item${M.total === 1 ? '' : 's'}`);
     await deliverFile(blob, name, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Completion list ready');
@@ -3045,6 +3293,13 @@
   $('#cm-none').addEventListener('click', () => setDone(cm.list, false));
   $('#cm-dpunch').addEventListener('click', () => cmPunchOpen(cm.list));
   $('#cm-items').addEventListener('click', (e) => {
+    const de = e.target.closest('[data-det-edit]');
+    if (de) {
+      e.preventDefault();
+      return editTypeDetails(de.dataset.detEdit, de.dataset.detName);
+    }
+    const dt = e.target.closest('[data-det-today]');
+    if (dt) return setTypeDetails(dt.dataset.detToday, { ...typeDetails(dt.dataset.detToday), onsite: todayYMD() });
     const go = e.target.closest('[data-go]');
     if (go) return cm.list[+go.dataset.go] && cmShow(cm.list[+go.dataset.go]);
     const pb = e.target.closest('[data-pin]');
@@ -3104,6 +3359,19 @@
     const k = +b.dataset.donePt;
     setDone([{ a, k, done: pointDone(a, k) }], !pointDone(a, k));
   });
+  /* Properties: the item's details (and this one's own) */
+  function renderItemProps(a) {
+    const box = $('#p-item');
+    box.hidden = !(a && holdsDetails(a));
+    if (box.hidden) return;
+    const name = cmSubject(a), d = detailsOf(a);
+    $('#p-item-type').textContent = name;
+    $('#p-item-body').innerHTML = hasDetails(d)
+      ? typeChips(d, true) + detailsBody(d) + (a.item ? `<div class="muted small p-item-own">This one: ${esc(factsText(a.item) || (a.item.spec ? 'its own specification' : 'its own notes'))}</div>` : '')
+      : `<div class="muted small">No details for ${esc(name)} yet: specification, submittal and approval, RFI, ordered, arrived on site.</div>`;
+    $('#p-item [data-action="item-edit-type"]').textContent = `Every ${name}…`;
+    $('#p-item [data-action="item-arrived"]').hidden = !!d.onsite;
+  }
   const countItems = (a) => (a && a.type === 'count' ? a.points.map((_, k) => ({ a, k, done: pointDone(a, k) })) : []);
 
   /* ---------------- punch list ---------------- */
@@ -5483,6 +5751,7 @@
     $('#photo-size-row').hidden = !(a && a.type === 'image');
     renderPunchProps(isSpace ? null : a);
     renderDoneProps(isSpace ? null : a);
+    renderItemProps(isSpace ? null : a);
     renderSpaceProps(a);
     const av = a && state.activeVertex && state.activeVertex.id === a.id && VERTEX_TYPES.has(a.type) && a.points[state.activeVertex.k] ? state.activeVertex.k : -1;
     $('#p-vertex-row').hidden = av < 0;
@@ -5996,6 +6265,7 @@
     const rows = state.annots.filter((a) => a.type !== 'space').map(rowData);
     const hasSpaces = state.annots.some((a) => a.type === 'space');
     const tiers = hasSpaces ? tierList() : [];
+    const withDetails = state.annots.some((a) => holdsDetails(a) && hasDetails(detailsOf(a)));
     const n4 = (v) => (v == null || !isFinite(v) ? null : Math.round(v * 10000) / 10000);
 
     // --- Markups (one row per markup) ---
@@ -6004,7 +6274,7 @@
       ['Length', 11], ['Length Unit', 8], ['Perimeter', 11], ['Area', 11], ['Area Unit', 8], ['Depth', 9], ['Volume', 11], ['Volume Unit', 9],
       ['Count', 8, S.int], ['Angle (°)', 9], ['Scale', 18], ['Color', 9], ['Author', 16], ['Date', 17, S.date], ['Status', 11], ['Comments', 40, S.wrap], ['Text', 30, S.wrap],
       ['Photos', 8, S.int], ['Photo Files', 34, S.wrap], ['Photo Descriptions', 50, S.wrap],
-    ].map(([header, width, style]) => ({ header, width, style }));
+    ].map(([header, width, style]) => ({ header, width, style })).concat(withDetails ? DETAIL_COLS(S) : []);
     const mRows = rows.map((r) => {
       const a = r.a, m = r.m, raw = (m && m.raw) || {}, U = m && G.UNITS[m.unit];
       const linear = ['length', 'polylength', 'perimeter', 'diameter'].includes(a.type);
@@ -6021,6 +6291,7 @@
         a.style.stroke || '', r.author, r.date ? new Date(r.date) : null, r.status, r.comment,
         a.type === 'text' || a.type === 'callout' || a.type === 'stamp' || a.type === 'dimension' ? a.text || '' : '',
         r.photos || null, r.photoNames, r.photoDescs,
+        ...(withDetails ? detailCells(holdsDetails(a) ? detailsOf(a) : {}) : []),
       ];
     });
 
@@ -6982,7 +7253,8 @@
       spaces: spaces.map((a) => ({ id: a.id, page: a.page, points: a.points, name: a.space.name, tier: a.space.tier, fin: a.space.fin || undefined, style: a.style, author: a.author, created: a.created })),
     }) : null;
     const punchWhere = (a) => ({ loc: punchLoc(a), above: aboveText(spacePath(a)) });
-    return { ...pre, media, docFiles: docFilesForSave(media), report: {}, spacesJson, spaceOf, punchWhere };
+    const itemsJson = Object.keys(state.itemTypes || {}).length ? JSON.stringify({ v: 1, types: state.itemTypes }) : null;
+    return { ...pre, media, docFiles: docFilesForSave(media), report: {}, spacesJson, spaceOf, punchWhere, detailsLineOf: markupDetailsLine, itemsJson };
   }
   function noteMissing(report) {
     const n = (report && report.missing && report.missing.length) || 0;
@@ -7655,6 +7927,18 @@
     completion: openCompletion,
     'cm-back-close': () => ($('#cm-back').hidden = true),
     'done-all': () => setDone(countItems(selected()), true),
+    'item-edit-type': () => {
+      const a = selected();
+      if (a && holdsDetails(a)) editTypeDetails(markupTypeKey(a), cmSubject(a));
+    },
+    'item-edit-own': () => {
+      const a = selected();
+      if (a && holdsDetails(a)) editOwnDetails(a);
+    },
+    'item-arrived': () => {
+      const a = selected();
+      if (a && holdsDetails(a)) setOwnDetails(a, { ...(a.item || {}), onsite: todayYMD() });
+    },
     'done-none': () => setDone(countItems(selected()), false),
     'show-spaces': () => setShowSpaces(state.showSpaces === false),
     'punch-remove': removeFromPunch,

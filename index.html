@@ -208,6 +208,15 @@
               </div>
               <button class="linkish small" data-action="completion">Completion matrix…</button>
             </div>
+            <div id="p-item" class="item-box" hidden>
+              <div class="item-head"><b>Item details</b> <span class="muted small" id="p-item-type"></span></div>
+              <div id="p-item-body" class="item-body"></div>
+              <div class="row gap item-acts">
+                <button class="btn small" data-action="item-edit-type" title="Specification, submittal and approval, RFI and delivery for every one of these">Every…</button>
+                <button class="btn small" data-action="item-edit-own" title="Only where this one differs (say, it arrives later)">Just this one…</button>
+                <button class="btn small" data-action="item-arrived" title="This one arrived on site today">📦 Arrived today</button>
+              </div>
+            </div>
             <div id="p-space" class="space-box" hidden>
               <label class="block">Space name <input type="text" id="p-space-name" autocomplete="off" /></label>
               <label class="block">Level <select id="p-space-tier"></select></label>
