@@ -212,6 +212,12 @@
               <label class="block">Space name <input type="text" id="p-space-name" autocomplete="off" /></label>
               <label class="block">Level <select id="p-space-tier"></select></label>
               <div class="muted small" id="p-space-info"></div>
+              <div class="space-fin" id="p-space-fin">
+                <div class="sf-head"><b>Finishes</b> <span class="muted small" id="p-fin-note"></span></div>
+                <div class="sf-row"><button type="button" class="fin-chk" data-fin-chk="floor" aria-pressed="false" aria-label="Floor finish done"></button><span>Floor</span><input type="text" data-fin-in="floor" autocomplete="off" enterkeyhint="done" aria-label="Floor finish" /></div>
+                <div class="sf-row"><button type="button" class="fin-chk" data-fin-chk="wall" aria-pressed="false" aria-label="Wall finish done"></button><span>Wall</span><input type="text" data-fin-in="wall" autocomplete="off" enterkeyhint="done" aria-label="Wall finish" /></div>
+                <div class="sf-row"><button type="button" class="fin-chk" data-fin-chk="base" aria-pressed="false" aria-label="Base done"></button><span>Base</span><input type="text" data-fin-in="base" autocomplete="off" enterkeyhint="done" aria-label="Base" /></div>
+              </div>
               <button class="linkish small" data-action="space-levels">Edit the levels…</button>
             </div>
             <label class="block">Subject <input type="text" id="p-subject" /></label>
@@ -224,7 +230,7 @@
                 <select id="p-punch-status"><option>Open</option><option>Ready for review</option><option>Closed</option></select>
               </label>
               <label class="block">Trade / responsible <input type="text" id="p-punch-trade" list="punch-trades" autocomplete="off" placeholder="e.g. Drywall" /></label>
-              <label class="block">Location <input type="text" id="p-punch-loc" placeholder="e.g. Level 2 – Stair B" /></label>
+              <label class="block">Location <span class="muted small" id="p-punch-loc-src" hidden>· from the spaces</span> <input type="text" id="p-punch-loc" placeholder="e.g. Level 2 – Stair B" /></label>
               <button class="linkish small" data-action="punch-remove">Remove from punch list</button>
             </div>
             <div class="row gap punch-add-row" id="p-punch-add-row" hidden>
@@ -502,7 +508,6 @@
   <div id="completion" class="cm" role="dialog" aria-modal="true" aria-label="Completion" hidden>
     <div class="cm-bar">
       <div class="cm-title"><b>Completion</b><span id="cm-sum"></span></div>
-      <label class="cm-ctl">Rows <select id="cm-tier" title="Which level of spaces makes the rows"></select></label>
       <input type="search" id="cm-filter" placeholder="Find a space…" autocomplete="off" />
       <div class="punch-filter cm-show" id="cm-show">
         <button data-cms="all" class="active">All</button>

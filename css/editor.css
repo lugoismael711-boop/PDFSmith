@@ -577,16 +577,25 @@ dialog ol.steps li { margin: 4px 0; }
 .cm-table { border-collapse: separate; border-spacing: 0; font-size: 13px; }
 .cm-table th, .cm-table td { border-bottom: 1px solid var(--border); border-right: 1px solid var(--border); padding: 0; }
 .cm-table thead th { position: sticky; top: 0; z-index: 2; background: var(--panel); vertical-align: bottom; padding: 8px 7px 7px; font-weight: 600; text-align: center; min-width: 88px; max-width: 150px; cursor: pointer; }
-.cm-table thead .cm-corner { left: 0; z-index: 4; text-align: left; cursor: default; min-width: 160px; color: var(--muted); font-weight: 500; padding-left: 12px; }
+.cm-table thead .cm-corner { z-index: 4; text-align: left; cursor: default; color: var(--muted); font-weight: 500; }
 .cm-table thead .cm-pcol { cursor: default; min-width: 76px; }
 .cm-cn { display: block; line-height: 1.2; overflow-wrap: anywhere; }
 .cm-cc { display: block; font-size: 11.5px; color: var(--muted); font-weight: 500; margin-top: 2px; font-variant-numeric: tabular-nums; }
 .cm-prog { display: block; height: 4px; border-radius: 2px; background: var(--border); overflow: hidden; margin-top: 4px; }
 .cm-prog > i { display: block; height: 100%; background: #2e7d32; }
-.cm-rh { position: sticky; left: 0; z-index: 1; background: var(--panel); text-align: left; padding: 6px 12px !important; min-width: 160px; max-width: 260px; cursor: pointer; font-weight: 400; }
-.cm-rh b { display: block; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cm-rh span { display: block; font-size: 11px; color: var(--muted); }
-.cm-rh.other b { font-style: italic; font-weight: 500; color: var(--muted); }
+/* the level columns (Floor | Unit | Room…): kept on the left while the rest scrolls */
+.cm-table .cm-tc { position: sticky; z-index: 1; background: var(--panel); text-align: left; padding: 8px 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; font-weight: 600; font-size: 13px; }
+.cm-table thead .cm-tc { z-index: 4; padding: 8px 10px 7px; }
+.cm-table tfoot .cm-tc { z-index: 3; }
+.cm-table .cm-tc.last { box-shadow: inset -2px 0 0 var(--border); }
+.cm-table .cm-tc.rep { color: var(--muted); font-weight: 400; }
+.cm-table .cm-tc.other { font-style: italic; font-weight: 500; color: var(--muted); }
+.cm-table tr.cur-row > .cm-tc { background: var(--accent-soft); }
+.cm-c.fin span { font-weight: 600; max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
+.cm-c.fin.spec { color: var(--muted); }
+.cm-c.fin.spec span { font-weight: 400; }
+.cm-col.fin .cm-cn { font-style: normal; }
+.cm-p em { display: block; font-style: normal; font-size: 11px; color: var(--muted); margin-top: 1px; }
 .cm-grp th { background: var(--panel-2); text-align: left; padding: 10px 0 6px !important; font-size: 12.5px; border-right: 0 !important; }
 .cm-gname { position: sticky; left: 0; display: inline-block; padding: 0 12px; white-space: nowrap; }
 .cm-gname b { font-weight: 700; }
@@ -598,7 +607,7 @@ dialog ol.steps li { margin: 4px 0; }
 .cm-c.none { background: var(--cm-none); color: var(--cm-none-t); }
 .cm-c.empty { cursor: default; }
 .cm-c:not(.empty):hover span, .cm-c.cur span { box-shadow: inset 0 0 0 2px var(--accent); }
-.cm-rh.cur, .cm-col.cur { box-shadow: inset 0 0 0 2px var(--accent); }
+.cm-col.cur { box-shadow: inset 0 0 0 2px var(--accent); }
 .cm-p { text-align: right; padding: 6px 12px !important; min-width: 76px; font-variant-numeric: tabular-nums; }
 .cm-p span { font-weight: 700; }
 .cm-table tfoot th, .cm-table tfoot td { position: sticky; bottom: 0; z-index: 2; background: var(--panel); font-weight: 700; text-align: center; padding: 10px 6px; border-top: 2px solid var(--border); font-variant-numeric: tabular-nums; }
@@ -636,8 +645,12 @@ dialog ol.steps li { margin: 4px 0; }
 .cm-open b { font-size: 13px; }
 .cm-open i { flex: none; width: 26px; height: 26px; color: var(--accent); }
 .cm-open i svg { width: 26px; height: 26px; }
+/* narrower screens (iPad upright): the list slides up from the bottom, the matrix keeps its width */
+@media (max-width: 1000px) {
+  .cm-drawer { position: absolute; left: 0; right: 0; bottom: 0; width: auto; height: 56%; border-left: 0; border-top: 1px solid var(--border); border-radius: 14px 14px 0 0; box-shadow: 0 -4px 18px rgba(0, 0, 0, 0.25); z-index: 5; }
+  .cm.with-drawer .cm-wrap { padding-bottom: 58vh; }
+}
 @media (max-width: 760px) {
-  .cm-drawer { position: absolute; left: 0; right: 0; bottom: 0; width: auto; height: 64%; border-left: 0; border-top: 1px solid var(--border); border-radius: 14px 14px 0 0; box-shadow: 0 -4px 18px rgba(0, 0, 0, 0.25); z-index: 5; }
   #cm-filter { width: 130px; }
 }
 /* Properties: ✓ Completed */
@@ -654,3 +667,20 @@ dialog ol.steps li { margin: 4px 0; }
 .done-chip { min-width: 32px; height: 30px; border-radius: 7px; border: 1.5px solid var(--border); background: var(--panel); color: var(--text); font-weight: 600; cursor: pointer; padding: 0 6px; }
 .done-chip.on { background: #2e7d32; border-color: #2e7d32; color: #fff; }
 .done-box .linkish { margin-top: 6px; }
+
+/* the matrix drawer: a space's finishes */
+.cm-ih-note { text-transform: none; letter-spacing: 0; font-weight: 500; }
+.cm-chk.off { border-style: dashed; opacity: 0.35; cursor: default; }
+.cm-fin .cm-it-main { cursor: default; }
+.cm-fin-v { margin-top: 3px; width: 100%; font: inherit; font-size: 14px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); color: var(--text); }
+.cm-fin-v:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+/* Properties of a space: floor, wall, base */
+.space-fin { margin: 8px 0 6px; padding-top: 8px; border-top: 1px solid var(--border); }
+.sf-head { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; margin-bottom: 6px; font-size: 12.5px; }
+.sf-row { display: flex; align-items: center; gap: 7px; margin-bottom: 6px; font-size: 12.5px; }
+.sf-row > span { flex: none; width: 34px; }
+.sf-row input { flex: 1; min-width: 0; }
+.fin-chk { flex: none; width: 26px; height: 26px; border-radius: 7px; border: 2px solid var(--muted); background: var(--panel); position: relative; padding: 0; cursor: pointer; }
+.fin-chk[hidden] { display: inline-block; visibility: hidden; }
+.fin-chk[aria-pressed='true'] { background: #2e7d32; border-color: #2e7d32; }
+.fin-chk[aria-pressed='true']::after { content: ''; position: absolute; left: 7px; top: 2px; width: 7px; height: 13px; border: solid #fff; border-width: 0 3px 3px 0; transform: rotate(45deg); }

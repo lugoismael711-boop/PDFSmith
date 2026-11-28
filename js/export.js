@@ -211,9 +211,10 @@
     volume: 'Polygon', diameter: 'Circle', angle: 'PolyLine', dimension: 'Line', image: 'Stamp', attachment: 'FileAttachment',
     punch: 'Stamp', // a stamp keeps the numbered pin exactly as drawn in Bluebeam
   };
-  /** First line of a punch item's comment in Bluebeam: "Punch #12 · Open · Trade: Drywall · Location: Level 2". */
-  function punchLine(p, space) {
-    return [`Punch #${p.no}`, p.status || 'Open', p.trade ? `Trade: ${p.trade}` : '', space ? `Space: ${space}` : '', p.loc ? `Location: ${p.loc}` : ''].filter(Boolean).join(' · ');
+  /** First line of a punch item's comment in Bluebeam: "Punch #12 · Open · Trade: Drywall · Location: Room 401 Bedroom Closet · Floor: 4th floor". */
+  function punchLine(p, where) {
+    const w = where || { loc: p.loc || '', above: '' };
+    return [`Punch #${p.no}`, p.status || 'Open', p.trade ? `Trade: ${p.trade}` : '', w.loc ? `Location: ${w.loc}` : '', w.above || ''].filter(Boolean).join(' · ');
   }
 
   /* ---------- embedded files (photos and attachments travel inside the PDF) ---------- */
@@ -621,7 +622,8 @@
             break;
         }
         // punch items: number, status, trade and location lead the comment Bluebeam shows
-        if (a.punch && !a.photo) contents = punchLine(a.punch, opts.spaceOf ? opts.spaceOf(a) : '') + (contents ? `\n${contents}` : '');
+        const where = a.punch && !a.photo && opts.punchWhere ? opts.punchWhere(a) : null;
+        if (a.punch && !a.photo) contents = punchLine(a.punch, where) + (contents ? `\n${contents}` : '');
         d.Contents = txt(contents);
         // App data so this app can restore the markup exactly when the file comes back.
         // `sig` lets the importer detect edits made in another program.
@@ -635,6 +637,7 @@
           delete data.scale;
         } else if (a.type === 'count') Object.assign(data, { group: a.id, part: part.n, of: a.points.length, markup: { ...a, points: [] } });
         else data.markup = a;
+        if (where) data.loc = where.loc; // the location as written, to tell a later change in Bluebeam from the spaces' own
         d[APP_KEY] = txt(JSON.stringify(data));
         let ref;
         if (orig instanceof PDFDict) {
@@ -1003,7 +1006,7 @@
       page.drawText(T(`#${it.no}`, bold), { x: M, y: top - 12, size: 13, font: bold, color: ink });
       let hx = M + bold.widthOfTextAtSize(`#${it.no}`, 13) + 8;
       hx += chip(hx, top - 11, T(it.status, bold), stColor(it.status), 9) + 8;
-      const meta = [it.trade, it.space ? `Space: ${it.space}` : '', it.loc ? `Location: ${it.loc}` : '', `Sheet ${it.sheet}${String(it.sheet) !== String(it.page) ? ` (page ${it.page})` : ''}`].filter(Boolean).join('  ·  ');
+      const meta = [it.trade, it.loc ? `Location: ${it.loc}` : '', it.space || '', `Sheet ${it.sheet}${String(it.sheet) !== String(it.page) ? ` (page ${it.page})` : ''}`].filter(Boolean).join('  ·  ');
       const metaLines = wrap(meta, font, 9.5, W - M - hx, 2);
       metaLines.forEach((ln, k) => page.drawText(ln, { x: hx, y: top - 11 - k * 11, size: 9.5, font, color: ink }));
       if (metaLines.length > 1) top -= 11;
