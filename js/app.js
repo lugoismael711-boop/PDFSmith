@@ -161,7 +161,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.47';
+  const APP_VERSION = '1.48';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -2073,6 +2073,16 @@
     return a;
   }
 
+  /** A photo on the drawing (or a file pinned there) deleted from the viewer: the markup goes (one undo step). */
+  function deleteOwnPhoto(markupId) {
+    const a = state.annots.find((x) => x.id === markupId);
+    if (!a) return;
+    pushUndo();
+    state.annots = state.annots.filter((x) => x !== a);
+    if (state.sel === a.id) state.sel = null;
+    changed([a.page]);
+    renderSel();
+  }
   function removePhoto(markupId, mediaId) {
     const a = state.annots.find((x) => x.id === markupId);
     if (!a || !a.photos) return;
@@ -2094,7 +2104,8 @@
       const img = a.type === 'image';
       items.push({
         media: a.media, name: a.fileName || (img ? 'Photo' : 'Attachment'), caption: `${img ? 'On the drawing' : what} · ${where}`,
-        desc: a.comment || '', setDesc: (v) => setMarkupDesc(a.id, v), markupId: a.id, own: true,
+        desc: a.comment || '', setDesc: (v) => setMarkupDesc(a.id, v), markupId: a.id, own: true, remove: () => deleteOwnPhoto(a.id),
+        extra: (a.photos || []).length,
         orig: img ? a.mediaOrig : undefined, marks: img ? a.marks : undefined, setMarkup: img ? (m) => setImageMarkup(a.id, m) : null,
       });
     }
@@ -5698,10 +5709,21 @@
       navigator.share({ files: [f] }).catch((e) => e && e.name !== 'AbortError' && download(f, f.name));
     } else download(f, f.name);
   });
-  $('#pv-del').addEventListener('click', () => {
+  $('#pv-del').addEventListener('click', async () => {
     const it = pv.items[pv.i];
-    if (!it || !it.remove || !confirm(`Remove ${it.name || 'this photo'}?`)) return;
+    if (!it || !it.remove) return;
+    const doc = !it.markupId, file = it.own && it.caption && !/^On the drawing/.test(it.caption);
+    const what = doc ? `${it.name} from this PDF` : file ? 'this file from the drawing' : it.own ? 'this photo from the drawing' : 'this photo';
+    const r = await dialog({
+      title: doc ? 'Remove the file?' : file ? 'Delete the file?' : 'Delete the photo?',
+      html: `<p>Delete ${esc(what)}?${it.own && it.extra ? ` The ${it.extra} photo${it.extra > 1 ? 's' : ''} attached to it go${it.extra > 1 ? '' : 'es'} too.` : ''}</p><p class="muted small">Undo brings it back.</p>`,
+      ok: doc ? 'Remove' : 'Delete',
+    });
+    if (!r) return;
     it.remove();
+    toastAction(doc ? `Removed ${it.name}` : file ? 'File deleted' : 'Photo deleted', 'Undo', () => undo(), 5000);
+    // the photo on the drawing itself: nothing of it left to show
+    if (it.own) return closeViewer();
     pv.items.splice(pv.i, 1);
     if (!pv.items.length) return closeViewer();
     pv.i = Math.min(pv.i, pv.items.length - 1);

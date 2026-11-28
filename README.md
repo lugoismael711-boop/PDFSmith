@@ -69,6 +69,11 @@ device, and markups save automatically as you work.
   selected, with a handle on each corner.
 - **Resizing a photo:** drag any corner handle, with a finger or the pen. The photo keeps its
   proportions (hold Shift to stretch it). You can also use **Photo size − / +** in Properties.
+- **Deleting a photo:** open it, and tap **🗑 Delete** at the top of the photo viewer.
+  - A photo on the drawing comes off the drawing.
+  - A photo attached to a markup or punch item comes off that markup or item, and the rest stay.
+  - A file attached to the PDF is removed from it.
+  - The app asks first, and **Undo** (on the note, or ↶) brings it back.
   Drag the photo itself to move it. This works with a finger even after a pen has been used,
   when one finger otherwise scrolls the drawing. Photos lie underneath your other markups, so
   clouds and arrows drawn over a photo stay visible.
