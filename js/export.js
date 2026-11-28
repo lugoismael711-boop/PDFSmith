@@ -484,6 +484,9 @@
   /** A length or dimension pulled out from what it measures: its leader lines (/LL from the measured points, which
    *  stay in /L; /LLE past the line; no gap, /LLO 0). Positive pulls to the side clockwise from the line's direction. */
   function leaders(d, a) {
+    // its text moved along the line: the caption's offset from the middle (/CO), as PDF and Bluebeam keep it
+    const q0 = a.points[0], q1 = a.points[1] || a.points[0];
+    if (a.labelAt != null && q0 && q1) d.CO = [Math.round((+a.labelAt - 0.5) * Math.hypot(q1[0] - q0[0], q1[1] - q0[1]) * 1000) / 1000, 0];
     const off = +a.offset || 0;
     if (!off) return;
     d.LL = Math.round(off * 1000) / 1000;
@@ -832,6 +835,7 @@
           if (orig.has(PDFName.of('RC'))) orig.delete(PDFName.of('RC')); // stale rich text would hide the new text
           // a length or dimension put back onto what it measures: no leader lines left over
           if ((a.type === 'length' || a.type === 'dimension') && !(+a.offset)) for (const k of ['LL', 'LLE', 'LLO']) orig.delete(PDFName.of(k));
+          if ((a.type === 'length' || a.type === 'dimension') && a.labelAt == null) orig.delete(PDFName.of('CO'));
         } else {
           ref = ctx.register(ctx.obj(d));
           page.node.addAnnot(ref);
@@ -1145,7 +1149,7 @@
         nm: strOf(look(d, 'NM')),
         created: strOf(look(d, 'CreationDate')) || strOf(look(d, 'M')),
         measure,
-        ll: numOf(look(d, 'LL')), llo: numOf(look(d, 'LLO')),
+        ll: numOf(look(d, 'LL')), llo: numOf(look(d, 'LLO')), co: nums(look(d, 'CO')),
         cap: (() => { const c = look(d, 'Cap'); return c instanceof PDFBool ? c.asBoolean() : false; })(),
         replies: [],
       };

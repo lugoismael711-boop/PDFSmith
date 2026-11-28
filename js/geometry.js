@@ -486,6 +486,18 @@
     for (const [q, b] of [[q0, b0], [q1, b1]]) paths.push({ ...ext, cmds: polyCmds([q, [b[0] + nx * e, b[1] + ny * e]], false) });
     return [b0, b1];
   }
+  /** How far a length's or dimension's text may slide past either end of its line (as a share of the line). */
+  const labelReach = (L, str, fs) => (L > 0 ? ((textWidth(str, fs) + 8) / 2 + 6) / L : 0);
+  /** Where a length's or dimension's text sits on its line: a.labelAt, from 0 (its start) to 1 (its end) — the middle
+   *  unless it's been dragged — and up to just past either end, where the line runs on to it. */
+  function dimLabelAt(a, b0, b1, str, fs, paths, base) {
+    const L = dist(b0, b1), lim = labelReach(L, str, fs);
+    const t = a.labelAt == null ? 0.5 : Math.max(-lim, Math.min(1 + lim, +a.labelAt));
+    const c = [b0[0] + (b1[0] - b0[0]) * t, b0[1] + (b1[1] - b0[1]) * t];
+    if (t < 0) paths.push({ ...base, fill: null, cmds: polyCmds([b0, c], false) });
+    if (t > 1) paths.push({ ...base, fill: null, cmds: polyCmds([b1, c], false) });
+    return c;
+  }
   function label(texts, paths, cx, cy, str, size, color) {
     const w = textWidth(str, size) + 8, h = size + 5;
     paths.push({ cmds: rectCmds({ x: cx - w / 2, y: cy - h / 2, w, h }), fill: '#ffffff', fillOpacity: 0.9, stroke: color, width: 0.6, opacity: 1 });
@@ -661,7 +673,10 @@
           paths.push({ ...base, dash: null, fill: stroke, fillOpacity: opacity, cmds: arrowCmds(a0, a1, size) });
         }
         const txt = String(a.text || '').trim();
-        if (txt) label(texts, paths, (a0[0] + a1[0]) / 2, (a0[1] + a1[1]) / 2, txt, fs, stroke);
+        if (txt) {
+          const c = dimLabelAt(a, a0, a1, txt, fs, paths, base);
+          label(texts, paths, c[0], c[1], txt, fs, stroke);
+        }
         break;
       }
       case 'length': {
@@ -673,7 +688,8 @@
           const ux = (a1[0] - a0[0]) / L, uy = (a1[1] - a0[1]) / L, t = Math.max(5, width * 3);
           for (const q of [a0, a1]) paths.push({ ...base, dash: null, fill: null, cmds: polyCmds([[q[0] - uy * t, q[1] + ux * t], [q[0] + uy * t, q[1] - ux * t]], false) });
           const m = measure(a, ctx.scale);
-          label(texts, paths, (a0[0] + a1[0]) / 2, (a0[1] + a1[1]) / 2, m.text, fs, stroke);
+          const c = dimLabelAt(a, a0, a1, m.text, fs, paths, base);
+          label(texts, paths, c[0], c[1], m.text, fs, stroke);
         }
         break;
       }
@@ -824,7 +840,7 @@
 
   PE.geo = {
     dist, bbox, rectFrom, polyLength, polyArea, centroid, distToSeg, pointInPoly, textWidth, wrapText, simplify, strokesOf, fontCss, faceOf,
-    shapeOps, markupBBox, hitTest, cmdsToD, flatten, measure, attachmentIcon, leaderExt, PUNCH_COLORS, fmtLength, fmtArea, fmtVolume, fmtFtIn, parseLength, netArea,
+    shapeOps, markupBBox, hitTest, cmdsToD, flatten, measure, attachmentIcon, leaderExt, labelReach, PUNCH_COLORS, fmtLength, fmtArea, fmtVolume, fmtFtIn, parseLength, netArea,
     UNITS, SCALE_PRESETS, DEFAULT_SCALE, MEASURE_TYPES, TYPE_NAMES,
   };
 })();

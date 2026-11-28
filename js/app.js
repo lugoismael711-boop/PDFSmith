@@ -167,7 +167,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.52';
+  const APP_VERSION = '1.53';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -384,7 +384,7 @@
   function geo(a) {
     const sc = scaleFor(a.page, a);
     // everything the drawing depends on (a pin's colour and number come from its punch status)
-    const sig = JSON.stringify([a.type, a.points, a.breaks || 0, a.holes, a.style, a.text, a.subtext, a.importedText, sc.unitsPerPt, sc.unit, a.type === 'punch' && a.punch ? [a.punch.no, a.punch.status] : 0, a.mime || 0, a.space ? [a.space.name, a.space.tier] : 0, a.vp ? [a.vp.name, sc.name] : 0, a.offset || 0]);
+    const sig = JSON.stringify([a.type, a.points, a.breaks || 0, a.holes, a.style, a.text, a.subtext, a.importedText, sc.unitsPerPt, sc.unit, a.type === 'punch' && a.punch ? [a.punch.no, a.punch.status] : 0, a.mime || 0, a.space ? [a.space.name, a.space.tier] : 0, a.vp ? [a.vp.name, sc.name] : 0, a.offset || 0, a.labelAt == null ? 0 : a.labelAt]);
     let c = geoCache.get(a);
     if (!c || c.sig !== sig) {
       const ctx = { scale: sc };
@@ -760,6 +760,9 @@
         // its leader lines: the line pulled out from the points it's pinned to (LLO, then LL), as Bluebeam draws it
         const pull = isFinite(it.ll) && it.ll ? Math.sign(it.ll) * (Math.abs(it.ll) + (isFinite(it.llo) ? Math.abs(it.llo) : 0)) : 0;
         const pulled = pull ? { offset: Math.round(pull * 100) / 100 } : {};
+        // its text moved along the line from the middle (/CO)
+        const Lp = G.dist(pts[0], pts[1]);
+        if (it.co && isFinite(it.co[0]) && Math.abs(it.co[0]) > 0.01 && Lp > 0.5) pulled.labelAt = Math.round((0.5 + it.co[0] / Lp) * 10000) / 10000;
         const bothArrows = /Arrow/.test(le[0] || '') && /Arrow/.test(le[1] || '');
         if (/dimension/i.test(it.subj || '') || (it.cap && !it.measure && it.it !== 'LineDimension') || (bothArrows && !it.measure && it.it !== 'LineDimension')) {
           // shown exactly as the other program labeled it: its text (typed or measured), or blank
@@ -6674,8 +6677,9 @@
     const pg = state.pages[a.page];
     if (!pg || !a.points[1]) return;
     const q0 = a.points[0], q1 = a.points[1], L = G.dist(q0, q1), off = L > 0.5 ? +a.offset || 0 : 0;
-    // on the line as drawn: pulled out from the points it's pinned to
-    const mid = [(q0[0] + q1[0]) / 2 - (off * (q1[1] - q0[1])) / (L || 1), (q0[1] + q1[1]) / 2 + (off * (q1[0] - q0[0])) / (L || 1)];
+    // on its text (where it was moved to); else on the line as drawn, pulled out from the points it's pinned to
+    const lb = dimLabelBox(a);
+    const mid = lb ? [lb.x + lb.w / 2, lb.y + lb.h / 2] : [(q0[0] + q1[0]) / 2 - (off * (q1[1] - q0[1])) / (L || 1), (q0[1] + q1[1]) / 2 + (off * (q1[0] - q0[0])) / (L || 1)];
     const inp = document.createElement('input');
     inp.type = 'text';
     inp.className = 'inline-edit';
@@ -6946,8 +6950,9 @@
         select(hit.id);
         state.drag = {
           kind: 'move', wasSelected, a: hit, start: p, orig: clone(hit.points), origHoles: hit.holes ? clone(hit.holes) : null, undone: false, page: i, pointerId: e.pointerId, pointerType: e.pointerType,
-          // a length or dimension: dragging pulls its line out; its ends stay pinned to what was measured
-          pull: PULL_TYPES.has(hit.type) && hit.points.length > 1 ? { off0: +hit.offset || 0 } : null,
+          // a length or dimension: dragging pulls its line out (its ends stay pinned to what was measured);
+          // grabbed by its text, dragging along the line slides the text instead
+          pull: PULL_TYPES.has(hit.type) && hit.points.length > 1 ? { off0: +hit.offset || 0, lab0: hit.labelAt, onLabel: onDimLabel(hit, p, reach(e, 3) / state.scale) } : null,
         };
       } else {
         select(null);
@@ -7010,6 +7015,29 @@
     off = Math.round(off * 100) / 100;
     if (off) a.offset = off;
     else delete a.offset;
+  }
+  /** A length's or dimension's text: its box on the drawing (page units), or null. */
+  function dimLabelBox(a) {
+    const t = PULL_TYPES.has(a.type) && geo(a).ops.texts[0];
+    if (!t) return null;
+    const w = G.textWidth(t.text, t.size) + 8, h = t.size + 5, cy = t.y - t.size * 0.35;
+    return { x: t.x - w / 2, y: cy - h / 2, w, h, text: t.text, size: t.size };
+  }
+  const onDimLabel = (a, p, tol) => {
+    const b = dimLabelBox(a);
+    return !!b && p[0] >= b.x - tol && p[0] <= b.x + b.w + tol && p[1] >= b.y - tol && p[1] <= b.y + b.h + tol;
+  };
+  /** Slide a's text along its line by dt (a share of the line) from where it was (lab0; the middle if unset):
+   *  to just past either end at most; close to the middle, back to the middle. */
+  function slideTo(a, lab0, dt) {
+    const b = dimLabelBox(a), L = G.dist(a.points[0], a.points[1]);
+    if (!b || !(L > 0.01)) return;
+    const lim = G.labelReach(L, b.text, b.size);
+    let t = Math.max(-lim, Math.min(1 + lim, (lab0 == null ? 0.5 : +lab0) + dt));
+    if (Math.abs(t - 0.5) * L * state.scale < 4) t = 0.5;
+    t = Math.round(t * 10000) / 10000;
+    if (t === 0.5) delete a.labelAt;
+    else a.labelAt = t;
   }
   /* Reshaping spaces, polygons, areas and polylines after they're drawn */
   const VERTEX_TYPES = new Set(['space', 'polygon', 'polycloud', 'area', 'volume', 'perimeter', 'polyline', 'polylength']);
@@ -7145,13 +7173,18 @@
     if (dg && dg.kind === 'move') {
       const dx = p[0] - dg.start[0], dy = p[1] - dg.start[1];
       if (!dg.undone) {
-        if (Math.hypot(dx, dy) * state.scale < 2) return;
+        // grabbed by its text: which way it goes decides (along the line or across), so a few pixels first
+        if (Math.hypot(dx, dy) * state.scale < (dg.pull && dg.pull.onLabel ? 6 : 2)) return;
         pushUndo();
         dg.undone = true;
       }
       if (dg.pull) {
-        pullTo(dg.a, dg.pull.off0, dx, dy);
-        renderAnnots(dg.a.page);
+        const a = dg.a, q0 = a.points[0], q1 = a.points[1], L = G.dist(q0, q1) || 1;
+        const along = (dx * (q1[0] - q0[0]) + dy * (q1[1] - q0[1])) / L;
+        if (dg.pull.onLabel && !dg.pull.axis) dg.pull.axis = Math.abs(along) >= Math.abs((dy * (q1[0] - q0[0]) - dx * (q1[1] - q0[1])) / L) ? 'along' : 'across';
+        if (dg.pull.axis === 'along') slideTo(a, dg.pull.lab0, along / L);
+        else pullTo(a, dg.pull.off0, dx, dy);
+        renderAnnots(a.page);
         renderSel();
         return;
       }
@@ -7654,6 +7687,8 @@
       if (dg.pull) {
         if (dg.pull.off0) dg.a.offset = dg.pull.off0;
         else delete dg.a.offset;
+        if (dg.pull.lab0 != null) dg.a.labelAt = dg.pull.lab0;
+        else delete dg.a.labelAt;
       }
       if (dg.origHoles) dg.a.holes = dg.origHoles;
       renderAnnots(dg.a.page);
@@ -7798,7 +7833,7 @@
     const sa = selected();
     setHint(sa && sa.type === 'image' ? 'Photo: drag a corner to resize (Shift stretches it), drag it to move, tap it again to view it full size'
       : sa && VERTEX_TYPES.has(sa.type) ? 'Reshape: drag a corner to move it · tap or drag a + on an edge to add a corner · double-tap a corner to remove it'
-        : sa && PULL_TYPES.has(sa.type) ? 'Drag it to pull the dimension line out — its ends stay pinned to what you measured · drag an end to measure again'
+        : sa && PULL_TYPES.has(sa.type) ? 'Drag it to pull the dimension line out — its ends stay pinned to what you measured · drag its text along the line · drag an end to measure again'
           : toolHint(state.tool));
     renderSel();
     refreshProps();
@@ -7981,8 +8016,9 @@
       const pr = $('#p-pull');
       pr.hidden = !PULL_TYPES.has(a.type);
       if (!pr.hidden) {
-        $('#p-pull-note').textContent = a.offset ? 'Pulled out — its ends stay where you measured. Drag it to move the line; drag an end to measure again.' : 'Drag it to pull the dimension line out; its ends stay pinned to what you measured.';
+        $('#p-pull-note').textContent = (a.offset ? 'Pulled out — its ends stay where you measured. Drag it to move the line; drag an end to measure again.' : 'Drag it to pull the dimension line out; its ends stay pinned to what you measured.') + ' Drag its text along the line to move the text.';
         $('#p-pull-reset').hidden = !a.offset;
+        $('#p-label-reset').hidden = a.labelAt == null;
       }
     }
     const isSpace = !!(a && a.type === 'space');
@@ -10899,6 +10935,13 @@
     'print-preview': () => openPreview('drawing'),
     'photo-smaller': () => resizePhoto(1 / 1.25),
     'photo-larger': () => resizePhoto(1.25),
+    'label-reset': () => {
+      const a = selected();
+      if (!a || !PULL_TYPES.has(a.type) || a.labelAt == null) return;
+      pushUndo();
+      delete a.labelAt;
+      changed([a.page]);
+    },
     'pull-reset': () => {
       const a = selected();
       if (!a || !PULL_TYPES.has(a.type) || !a.offset) return;

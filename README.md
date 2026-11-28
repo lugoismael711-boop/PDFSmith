@@ -636,6 +636,12 @@ Works with Apple Pencil (iPad), Surface Pen, Wacom and other styluses in Chrome,
   snaps back onto it, or use **Back onto the line** in Properties. Drag an end to measure again. Undo
   works. It's saved as the PDF line's leader lines (`/LL`), which Bluebeam draws the same way, and
   lengths pulled out in Bluebeam open pulled out here.
+- **Move the text along the line:** grab a length's or dimension's text and drag along the line. The
+  text slides, even a little past either end (the line runs on to it), which helps on short
+  dimensions. Dragging the text across the line pulls the line out instead, whichever way the drag
+  starts. Grabbing the line away from the text only pulls. Drag the text back near the middle and it
+  snaps there, or use **Text to the middle**. It's saved as the line's caption offset (`/CO`), which
+  Bluebeam reads.
 - To turn length measurements you've already drawn into blank dimensions, use
   **⋯ → Turn all length measurements into dimensions**. For a single one, select it and click
   **Make it a dimension** in Properties.
