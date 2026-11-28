@@ -43,6 +43,7 @@
               <button data-action="attachments">Attachments: photos &amp; files in this PDF</button>
               <button data-action="ask-photo-desc">Ask for photo descriptions (on/off)</button>
               <button data-action="spaces">Spaces: floors, apartments, rooms…</button>
+              <button data-action="completion">Completion matrix: check off items in each space…</button>
               <button data-action="export-punch">Export punch list (Excel, with photos)</button>
               <button data-action="punch-pdf">Punch list PDF (print preview)…</button>
               <button data-action="print-preview">Print preview / PDF of the drawing with markups…</button>
@@ -107,6 +108,7 @@
           <p class="muted small att-foot" data-att-foot>Everything here is saved inside the PDF: Bluebeam lists it in its <b>Attachments</b> panel, and double-clicking a camera icon next to a markup opens its photo.</p>
         </div>
         <div class="tab-body spaces-body" data-body="spaces" hidden>
+          <button class="btn cm-open" data-action="completion" title="Every space and what's in it — check things off as they're done"><i data-icon="matrix"></i><span><b>Completion matrix</b><span class="muted small">Check off grab bars, cabinets… in each space</span></span></button>
           <div class="sp-levels"><span class="muted small">Levels</span> <b id="sp-levels"></b> <button class="linkish small" data-action="space-levels" title="Name the levels: Floor, Apartment, Room, Closet…">Edit</button></div>
           <div class="row gap sp-actions">
             <button class="btn small primary" data-tool-btn="space" title="Tap each corner like a polyline; tap the first corner or ✓ Done to finish">⬠ Draw (polyline)</button>
@@ -159,6 +161,10 @@
         <div id="viewer" tabindex="0">
           <div id="pages"></div>
         </div>
+        <div id="cm-back" class="cm-back" hidden>
+          <button class="btn small primary" data-action="completion">▦ Back to Completion</button>
+          <button class="mini" data-action="cm-back-close" title="Hide" aria-label="Hide">✕</button>
+        </div>
         <div id="draft-bar" class="draft-bar" hidden>
           <span id="draft-info"></span>
           <button class="btn small" data-draft="undo" title="Take back the last point (Backspace)">↶ Undo point</button>
@@ -191,6 +197,17 @@
           <div id="sel-props" hidden>
             <hr />
             <div id="p-spaceof" class="spaceof" hidden></div>
+            <div id="p-done" class="done-box" hidden>
+              <div id="p-done-one">
+                <button type="button" class="done-toggle" id="p-done-btn" aria-pressed="false"><span class="done-tick"></span><span><b>Completed</b><span class="muted small" id="p-done-info"></span></span></button>
+              </div>
+              <div id="p-done-count" hidden>
+                <div class="done-head"><b id="p-done-n"></b><span class="grow"></span><button class="btn small" data-action="done-all">✓ All</button><button class="btn small" data-action="done-none">Clear</button></div>
+                <div class="done-chips" id="p-done-chips"></div>
+                <div class="muted small">Tap a number to check that one off</div>
+              </div>
+              <button class="linkish small" data-action="completion">Completion matrix…</button>
+            </div>
             <div id="p-space" class="space-box" hidden>
               <label class="block">Space name <input type="text" id="p-space-name" autocomplete="off" /></label>
               <label class="block">Level <select id="p-space-tier"></select></label>
@@ -480,6 +497,40 @@
       <button class="pv-x" id="pp-close" title="Close (Esc)" aria-label="Close">✕</button>
     </div>
     <div class="pp-pages" id="pp-pages"></div>
+  </div>
+
+  <div id="completion" class="cm" role="dialog" aria-modal="true" aria-label="Completion" hidden>
+    <div class="cm-bar">
+      <div class="cm-title"><b>Completion</b><span id="cm-sum"></span></div>
+      <label class="cm-ctl">Rows <select id="cm-tier" title="Which level of spaces makes the rows"></select></label>
+      <input type="search" id="cm-filter" placeholder="Find a space…" autocomplete="off" />
+      <div class="punch-filter cm-show" id="cm-show">
+        <button data-cms="all" class="active">All</button>
+        <button data-cms="open">Not done</button>
+        <button data-cms="done">Done</button>
+      </div>
+      <span class="grow"></span>
+      <button class="btn small" id="cm-undo" title="Undo (Ctrl+Z)">↶ Undo</button>
+      <button class="btn small" id="cm-cols" title="Choose which items (subjects) are columns">Columns…</button>
+      <button class="btn small" id="cm-punch" title="Make punch items for everything shown that isn't done">📍 Punch open items…</button>
+      <button class="btn small primary" id="cm-excel" title="The matrix and every item in Excel">Excel</button>
+      <button class="pv-x" id="cm-close" title="Close (Esc)" aria-label="Close">✕</button>
+    </div>
+    <div class="cm-main">
+      <div class="cm-wrap" id="cm-wrap"></div>
+      <aside class="cm-drawer" id="cm-drawer" hidden>
+        <div class="cm-dh">
+          <div class="cm-dt"><b id="cm-dtitle"></b><span class="muted small" id="cm-dsub"></span></div>
+          <button class="pv-x" id="cm-dclose" title="Close" aria-label="Close">✕</button>
+        </div>
+        <div class="row gap cm-dacts">
+          <button class="btn small" id="cm-all">✓ Check all</button>
+          <button class="btn small" id="cm-none">Clear</button>
+          <button class="btn small" id="cm-dpunch" title="Make punch items for the ones that aren't done">📍 Punch open</button>
+        </div>
+        <div class="cm-items" id="cm-items"></div>
+      </aside>
+    </div>
   </div>
 
   <div id="toast" class="toast" hidden></div>

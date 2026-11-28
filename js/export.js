@@ -656,14 +656,21 @@
             front.set(a.page, at + 1);
           }
         }
-        // Review status as a standard state reply (what Acrobat and Revu use for status)
-        if (a.status && (!part.n || part.n === 1)) {
+        // Review status as a standard state reply (what Acrobat and Revu use for status).
+        // A count's points each get their own: "Completed" once that one is checked off.
+        const k0 = part.n ? part.n - 1 : -1;
+        const ptDone = k0 >= 0 && (a.status === 'Completed' || !!(a.donePts && a.donePts[k0]));
+        const status = k0 < 0 ? a.status : ptDone ? 'Completed' : k0 === 0 && a.status !== 'Completed' ? a.status : '';
+        if (status) {
           const r = d.Rect;
+          let when = status === 'Completed' ? new Date((ptDone && a.donePts && a.donePts[k0]) || a.doneAt || Date.now()) : new Date();
+          if (isNaN(when)) when = new Date();
+          const who = (status === 'Completed' && ((k0 >= 0 && a.donePtsBy && a.donePtsBy[k0]) || a.doneBy)) || a.author || '';
           const st = ctx.obj({
             Type: 'Annot', Subtype: 'Text', Rect: [r[0], r[3] - 20, r[0] + 20, r[3]], F: 30, P: page.ref,
-            IRT: ref, T: txt(a.author || ''), NM: txt(a.id + '-status'), M: PDFString.fromDate(new Date()),
-            Contents: txt(`${a.author || ''} set status to ${a.status}`.trim()),
-            State: PDFString.of(a.status), StateModel: PDFString.of('Review'), Name: 'Comment',
+            IRT: ref, T: txt(who), NM: txt(a.id + '-status' + (k0 > 0 ? '-' + part.n : '')), M: PDFString.fromDate(when),
+            Contents: txt(`${who} set status to ${status}`.trim()),
+            State: PDFString.of(status), StateModel: PDFString.of('Review'), Name: 'Comment',
           });
           page.node.addAnnot(ctx.register(st));
         }

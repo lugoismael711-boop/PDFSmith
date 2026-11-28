@@ -79,7 +79,7 @@
     return s;
   }
   // style ids (see styles below)
-  const ST = { text: 0, header: 1, num: 2, date: 3, totalText: 4, totalNum: 5, title: 6, int: 7, totalInt: 8, wrap: 9, top: 10, intTop: 11, dateTop: 12, stOpen: 13, stReady: 14, stClosed: 15 };
+  const ST = { text: 0, header: 1, num: 2, date: 3, totalText: 4, totalNum: 5, title: 6, int: 7, totalInt: 8, wrap: 9, top: 10, intTop: 11, dateTop: 12, stOpen: 13, stReady: 14, stClosed: 15, pct: 16, totalPct: 17, cDone: 18, cPart: 19, cNone: 20, center: 21, totalCenter: 22 };
   const excelDate = (d) => d.getTime() / 86400000 + 25569 - d.getTimezoneOffset() / 1440;
 
   function cellXml(ref, v, style) {
@@ -168,7 +168,7 @@
     '<borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border>' +
     '<border><left/><right/><top style="thin"><color auto="1"/></top><bottom style="double"><color auto="1"/></bottom><diagonal/></border></borders>' +
     '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
-    '<cellXfs count="16">' +
+    '<cellXfs count="23">' +
     '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>' + // 0 text
     '<xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"><alignment vertical="center" wrapText="1"/></xf>' + // 1 header
     '<xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>' + // 2 number
@@ -185,6 +185,13 @@
     '<xf numFmtId="0" fontId="4" fillId="4" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment vertical="top"/></xf>' + // 13 Open
     '<xf numFmtId="0" fontId="5" fillId="5" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment vertical="top"/></xf>' + // 14 Ready for review
     '<xf numFmtId="0" fontId="6" fillId="6" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment vertical="top"/></xf>' + // 15 Closed
+    '<xf numFmtId="9" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>' + // 16 percent
+    '<xf numFmtId="9" fontId="2" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyNumberFormat="1"/>' + // 17 total percent
+    '<xf numFmtId="0" fontId="6" fillId="6" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="center"/></xf>' + // 18 all done (green)
+    '<xf numFmtId="0" fontId="5" fillId="5" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="center"/></xf>' + // 19 partly done (amber)
+    '<xf numFmtId="0" fontId="4" fillId="4" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="center"/></xf>' + // 20 none done (red)
+    '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment horizontal="center"/></xf>' + // 21 centered
+    '<xf numFmtId="0" fontId="2" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center"/></xf>' + // 22 total, centered
     '</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
 
   function workbook(sheets) {

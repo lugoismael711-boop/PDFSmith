@@ -159,7 +159,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.29';
+  const APP_VERSION = '1.30';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -666,7 +666,7 @@
         const r = it.rect;
         const c = pg.vp.convertToViewportPoint((r[0] + r[2]) / 2, (r[1] + r[3]) / 2).map(r2);
         if (!groups.has(j.group)) groups.set(j.group, { page: it.page, markup: j.markup, parts: [] });
-        groups.get(j.group).parts.push({ n: j.part, c });
+        groups.get(j.group).parts.push({ n: j.part, c, replies: it.replies });
         continue;
       }
       let res;
@@ -759,7 +759,10 @@
     }
     for (const [gid, g] of groups) {
       const base = g.markup || { type: 'count', style: { ...DEFAULT_STYLES.count }, subject: 'Count', author: state.author, created: new Date().toISOString(), comment: '', status: '' };
-      out.push({ ...base, id: gid, type: 'count', page: g.page, points: g.parts.sort((a, b) => a.n - b.n).map((p) => p.c) });
+      const parts = g.parts.sort((a, b) => a.n - b.n);
+      const m = { ...base, id: gid, type: 'count', page: g.page, points: parts.map((p) => p.c) };
+      countDoneFrom(m, parts);
+      out.push(m);
     }
     out.forEach((a) => {
       if (ids.has(a.id)) a.id = uid();
@@ -838,9 +841,50 @@
       if (r.model === 'Review' && r.state) {
         const st = r.state.charAt(0).toUpperCase() + r.state.slice(1).toLowerCase();
         a.status = st === 'None' ? '' : st;
+        if (a.status === 'Completed') {
+          // checked off in Bluebeam: when and by whom
+          if (!a.doneAt) a.doneAt = pdfDate(r.date);
+          if (!a.doneBy && r.author) a.doneBy = r.author;
+        }
       } else if (r.contents && !r.state) {
         a.comment = (a.comment ? a.comment + '\n' : '') + `${r.author || 'Reply'}: ${r.contents}`;
       }
+    }
+    if (a.status !== 'Completed') {
+      delete a.doneAt;
+      delete a.doneBy;
+    }
+  }
+  /** A count's points each carry their own status in the PDF: Completed ones are checked off. */
+  function countDoneFrom(m, parts) {
+    const last = parts.map((p) => {
+      const rv = (p.replies || []).filter((r) => r.model === 'Review' && r.state);
+      return rv.length ? rv[rv.length - 1] : null;
+    });
+    if (!last.some(Boolean)) return; // no statuses in the file: keep what PDFSmith saved
+    const done = {}, by = {};
+    last.forEach((r, k) => {
+      if (!r || !/^completed$/i.test(r.state)) return;
+      done[k] = (m.donePts && m.donePts[k]) || pdfDate(r.date);
+      const w = (m.donePts && m.donePts[k] && m.donePtsBy && m.donePtsBy[k]) || r.author;
+      if (w) by[k] = w;
+    });
+    const n = Object.keys(done).length;
+    if (n) m.donePts = done;
+    else delete m.donePts;
+    if (Object.keys(by).length) m.donePtsBy = by;
+    else delete m.donePtsBy;
+    const first = last[0] && !/^completed$/i.test(last[0].state) ? last[0].state.charAt(0).toUpperCase() + last[0].state.slice(1).toLowerCase() : '';
+    if (n === parts.length) {
+      if (m.status !== 'Completed') {
+        m.status = 'Completed';
+        m.doneAt = m.doneAt || Object.values(done).sort().pop();
+      }
+    } else {
+      if (m.status === 'Completed') m.status = '';
+      if (first) m.status = first === 'None' ? '' : first;
+      delete m.doneAt;
+      delete m.doneBy;
     }
   }
 
@@ -1218,7 +1262,7 @@
       const svg = a.type === 'image' ? photoFrameSVG(a, g) : opsToSVG(g.ops, a.id);
       if (a.type === 'highlight') hl += svg;
       else main += svg;
-      if ((a.photos && a.photos.length) || (a.punch && a.type !== 'punch')) withPhotos.push(a);
+      if (hasBadge(a)) withPhotos.push(a);
     }
     pg.layers.annots.innerHTML = main;
     pg.layers.hl.innerHTML = hl;
@@ -1298,6 +1342,16 @@
         s += `<g class="pn-badge"><rect x="${b.x - w / 2}" y="${b.y - pr}" width="${w}" height="${pr * 2}" rx="${pr}" fill="${col}" stroke="#fff" stroke-width="${1.5 * k}"/>` +
           `<text x="${b.x}" y="${b.y + pr * 0.36}" font-size="${pr}" text-anchor="middle" fill="#fff" font-weight="bold" font-family="Helvetica, Arial, sans-serif">${esc(t)}</text></g>`;
       }
+      // ✓ done (completion list): on the markup's lower right corner, or on each checked point of a count
+      if (a.type === 'count' && isTracked(a)) {
+        const rad = Math.max(4, (+a.style.fontSize || 12) * 0.5), rr = Math.max(rad * 0.62, 5 * k);
+        a.points.forEach((q, n) => {
+          if (pointDone(a, n)) s += doneMarkSVG(q[0] + rad * 0.78, q[1] - rad * 0.78, rr, k);
+        });
+      } else if (isTracked(a) && a.status === 'Completed') {
+        const b = geo(a).bbox;
+        s += doneMarkSVG(b.x + b.w, b.y + b.h, 8 * k, k);
+      }
       if (!a.photos || !a.photos.length) continue;
       const [cx, cy] = badgeCenter(a);
       const n = a.photos.length;
@@ -1313,10 +1367,20 @@
     }
     return s;
   }
+  /** Photos, a punch number, or ✓ done: something drawn over the markup. */
+  function hasBadge(a) {
+    if ((a.photos && a.photos.length) || (a.punch && a.type !== 'punch')) return true;
+    if (!isTracked(a)) return false;
+    return a.status === 'Completed' || (a.type === 'count' && !!a.donePts && Object.keys(a.donePts).length > 0);
+  }
+  function doneMarkSVG(cx, cy, r, k) {
+    return `<g class="done-badge"><circle cx="${cx}" cy="${cy}" r="${r}" fill="#2e7d32" stroke="#fff" stroke-width="${Math.min(1.4 * k, r * 0.25)}"/>` +
+      `<path d="M${cx - r * 0.45} ${cy + r * 0.02}L${cx - r * 0.12} ${cy + r * 0.36}L${cx + r * 0.48} ${cy - r * 0.34}" fill="none" stroke="#fff" stroke-width="${r * 0.3}" stroke-linecap="round" stroke-linejoin="round"/></g>`;
+  }
   function renderAllBadges() {
     const by = new Map();
     for (const a of state.annots) {
-      if (!(a.photos && a.photos.length) && !(a.punch && a.type !== 'punch')) continue;
+      if (!hasBadge(a)) continue;
       if (!by.has(a.page)) by.set(a.page, []);
       by.get(a.page).push(a);
     }
@@ -2225,6 +2289,607 @@
     updateToggleButtons();
   }
   $('#sp-show').addEventListener('change', (e) => setShowSpaces(e.target.checked));
+
+  /* ---------------- completion matrix: every space × what's tracked in it (grab bars, cabinets…) ----------------
+   * Rows are the spaces at one level (apartments, rooms…), columns the subjects of the markups in them.
+   * Done = Bluebeam's own "Completed" review status. A count is one item per point (a point per grab bar…). */
+  const CM_SKIP_TYPES = new Set(['space', 'calibrate', 'punch', 'image', 'attachment']);
+  // markups still named after their tool (Pen, Text Box, Length…) are notes and measurements: their columns start hidden
+  const CM_QUIET_TYPES = ['pen', 'highlight', 'text', 'callout', 'dimension', 'length', 'polylength', 'perimeter', 'area', 'volume', 'diameter', 'angle', 'line', 'arrow', 'polyline'];
+  const cm = { tier: null, filter: '', show: 'all', drawer: null, model: null, list: [] };
+  const cmSubject = (a) => String(a.subject || G.TYPE_NAMES[a.type] || a.type).trim() || G.TYPE_NAMES[a.type] || a.type;
+  const isTracked = (a) => !!a && !CM_SKIP_TYPES.has(a.type) && !!a.points && a.points.length > 0;
+  const pointDone = (a, k) => a.status === 'Completed' || !!(a.donePts && a.donePts[k]);
+  const cmPct = (d, n) => (!n ? 0 : d >= n ? 100 : Math.min(99, Math.round((d / n) * 100)));
+  const cmCmp = (x, y) => String(x).localeCompare(String(y), undefined, { numeric: true, sensitivity: 'base' });
+  const cmDay = (iso) => {
+    const d = iso ? new Date(iso) : null;
+    return d && !isNaN(d) ? d.toLocaleDateString() : '';
+  };
+  /** Everything that can be checked off: each markup, or each point of a count. */
+  function trackItems() {
+    const out = [];
+    for (const a of state.annots) {
+      if (!isTracked(a)) continue;
+      const subject = cmSubject(a);
+      if (a.type === 'count') a.points.forEach((pt, k) => out.push({ a, k, subject, page: a.page, pt, path: spacePathAt(a.page, pt), done: pointDone(a, k) }));
+      else out.push({ a, k: -1, subject, page: a.page, pt: anchorOf(a), path: spacePath(a), done: a.status === 'Completed' });
+    }
+    return out;
+  }
+  /** When and by whom an item was checked off. */
+  function doneInfo(it) {
+    const a = it.a;
+    if (!it.done) return { when: '', by: '' };
+    if (it.k >= 0 && a.donePts && a.donePts[it.k]) return { when: a.donePts[it.k], by: (a.donePtsBy && a.donePtsBy[it.k]) || '' };
+    return { when: a.doneAt || '', by: a.doneBy || '' };
+  }
+  /** "Sheet A-401" / "Page 3" */
+  const sheetText = (i) => {
+    const l = pageLabel(i);
+    return /^\d+$/.test(l) ? `Page ${l}` : l;
+  };
+  const cmItemName = (it) => (it.k >= 0 ? `${it.subject} ${it.k + 1}` : [it.subject, it.a.label].filter(Boolean).join(' – '));
+  function cmColumns(items) {
+    const cols = new Map();
+    for (const it of items) {
+      const key = it.subject.toLowerCase();
+      if (!cols.has(key)) cols.set(key, { key, name: it.subject, n: 0, done: 0 });
+      const c = cols.get(key);
+      c.n++;
+      if (it.done) c.done++;
+    }
+    return [...cols.values()].sort((x, y) => cmCmp(x.name, y.name));
+  }
+  function cmShown(col) {
+    const pref = store.get('pe:cmCols', {})[col.key];
+    if (pref != null) return !!pref;
+    return !CM_QUIET_TYPES.some((t) => (G.TYPE_NAMES[t] || '').toLowerCase() === col.key);
+  }
+  /** The levels that have spaces (rows can be any of them). */
+  function cmTiers() {
+    return [...new Set(state.annots.filter((a) => a.type === 'space' && a.space).map((a) => a.space.tier || 0))].sort((x, y) => x - y);
+  }
+  function cmTier() {
+    const used = cmTiers();
+    if (!used.length) return 0;
+    if (cm.tier != null && used.includes(cm.tier)) return cm.tier;
+    const saved = store.get('pe:cmTier', null);
+    if (saved != null && used.includes(saved)) return saved;
+    // apartments (the second level) make the clearest matrix; else the level below the top one
+    return used.includes(1) ? 1 : used.length > 1 ? used[1] : used[0];
+  }
+  /** Punch pins made for points of a count ("id:k" → pin). */
+  function cmPins() {
+    const m = new Map();
+    for (const x of state.annots) if (x.type === 'punch' && x.punchOf && x.punch) m.set(x.punchOf.id + ':' + x.punchOf.k, x);
+    return m;
+  }
+  const cmPinOf = (it, pins) => (it.k < 0 ? (it.a.punch ? it.a : null) : pins.get(it.a.id + ':' + it.k) || null);
+
+  /** Rows (spaces at the chosen level, merged by name across sheets), grouped by the spaces above them. */
+  function cmModel() {
+    const tier = cmTier();
+    const all = trackItems();
+    const allCols = cmColumns(all);
+    const cols = allCols.filter(cmShown);
+    const shownKeys = new Set(cols.map((c) => c.key));
+    const tname = tierName(tier);
+    const otherName = `Not in a${/^[aeiou]/i.test(tname) ? 'n' : ''} ${tname.toLowerCase()}`;
+    const rows = new Map(), groups = new Map();
+    const low = (x) => x.name.trim().toLowerCase();
+    const rowOf = (path) => {
+      const at = path.find((x) => x.tier === tier);
+      const up = path.filter((x) => x.tier < tier);
+      const gkey = up.length ? JSON.stringify(up.map(low)) : '';
+      let key, name, other = 0;
+      if (at) {
+        key = JSON.stringify([...up.map(low), low(at)]);
+        name = at.name;
+      } else if (path.length) {
+        key = gkey + '|other';
+        name = otherName;
+        other = 1;
+      } else {
+        key = '|none';
+        name = 'Not in a space';
+        other = 2;
+      }
+      let r = rows.get(key);
+      if (!r) {
+        r = { key, gkey: other === 2 ? '' : gkey, gname: other === 2 ? '' : up.map((x) => x.name).join(' › '), name, other, page: Infinity, cells: new Map(), items: [], n: 0, done: 0, levels: [] };
+        for (let t = 0; t <= tier; t++) {
+          const e = path.find((x) => x.tier === t);
+          r.levels.push(t === tier && !at ? name : e ? e.name : '');
+        }
+        if (other === 2) r.levels = [name, ...r.levels.slice(1).map(() => '')];
+        rows.set(key, r);
+      }
+      return r;
+    };
+    // every space at that level is a row, even with nothing in it yet
+    for (const sp of state.annots) {
+      if (sp.type !== 'space' || !sp.space || (sp.space.tier || 0) !== tier) continue;
+      const r = rowOf(spacePath(sp));
+      r.page = Math.min(r.page, sp.page);
+    }
+    for (const it of all) {
+      if (!shownKeys.has(it.subject.toLowerCase())) continue;
+      const r = rowOf(it.path);
+      it.row = r;
+      r.page = Math.min(r.page, it.page);
+      r.items.push(it);
+      r.n++;
+      if (it.done) r.done++;
+      const ck = it.subject.toLowerCase();
+      if (!r.cells.has(ck)) r.cells.set(ck, { n: 0, done: 0, items: [] });
+      const c = r.cells.get(ck);
+      c.n++;
+      if (it.done) c.done++;
+      c.items.push(it);
+    }
+    const allRows = [...rows.values()];
+    const q = cm.filter.trim().toLowerCase();
+    const shown = allRows.filter((r) => {
+      if (q && !`${r.gname} › ${r.name}`.toLowerCase().includes(q)) return false;
+      if (cm.show === 'open') return r.n > r.done;
+      if (cm.show === 'done') return r.n > 0 && r.done === r.n;
+      return true;
+    });
+    for (const r of shown) {
+      if (!groups.has(r.gkey)) groups.set(r.gkey, { key: r.gkey, name: r.gname, page: Infinity, rows: [], n: 0, done: 0 });
+      const g = groups.get(r.gkey);
+      g.rows.push(r);
+      g.page = Math.min(g.page, r.page);
+      g.n += r.n;
+      g.done += r.done;
+    }
+    const glist = [...groups.values()].sort((x, y) => (!x.key && tier > 0) - (!y.key && tier > 0) || x.page - y.page || cmCmp(x.name, y.name));
+    const ordered = [];
+    for (const g of glist) {
+      g.rows.sort((x, y) => x.other - y.other || (tier === 0 ? x.page - y.page : 0) || cmCmp(x.name, y.name));
+      for (const r of g.rows) {
+        r.i = ordered.length;
+        ordered.push(r);
+      }
+    }
+    // column totals for what's shown
+    const colTot = cols.map((c) => {
+      let n = 0, done = 0;
+      for (const r of ordered) {
+        const cell = r.cells.get(c.key);
+        if (cell) {
+          n += cell.n;
+          done += cell.done;
+        }
+      }
+      return { ...c, n, done };
+    });
+    const total = colTot.reduce((t, c) => t + c.n, 0), done = colTot.reduce((t, c) => t + c.done, 0);
+    return { tier, cols: colTot, allCols, rows: ordered, allRows, groups: glist, total, done, items: all, hasSpaces: cmTiers().length > 0 };
+  }
+
+  /** Check items off (or back on): one undo step. */
+  function setDone(items, on) {
+    const list = items.filter((it) => !!it.done !== on);
+    if (!list.length) return 0;
+    pushUndo();
+    const now = new Date().toISOString(), pages = new Set(), who = state.author || '';
+    for (const it of list) {
+      const a = it.a;
+      pages.add(a.page);
+      if (a.type === 'count') {
+        // one date per point; "Completed" on the whole count once every point is
+        const n = a.points.length, d = {}, by = {};
+        for (let k = 0; k < n; k++) {
+          const v = (a.donePts && a.donePts[k]) || (a.status === 'Completed' ? a.doneAt || now : null);
+          if (!v) continue;
+          d[k] = v;
+          const w = (a.donePtsBy && a.donePtsBy[k]) || (a.status === 'Completed' ? a.doneBy : '');
+          if (w) by[k] = w;
+        }
+        delete by[it.k];
+        if (on) {
+          d[it.k] = now;
+          if (who) by[it.k] = who;
+        } else delete d[it.k];
+        const nd = Object.keys(d).length;
+        if (nd) a.donePts = d;
+        else delete a.donePts;
+        if (Object.keys(by).length) a.donePtsBy = by;
+        else delete a.donePtsBy;
+        if (nd === n) {
+          if (a.status !== 'Completed') {
+            a.status = 'Completed';
+            a.doneAt = now;
+            a.doneBy = who;
+          }
+        } else if (a.status === 'Completed') {
+          a.status = '';
+          delete a.doneAt;
+          delete a.doneBy;
+        }
+      } else if (on) {
+        a.status = 'Completed';
+        a.doneAt = now;
+        a.doneBy = who;
+      } else {
+        a.status = '';
+        delete a.doneAt;
+        delete a.doneBy;
+      }
+      it.done = on;
+    }
+    changed([...pages]);
+    return list.length;
+  }
+
+  /* the full-screen matrix */
+  function openCompletion() {
+    if (!state.doc) return toast('Open a PDF first');
+    $('#cm-back').hidden = true;
+    $('#completion').hidden = false;
+    renderCompletion();
+  }
+  function closeCompletion(keepBack) {
+    $('#completion').hidden = true;
+    $('#cm-back').hidden = !keepBack;
+  }
+  const cmBar = (d, n) => `<i class="cm-prog"><i style="width:${cmPct(d, n)}%"></i></i>`;
+  function renderCompletion() {
+    if ($('#completion').hidden) return;
+    const M = (cm.model = cmModel());
+    const tiers = cmTiers();
+    const sel = $('#cm-tier');
+    sel.innerHTML = (tiers.length ? tiers : [0]).map((t) => `<option value="${t}">${esc(tierName(t))}</option>`).join('');
+    sel.value = String(M.tier);
+    sel.disabled = tiers.length < 2;
+    if (document.activeElement !== $('#cm-filter')) $('#cm-filter').value = cm.filter;
+    $$('#cm-show [data-cms]').forEach((b) => b.classList.toggle('active', b.dataset.cms === cm.show));
+    $('#cm-sum').textContent = M.total ? `${M.done} of ${M.total} done · ${cmPct(M.done, M.total)}%` : '';
+    $('#cm-undo').disabled = !state.undo.length;
+    const wrap = $('#cm-wrap');
+    const st = wrap.scrollTop, sl = wrap.scrollLeft;
+    let h = '';
+    if (!M.hasSpaces) h += '<div class="cm-note">No spaces yet. Draw the floors, apartments and rooms in the <button class="linkish" data-cm-spaces>Spaces</button> tab — each one becomes a row here.</div>';
+    if (!M.items.length) {
+      h += '<div class="cm-empty"><b>Nothing to check off yet</b><p>Mark up what you track: for example a <b>Count</b> with the subject <i>Grab Bars</i> and a point on each one, or a cloud with the subject <i>Cabinets</i> in each kitchen. Every subject becomes a column, every space a row.</p></div>';
+    } else if (!M.cols.length) {
+      h += `<div class="cm-empty"><b>All columns are hidden</b><p>Tap <button class="linkish" data-cm-cols>Columns…</button> to choose what to track.</p></div>`;
+    } else {
+      const cur = cm.drawer || {};
+      h += '<table class="cm-table"><thead><tr>' + `<th class="cm-corner">${esc(tierName(M.tier))}</th>`;
+      M.cols.forEach((c, j) => {
+        h += `<th class="cm-col${cur.col === c.key && cur.row == null ? ' cur' : ''}" data-c="${j}" title="Every ${esc(c.name)}"><span class="cm-cn">${esc(c.name)}</span><span class="cm-cc">${c.done}/${c.n}</span>${cmBar(c.done, c.n)}</th>`;
+      });
+      h += '<th class="cm-pcol">Done</th></tr></thead><tbody>';
+      if (!M.rows.length) h += `<tr><td class="cm-none-row" colspan="${M.cols.length + 2}">No spaces match.</td></tr>`;
+      for (const g of M.groups) {
+        if (g.key) h += `<tr class="cm-grp"><th colspan="${M.cols.length + 2}"><span class="cm-gname"><b>${esc(g.name)}</b>${g.n ? `<span class="cm-gsum">${g.done}/${g.n} done · ${cmPct(g.done, g.n)}%</span>` : ''}</span></th></tr>`;
+        for (const r of g.rows) {
+          h += `<tr><th class="cm-rh${r.other ? ' other' : ''}${cur.row === r.key && cur.col == null ? ' cur' : ''}" data-r="${r.i}"><b>${esc(r.name)}</b><span>${r.n ? `${r.n} item${r.n > 1 ? 's' : ''}` : 'nothing tracked'}</span></th>`;
+          M.cols.forEach((c, j) => {
+            const cell = r.cells.get(c.key);
+            if (!cell) h += '<td class="cm-c empty"></td>';
+            else {
+              const cls = cell.done === cell.n ? 'all' : cell.done ? 'part' : 'none';
+              h += `<td class="cm-c ${cls}${cur.row === r.key && cur.col === c.key ? ' cur' : ''}" data-r="${r.i}" data-c="${j}"><span>${cls === 'all' ? '✓ ' : ''}${cell.done}/${cell.n}</span></td>`;
+            }
+          });
+          h += `<td class="cm-p">${r.n ? `<span>${cmPct(r.done, r.n)}%</span>${cmBar(r.done, r.n)}` : ''}</td></tr>`;
+        }
+      }
+      h += `</tbody><tfoot><tr><th>Total</th>${M.cols.map((c) => `<td>${c.done}/${c.n}</td>`).join('')}<td class="cm-p">${M.total ? `<span>${cmPct(M.done, M.total)}%</span>${cmBar(M.done, M.total)}` : ''}</td></tr></tfoot></table>`;
+    }
+    wrap.innerHTML = h;
+    wrap.scrollTop = st;
+    wrap.scrollLeft = sl;
+    renderCmDrawer();
+  }
+
+  /* the side drawer: the items of a cell (or a whole row / column), with a check box each */
+  function cmDrawerItems() {
+    const d = cm.drawer, M = cm.model;
+    if (!d || !M) return null;
+    const row = d.row != null ? M.allRows.find((r) => r.key === d.row) : null;
+    const col = d.col != null ? M.cols.find((c) => c.key === d.col) : null;
+    if ((d.row != null && !row) || (d.col != null && !col)) return null;
+    const pick = (r) => (r.cells.get(col.key) || { items: [] }).items;
+    const deeper = (it) => it.path.filter((x) => x.tier > M.tier).map((x) => x.name).join(' › ');
+    let items;
+    if (row && col) items = pick(row).slice();
+    else if (row) items = row.items.slice();
+    else items = M.rows.flatMap(pick);
+    const order = new Map(M.cols.map((c, j) => [c.key, j]));
+    items.sort((x, y) => (row ? 0 : (x.row.i || 0) - (y.row.i || 0)) || (col ? 0 : (order.get(x.subject.toLowerCase()) || 0) - (order.get(y.subject.toLowerCase()) || 0)) ||
+      cmCmp(deeper(x), deeper(y)) || (x.a.id === y.a.id ? x.k - y.k : cmCmp(cmItemName(x), cmItemName(y))));
+    return { row, col, items, deeper };
+  }
+  function renderCmDrawer() {
+    const box = $('#cm-drawer');
+    const r = cmDrawerItems();
+    $('#completion').classList.toggle('with-drawer', !!r);
+    if (!r) {
+      cm.drawer = null;
+      cm.list = [];
+      box.hidden = true;
+      return;
+    }
+    box.hidden = false;
+    const { row, col, items, deeper } = r;
+    cm.list = items;
+    const pins = cmPins();
+    const nDone = items.filter((it) => it.done).length;
+    $('#cm-dtitle').textContent = row && col ? `${row.name} · ${col.name}` : row ? row.name : `${col.name} — all spaces`;
+    $('#cm-dsub').textContent = [row && row.gname, `${nDone} of ${items.length} done`].filter(Boolean).join(' · ');
+    $('#cm-all').disabled = nDone === items.length;
+    $('#cm-none').disabled = !nDone;
+    const open = items.filter((it) => !it.done && !cmPinOf(it, pins)).length;
+    $('#cm-dpunch').textContent = `📍 Punch open (${open})`;
+    $('#cm-dpunch').disabled = !open;
+    let h = '', last = null;
+    items.forEach((it, i) => {
+      const head = !col ? it.subject : !row ? [it.row.gname, it.row.name].filter(Boolean).join(' › ') : null;
+      if (head != null && head !== last) {
+        h += `<div class="cm-ih">${esc(head)}</div>`;
+        last = head;
+      }
+      const a = it.a, pin = cmPinOf(it, pins);
+      const where = [deeper(it), sheetText(it.page)].filter(Boolean).join(' · ');
+      const info = doneInfo(it), when = cmDay(info.when), by = info.by;
+      h += `<div class="cm-it${it.done ? ' done' : ''}">` +
+        `<button type="button" class="cm-chk" data-chk="${i}" aria-pressed="${it.done ? 'true' : 'false'}" aria-label="${it.done ? 'Done — tap to undo' : 'Check off'}"></button>` +
+        `<div class="cm-it-main" data-chk="${i}"><b>${esc(cmItemName(it))}</b><span class="muted small">${esc(where)}</span>` +
+        (a.comment && it.k < 0 && !a.punch ? `<span class="cm-it-note">${esc(a.comment.slice(0, 160))}</span>` : '') +
+        (it.done ? `<span class="cm-it-when">✓ Completed${when ? ' ' + esc(when) : ''}${by ? ' · ' + esc(by) : ''}</span>` : '') +
+        '</div>' +
+        (pin ? `<button type="button" class="cm-pin" data-pin="${esc(pin.id)}" style="--st:${G.PUNCH_COLORS[pin.punch.status || 'Open'] || '#777'}" title="Show punch item #${pin.punch.no}">#${pin.punch.no}</button>` : '') +
+        `<button type="button" class="btn small" data-go="${i}">Show</button></div>`;
+    });
+    $('#cm-items').innerHTML = h || '<p class="muted small">Nothing here.</p>';
+  }
+  function zoomToPoint(page, pt) {
+    const pg = state.pages[page];
+    if (!pg) return;
+    if (state.viewMode === 'single' && page !== state.current) goToPage(page, true);
+    viewer.scrollTo({ left: pg.el.offsetLeft + pt[0] * state.scale - viewer.clientWidth / 2, top: pg.el.offsetTop + pt[1] * state.scale - viewer.clientHeight / 2, behavior: 'smooth' });
+  }
+  /** A ring that pulses where the item is, so it's easy to spot on a busy sheet. */
+  function pulseAt(page, pt) {
+    const pg = state.pages[page];
+    if (!pg || !pg.layers) return;
+    const r = 22 / state.scale;
+    const el = svgEl('circle', { cx: pt[0], cy: pt[1], r, fill: 'none', stroke: '#2e7d32', 'stroke-width': 4 / state.scale, class: 'cm-pulse' });
+    pg.layers.sel.append(el);
+    setTimeout(() => el.remove(), 2200);
+  }
+  /** Show an item on the drawing; the "Back to Completion" button brings the matrix back. */
+  function cmShow(it) {
+    closeCompletion(true);
+    if (state.tool !== 'select') setTool('select');
+    if (state.viewMode === 'single' && it.page !== state.current) goToPage(it.page, true);
+    select(it.a.id);
+    const pt = it.k >= 0 ? it.pt : anchorOf(it.a);
+    if (it.k >= 0) zoomToPoint(it.page, pt);
+    else zoomToMarkup(it.a);
+    pulseAt(it.page, pt);
+  }
+
+  /** Columns: which subjects are tracked. */
+  async function cmColumnsDialog() {
+    const cols = cmColumns(trackItems());
+    if (!cols.length) return toast('Nothing to track yet — markups in spaces show up here by their subject', 4000);
+    const r = await dialog({
+      title: 'Columns',
+      html: '<p class="muted small">Each subject is a column. Tick the things you track — grab bars, cabinets, appliances… Notes and measurements start unticked.</p>' +
+        `<div class="cm-colpick">${cols.map((c, j) => `<label class="check"><input type="checkbox" data-cmcol="${j}"${cmShown(c) ? ' checked' : ''} /> <span>${esc(c.name)}</span> <span class="muted small">${c.n}</span></label>`).join('')}</div>`,
+      ok: 'Save',
+    });
+    if (!r) return;
+    const pref = store.get('pe:cmCols', {});
+    $$('#dlg-body [data-cmcol]').forEach((el) => (pref[cols[+el.dataset.cmcol].key] = el.checked));
+    store.set('pe:cmCols', pref);
+    if (cm.drawer && cm.drawer.col && pref[cm.drawer.col] === false) cm.drawer = null;
+    renderCompletion();
+  }
+
+  /** What isn't done yet → punch items (each at its spot, with its space). Already punched ones are skipped. */
+  async function cmPunchOpen(items) {
+    const pins = cmPins();
+    const open = items.filter((it) => !it.done && !cmPinOf(it, pins));
+    if (!open.length) return toast(items.some((it) => !it.done) ? 'The open items are on the punch list already' : 'Everything here is done — nothing to punch', 4000);
+    refreshTradeList();
+    const r = await dialog({
+      title: `Punch ${open.length} open item${open.length > 1 ? 's' : ''}`,
+      html: '<p class="muted small">Each one becomes a numbered punch item at its spot on the drawing, with its space — the start of the punch list. Items already on the punch list are skipped.</p>',
+      fields: [
+        { name: 'desc', label: 'Description', value: 'Not complete', attrs: { placeholder: 'e.g. Not installed', autocomplete: 'off' } },
+        { name: 'trade', label: 'Trade / responsible (optional)', value: '', attrs: { list: 'punch-trades', autocomplete: 'off', placeholder: 'e.g. Carpentry' } },
+      ],
+      ok: 'Add to punch list',
+    });
+    if (!r) return;
+    pushUndo();
+    const trade = r.trade.trim(), what = r.desc.trim(), now = new Date().toISOString(), pages = new Set();
+    let no = nextPunchNo();
+    const first = no;
+    for (const it of open) {
+      const a = it.a, desc = what ? `${cmItemName(it)} – ${what}` : cmItemName(it);
+      pages.add(a.page);
+      if (it.k < 0) {
+        a.punch = { no: no++, status: 'Open', trade, loc: '' };
+        if (!a.comment) a.comment = desc;
+        continue;
+      }
+      // a point of a count: a pin on that point
+      const pg = state.pages[a.page];
+      const style = clone(state.toolStyles.punch || DEFAULT_STYLES.punch);
+      if (pg && +style.fontSize === DEFAULT_STYLES.punch.fontSize) style.fontSize = Math.max(14, Math.min(40, Math.round(Math.min(pg.vp.width, pg.vp.height) * 0.018)));
+      state.annots.push({
+        id: uid(), type: 'punch', page: a.page, points: [[it.pt[0], it.pt[1]]], style, subject: 'Punch', label: '', author: state.author, created: now,
+        comment: desc, status: '', punch: { no: no++, status: 'Open', trade, loc: '' }, punchOf: { id: a.id, k: it.k },
+      });
+    }
+    if (trade) rememberTrade(trade);
+    changed([...pages]);
+    toast(`${open.length} punch item${open.length > 1 ? 's' : ''} added (#${first}${open.length > 1 ? '–' + (no - 1) : ''}) — they're in the Punch tab`, 5000);
+  }
+
+  /** The matrix as Excel: a Completion sheet (spaces × items, % done) and every item on an Items sheet. */
+  async function exportCompletionExcel() {
+    const M = cm.model || cmModel();
+    if (!M.cols.length || !M.rows.length) return toast('Nothing to export yet');
+    const S = PE.xlsx.ST;
+    const levels = [];
+    for (let t = 0; t <= M.tier; t++) levels.push(tierName(t));
+    const cellStyle = (c) => (!c ? S.center : c.done === c.n ? S.cDone : c.done ? S.cPart : S.cNone);
+    const rows = [], styles = [];
+    for (const r of M.rows) {
+      rows.push([...r.levels, ...M.cols.map((c) => (r.cells.get(c.key) ? `${r.cells.get(c.key).done}/${r.cells.get(c.key).n}` : '')), r.done, r.n, r.n ? r.done / r.n : null]);
+      styles.push([...levels.map(() => (r.other ? S.top : null)), ...M.cols.map((c) => cellStyle(r.cells.get(c.key))), null, null, null]);
+    }
+    const footer = [{
+      values: ['TOTAL', ...levels.slice(1).map(() => ''), ...M.cols.map((c) => `${c.done}/${c.n}`), M.done, M.total, M.total ? M.done / M.total : null],
+      styles: [...levels.map(() => S.totalText), ...M.cols.map(() => S.totalCenter), S.totalInt, S.totalInt, S.totalPct],
+    }];
+    const matrix = {
+      name: 'Completion', title: `${state.fileName} — Completion by ${tierName(M.tier)} (${new Date().toLocaleDateString()})`,
+      columns: [
+        ...levels.map((l) => ({ header: l, width: 16, style: S.top })),
+        ...M.cols.map((c) => ({ header: c.name, width: Math.max(9, Math.min(18, c.name.length + 3)), style: S.center })),
+        { header: 'Done', width: 8, style: S.int }, { header: 'Items', width: 8, style: S.int }, { header: '% Complete', width: 11, style: S.pct },
+      ],
+      rows, styles, footer,
+    };
+    // every item, in the same order
+    const tiers = spaceTiers();
+    const pins = cmPins();
+    const iRows = [], iStyles = [];
+    for (const r of M.rows) {
+      for (const c of M.cols) {
+        for (const it of (r.cells.get(c.key) || { items: [] }).items) {
+          const a = it.a, pin = cmPinOf(it, pins), info = doneInfo(it);
+          iRows.push([...spaceColumns(it.path), cmItemName(it), it.subject, it.k >= 0 ? it.k + 1 : null, it.done ? 'Completed' : 'Open', info.when ? new Date(info.when) : null,
+            info.by, pageLabel(it.page), it.page + 1, pin ? pin.punch.no : null, it.k < 0 ? a.label || '' : '', it.k < 0 ? a.comment || '' : '']);
+          iStyles.push([...tiers.map(() => null), null, null, null, it.done ? S.stClosed : S.stOpen]);
+        }
+      }
+    }
+    const list = {
+      name: 'Items', title: `${state.fileName} — Completion items`,
+      columns: [
+        ...tiers.map((t) => ({ header: t, width: 15, style: S.top })),
+        { header: 'Item', width: 22, style: S.top }, { header: 'Subject', width: 16, style: S.top }, { header: 'Point', width: 7, style: S.intTop },
+        { header: 'Status', width: 12, style: S.top }, { header: 'Completed', width: 12, style: S.dateTop }, { header: 'By', width: 14, style: S.top },
+        { header: 'Sheet', width: 11, style: S.top }, { header: 'Page', width: 6, style: S.intTop }, { header: 'Punch #', width: 8, style: S.intTop },
+        { header: 'Label', width: 18, style: S.wrap }, { header: 'Comment', width: 40, style: S.wrap },
+      ],
+      rows: iRows, styles: iStyles,
+    };
+    const blob = PE.xlsx.workbook([matrix, list]);
+    const name = `${baseName().replace(/-(markup|flattened)$/i, '')}-completion.xlsx`;
+    toast(`Completion: ${M.rows.length} space${M.rows.length > 1 ? 's' : ''} × ${M.cols.length} item${M.cols.length > 1 ? 's' : ''}`);
+    await deliverFile(blob, name, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Completion list ready');
+  }
+
+  $('#cm-close').addEventListener('click', () => closeCompletion(false));
+  $('#cm-tier').addEventListener('change', (e) => {
+    cm.tier = +e.target.value;
+    store.set('pe:cmTier', cm.tier);
+    cm.drawer = null;
+    renderCompletion();
+  });
+  $('#cm-filter').addEventListener('input', (e) => {
+    cm.filter = e.target.value;
+    renderCompletion();
+  });
+  $('#cm-show').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-cms]');
+    if (!b) return;
+    cm.show = b.dataset.cms;
+    renderCompletion();
+  });
+  $('#cm-undo').addEventListener('click', () => undo());
+  $('#cm-cols').addEventListener('click', cmColumnsDialog);
+  $('#cm-punch').addEventListener('click', () => {
+    const M = cm.model || cmModel();
+    cmPunchOpen(M.rows.flatMap((r) => r.items));
+  });
+  $('#cm-excel').addEventListener('click', exportCompletionExcel);
+  $('#cm-wrap').addEventListener('click', (e) => {
+    if (e.target.closest('[data-cm-spaces]')) {
+      closeCompletion(false);
+      return activateTab('spaces');
+    }
+    if (e.target.closest('[data-cm-cols]')) return cmColumnsDialog();
+    const M = cm.model;
+    if (!M) return;
+    const cell = e.target.closest('[data-r][data-c]');
+    const rh = !cell && e.target.closest('th[data-r]');
+    const ch = !cell && e.target.closest('th[data-c]');
+    let d = null;
+    if (cell) d = { row: M.rows[+cell.dataset.r].key, col: M.cols[+cell.dataset.c].key };
+    else if (rh) d = { row: M.rows[+rh.dataset.r].key, col: null };
+    else if (ch) d = { row: null, col: M.cols[+ch.dataset.c].key };
+    if (!d) return;
+    const same = cm.drawer && cm.drawer.row === d.row && cm.drawer.col === d.col;
+    cm.drawer = same ? null : d;
+    renderCompletion();
+  });
+  $('#cm-dclose').addEventListener('click', () => {
+    cm.drawer = null;
+    renderCompletion();
+  });
+  $('#cm-all').addEventListener('click', () => setDone(cm.list, true));
+  $('#cm-none').addEventListener('click', () => setDone(cm.list, false));
+  $('#cm-dpunch').addEventListener('click', () => cmPunchOpen(cm.list));
+  $('#cm-items').addEventListener('click', (e) => {
+    const go = e.target.closest('[data-go]');
+    if (go) return cm.list[+go.dataset.go] && cmShow(cm.list[+go.dataset.go]);
+    const pb = e.target.closest('[data-pin]');
+    if (pb) {
+      const pin = state.annots.find((x) => x.id === pb.dataset.pin);
+      if (pin) cmShow({ a: pin, k: -1, page: pin.page });
+      return;
+    }
+    const c = e.target.closest('[data-chk]');
+    const it = c && cm.list[+c.dataset.chk];
+    if (it) setDone([it], !it.done);
+  });
+
+  /* Properties: ✓ Completed (a count: each point by its number) */
+  function renderDoneProps(a) {
+    const box = $('#p-done');
+    box.hidden = !isTracked(a);
+    if (box.hidden) return;
+    const isCount = a.type === 'count';
+    $('#p-done-one').hidden = isCount;
+    $('#p-done-count').hidden = !isCount;
+    if (!isCount) {
+      const done = a.status === 'Completed';
+      const b = $('#p-done-btn');
+      b.classList.toggle('on', done);
+      b.setAttribute('aria-pressed', done ? 'true' : 'false');
+      $('#p-done-info').textContent = done ? [cmDay(a.doneAt), a.doneBy].filter(Boolean).join(' · ') || 'Status: Completed' : 'Tap once it is installed / done';
+      return;
+    }
+    const n = a.points.length, d = a.points.filter((_, k) => pointDone(a, k)).length;
+    $('#p-done-n').textContent = `Completed ${d} of ${n}`;
+    const chips = a.points.map((_, k) => `<button type="button" class="done-chip${pointDone(a, k) ? ' on' : ''}" data-done-pt="${k}" title="${esc(cmSubject(a))} ${k + 1}">${k + 1}</button>`).join('');
+    if ($('#p-done-chips').innerHTML !== chips) $('#p-done-chips').innerHTML = chips;
+  }
+  $('#p-done-btn').addEventListener('click', () => {
+    const a = selected();
+    if (isTracked(a) && a.type !== 'count') setDone([{ a, k: -1, done: a.status === 'Completed' }], a.status !== 'Completed');
+  });
+  $('#p-done-chips').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-done-pt]');
+    const a = selected();
+    if (!b || !a || a.type !== 'count') return;
+    const k = +b.dataset.donePt;
+    setDone([{ a, k, done: pointDone(a, k) }], !pointDone(a, k));
+  });
+  const countItems = (a) => (a && a.type === 'count' ? a.points.map((_, k) => ({ a, k, done: pointDone(a, k) })) : []);
 
   /* ---------------- punch list ---------------- */
   const PUNCH_STATUS = ['Open', 'Ready for review', 'Closed'];
@@ -4596,6 +5261,7 @@
     renderPhotoStrip(isSpace ? null : a);
     $('#photo-size-row').hidden = !(a && a.type === 'image');
     renderPunchProps(isSpace ? null : a);
+    renderDoneProps(isSpace ? null : a);
     renderSpaceProps(a);
     const av = a && state.activeVertex && state.activeVertex.id === a.id && VERTEX_TYPES.has(a.type) && a.points[state.activeVertex.k] ? state.activeVertex.k : -1;
     $('#p-vertex-row').hidden = av < 0;
@@ -4743,7 +5409,24 @@
     applyProp((st) => (st.depth = v));
   });
   P.comment.addEventListener('input', () => applyProp((s, a) => a && (a.comment = P.comment.value)));
-  P.status.addEventListener('change', () => applyProp((s, a) => a && (a.status = P.status.value)));
+  P.status.addEventListener('change', () => applyProp((s, a) => {
+    if (!a) return;
+    const was = a.status;
+    a.status = P.status.value;
+    // "Completed" is the completion list's check: keep its date, and a count's points with it
+    if (a.status === 'Completed' && was !== 'Completed') {
+      a.doneAt = new Date().toISOString();
+      a.doneBy = state.author || '';
+    }
+    if (a.status !== 'Completed') {
+      delete a.doneAt;
+      delete a.doneBy;
+      if (was === 'Completed') {
+        delete a.donePts;
+        delete a.donePtsBy;
+      }
+    }
+  }));
   P.text.addEventListener('input', () => applyProp((s, a) => {
     if (!a) return;
     a.text = P.text.value;
@@ -4943,13 +5626,19 @@
     return l ? String(l) : String(i + 1);
   }
 
+  /** A count partly checked off: "2 of 4 completed" (the list, CSV and Excel). */
+  function countStatus(a) {
+    if (a.type !== 'count' || !a.donePts || a.status === 'Completed') return a.status || '';
+    const d = a.points.filter((_, k) => a.donePts[k]).length;
+    return d ? `${a.status ? a.status + ' · ' : ''}${d} of ${a.points.length} completed` : a.status || '';
+  }
   function rowData(a, idx) {
     const m = G.measure(a, scaleFor(a.page));
     const r = {
       a, idx: idx + 1, subject: a.subject || G.TYPE_NAMES[a.type], page: a.page + 1, pageLabel: pageLabel(a.page),
       label: a.label || (a.type === 'stamp' ? a.text : (a.text || '').replace(/\s+/g, ' ')),
       measure: m ? m.text : '', m, q: qty(a, m), author: a.author || '', date: a.created || '',
-      status: a.status || '', comment: a.comment || '', photos: (a.photos || []).length, spacePath: spacePath(a),
+      status: countStatus(a), comment: a.comment || '', photos: (a.photos || []).length, spacePath: spacePath(a),
       photoNames: (a.photos || []).map((ph) => ph.name).concat(a.type === 'image' || a.type === 'attachment' ? [a.fileName || ''] : []).filter(Boolean).join(', '),
       photoDescs: (a.photos || []).filter((ph) => ph.desc).map((ph) => `${ph.name}: ${ph.desc}`).join('; '),
     };
@@ -4998,6 +5687,7 @@
     if (attachStale || !$('[data-body="attach"]').hidden) renderAttachments();
     if (punchStale || !$('[data-body="punch"]').hidden) renderPunch();
     if (spacesStale || !$('[data-body="spaces"]').hidden) renderSpaces();
+    if (!$('#completion').hidden) renderCompletion();
     $('#markup-count').textContent = state.annots.filter((a) => a.type !== 'space').length;
     const parts = totals(rows).map((t) => `${t.kind}: ${fmtQty(t.kind, t.value, t.unit)}`);
     $('#markup-totals').textContent = parts.length ? 'Totals — ' + parts.join(' · ') : '';
@@ -6703,6 +7393,10 @@
     'space-levels': editSpaceLevels,
     'space-from': spaceFromMarkup,
     spaces: () => activateTab('spaces'),
+    completion: openCompletion,
+    'cm-back-close': () => ($('#cm-back').hidden = true),
+    'done-all': () => setDone(countItems(selected()), true),
+    'done-none': () => setDone(countItems(selected()), false),
     'show-spaces': () => setShowSpaces(state.showSpaces === false),
     'punch-remove': removeFromPunch,
     'punch-list': () => activateTab('punch'),
@@ -6958,6 +7652,21 @@
       if (e.key === 'Escape') return closePreview();
       if (!mod) return;
     }
+    if (!$('#completion').hidden && !$('#dlg').open) {
+      if (e.key === 'Escape') {
+        if (document.activeElement === $('#cm-filter') && cm.filter) return;
+        if (cm.drawer) {
+          cm.drawer = null;
+          return renderCompletion();
+        }
+        return closeCompletion(false);
+      }
+      if (mod && (key === 'z' || key === 'y') && !/^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName)) {
+        e.preventDefault();
+        return key === 'y' || e.shiftKey ? redo() : undo();
+      }
+      if (!mod) return;
+    }
     if (!$('#photo-viewer').hidden && !$('#dlg').open) {
       if (/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName) && document.activeElement.closest('#photo-viewer')) {
         if (e.key === 'Escape') document.activeElement.blur();
@@ -7149,5 +7858,5 @@
   };
 
   // expose for debugging / automation
-  PE.app = { state, flushOutbox, showOutbox, openFromCloud, openBytes, openFile, save, saveAs, savePdf, buildPdf, sampleDrawing, setTool, setZoom, exportCSV, exportExcel, activatePreset, select, mediaStore };
+  PE.app = { state, flushOutbox, showOutbox, openFromCloud, openBytes, openFile, save, saveAs, savePdf, buildPdf, sampleDrawing, setTool, setZoom, exportCSV, exportExcel, activatePreset, select, mediaStore, openCompletion, trackItems };
 })();

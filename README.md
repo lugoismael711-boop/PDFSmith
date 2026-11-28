@@ -39,6 +39,7 @@ npm start
 | **Excel export** | **Export to Excel** builds a `.xlsx` workbook like Bluebeam's Markups Summary: a *Summary* sheet with quantities grouped by subject and label plus totals, a *By Page* sheet, and a *Markups* sheet with every markup's length, perimeter, area, depth, volume, count, scale, author, date, status and comments. CSV is also available |
 | **Tool Chest** | Tool sets ready for takeoff and review: Markup, Review Stamps, Areas & Volumes (flooring, ceilings, concrete), Linear and Counts. Each tool remembers its color, settings, subject and label, so quantities group correctly in the summary. Save your own tools, then **Export** a set to a tool set file (`.json`) that teammates can **Import** |
 | **Spaces** | Like Bluebeam's Spaces: name your levels (Floor › Apartment › Room › Closet…), draw the spaces, and every markup inside one shows where it is, e.g. *4th floor › 401 › Bedroom 2 › Closet right*. The path appears in Properties, the markups list, Excel (a column per level plus a **By Space** sheet), the punch list and its PDF; see [Spaces](#spaces) |
+| **Completion matrix** | Before the punch list: every space down the side (apartments, rooms…), the things you track across the top (grab bars, cabinets…), and how many of each are done in each space. Tap a cell to check items off. It uses Bluebeam's own **Completed** status, so the office sees the same check-offs. **Excel** and **📍 Punch open items** are one tap away; see [Completion matrix](#completion-matrix-before-the-punch-list) |
 | **Punch list** | Tap the spot with the **Punch** tool, add a photo, description and trade, and a numbered pin goes on the drawing. Any markup can join the list too. The **Punch** tab tracks Open, Ready for review and Closed items, and **Export Excel** writes the list with a photo in every row; see [Punch list](#punch-list) |
 | **Photos & attachments** | Put photos on the drawing with the **Photo** tool, attach photos to any markup, and attach photos or files (PDFs, spreadsheets…) to the whole PDF. All of it is saved inside the PDF where Bluebeam can open it; see [Photos and attachments](#photos-and-attachments) |
 | **Pages** | Rotate, delete, insert a blank page, append another PDF |
@@ -149,6 +150,51 @@ from markups as attachments of the PDF.
   the room, so you can still pick what's drawn in it.
 - Spaces are saved inside the PDF for PDFSmith, so they come back on any device. They aren't
   Bluebeam spaces, and Bluebeam doesn't show them.
+
+## Completion matrix (before the punch list)
+
+Use it to track what's installed in each space, such as grab bars in the bathrooms or cabinets in
+the kitchens. When the work is nearly done, what's left becomes the punch list.
+
+- **Set it up:** draw the spaces (see [Spaces](#spaces)), then mark up what you track and give it a
+  **Subject**, as you would in Bluebeam's Tool Chest: a **Count** with the subject *Grab Bars* and a
+  point on each grab bar, or a cloud or stamp with the subject *Cabinets* in each kitchen. Every
+  point of a count is checked off on its own. Saving these as tools in the **Tool Chest** keeps the
+  subjects the same everywhere.
+- **Open it:** **▦ Completion matrix** at the top of the Spaces tab, **Completion** in the ribbon
+  (Home tab), or **⋯ → Completion matrix**.
+- **Reading it:** one row per space, grouped under the one above it (apartments under their
+  floor). Choose the rows with **Rows** (Apartment, Room…). One column per subject, then **Done**
+  with the row's percentage. Each cell shows *done / total*: green when all are done, amber when
+  some are, red when none are. Totals are at the bottom and the overall count is at the top.
+  Spaces with nothing in them yet still get a row, so nothing is missed. Items outside a space at
+  that level go in a *Not in an apartment* row.
+- **Checking off:** tap a cell. A list of its items opens with a big check box each (a count's
+  points show as *Grab Bars 1, 2…*, matching the numbers on the drawing), with the room each one
+  is in. Tap a box to check it off, or use **✓ Check all** / **Clear**. Tap a space's name for
+  everything in it, or a column heading for that item in every space. **Undo** (or Ctrl+Z) takes
+  back the last change. Each check-off records when it was made and who made it.
+- **On the drawing:** done items get a green ✓; on a count, each checked point gets one. With a
+  markup selected, Properties shows a **Completed** box to tap. For a count, it shows numbered
+  buttons, one per point. **Show** in the list goes to the item on the drawing (a ring pulses on
+  it), and **▦ Back to Completion** returns you to the matrix.
+- **Narrowing it:** **Find a space…** filters the rows. **Not done** / **Done** show only the spaces
+  with work left, or only the finished ones. **Columns…** chooses which subjects are tracked.
+  Notes and measurements (Pen, Text Box, Length…) start hidden.
+- **Excel:** **Excel** writes *<file>-completion.xlsx* with what's on screen. The **Completion**
+  sheet has a column per level, then the matrix with colored cells, done and total, and
+  % complete. The **Items** sheet has every item with its spaces, status, completed date, who
+  checked it off, sheet and punch number.
+- **Starting the punch list:** **📍 Punch open items…** makes a punch item for everything shown
+  that isn't done, at its spot on the drawing and with its space. It asks for a description (e.g.
+  *Not installed*) and a trade. A point of a count gets its own numbered pin; any other markup
+  joins the list itself. Items already on the punch list are skipped, so you can run it again
+  later. The cell list has **📍 Punch open** for just those items.
+
+**In Bluebeam:** a check-off is Bluebeam's **Completed** status, with its date and name, so the
+Status column of Bluebeam's markups list shows the same thing. Each point of a count is its own
+markup in Bluebeam with its own status. If someone sets a markup to *Completed* in Bluebeam, or
+sets a count point back to *None*, PDFSmith shows that when the PDF comes back.
 
 ## Punch list
 
