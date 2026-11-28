@@ -66,6 +66,7 @@
     camera: '<path d="M3 8h4l2-3h6l2 3h4v11H3z"/><circle cx="12" cy="13" r="3.5"/>',
     cameraplus: '<path d="M13 19H3V8h4l2-3h6l2 3h4v4"/><circle cx="11" cy="13" r="3"/><path d="M19 15v6M16 18h6"/>',
     clip: '<path d="M15 7v9a3 3 0 01-6 0V5.5a2 2 0 014 0V15a1 1 0 01-2 0V8"/>',
+    printer: '<path d="M7 9V3h10v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M7 14h10v7H7z"/>',
     pin: '<path d="M12 21s-6.5-6.2-6.5-11a6.5 6.5 0 0113 0c0 4.8-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.5"/>',
     checklist: '<path d="M4 6l1.5 1.5L8 5M4 12l1.5 1.5L8 11M4 18l1.5 1.5L8 17"/><path d="M11 6.5h9M11 12.5h9M11 18.5h9"/>',
   };

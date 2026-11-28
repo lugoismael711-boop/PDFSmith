@@ -26,6 +26,8 @@
     punch: ['pin', 'Punch', 'Punch item (Shift+O) — tap the spot, then take a photo and describe it'],
     'action:punch-list': ['checklist', 'Punch List', 'The punch list: every item with its photo, status and trade'],
     'action:export-punch': ['excel', 'Punch Excel', 'Export the punch list with photos to Excel'],
+    'action:punch-pdf': ['printer', 'Punch PDF', 'Punch list as a PDF report with photos — print preview first'],
+    'action:print-preview': ['printer', 'Print / PDF', 'Print preview of the drawing with its markups, then print or save as PDF'],
     'action:add-photo': ['cameraplus', 'Attach Photo', 'Attach photos to the selected markup (they open in Bluebeam too)'],
     'action:attachments': ['clip', 'Attachments', 'Photos and files attached to this PDF and its markups'],
     dimension: ['dimension', 'Dimension', 'Dimension (Shift+D) — draw the line, then type its value or leave it blank'],
@@ -86,7 +88,7 @@
       G('Clouds', ['cloud', 'polycloud']),
       G('Text', ['text', 'callout', 'stamp', 'dimension']),
       G('Photos', ['image', 'action:add-photo', 'action:attachments']),
-      G('Punch', ['punch', 'action:punch-list', 'action:export-punch']),
+      G('Punch', ['punch', 'action:punch-list', 'action:export-punch', 'action:punch-pdf']),
       G('Snap', ['action:snap-markup', 'action:snap-drawing', 'action:repeat-tool']),
     ],
     measure: [
@@ -103,6 +105,7 @@
       G('Pages', ['action:view-mode', 'action:prev-page', 'action:next-page']),
       G('Zoom', ['action:zoom-out', 'zoom', 'action:zoom-in', 'action:fit-width', 'action:fit-page']),
       G('Snap & Tools', ['action:snap-markup', 'action:snap-drawing', 'action:repeat-tool']),
+      G('Print', ['action:print-preview', 'action:punch-pdf']),
       G('Display', ['action:labels', 'action:theme']),
     ],
   };

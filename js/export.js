@@ -314,7 +314,7 @@
         fileName: ph.name || `Photo ${i + 1}.jpg`, subject: 'Photo', author: a.author || '', created: ph.added || a.created,
         // Bluebeam shows this as the comment (markups list) and the file's description (File Attachments)
         comment: desc ? `${desc}\n— ${label}, ${what}` : `${label} — ${what}`, fileDesc: desc || `${label} — ${what}`,
-        photo: { of: a, n: i + 1, desc },
+        photo: { of: a, n: i + 1, desc, orig: ph.orig, marks: ph.marks },
       };
     });
   }
@@ -625,6 +625,7 @@
           // a photo on a markup: which markup it belongs to, so PDFSmith puts it back there
           const par = a.photo.of;
           Object.assign(data, { photoOf: par.id, mediaId: a.media, name: a.fileName, n: a.photo.n, added: a.created, desc: a.photo.desc });
+          if (a.photo.orig) Object.assign(data, { orig: a.photo.orig, marks: a.photo.marks });
           if (par.origin) Object.assign(data, { ofRef: par.origin.ref, ofPart: par.origin.part || 0 });
           delete data.scale;
         } else if (a.type === 'count') Object.assign(data, { group: a.id, part: part.n, of: a.points.length, markup: { ...a, points: [] } });
@@ -893,5 +894,150 @@
     return { items, bytes: changed ? await doc.save() : null };
   }
 
-  PE.pdfio = { flatten, annotate, extractMarkups, rotatePage, deletePage, appendPdf, insertBlank, newDocument, updateEmbeddedFiles, attachmentDescriptions };
+  /* ------------------------------------------------------------------
+   * Punch list report: a header, the counts, then one block per item
+   * (number, status, trade, location, sheet, description, dates) with its
+   * photos and a view of where it is on the drawing.
+   * ------------------------------------------------------------------ */
+  async function punchReport(data) {
+    const doc = await PDFDocument.create();
+    const font = await doc.embedFont(StandardFonts.Helvetica);
+    const bold = await doc.embedFont(StandardFonts.HelveticaBold);
+    const W = 612, H = 792, M = 36, CW = W - 2 * M;
+    const ink = rgb(0.11, 0.14, 0.19), mid = rgb(0.42, 0.46, 0.53), rule = rgb(0.84, 0.86, 0.9), white = rgb(1, 1, 1);
+    const T = (t, f) => sanitize(String(t == null ? '' : t), f || font);
+    const stColor = (st) => hexToRgb((data.colors || {})[st] || '#777777');
+    const pages = [];
+    let page, y;
+    const newPage = () => {
+      page = doc.addPage([W, H]);
+      pages.push(page);
+      page.drawText(T(data.title, bold), { x: M, y: H - M - 14, size: 16, font: bold, color: ink });
+      page.drawText(T(data.subtitle), { x: M, y: H - M - 30, size: 9.5, font, color: mid });
+      page.drawLine({ start: { x: M, y: H - M - 38 }, end: { x: W - M, y: H - M - 38 }, thickness: 0.8, color: rule });
+      y = H - M - 52;
+    };
+    const wrap = (text, f, size, maxW, maxLines) => {
+      const out = [];
+      for (const para of T(text, f).split('\n')) {
+        let line = '';
+        for (const word of para.split(/\s+/).filter(Boolean)) {
+          const t = line ? line + ' ' + word : word;
+          if (f.widthOfTextAtSize(t, size) <= maxW) line = t;
+          else {
+            if (line) out.push(line);
+            line = word;
+            while (f.widthOfTextAtSize(line, size) > maxW && line.length > 1) {
+              let k = line.length - 1;
+              while (k > 1 && f.widthOfTextAtSize(line.slice(0, k), size) > maxW) k--;
+              out.push(line.slice(0, k));
+              line = line.slice(k);
+            }
+          }
+        }
+        out.push(line);
+      }
+      if (out.length > maxLines) {
+        out.length = maxLines;
+        out[maxLines - 1] = out[maxLines - 1].replace(/\s*\S{0,3}$/, '') + '…';
+      }
+      return out;
+    };
+    const chip = (x, yy, label, color, size) => {
+      const w = bold.widthOfTextAtSize(label, size) + 10;
+      page.drawRectangle({ x, y: yy - 3, width: w, height: size + 6, color });
+      page.drawText(label, { x: x + 5, y: yy, size, font: bold, color: white });
+      return w;
+    };
+
+    newPage();
+    // counts by status
+    let x = M;
+    const total = Object.values(data.counts).reduce((s2, v) => s2 + v, 0);
+    page.drawText(T(`${total} item${total === 1 ? '' : 's'}`, bold), { x, y, size: 11, font: bold, color: ink });
+    x += bold.widthOfTextAtSize(`${total} items`, 11) + 14;
+    for (const [st, n] of Object.entries(data.counts)) {
+      x += chip(x, y, T(`${st}: ${n}`, bold), stColor(st), 9) + 6;
+    }
+    y -= 22;
+    // by trade, when there's more than one
+    if (data.byTrade.length > 1) {
+      const cols = [[M, 'Trade'], [M + 220, 'Open'], [M + 280, 'Ready'], [M + 340, 'Closed'], [M + 400, 'Total']];
+      cols.forEach(([cx, h]) => page.drawText(h, { x: cx, y, size: 8.5, font: bold, color: mid }));
+      y -= 12;
+      for (const [t, o, r, c] of data.byTrade) {
+        [T(t), String(o), String(r), String(c), String(o + r + c)].forEach((v, k) => page.drawText(v, { x: cols[k][0], y, size: 9, font: k === 4 ? bold : font, color: ink }));
+        y -= 12;
+        if (y < M + 60) {
+          newPage();
+        }
+      }
+      y -= 6;
+    }
+    page.drawLine({ start: { x: M, y: y + 4 }, end: { x: W - M, y: y + 4 }, thickness: 0.8, color: rule });
+    y -= 10;
+
+    // items
+    const PH = 120, PW = 160, PLAN = 120, GAP = 8;
+    for (const it of data.items) {
+      const descLines = wrap(it.desc || 'No description', it.desc ? font : font, 10, CW, 6);
+      const hasPics = it.photos.length || it.plan;
+      const h = 18 + descLines.length * 12.5 + 14 + (hasPics ? PH + 8 : 0) + 14;
+      if (y - h < M + 6) newPage();
+      let top = y;
+      // heading: number, status, trade, location, sheet
+      page.drawText(T(`#${it.no}`, bold), { x: M, y: top - 12, size: 13, font: bold, color: ink });
+      let hx = M + bold.widthOfTextAtSize(`#${it.no}`, 13) + 8;
+      hx += chip(hx, top - 11, T(it.status, bold), stColor(it.status), 9) + 8;
+      const meta = [it.trade, it.loc ? `Location: ${it.loc}` : '', `Sheet ${it.sheet}${String(it.sheet) !== String(it.page) ? ` (page ${it.page})` : ''}`].filter(Boolean).join('  ·  ');
+      const metaLine = wrap(meta, font, 9.5, W - M - hx, 1)[0] || '';
+      page.drawText(metaLine, { x: hx, y: top - 11, size: 9.5, font, color: ink });
+      top -= 30;
+      descLines.forEach((ln) => {
+        page.drawText(ln, { x: M, y: top, size: 10, font, color: it.desc ? ink : mid });
+        top -= 12.5;
+      });
+      const dates = [`Created ${it.created}${it.author ? ' by ' + it.author : ''}`, it.closed ? `Closed ${it.closed}` : '', it.nPhotos ? `${it.nPhotos} photo${it.nPhotos > 1 ? 's' : ''}` : ''].filter(Boolean).join('  ·  ');
+      page.drawText(T(dates), { x: M, y: top, size: 8.5, font, color: mid });
+      top -= 10;
+      if (hasPics) {
+        let px = M;
+        const boxTop = top - 2;
+        for (const ph of it.photos) {
+          let img = null;
+          try { img = await doc.embedJpg(ph.bytes); } catch (e) { img = null; }
+          if (!img) continue;
+          const f = Math.min(PW / ph.w, PH / ph.h);
+          const w = ph.w * f, hh = ph.h * f;
+          page.drawImage(img, { x: px, y: boxTop - hh, width: w, height: hh });
+          page.drawRectangle({ x: px, y: boxTop - hh, width: w, height: hh, borderColor: rule, borderWidth: 0.6 });
+          px += w + GAP;
+        }
+        if (it.plan) {
+          let img = null;
+          try { img = await doc.embedJpg(it.plan.bytes); } catch (e) { img = null; }
+          if (img) {
+            page.drawImage(img, { x: W - M - PLAN, y: boxTop - PLAN, width: PLAN, height: PLAN });
+            page.drawText('Location on the drawing', { x: W - M - PLAN, y: boxTop - PLAN - 9, size: 7, font, color: mid });
+          }
+        }
+        top = boxTop - PH - 8;
+      }
+      y = top - 6;
+      page.drawLine({ start: { x: M, y: y + 2 }, end: { x: W - M, y: y + 2 }, thickness: 0.5, color: rule });
+      y -= 8;
+    }
+    if (!data.items.length) page.drawText('No punch items with the chosen status.', { x: M, y, size: 11, font, color: mid });
+    pages.forEach((pg, i) => {
+      const t = `Page ${i + 1} of ${pages.length}`;
+      pg.drawText(t, { x: W - M - font.widthOfTextAtSize(t, 8.5), y: M - 18, size: 8.5, font, color: mid });
+      pg.drawText(T(`${data.file || ''} · punch list made with PDFSmith`), { x: M, y: M - 18, size: 8.5, font, color: mid });
+    });
+    doc.setTitle(`${data.title} — ${data.file || ''}`);
+    doc.setProducer('PDFSmith');
+    doc.setCreator('PDFSmith');
+    return doc.save();
+  }
+
+  PE.pdfio = { punchReport, flatten, annotate, extractMarkups, rotatePage, deletePage, appendPdf, insertBlank, newDocument, updateEmbeddedFiles, attachmentDescriptions };
 })();

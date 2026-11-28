@@ -43,6 +43,8 @@
               <button data-action="attachments">Attachments: photos &amp; files in this PDF</button>
               <button data-action="ask-photo-desc">Ask for photo descriptions (on/off)</button>
               <button data-action="export-punch">Export punch list (Excel, with photos)</button>
+              <button data-action="punch-pdf">Punch list PDF (print preview)…</button>
+              <button data-action="print-preview">Print preview / PDF of the drawing with markups…</button>
               <button data-action="append-pdf">Append pages from PDF…</button>
               <button data-action="insert-blank">Insert blank page after current</button>
               <hr />
@@ -105,7 +107,8 @@
         <div class="tab-body punch-body" data-body="punch" hidden>
           <div class="row gap punch-actions">
             <button class="btn small primary" data-tool-btn="punch" title="Tap the spot on the drawing, then take a photo and describe it">📍 New item</button>
-            <button class="btn small" data-action="export-punch" title="Punch list with photos as an Excel workbook">Export Excel</button>
+            <button class="btn small" data-action="export-punch" title="Punch list with photos as an Excel workbook">Excel</button>
+            <button class="btn small" data-action="punch-pdf" title="Punch list as a PDF report, with a print preview first">PDF</button>
           </div>
           <div class="punch-filter" id="punch-filter">
             <button data-pf="all" class="active">All <b>0</b></button>
@@ -350,13 +353,30 @@
   <div id="photo-viewer" class="pv" role="dialog" aria-modal="true" aria-label="Photo" hidden>
     <div class="pv-bar">
       <div class="pv-title"><b id="pv-name"></b><span id="pv-sub"></span></div>
-      <button class="btn small" id="pv-save" title="Save to Photos or Files, or send it (iPad share sheet)">Save / Share</button>
-      <button class="btn small danger" id="pv-del" hidden>Remove</button>
+      <div class="pv-actions">
+        <button class="btn small" id="pv-list" title="The punch list, next to the photo">☰ Punch list</button>
+        <button class="btn small" id="pv-add" title="Take or choose another photo for this item" hidden>📷 Add photo</button>
+        <button class="btn small" id="pv-markup" title="Draw on this photo: pen, arrow, circle, box, text" hidden>✏️ Markup</button>
+        <button class="btn small" id="pv-save" title="Save to Photos or Files, or send it (iPad share sheet)">Save / Share</button>
+        <button class="btn small danger" id="pv-del" hidden>Remove</button>
+      </div>
       <button class="pv-x" id="pv-close" title="Close (Esc)" aria-label="Close">✕</button>
     </div>
     <div class="pv-stage" id="pv-stage">
       <img id="pv-img" alt="" hidden />
       <div id="pv-file" class="pv-file" hidden></div>
+    </div>
+    <div class="pv-punch" id="pv-punch" hidden>
+      <div id="pv-punch-on">
+        <div class="pv-prow">
+          <b class="pv-pno" id="pv-pno">#</b>
+          <div class="pv-seg" id="pv-pstatus"><button data-st="Open">Open</button><button data-st="Ready for review">Ready for review</button><button data-st="Closed">Closed</button></div>
+          <input type="text" id="pv-ptrade" list="punch-trades" autocomplete="off" placeholder="Trade" aria-label="Trade" />
+          <input type="text" id="pv-ploc" placeholder="Location" aria-label="Location" />
+        </div>
+        <button class="pv-pdesc" id="pv-pdesc" title="Edit the punch item's description"></button>
+      </div>
+      <div id="pv-punch-off"><button class="btn small" id="pv-padd" title="Put this item on the punch list">📍 Add to punch list</button></div>
     </div>
     <div class="pv-desc" id="pv-desc" hidden>
       <div class="pv-desc-text" id="pv-desc-text"></div>
@@ -364,6 +384,66 @@
     </div>
     <button class="pv-nav pv-prev" id="pv-prev" aria-label="Previous photo">‹</button>
     <button class="pv-nav pv-next" id="pv-next" aria-label="Next photo">›</button>
+    <aside class="pv-drawer" id="pv-drawer" hidden>
+      <div class="pv-dhead"><b>Punch list</b><span class="grow"></span><button class="btn small" data-action="punch-pdf" title="Punch list as a PDF, with a print preview first">PDF</button><button class="btn small" data-action="export-punch" title="Punch list with photos in Excel">Excel</button><button class="pv-x pv-x-sm" id="pv-dclose" aria-label="Close the list">✕</button></div>
+      <div class="punch-filter dark" id="pv-dfilter">
+        <button data-pf="all">All <b>0</b></button>
+        <button data-pf="Open">Open <b>0</b></button>
+        <button data-pf="Ready for review">Ready <b>0</b></button>
+        <button data-pf="Closed">Closed <b>0</b></button>
+      </div>
+      <div class="pv-dlist" id="pv-dlist"></div>
+    </aside>
+  </div>
+
+  <div id="photo-editor" class="pe-ed" role="dialog" aria-modal="true" aria-label="Mark up photo" hidden>
+    <div class="pe-bar">
+      <div class="pe-group" id="pe-tools">
+        <button data-pet="pen" class="active" title="Draw freehand">✏️ Pen</button>
+        <button data-pet="arrow" title="Arrow: drag from the tail to the point">↗ Arrow</button>
+        <button data-pet="ellipse" title="Circle: drag across">◯ Circle</button>
+        <button data-pet="rect" title="Box: drag across">▭ Box</button>
+        <button data-pet="text" title="Text: tap where it goes">T Text</button>
+      </div>
+      <div class="pe-group pe-colors" id="pe-colors">
+        <button data-pec="#e53935" class="active" style="--c:#e53935" aria-label="Red"></button>
+        <button data-pec="#fdd835" style="--c:#fdd835" aria-label="Yellow"></button>
+        <button data-pec="#1e88e5" style="--c:#1e88e5" aria-label="Blue"></button>
+        <button data-pec="#43a047" style="--c:#43a047" aria-label="Green"></button>
+        <button data-pec="#ffffff" style="--c:#ffffff" aria-label="White"></button>
+        <button data-pec="#111111" style="--c:#111111" aria-label="Black"></button>
+      </div>
+      <div class="pe-group pe-widths" id="pe-widths">
+        <button data-pew="s" aria-label="Thin" title="Thin"><i style="--w:3px"></i></button>
+        <button data-pew="m" class="active" aria-label="Medium" title="Medium"><i style="--w:6px"></i></button>
+        <button data-pew="l" aria-label="Thick" title="Thick"><i style="--w:10px"></i></button>
+      </div>
+      <button class="btn small" id="pe-undo" title="Undo (Ctrl+Z)">↶ Undo</button>
+      <button class="btn small" id="pe-clear">Clear</button>
+      <span class="grow"></span>
+      <button class="btn small" id="pe-cancel">Cancel</button>
+      <button class="btn small primary" id="pe-save">Save</button>
+    </div>
+    <div class="pe-stage" id="pe-stage"><canvas id="pe-canvas"></canvas></div>
+  </div>
+
+  <div id="print-preview" class="pp" role="dialog" aria-modal="true" aria-label="Print preview" hidden>
+    <div class="pp-bar">
+      <b id="pp-title">Print preview</b>
+      <div class="pp-opts" id="pp-opts">
+        <label><input type="checkbox" data-ppst="Open" checked /> Open</label>
+        <label><input type="checkbox" data-ppst="Ready for review" checked /> Ready for review</label>
+        <label><input type="checkbox" data-ppst="Closed" checked /> Closed</label>
+        <label><input type="checkbox" id="pp-allphotos" /> All photos</label>
+        <label><input type="checkbox" id="pp-plan" checked /> Location on drawing</label>
+      </div>
+      <span class="grow"></span>
+      <span class="pp-info" id="pp-info"></span>
+      <button class="btn small" id="pp-print">Print…</button>
+      <button class="btn small primary" id="pp-save">Save PDF</button>
+      <button class="pv-x" id="pp-close" title="Close (Esc)" aria-label="Close">✕</button>
+    </div>
+    <div class="pp-pages" id="pp-pages"></div>
   </div>
 
   <div id="toast" class="toast" hidden></div>

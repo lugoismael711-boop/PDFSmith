@@ -121,6 +121,22 @@ from markups as attachments of the PDF.
   records the date. To add photos later, tap **Add photo**.
 - **Punch tab** (left panel): every item with its photo, number, status and trade, filtered by
   All, Open, Ready or Closed. Tap a row to go to the item, or its photo to view it.
+- **While viewing a photo:** the panel under it shows the item's number, **Open / Ready for
+  review / Closed**, trade, location and description. Change them right there, or tap **📍 Add
+  to punch list** for a markup that isn't on the list yet. **☰ Punch list** opens the whole list
+  beside the photo; tap an item to see its photos. **📷 Add photo** adds another photo to the
+  item.
+- **Marking up a photo:** in the full-screen view, tap **✏️ Markup**. Draw with the pen, arrow,
+  circle, box or text tools, pick a color and line weight, and use **Undo** if needed. **Save** puts the
+  marked-up photo everywhere the photo goes: the PDF and Bluebeam, the punch list, Excel and the
+  PDF report. The original photo is kept on this iPad, so tapping **Markup** again lets you change
+  or remove the markups. Removing all of them brings the original back.
+- **PDF with print preview:** **PDF** in the Punch tab (or *Punch PDF* in the ribbon) opens a print
+  preview of the punch list report. Each item shows its number, status, trade, location, sheet,
+  description, dates, its photo(s) and a view of where it is on the drawing. Choose which statuses
+  to include, all photos or only the first, and whether to show the location. Then **Save PDF**, or
+  **Print…** (on iPad: **Share / Print…**, which also saves to Files or sends by Mail or Teams).
+  **⋯ → Print preview / PDF of the drawing** does the same for the drawing with its markups.
 - **Export Excel:** builds *<file>-punch-list.xlsx*. The **Punch List** sheet has number, status
   (colored), description, trade, location, sheet, page, a **photo** in each row, number of photos,
   created date and author, closed date, photo files and photo descriptions. The **By Trade** sheet

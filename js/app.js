@@ -155,7 +155,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.24';
+  const APP_VERSION = '1.25';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -306,7 +306,8 @@
   const geoCache = new WeakMap();
   function geo(a) {
     const sc = scaleFor(a.page);
-    const sig = JSON.stringify([a.type, a.points, a.holes, a.style, a.text, a.subtext, a.importedText, sc.unitsPerPt, sc.unit]);
+    // everything the drawing depends on (a pin's colour and number come from its punch status)
+    const sig = JSON.stringify([a.type, a.points, a.holes, a.style, a.text, a.subtext, a.importedText, sc.unitsPerPt, sc.unit, a.type === 'punch' && a.punch ? [a.punch.no, a.punch.status] : 0, a.mime || 0]);
     let c = geoCache.get(a);
     if (!c || c.sig !== sig) {
       const ctx = { scale: sc };
@@ -709,6 +710,7 @@
         const desc = it.sigOk ? j.desc || '' : photoDescFrom(it.contents);
         const ph = { id, name: j.name || (it.file && it.file.name) || 'Photo.jpg', added: j.added || pdfDate(it.created) };
         if (desc) ph.desc = desc;
+        if (j.orig && Array.isArray(j.marks)) Object.assign(ph, { orig: j.orig, marks: j.marks }); // re-editable where the original is
         byMarkup.get(parent).push({ n: j.n || 0, ph });
       } else {
         const r = it.rect, pg = state.pages[it.page];
@@ -1777,6 +1779,7 @@
     a.photos = [...(a.photos || []), ...recs.map((r) => ({ id: r.id, name: r.name, added: r.added }))];
     changed([a.page]);
     toast(`${recs.length > 1 ? recs.length + ' photos' : 'Photo'} attached to ${a.subject || G.TYPE_NAMES[a.type]} — saved with the PDF for Bluebeam`, 4000);
+    refreshViewerFor(a.id, 'last');
     return a;
   }
 
@@ -1787,6 +1790,7 @@
     a.photos = a.photos.filter((ph) => ph.id !== mediaId);
     if (!a.photos.length) delete a.photos;
     changed([a.page]);
+    setTimeout(() => refreshViewerFor(a.id), 0);
   }
 
   /** Everything to show in the photo viewer for a markup: its own photo/file, then attached photos. */
@@ -1795,16 +1799,46 @@
     const items = [];
     if ((a.type === 'image' || a.type === 'attachment') && a.media) {
       // a photo on the drawing (or a file attachment): its description is the markup's comment
+      const img = a.type === 'image';
       items.push({
-        media: a.media, name: a.fileName || (a.type === 'image' ? 'Photo' : 'Attachment'), caption: `${a.type === 'image' ? 'On the drawing' : what} · page ${pageLabel(a.page)}`,
-        desc: a.comment || '', setDesc: (v) => setMarkupDesc(a.id, v),
+        media: a.media, name: a.fileName || (img ? 'Photo' : 'Attachment'), caption: `${img ? 'On the drawing' : what} · page ${pageLabel(a.page)}`,
+        desc: a.comment || '', setDesc: (v) => setMarkupDesc(a.id, v), markupId: a.id, own: true,
+        orig: img ? a.mediaOrig : undefined, marks: img ? a.marks : undefined, setMarkup: img ? (m) => setImageMarkup(a.id, m) : null,
       });
     }
     (a.photos || []).forEach((ph, k) => items.push({
       media: ph.id, name: ph.name || `Photo ${k + 1}`, caption: `On ${what}${a.label ? ' – ' + a.label : ''} · page ${pageLabel(a.page)}`,
-      desc: ph.desc || '', setDesc: (v) => setPhotoDesc(a.id, ph.id, v), remove: () => removePhoto(a.id, ph.id),
+      desc: ph.desc || '', setDesc: (v) => setPhotoDesc(a.id, ph.id, v), remove: () => removePhoto(a.id, ph.id), markupId: a.id,
+      orig: ph.orig, marks: ph.marks, setMarkup: (m) => setPhotoMarkup(a.id, ph.id, m),
     }));
     return items;
+  }
+
+  /* ---------- marked-up photos: the drawn version replaces the photo; the original is kept to re-edit ---------- */
+  function setPhotoMarkup(markupId, mediaId, m) {
+    const a = state.annots.find((x) => x.id === markupId);
+    const ph = a && (a.photos || []).find((x) => x.id === mediaId);
+    if (!ph) return;
+    pushUndo();
+    if (m) Object.assign(ph, { id: m.media, orig: m.orig, marks: m.marks });
+    else {
+      ph.id = ph.orig || ph.id;
+      delete ph.orig;
+      delete ph.marks;
+    }
+    changed([a.page]);
+  }
+  function setImageMarkup(markupId, m) {
+    const a = state.annots.find((x) => x.id === markupId);
+    if (!a) return;
+    pushUndo();
+    if (m) Object.assign(a, { media: m.media, mediaOrig: m.orig, marks: m.marks });
+    else {
+      a.media = a.mediaOrig || a.media;
+      delete a.mediaOrig;
+      delete a.marks;
+    }
+    changed([a.page]);
   }
 
   /* ---------- photo descriptions ---------- */
@@ -1865,10 +1899,30 @@
       it.setDesc(d);
     }
   }
-  function openMarkupPhotos(a, index) {
+  function openMarkupPhotos(a, index, opts) {
+    let items = photoList(a);
+    if (!items.length) {
+      if (!(opts && opts.allowEmpty)) return toast('No photos on this markup yet — tap Add photo in Properties');
+      const what = a.punch ? `Punch item #${a.punch.no}` : a.subject || G.TYPE_NAMES[a.type];
+      items = [{ media: null, empty: true, name: 'No photo yet', caption: `${what} · page ${pageLabel(a.page)}`, markupId: a.id }];
+    }
+    openViewer(items, index == null ? 0 : index, { markupId: a.id });
+  }
+  /** After a markup's photos change while it is open in the viewer: show the new set. */
+  function refreshViewerFor(markupId, which) {
+    if ($('#photo-viewer').hidden || pv.markupId !== markupId) return;
+    const a = state.annots.find((x) => x.id === markupId);
+    if (!a) return closeViewer();
     const items = photoList(a);
-    if (!items.length) return toast('No photos on this markup yet — tap Add photo in Properties');
-    openViewer(items, index == null ? 0 : index);
+    if (!items.length) return openMarkupPhotos(a, 0, { allowEmpty: true });
+    const cur = pv.items[pv.i];
+    pv.items = items;
+    pv.i = which === 'last' ? items.length - 1 : Math.max(0, Math.min(items.length - 1, typeof which === 'number' ? which : pv.i));
+    if (cur && which == null) {
+      const same = items.findIndex((x) => x.media === cur.media);
+      if (same >= 0) pv.i = same;
+    }
+    showViewerItem();
   }
   /** First attached photo (after the markup's own picture, if it is one). */
   const firstPhotoIndex = (a) => ((a.type === 'image' || a.type === 'attachment') && a.media ? 1 : 0);
@@ -1969,8 +2023,8 @@
     if (files.length && dlgFileTarget) dlgFileTarget(files);
   });
 
-  function addToPunch() {
-    const a = selected();
+  function addToPunch(target) {
+    const a = target && target.id ? target : selected();
     if (!a || a.punch) return;
     pushUndo();
     a.punch = { no: nextPunchNo(), status: 'Open', trade: store.get('pe:lastTrade', ''), loc: '' };
@@ -2004,16 +2058,7 @@
     });
     const shown = f === 'all' ? items : items.filter((a) => (a.punch.status || 'Open') === f);
     $('#punch-list').innerHTML = shown.length
-      ? shown.map((a) => {
-        const p = a.punch, st = p.status || 'Open';
-        const pid = punchPhotoId(a);
-        const n = (a.photos || []).length + (a.type === 'image' ? 1 : 0);
-        return `<div class="pl-row${a.id === state.sel ? ' sel' : ''}" data-pl="${esc(a.id)}">` +
-          `<span class="att-ic pl-ic" data-thumb="${esc(pid || '')}">${pid ? '' : '—'}</span>` +
-          `<span class="pl-main"><span class="pl-top"><b>#${p.no}</b><span class="pl-st" style="--st:${G.PUNCH_COLORS[st] || '#777'}">${esc(st)}</span>${p.trade ? `<span class="pl-trade">${esc(p.trade)}</span>` : ''}</span>` +
-          `<span class="pl-desc">${a.comment ? esc(a.comment) : '<i class="muted">No description</i>'}</span>` +
-          `<span class="muted small">${esc(pageLabel(a.page))}${p.loc ? ' · ' + esc(p.loc) : ''}${n ? ` · 📷 ${n}` : ''}</span></span></div>`;
-      }).join('')
+      ? shown.map((a) => punchRowHTML(a, state.sel)).join('')
       : `<p class="muted small">${items.length ? 'No items with this status.' : 'No punch items yet. Tap <b>New item</b>, then tap the spot on the drawing — or select any markup and tap <b>Add to punch list</b> in Properties.'}</p>`;
     body.querySelectorAll('[data-thumb]').forEach(async (el) => {
       const id = el.dataset.thumb;
@@ -2037,6 +2082,17 @@
     select(a.id);
     zoomToMarkup(a);
   });
+
+  function punchRowHTML(a, selId) {
+    const p = a.punch, st = p.status || 'Open';
+    const pid = punchPhotoId(a);
+    const n = (a.photos || []).length + (a.type === 'image' ? 1 : 0);
+    return `<div class="pl-row${a.id === selId ? ' sel' : ''}" data-pl="${esc(a.id)}">` +
+      `<span class="att-ic pl-ic" data-thumb="${esc(pid || '')}">${pid ? '' : '—'}</span>` +
+      `<span class="pl-main"><span class="pl-top"><b>#${p.no}</b><span class="pl-st" style="--st:${G.PUNCH_COLORS[st] || '#777'}">${esc(st)}</span>${p.trade ? `<span class="pl-trade">${esc(p.trade)}</span>` : ''}</span>` +
+      `<span class="pl-desc">${a.comment ? esc(a.comment) : '<i class="muted">No description</i>'}</span>` +
+      `<span class="muted small">${esc(pageLabel(a.page))}${p.loc ? ' · ' + esc(p.loc) : ''}${n ? ` · 📷 ${n}` : ''}</span></span></div>`;
+  }
 
   /** A small JPEG's pixel size (for placing photos in Excel). */
   function jpegSize(b) {
@@ -2127,13 +2183,15 @@
   }
 
   /* ---------------- photo viewer (full screen) ---------------- */
-  const pv = { items: [], i: 0, file: null };
-  function openViewer(items, index) {
+  const pv = { items: [], i: 0, file: null, markupId: null };
+  function openViewer(items, index, ctx) {
     if (!items.length) return;
     pv.items = items;
     pv.i = Math.max(0, Math.min(items.length - 1, index || 0));
+    pv.markupId = (ctx && ctx.markupId) || (items[0] && items[0].markupId) || null;
     $('#photo-viewer').hidden = false;
     showViewerItem();
+    renderViewerDrawer();
   }
   async function showViewerItem() {
     const it = pv.items[pv.i];
@@ -2143,13 +2201,22 @@
     $('#pv-sub').textContent = [it.caption, many ? `${pv.i + 1} of ${pv.items.length}` : ''].filter(Boolean).join(' · ');
     $('#pv-prev').hidden = $('#pv-next').hidden = !many;
     $('#pv-del').hidden = !it.remove;
+    $('#pv-add').hidden = !it.markupId;
+    $('#pv-list').hidden = !it.markupId && !punchItems().length;
+    $('#pv-markup').hidden = true;
     showViewerDesc(it);
+    showViewerPunch(it);
     const img = $('#pv-img'), card = $('#pv-file');
     pvReset();
     img.hidden = true;
     card.hidden = true;
     pv.file = null;
     $('#pv-save').disabled = true;
+    if (it.empty) {
+      card.hidden = false;
+      card.innerHTML = '<p><b>No photo yet</b></p><p class="muted small">Take or choose one for this item.</p><button class="btn primary" data-pv-addphoto>📷 Add photo</button>';
+      return;
+    }
     const m = await mediaStore.load(it.media);
     if (pv.items[pv.i] !== it || $('#photo-viewer').hidden) return;
     if (m) pv.file = new File([m.blob], it.name || m.name || 'attachment', { type: m.type || 'application/octet-stream' });
@@ -2157,6 +2224,7 @@
     if (m && /^image\/(jpeg|png|gif|webp|bmp)/.test(m.type || '')) {
       img.src = mediaStore.url(it.media);
       img.hidden = false;
+      $('#pv-markup').hidden = !it.setMarkup;
     } else {
       card.hidden = false;
       card.innerHTML = m
@@ -2167,12 +2235,16 @@
   }
   function showViewerDesc(it) {
     const box = $('#pv-desc');
-    box.hidden = !it.setDesc && !it.desc;
+    const a = it.markupId && state.annots.find((x) => x.id === it.markupId);
+    // a punch item's own photo: its description is the item's, shown in the punch panel
+    box.hidden = (!it.setDesc && !it.desc) || !!(a && a.punch && it.own) || !!it.empty;
     $('#pv-desc-text').textContent = it.desc || '';
     $('#pv-desc-text').hidden = !it.desc;
     const b = $('#pv-desc-edit');
     b.hidden = !it.setDesc;
-    b.textContent = it.desc ? '✎ Edit description' : '✎ Add a description';
+    // on a punch item the item has the description; this one is the photo's own caption
+    const cap = !!(a && a.punch);
+    b.textContent = it.desc ? (cap ? '✎ Edit photo caption' : '✎ Edit description') : cap ? '✎ Add a photo caption' : '✎ Add a description';
   }
   $('#pv-desc-edit').addEventListener('click', () => {
     const it = pv.items[pv.i];
@@ -2181,9 +2253,123 @@
   function closeViewer() {
     $('#photo-viewer').hidden = true;
     $('#pv-img').removeAttribute('src');
+    $('#pv-drawer').hidden = true;
     pv.items = [];
     pv.file = null;
+    pv.markupId = null;
   }
+
+  /* the punch item of the photo being viewed: number, status, trade, location, description */
+  const viewerMarkup = () => {
+    const it = pv.items[pv.i];
+    return (it && it.markupId && state.annots.find((x) => x.id === it.markupId)) || null;
+  };
+  function showViewerPunch(it) {
+    const box = $('#pv-punch');
+    const a = it && it.markupId ? state.annots.find((x) => x.id === it.markupId) : null;
+    box.hidden = !a;
+    if (!a) return;
+    const p = a.punch;
+    $('#pv-punch-on').hidden = !p;
+    $('#pv-punch-off').hidden = !!p;
+    if (!p) return;
+    $('#pv-pno').textContent = '#' + p.no;
+    $('#pv-pno').style.background = G.PUNCH_COLORS[p.status || 'Open'] || '#777';
+    $$('#pv-pstatus [data-st]').forEach((b) => b.classList.toggle('active', b.dataset.st === (p.status || 'Open')));
+    if (document.activeElement !== $('#pv-ptrade')) $('#pv-ptrade').value = p.trade || '';
+    if (document.activeElement !== $('#pv-ploc')) $('#pv-ploc').value = p.loc || '';
+    $('#pv-pdesc').textContent = a.comment || 'What needs fixing? Tap to describe it…';
+    $('#pv-pdesc').classList.toggle('none', !a.comment);
+  }
+  function viewerPunchEdit(fn) {
+    const a = viewerMarkup();
+    if (!a || !a.punch) return;
+    pushUndo();
+    fn(a.punch);
+    changed([a.page]);
+    showViewerPunch(pv.items[pv.i]);
+    renderViewerDrawer();
+  }
+  $('#pv-pstatus').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-st]');
+    if (b) viewerPunchEdit((p2) => setPunchStatus(p2, b.dataset.st));
+  });
+  $('#pv-ptrade').addEventListener('focus', refreshTradeList);
+  $('#pv-ptrade').addEventListener('change', (e) => {
+    const v = e.target.value.trim();
+    viewerPunchEdit((p2) => (p2.trade = v));
+    rememberTrade(v);
+  });
+  $('#pv-ploc').addEventListener('change', (e) => {
+    const v = e.target.value.trim();
+    viewerPunchEdit((p2) => (p2.loc = v));
+  });
+  $('#pv-pdesc').addEventListener('click', async () => {
+    const a = viewerMarkup();
+    if (!a) return;
+    const r = await dialog({ title: `Punch item #${a.punch ? a.punch.no : ''}`, fields: [{ name: 'd', label: 'Description', type: 'textarea', rows: 4, value: a.comment || '', attrs: { placeholder: 'What needs to be fixed?' } }], ok: 'Save' });
+    if (!r) return;
+    setMarkupDesc(a.id, r.d.trim());
+    showViewerPunch(pv.items[pv.i]);
+    renderViewerDrawer();
+  });
+  $('#pv-padd').addEventListener('click', () => {
+    const a = viewerMarkup();
+    if (!a) return;
+    addToPunch(a);
+    showViewerPunch(pv.items[pv.i]);
+    showViewerDesc(pv.items[pv.i]);
+    renderViewerDrawer();
+  });
+  // more photos for this item, right from the viewer (the picker opens straight from the tap)
+  const viewerAddPhoto = () => {
+    const a = viewerMarkup();
+    if (a) pickPhotos({ kind: 'markup', id: a.id });
+  };
+  $('#pv-add').addEventListener('click', viewerAddPhoto);
+  $('#pv-file').addEventListener('click', (e) => e.target.closest('[data-pv-addphoto]') && viewerAddPhoto());
+  $('#pv-markup').addEventListener('click', () => openPhotoEditor(pv.items[pv.i]));
+
+  /* punch list next to the photo: tap an item to see its photos */
+  $('#pv-list').addEventListener('click', () => {
+    $('#pv-drawer').hidden = !$('#pv-drawer').hidden;
+    renderViewerDrawer();
+  });
+  $('#pv-dclose').addEventListener('click', () => ($('#pv-drawer').hidden = true));
+  function renderViewerDrawer() {
+    if ($('#pv-drawer').hidden) return;
+    const items = punchItems();
+    const f = state.punchFilter || 'all';
+    const count = (st) => items.filter((a) => (a.punch.status || 'Open') === st).length;
+    $$('#pv-dfilter [data-pf]').forEach((b) => {
+      const k = b.dataset.pf;
+      b.classList.toggle('active', k === f);
+      b.querySelector('b').textContent = k === 'all' ? items.length : count(k);
+    });
+    const shown = f === 'all' ? items : items.filter((a) => (a.punch.status || 'Open') === f);
+    const cur = viewerMarkup();
+    const list = $('#pv-dlist');
+    list.innerHTML = shown.length ? shown.map((a) => punchRowHTML(a, cur && cur.id)).join('')
+      : `<p class="small pv-dempty">${items.length ? 'No items with this status.' : 'No punch items yet. Use 📍 Add to punch list below the photo, or the Punch tool on the drawing.'}</p>`;
+    list.querySelectorAll('[data-thumb]').forEach(async (el) => {
+      const id = el.dataset.thumb;
+      const url = id ? await mediaStore.thumbUrl(id) : null;
+      if (url && el.isConnected) el.innerHTML = `<img src="${url}" alt="">`;
+    });
+  }
+  $('#pv-drawer').addEventListener('click', (e) => {
+    const fb = e.target.closest('[data-pf]');
+    if (fb) {
+      state.punchFilter = fb.dataset.pf;
+      renderViewerDrawer();
+      return renderPunch();
+    }
+    const row = e.target.closest('[data-pl]');
+    const a = row && state.annots.find((x) => x.id === row.dataset.pl);
+    if (!a) return;
+    openMarkupPhotos(a, 0, { allowEmpty: true });
+    if (matchMedia('(max-width: 760px)').matches) $('#pv-drawer').hidden = true;
+  });
   function viewerStep(d) {
     if (pv.items.length < 2) return;
     pv.i = (pv.i + d + pv.items.length) % pv.items.length;
@@ -2283,6 +2469,549 @@
     e.preventDefault();
     pvZoomAt(pvz.s * Math.exp(-e.deltaY * 0.0022), [e.clientX, e.clientY]);
   }, { passive: false });
+
+  /* ---------------- marking up a photo (pen, arrow, circle, box, text) ---------------- */
+  const pe = { it: null, img: null, baseId: null, marks: [], initial: '[]', tool: 'pen', color: '#e53935', width: 'm', draft: null, pid: null, k: 1, css: 1, raf: 0 };
+  const peCanvas = $('#pe-canvas');
+  const peLong = () => Math.max(pe.img.naturalWidth, pe.img.naturalHeight);
+  const peWidth = () => peLong() * ({ s: 0.004, m: 0.008, l: 0.015 }[pe.width] || 0.008);
+  const contrastOf = (hex) => {
+    const n = parseInt(String(hex).replace('#', ''), 16) || 0;
+    return 0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255) > 150 ? 'rgba(0,0,0,0.85)' : 'rgba(255,255,255,0.92)';
+  };
+  /** Draw photo markups (image pixel coordinates) scaled by k onto a canvas. */
+  function drawMarks(g, marks, k) {
+    for (const m of marks) {
+      if (!m) continue;
+      g.save();
+      g.strokeStyle = g.fillStyle = m.color;
+      g.lineWidth = Math.max(1, (m.w || 1) * k);
+      g.lineCap = 'round';
+      g.lineJoin = 'round';
+      const P = (m.pts || []).map((q) => [q[0] * k, q[1] * k]);
+      if (m.type === 'pen' && P.length) {
+        g.beginPath();
+        g.moveTo(P[0][0], P[0][1]);
+        if (P.length === 1) {
+          g.arc(P[0][0], P[0][1], g.lineWidth / 2, 0, Math.PI * 2);
+          g.fill();
+        } else {
+          for (let i = 1; i < P.length - 1; i++) g.quadraticCurveTo(P[i][0], P[i][1], (P[i][0] + P[i + 1][0]) / 2, (P[i][1] + P[i + 1][1]) / 2);
+          g.lineTo(P[P.length - 1][0], P[P.length - 1][1]);
+          g.stroke();
+        }
+      } else if (m.type === 'arrow' && P.length > 1) {
+        const [a, b] = P;
+        const ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
+        const hs = g.lineWidth * 3.6 + 4;
+        g.beginPath();
+        g.moveTo(a[0], a[1]);
+        g.lineTo(b[0] - hs * 0.7 * Math.cos(ang), b[1] - hs * 0.7 * Math.sin(ang));
+        g.stroke();
+        g.beginPath();
+        g.moveTo(b[0], b[1]);
+        g.lineTo(b[0] - hs * Math.cos(ang - 0.42), b[1] - hs * Math.sin(ang - 0.42));
+        g.lineTo(b[0] - hs * Math.cos(ang + 0.42), b[1] - hs * Math.sin(ang + 0.42));
+        g.closePath();
+        g.fill();
+      } else if ((m.type === 'rect' || m.type === 'ellipse') && P.length > 1) {
+        const x = Math.min(P[0][0], P[1][0]), y = Math.min(P[0][1], P[1][1]), w = Math.abs(P[1][0] - P[0][0]), h = Math.abs(P[1][1] - P[0][1]);
+        g.beginPath();
+        if (m.type === 'rect') g.rect(x, y, w, h);
+        else g.ellipse(x + w / 2, y + h / 2, w / 2, h / 2, 0, 0, Math.PI * 2);
+        g.stroke();
+      } else if (m.type === 'text' && P.length) {
+        const size = m.size * k;
+        g.font = `bold ${size}px -apple-system, "Helvetica Neue", Helvetica, Arial, sans-serif`;
+        g.textBaseline = 'top';
+        g.lineWidth = size * 0.18;
+        g.strokeStyle = contrastOf(m.color);
+        String(m.text).split('\n').forEach((ln, i) => {
+          const y = P[0][1] + i * size * 1.2;
+          g.strokeText(ln, P[0][0], y);
+          g.fillText(ln, P[0][0], y);
+        });
+      }
+      g.restore();
+    }
+  }
+
+  async function openPhotoEditor(it) {
+    if (!it || !it.setMarkup) return;
+    let baseId = it.media;
+    if (it.orig && (await mediaStore.load(it.orig))) baseId = it.orig; // draw on the original, so earlier markups stay editable
+    const rec = await mediaStore.load(baseId);
+    if (!rec) return toast("This photo isn't on this device");
+    try {
+      pe.img = await decodeImage(rec.blob);
+    } catch (e) {
+      return toast("Couldn't open this photo");
+    }
+    pe.it = it;
+    pe.baseId = baseId;
+    pe.marks = baseId === it.orig && Array.isArray(it.marks) ? clone(it.marks) : [];
+    pe.initial = JSON.stringify(pe.marks);
+    pe.draft = null;
+    $('#photo-editor').hidden = false;
+    layoutPhotoEditor();
+  }
+  function layoutPhotoEditor() {
+    if (!pe.img) return;
+    const st = $('#pe-stage').getBoundingClientRect();
+    const iw = pe.img.naturalWidth, ih = pe.img.naturalHeight;
+    const f = Math.min(st.width / iw, st.height / ih);
+    const cw = Math.max(1, Math.floor(iw * f)), ch = Math.max(1, Math.floor(ih * f));
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    peCanvas.style.width = cw + 'px';
+    peCanvas.style.height = ch + 'px';
+    peCanvas.width = Math.round(cw * dpr);
+    peCanvas.height = Math.round(ch * dpr);
+    pe.k = peCanvas.width / iw;
+    pe.css = cw / iw;
+    drawPhotoEditor();
+  }
+  function drawPhotoEditor() {
+    if (!pe.img) return;
+    const g = peCanvas.getContext('2d');
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.drawImage(pe.img, 0, 0, peCanvas.width, peCanvas.height);
+    drawMarks(g, pe.draft ? [...pe.marks, pe.draft] : pe.marks, pe.k);
+    $('#pe-undo').disabled = !pe.marks.length;
+  }
+  const peToImg = (e) => {
+    const r = peCanvas.getBoundingClientRect();
+    return [(e.clientX - r.left) / pe.css, (e.clientY - r.top) / pe.css];
+  };
+  peCanvas.addEventListener('pointerdown', async (e) => {
+    if (e.button > 0 || pe.draft || !pe.img) return;
+    e.preventDefault();
+    const p = peToImg(e);
+    if (pe.tool === 'text') {
+      const r = await dialog({ title: 'Text on the photo', fields: [{ name: 't', label: 'Text', type: 'textarea', rows: 2, value: '' }], ok: 'Add' });
+      if (r && r.t.trim()) {
+        pe.marks.push({ type: 'text', pts: [p], text: r.t.trim(), color: pe.color, size: peLong() * ({ s: 0.025, m: 0.035, l: 0.05 }[pe.width] || 0.035) });
+        drawPhotoEditor();
+      }
+      return;
+    }
+    try { peCanvas.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+    pe.pid = e.pointerId;
+    pe.draft = { type: pe.tool, color: pe.color, w: peWidth(), pts: pe.tool === 'pen' ? [p] : [p, p] };
+    drawPhotoEditor();
+  });
+  peCanvas.addEventListener('pointermove', (e) => {
+    if (!pe.draft || e.pointerId !== pe.pid) return;
+    if (pe.draft.type === 'pen') {
+      for (const ev of coalesced(e)) {
+        const q = peToImg(ev);
+        const last = pe.draft.pts[pe.draft.pts.length - 1];
+        if (Math.hypot(q[0] - last[0], q[1] - last[1]) * pe.css > 1.2) pe.draft.pts.push(q);
+      }
+    } else pe.draft.pts[1] = peToImg(e);
+    if (!pe.raf) pe.raf = requestAnimationFrame(() => { pe.raf = 0; drawPhotoEditor(); });
+  });
+  const peEnd = (e) => {
+    if (!pe.draft || e.pointerId !== pe.pid) return;
+    const d = pe.draft;
+    pe.draft = null;
+    pe.pid = null;
+    const tiny = d.type !== 'pen' && Math.hypot(d.pts[1][0] - d.pts[0][0], d.pts[1][1] - d.pts[0][1]) * pe.css < 6;
+    if (e.type === 'pointerup' && !tiny) {
+      if (d.type === 'pen' && d.pts.length > 2) d.pts = G.simplify(d.pts, 0.8 / pe.css);
+      d.pts = d.pts.map((q) => [Math.round(q[0] * 10) / 10, Math.round(q[1] * 10) / 10]);
+      d.w = Math.round(d.w * 10) / 10;
+      pe.marks.push(d);
+    }
+    drawPhotoEditor();
+  };
+  peCanvas.addEventListener('pointerup', peEnd);
+  peCanvas.addEventListener('pointercancel', peEnd);
+  $('#pe-tools').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-pet]');
+    if (!b) return;
+    pe.tool = b.dataset.pet;
+    $$('#pe-tools [data-pet]').forEach((x) => x.classList.toggle('active', x === b));
+  });
+  $('#pe-colors').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-pec]');
+    if (!b) return;
+    pe.color = b.dataset.pec;
+    $$('#pe-colors [data-pec]').forEach((x) => x.classList.toggle('active', x === b));
+  });
+  $('#pe-widths').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-pew]');
+    if (!b) return;
+    pe.width = b.dataset.pew;
+    $$('#pe-widths [data-pew]').forEach((x) => x.classList.toggle('active', x === b));
+  });
+  function photoEditorUndo() {
+    if (!pe.marks.length) return;
+    pe.marks.pop();
+    drawPhotoEditor();
+  }
+  function closePhotoEditor(force) {
+    if (force !== true && pe.img && JSON.stringify(pe.marks) !== pe.initial && !confirm('Leave without saving the markups on this photo?')) return;
+    $('#photo-editor').hidden = true;
+    pe.img = null;
+    pe.it = null;
+    pe.draft = null;
+  }
+  $('#pe-undo').addEventListener('click', photoEditorUndo);
+  $('#pe-clear').addEventListener('click', () => {
+    if (pe.marks.length && confirm('Remove all the markups from this photo?')) {
+      pe.marks = [];
+      drawPhotoEditor();
+    }
+  });
+  $('#pe-cancel').addEventListener('click', () => closePhotoEditor());
+  $('#pe-save').addEventListener('click', () => savePhotoEditor());
+  window.addEventListener('resize', () => !$('#photo-editor').hidden && layoutPhotoEditor());
+  const canvasBlob = (c, q) => new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('Could not save the photo'))), 'image/jpeg', q));
+
+  /** Save: the photo with its markups becomes the photo (PDF, Bluebeam, Excel); the original is kept to edit them again. */
+  async function savePhotoEditor() {
+    const it = pe.it;
+    if (!it || !pe.img) return closePhotoEditor(true);
+    if (JSON.stringify(pe.marks) === pe.initial) return closePhotoEditor(true);
+    const btn = $('#pe-save');
+    btn.disabled = true;
+    try {
+      if (!pe.marks.length) {
+        if (pe.baseId === it.orig) it.setMarkup(null); // every markup removed: back to the original photo
+      } else {
+        const iw = pe.img.naturalWidth, ih = pe.img.naturalHeight;
+        const f = Math.min(1, PHOTO_MAX / Math.max(iw, ih));
+        const c = document.createElement('canvas');
+        c.width = Math.round(iw * f);
+        c.height = Math.round(ih * f);
+        const g = c.getContext('2d');
+        g.fillStyle = '#ffffff';
+        g.fillRect(0, 0, c.width, c.height);
+        g.drawImage(pe.img, 0, 0, c.width, c.height);
+        drawMarks(g, pe.marks, f);
+        const blob = await canvasBlob(c, 0.9);
+        const t = document.createElement('canvas');
+        const tf = Math.min(1, THUMB_MAX / Math.max(c.width, c.height));
+        t.width = Math.max(1, Math.round(c.width * tf));
+        t.height = Math.max(1, Math.round(c.height * tf));
+        t.getContext('2d').drawImage(c, 0, 0, t.width, t.height);
+        const thumb = await canvasBlob(t, 0.8);
+        // keep the original on this device too (to edit the markups later), even if it came from a PDF
+        const base = mediaStore.rec(pe.baseId);
+        if (base && !base.local) await mediaStore.put({ ...base, id: pe.baseId, url: undefined, thumbUrl: undefined });
+        const rec = { id: 'p' + uid(), blob, thumb, name: it.name || 'Photo.jpg', type: 'image/jpeg', w: c.width, h: c.height, size: blob.size, added: new Date().toISOString() };
+        await mediaStore.put(rec);
+        it.setMarkup({ media: rec.id, orig: pe.baseId, marks: pe.marks });
+      }
+    } catch (e) {
+      console.error(e);
+      toast("Couldn't save the markups: " + (e.message || e), 5000);
+      btn.disabled = false;
+      return;
+    }
+    btn.disabled = false;
+    const id = it.markupId;
+    closePhotoEditor(true);
+    refreshViewerFor(id);
+    toast(pe.marks && pe.marks.length === 0 ? 'Markups removed — the original photo is back' : 'Markups saved on the photo — they go into the PDF, Bluebeam and the punch list', 4000);
+  }
+
+  /* ---------------- print preview: punch list report and the marked-up drawing ---------------- */
+  const pp = { kind: null, file: null, doc: null, seq: 0, io: null, timer: 0 };
+  const reportImgCache = new Map();
+  async function reportJpeg(id) {
+    if (reportImgCache.has(id)) return reportImgCache.get(id);
+    const r = await mediaStore.load(id);
+    let out = null;
+    if (r && /^image\//.test(r.type || '')) {
+      try {
+        const j = await toJpeg(await decodeImage(r.blob), 1000, 0.82);
+        out = { bytes: new Uint8Array(await j.blob.arrayBuffer()), w: j.w, h: j.h };
+      } catch (e) { out = null; }
+    }
+    reportImgCache.set(id, out);
+    return out;
+  }
+  /** Draw markup shapes (page units) onto a canvas already scaled to page units. */
+  function drawOpsCanvas(g, ops) {
+    for (const p2 of ops.paths) {
+      if (!p2 || !p2.cmds.length) continue;
+      const path = new Path2D(G.cmdsToD(p2.cmds));
+      g.save();
+      if (p2.blend === 'multiply') g.globalCompositeOperation = 'multiply';
+      if (p2.fill) {
+        g.globalAlpha = p2.fillOpacity == null ? 1 : p2.fillOpacity;
+        g.fillStyle = p2.fill;
+        g.fill(path);
+      }
+      if (p2.stroke && p2.width > 0) {
+        g.globalAlpha = p2.opacity == null ? 1 : p2.opacity;
+        g.strokeStyle = p2.stroke;
+        g.lineWidth = p2.width;
+        g.lineCap = p2.cap || 'round';
+        g.lineJoin = 'round';
+        if (p2.dash) g.setLineDash(p2.dash);
+        g.stroke(path);
+      }
+      g.restore();
+    }
+    for (const t of ops.texts) {
+      g.save();
+      g.globalAlpha = t.opacity == null ? 1 : t.opacity;
+      g.fillStyle = t.color;
+      g.font = `${t.bold ? 'bold ' : ''}${t.size}px Helvetica, Arial, sans-serif`;
+      g.textAlign = t.align === 'center' ? 'center' : 'left';
+      g.fillText(t.text, t.x, t.y);
+      g.restore();
+    }
+  }
+  /** Where each item is: a square of the drawing around it, with the markups, per item. */
+  async function planCrops(items) {
+    const out = new Map();
+    const byPage = new Map();
+    for (const a of items) {
+      if (!byPage.has(a.page)) byPage.set(a.page, []);
+      byPage.get(a.page).push(a);
+    }
+    for (const [pi, list] of byPage) {
+      const pg = state.pages[pi];
+      if (!pg) continue;
+      const v1 = pg.vp;
+      const sc = Math.min(2400 / v1.width, Math.sqrt(9e6 / (v1.width * v1.height)));
+      const vp = pg.pdfPage.getViewport({ scale: sc });
+      const c = document.createElement('canvas');
+      c.width = Math.floor(vp.width);
+      c.height = Math.floor(vp.height);
+      const g = c.getContext('2d');
+      g.fillStyle = '#ffffff';
+      g.fillRect(0, 0, c.width, c.height);
+      try {
+        await pg.pdfPage.render({ canvasContext: g, viewport: vp }).promise;
+      } catch (e) {
+        continue;
+      }
+      g.save();
+      g.scale(sc, sc);
+      for (const a of state.annots) {
+        if (a.page !== pi) continue;
+        if (a.type === 'image') {
+          const r = mediaStore.rec(a.media) || (await mediaStore.load(a.media));
+          if (r) {
+            try {
+              const img = await decodeImage(r.blob);
+              const b = G.rectFrom(a.points[0], a.points[1] || a.points[0]);
+              g.drawImage(img, b.x, b.y, b.w, b.h);
+            } catch (e) { /* skip */ }
+          }
+        }
+        drawOpsCanvas(g, geo(a).ops);
+      }
+      g.restore();
+      for (const a of list) {
+        const b = geo(a).bbox;
+        const size = Math.min(Math.max(160, Math.max(b.w, b.h) * 1.8), v1.width, v1.height);
+        const x0 = Math.max(0, Math.min(v1.width - size, b.x + b.w / 2 - size / 2));
+        const y0 = Math.max(0, Math.min(v1.height - size, b.y + b.h / 2 - size / 2));
+        const N = 420, f = N / size;
+        const oc = document.createElement('canvas');
+        oc.width = oc.height = N;
+        const og = oc.getContext('2d');
+        og.fillStyle = '#ffffff';
+        og.fillRect(0, 0, N, N);
+        og.drawImage(c, x0 * sc, y0 * sc, size * sc, size * sc, 0, 0, N, N);
+        if (a.type !== 'punch') {
+          // the item's number on the markup, as on screen
+          const col = G.PUNCH_COLORS[a.punch.status || 'Open'] || '#777';
+          const cx = (b.x - x0) * f, cy = (b.y - y0) * f, r = 15;
+          og.fillStyle = col;
+          og.strokeStyle = '#ffffff';
+          og.lineWidth = 3;
+          og.beginPath();
+          og.arc(cx, cy, r, 0, Math.PI * 2);
+          og.fill();
+          og.stroke();
+          og.fillStyle = '#ffffff';
+          og.font = 'bold 15px Helvetica, Arial, sans-serif';
+          og.textAlign = 'center';
+          og.textBaseline = 'middle';
+          og.fillText(String(a.punch.no), cx, cy + 1);
+        }
+        og.strokeStyle = 'rgba(0,0,0,0.25)';
+        og.lineWidth = 2;
+        og.strokeRect(1, 1, N - 2, N - 2);
+        const blob = await canvasBlob(oc, 0.82);
+        out.set(a.id, { bytes: new Uint8Array(await blob.arrayBuffer()), w: N, h: N });
+      }
+      c.width = c.height = 0;
+    }
+    return out;
+  }
+  function previewOpts() {
+    return {
+      statuses: $$('#pp-opts [data-ppst]').filter((x) => x.checked).map((x) => x.dataset.ppst),
+      allPhotos: $('#pp-allphotos').checked,
+      plan: $('#pp-plan').checked,
+    };
+  }
+  async function punchReportBytes(o) {
+    const all = punchItems();
+    const items = all.filter((a) => o.statuses.includes(a.punch.status || 'Open'));
+    const crops = o.plan ? await planCrops(items) : new Map();
+    const day = (iso) => (iso ? new Date(iso).toLocaleDateString() : '');
+    const counts = Object.fromEntries(PUNCH_STATUS.map((st) => [st, items.filter((a) => (a.punch.status || 'Open') === st).length]));
+    const byTrade = new Map();
+    for (const a of items) {
+      const t = a.punch.trade || '(no trade)';
+      if (!byTrade.has(t)) byTrade.set(t, { Open: 0, 'Ready for review': 0, Closed: 0 });
+      byTrade.get(t)[a.punch.status || 'Open']++;
+    }
+    const data = {
+      title: 'Punch List', file: state.fileName,
+      subtitle: `${state.fileName} · ${new Date().toLocaleDateString()}${o.statuses.length < 3 ? ' · showing ' + o.statuses.join(', ') : ''}`,
+      counts, colors: G.PUNCH_COLORS,
+      byTrade: [...byTrade].sort((x, y) => x[0].localeCompare(y[0])).map(([t, c]) => [t, c.Open, c['Ready for review'], c.Closed]),
+      items: [],
+    };
+    for (const a of items) {
+      const p2 = a.punch, st = p2.status || 'Open';
+      const ids = photoList(a).filter((x) => x.media && /^image\//.test((mediaStore.rec(x.media) || { type: 'image/' }).type || 'image/')).map((x) => x.media);
+      const want = o.allPhotos ? ids.slice(0, o.plan ? 2 : 3) : ids.slice(0, 1);
+      const photos = [];
+      for (const id of want) {
+        const j = await reportJpeg(id);
+        if (j) photos.push(j);
+      }
+      data.items.push({
+        no: p2.no, status: st, trade: p2.trade || '', loc: p2.loc || '', sheet: pageLabel(a.page), page: a.page + 1, desc: a.comment || '',
+        created: day(a.created), author: a.author || '', closed: day(p2.closed), nPhotos: ids.length, photos, plan: crops.get(a.id) || null,
+      });
+    }
+    return PE.pdfio.punchReport(data);
+  }
+  async function drawingPrintBytes() {
+    if (state.draft) await finishDraft();
+    const o = await saveOpts();
+    return PE.pdfio.flatten(state.bytes, state.annots, state.pages.map((x) => x.vp), scaleFor, { media: o.media, docFiles: o.docFiles });
+  }
+  async function openPreview(kind) {
+    if (!state.doc) return toast('Open a PDF first');
+    if (kind === 'punch' && !punchItems().length) return toast('No punch items yet — use the Punch tool, or select a markup and tap Add to punch list', 5000);
+    pp.kind = kind;
+    $('#print-preview').hidden = false;
+    $('#pp-title').textContent = kind === 'punch' ? 'Punch list — print preview' : 'Drawing with markups — print preview';
+    $('#pp-opts').hidden = kind !== 'punch';
+    $('#pp-print').textContent = isIOS ? 'Share / Print…' : 'Print…';
+    await buildPreview();
+  }
+  async function buildPreview() {
+    const seq = ++pp.seq;
+    $('#pp-info').textContent = '';
+    $('#pp-save').disabled = $('#pp-print').disabled = true;
+    pp.file = null;
+    if (pp.io) pp.io.disconnect();
+    $('#pp-pages').innerHTML = '<div class="pp-wait">Preparing the PDF…</div>';
+    let bytes;
+    try {
+      bytes = pp.kind === 'punch' ? await punchReportBytes(previewOpts()) : await drawingPrintBytes();
+    } catch (e) {
+      console.error(e);
+      if (seq === pp.seq) $('#pp-pages').innerHTML = `<div class="pp-wait">Couldn't make the PDF: ${esc(e.message || e)}</div>`;
+      return;
+    }
+    if (seq !== pp.seq || $('#print-preview').hidden) return;
+    const base2 = baseName().replace(/-(markup|flattened)$/i, '');
+    pp.file = new File([bytes], pp.kind === 'punch' ? `${base2}-punch-list.pdf` : `${base2}-print.pdf`, { type: 'application/pdf' });
+    $('#pp-save').disabled = $('#pp-print').disabled = false;
+    if (pp.doc) pp.doc.destroy();
+    pp.doc = null;
+    const doc = await pdfjsLib.getDocument({ data: bytes.slice(), isEvalSupported: false }).promise;
+    if (seq !== pp.seq) return doc.destroy();
+    pp.doc = doc;
+    const wrap = $('#pp-pages');
+    wrap.innerHTML = '';
+    $('#pp-info').textContent = `${doc.numPages} page${doc.numPages > 1 ? 's' : ''} · ${fmtSize(bytes.length)}`;
+    const maxW = Math.max(240, Math.min(900, wrap.clientWidth - 32));
+    pp.io = new IntersectionObserver((entries) => {
+      for (const en of entries) {
+        if (!en.isIntersecting || en.target.dataset.done) continue;
+        en.target.dataset.done = '1';
+        renderPreviewPage(doc, +en.target.dataset.n, en.target, seq);
+      }
+    }, { root: wrap, rootMargin: '400px' });
+    for (let i = 1; i <= doc.numPages; i++) {
+      const page = await doc.getPage(i);
+      if (seq !== pp.seq) return;
+      const v = page.getViewport({ scale: 1 });
+      const f = Math.min(maxW / v.width, (maxW * 1.3) / v.height);
+      const holder = document.createElement('div');
+      holder.className = 'pp-page';
+      holder.dataset.n = i;
+      holder.style.width = Math.round(v.width * f) + 'px';
+      holder.style.height = Math.round(v.height * f) + 'px';
+      wrap.append(holder);
+      pp.io.observe(holder);
+    }
+  }
+  async function renderPreviewPage(doc, n, holder, seq) {
+    try {
+      const page = await doc.getPage(n);
+      const v = page.getViewport({ scale: 1 });
+      const f = (parseFloat(holder.style.width) / v.width) * Math.min(2, window.devicePixelRatio || 1);
+      const vp = page.getViewport({ scale: f });
+      const c = document.createElement('canvas');
+      c.width = Math.floor(vp.width);
+      c.height = Math.floor(vp.height);
+      await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
+      if (seq === pp.seq) holder.append(c);
+    } catch (e) { /* preview closed */ }
+  }
+  function closePreview() {
+    $('#print-preview').hidden = true;
+    pp.seq++;
+    if (pp.io) pp.io.disconnect();
+    if (pp.doc) pp.doc.destroy();
+    pp.doc = null;
+    pp.file = null;
+    $('#pp-pages').innerHTML = '';
+    reportImgCache.clear();
+  }
+  $('#pp-close').addEventListener('click', closePreview);
+  $('#pp-opts').addEventListener('change', () => {
+    clearTimeout(pp.timer);
+    pp.timer = setTimeout(buildPreview, 250);
+  });
+  const shareOrDownload = (f) => {
+    if (isIOS && navigator.canShare && navigator.canShare({ files: [f] })) {
+      navigator.share({ files: [f] }).catch((e) => e && e.name !== 'AbortError' && download(f, f.name));
+      return true;
+    }
+    return false;
+  };
+  $('#pp-save').addEventListener('click', () => {
+    const f = pp.file;
+    if (f && !shareOrDownload(f)) download(f, f.name);
+  });
+  $('#pp-print').addEventListener('click', () => {
+    const f = pp.file;
+    if (!f || shareOrDownload(f)) return; // iPad: the share sheet has Print
+    const url = URL.createObjectURL(f);
+    const fr = document.createElement('iframe');
+    fr.style.cssText = 'position:fixed;right:0;bottom:0;width:1px;height:1px;border:0;opacity:0';
+    fr.onload = () => {
+      try {
+        fr.contentWindow.focus();
+        fr.contentWindow.print();
+      } catch (e) {
+        window.open(url, '_blank');
+      }
+      setTimeout(() => {
+        fr.remove();
+        URL.revokeObjectURL(url);
+      }, 60000);
+    };
+    fr.src = url;
+    document.body.append(fr);
+  });
 
   /* ---------------- dimension value: type it right on the line ---------------- */
   function closeInlineEditor(save) {
@@ -4283,7 +5012,11 @@
       if (!o) return;
       for (const a of o.annots || []) {
         if (a.media) used.add(a.media);
-        for (const ph of a.photos || []) used.add(ph.id);
+        if (a.mediaOrig) used.add(a.mediaOrig);
+        for (const ph of a.photos || []) {
+          used.add(ph.id);
+          if (ph.orig) used.add(ph.orig);
+        }
       }
       for (const f of (o.docFiles && o.docFiles.added) || []) used.add(f.media);
     };
@@ -5368,10 +6101,12 @@
       const a = selected();
       if (a) openMarkupPhotos(a, firstPhotoIndex(a));
     },
-    'punch-add': addToPunch,
+    'punch-add': () => addToPunch(),
     'punch-remove': removeFromPunch,
     'punch-list': () => activateTab('punch'),
     'export-punch': () => exportPunchExcel(),
+    'punch-pdf': () => openPreview('punch'),
+    'print-preview': () => openPreview('drawing'),
     'photo-smaller': () => resizePhoto(1 / 1.25),
     'photo-larger': () => resizePhoto(1.25),
     'ask-photo-desc': () => {
@@ -5608,7 +6343,23 @@
     const inField = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName) || $('#dlg').open;
     const mod = e.ctrlKey || e.metaKey;
     const key = e.key.toLowerCase();
+    if (!$('#photo-editor').hidden && !$('#dlg').open) {
+      if (e.key === 'Escape') return closePhotoEditor();
+      if (mod && key === 'z') {
+        e.preventDefault();
+        return photoEditorUndo();
+      }
+      return;
+    }
+    if (!$('#print-preview').hidden && !$('#dlg').open) {
+      if (e.key === 'Escape') return closePreview();
+      if (!mod) return;
+    }
     if (!$('#photo-viewer').hidden && !$('#dlg').open) {
+      if (/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName) && document.activeElement.closest('#photo-viewer')) {
+        if (e.key === 'Escape') document.activeElement.blur();
+        return;
+      }
       if (e.key === 'Escape') return closeViewer();
       if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
         e.preventDefault();
