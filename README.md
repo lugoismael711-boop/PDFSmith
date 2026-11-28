@@ -448,7 +448,10 @@ in the View tab:
   labels (and bookmarks). Undo works on labels.
 
 **Bookmarks** are in the Pages tab: tap **Bookmarks** at the top (or **Bookmarks** in the View tab).
-Tap one to go to its page (and the spot it was made at). The buttons along the top:
+Tap one to go to its page (and the spot it was made at). Each shows its whole name, on as many lines
+as it takes. Its page shows beside it (*A-101*), or under it when that's long
+(*G-002.00 - ACCESSIBILITY NOTES & DIAGRAMS*), and isn't repeated when the name already starts with
+it. The buttons along the top:
 
 - **＋** adds a bookmark for the page you're on, at the spot you're looking at, after the selected
   one. **✎** renames it or changes where it goes (another page, or the spot you're looking at now);

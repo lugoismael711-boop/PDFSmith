@@ -161,7 +161,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.49';
+  const APP_VERSION = '1.50';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -8467,6 +8467,12 @@
     viewer.scrollTo({ left: b.left != null ? pg.el.offsetLeft + x * state.scale - 12 : viewer.scrollLeft, top: pg.el.offsetTop + Math.max(0, y) * state.scale - 12 });
     setCurrent(b.page);
   }
+  /** A bookmark's name already says its page: it starts with the page label ("A-101", "A-101 First floor plan"). */
+  function bmNameHasLabel(title, lab) {
+    const n = (s) => String(s).trim().replace(/\s+/g, ' ').toLowerCase();
+    const t = n(title), l = n(lab);
+    return !!l && t.startsWith(l) && !/[a-z0-9]/i.test(t.charAt(l.length));
+  }
   function renderBookmarks() {
     const box = $('#bm-list');
     if (!box) return;
@@ -8475,9 +8481,15 @@
     let h = '';
     const walk = (items, path, depth) => items.forEach((b, k) => {
       const key = path.concat(k).join('.'), kids = !!(b.items && b.items.length);
-      h += `<div class="bm-row${key === state.bmSel ? ' sel' : ''}" data-bm="${key}" style="padding-left:${4 + depth * 16}px" title="${esc(b.title)}">` +
+      const title = b.title || 'Untitled', lab = b.page != null ? pageLabel(b.page) : '';
+      // the page: a short label (A-101, 3) at the right; a long one on its own line under the name;
+      // none when the name already starts with it (bookmarks made from the page labels)
+      const show = lab && !bmNameHasLabel(title, lab);
+      const long = show && lab.length > 10;
+      h += `<div class="bm-row${key === state.bmSel ? ' sel' : ''}" data-bm="${key}" style="padding-left:${4 + depth * 16}px" title="${esc(title)}${lab ? ` — page ${esc(lab)}` : ''}">` +
         (kids ? `<button type="button" class="bm-tw" data-bm-tw="${key}" aria-label="${b.open === false ? 'Open' : 'Close'}">${b.open === false ? '▸' : '▾'}</button>` : '<span class="bm-tw"></span>') +
-        `<span class="bm-title">${esc(b.title || 'Untitled')}</span>${b.page != null ? `<span class="bm-pg">${esc(pageLabel(b.page))}</span>` : b.url ? '<span class="bm-pg">🔗</span>' : ''}</div>`;
+        `<span class="bm-main"><span class="bm-title">${esc(title)}</span>${long ? `<span class="bm-sub">${esc(lab)}</span>` : ''}</span>` +
+        (show && !long ? `<span class="bm-pg">${esc(lab)}</span>` : !lab && b.url ? '<span class="bm-pg">🔗</span>' : '') + '</div>';
       if (kids && b.open !== false) walk(b.items, path.concat(k), depth + 1);
     });
     walk(list, [], 0);
