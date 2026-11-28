@@ -722,3 +722,13 @@ dialog ol.steps li { margin: 4px 0; }
 .cm-back { max-width: calc(100% - 24px); }
 .cm-back-item[hidden] { display: none; }
 .cm-sw { display: inline-block; width: 12px; height: 12px; border-radius: 3px; flex: none; }
+
+/* materials: a sample of their look; on / off the drawing */
+.st-sw { display: inline-block; width: 13px; height: 13px; border: 2.5px solid; border-radius: 3px; margin-right: 5px; vertical-align: -2px; flex: none; box-sizing: border-box; }
+.cm-eye { display: block; margin: 4px auto 0; border: 1px solid var(--border); background: var(--panel-2); border-radius: 12px; font-size: 12px; line-height: 1; padding: 3px 8px; cursor: pointer; opacity: 0.7; }
+.cm-eye.on { opacity: 1; border-color: var(--accent); }
+.cm-eye-sm { flex: none; border: 1px solid var(--border); background: var(--panel); border-radius: 8px; font-size: 14px; padding: 4px 7px; cursor: pointer; opacity: 0.6; }
+.cm-eye-sm.on { opacity: 1; }
+.cm-vis.active { background: var(--accent-soft); border-color: var(--accent); }
+.sp-show .muted { font-size: 11px; }
+.cm-eye-sm.dim { opacity: 0.3; }

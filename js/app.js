@@ -159,7 +159,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.34';
+  const APP_VERSION = '1.35';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -452,6 +452,7 @@
       state.spaceTiers = (saved && saved.spaceTiers) || null;
       state.spaceLocFrom = saved && saved.spaceLocFrom != null ? saved.spaceLocFrom : null;
       // item details (specification, submittals, delivery): this device's, else the ones saved in the PDF
+      state.matVis = (saved && saved.matVis) || {};
       const savedTypes = saved && saved.itemTypes;
       state.itemTypes = savedTypes && Object.keys(savedTypes).length ? savedTypes : fileItems && fileItems.types && typeof fileItems.types === 'object' ? fileItems.types : {};
       // a finish (LVT-1) and a markup subject (LVT-1) are one product: older "fin:" entries join it
@@ -1287,9 +1288,9 @@
     let main = '', hl = '', spaces = '';
     const withPhotos = [];
     for (const a of state.annots) {
-      if (a.page !== i) continue;
+      if (a.page !== i || !markupShown(a)) continue;
       if (a.type === 'space') {
-        if (state.showSpaces !== false) spaces += opsToSVG(geo(a).ops, a.id);
+        spaces += opsToSVG(geo(a).ops, a.id);
         continue;
       }
       const g = geo(a);
@@ -1414,7 +1415,7 @@
   function renderAllBadges() {
     const by = new Map();
     for (const a of state.annots) {
-      if (!hasBadge(a)) continue;
+      if (!hasBadge(a) || !markupShown(a)) continue;
       if (!by.has(a.page)) by.set(a.page, []);
       by.get(a.page).push(a);
     }
@@ -1428,7 +1429,7 @@
   function badgeHit(i, p, e) {
     for (let k = state.annots.length - 1; k >= 0; k--) {
       const a = state.annots[k];
-      if (a.page !== i || !a.photos || !a.photos.length) continue;
+      if (a.page !== i || !a.photos || !a.photos.length || !markupShown(a)) continue;
       const pin = a.type === 'punch';
       if (pin) {
         // a tap on the pin itself is for the pin; its camera badge is just outside
@@ -1564,6 +1565,7 @@
       'snap-drawing': !!(state.snap && state.snap.drawing),
       'repeat-tool': state.repeatTool !== false,
       'show-spaces': state.showSpaces !== false,
+      'show-materials': !!state.showMaterials,
       labels: !!(PE.ribbon && PE.ribbon.labels),
       theme: root.dataset.theme === 'dark' || (!root.dataset.theme && matchMedia('(prefers-color-scheme: dark)').matches),
     };
@@ -1583,7 +1585,7 @@
       if (!state.docKey) return;
       if (state.projectId) projectsDB.patch(state.projectId, state.cloud && state.dirty ? { markups: state.annots.length, unsynced: true } : { markups: state.annots.length });
       const docFiles = { added: state.docFilesAdded || [], removed: state.docFilesRemoved || [], edits: state.docFilesEdits || {} };
-      if (!store.set('pe:doc:' + state.docKey, { annots: state.annots, scales: state.scales, imported: state.importedIds || [], importVersion: IMPORT_VERSION, docFiles, spaceTiers: state.spaceTiers || null, spaceLocFrom: state.spaceLocFrom != null ? state.spaceLocFrom : null, itemTypes: state.itemTypes || {}, name: state.fileName, t: Date.now() })) {
+      if (!store.set('pe:doc:' + state.docKey, { annots: state.annots, scales: state.scales, imported: state.importedIds || [], importVersion: IMPORT_VERSION, docFiles, spaceTiers: state.spaceTiers || null, spaceLocFrom: state.spaceLocFrom != null ? state.spaceLocFrom : null, itemTypes: state.itemTypes || {}, matVis: state.matVis || {}, name: state.fileName, t: Date.now() })) {
         toast('Browser storage is full — export your markups (.json) to keep them');
       }
     }, 400);
@@ -1630,6 +1632,7 @@
   }
 
   function setTool(t) {
+    const wasTool = state.tool, wasItem = state.preset && state.preset.item;
     if (state.draft && state.draft.type !== t) finishDraft();
     if (t !== 'dimension') closeInlineEditor(true);
     renderSnap(null);
@@ -1651,6 +1654,8 @@
     refreshProps();
     if (t !== 'calibrate') state.afterCalibrate = null;
     Promise.resolve().then(updateItemBar); // leaving an item's mark-up ends its bar
+    const spaceTool = (x) => x === 'space' || x === 'spacerect';
+    if (wasItem || spaceTool(wasTool) !== spaceTool(t)) renderAllAnnots();
   }
 
   function keepAspect(o, p, ar) {
@@ -2110,7 +2115,7 @@
   /* ---------------- spaces (floor › apartment › room › closet…, like Bluebeam) ---------------- */
   const DEFAULT_TIERS = ['Floor', 'Apartment', 'Room', 'Area'];
   const TIER_COLORS = ['#1565c0', '#2e7d32', '#ef6c00', '#6a1b9a', '#00838f', '#5d4037', '#ad1457'];
-  state.showSpaces = store.get('pe:showSpaces', true);
+  state.showSpaces = store.get('pe:showSpaces', false); // hidden until shown (or while drawing / selected)
   const spaceTiers = () => (state.spaceTiers && state.spaceTiers.length ? state.spaceTiers : store.get('pe:spaceTiers', DEFAULT_TIERS));
   const tierName = (t) => spaceTiers()[t] || `Level ${t + 1}`;
   const spaceText = (path) => path.map((x) => x.name).join(' › ');
@@ -2349,7 +2354,6 @@
     const r = e.target.closest('[data-sp]');
     const a = r && state.annots.find((x) => x.id === r.dataset.sp);
     if (!a) return;
-    if (state.showSpaces === false) setShowSpaces(true);
     if (state.tool !== 'select') setTool('select');
     if (state.viewMode === 'single' && a.page !== state.current) goToPage(a.page, true);
     select(a.id);
@@ -2358,10 +2362,10 @@
   function setShowSpaces(on) {
     state.showSpaces = on;
     store.set('pe:showSpaces', on);
-    if (!on && selected() && selected().type === 'space') select(null);
     renderAllAnnots();
     renderSpaces();
     updateToggleButtons();
+    renderCompletion();
   }
   $('#sp-show').addEventListener('change', (e) => setShowSpaces(e.target.checked));
 
@@ -2846,9 +2850,11 @@
       ? MEASURES[kind].tools.map(([tool, label]) => `<button type="button" class="btn small mk" data-mk="${tool}" data-mk-key="${esc(key)}" data-mk-name="${esc(name)}"${room} title="Mark up ${esc(name)} on the plan: what you draw is its quantity">${label}</button>`).join('')
       : `<button type="button" class="btn small mk" data-mk="?" data-mk-key="${esc(key)}" data-mk-name="${esc(name)}"${room}>📐 Mark up…</button>`;
     return '<div class="cm-det">' +
-      `<div class="cm-det-head"><b>${esc(name)}</b>${typeChips(d, true)}</div>` +
+      `<div class="cm-det-head">${styleSwatch(key)}<b>${esc(name)}</b>${typeChips(d, true)}</div>` +
       (empty ? '<div class="muted small">No details yet: specification, submittal and approval, RFI, ordered, arrived on site.</div>' : detailsBody(d)) + qty +
       `<div class="row gap cm-det-acts">${mk}<button type="button" class="btn small" data-det-edit="${esc(key)}" data-det-name="${esc(name)}">${empty ? 'Add details…' : 'Edit details…'}</button>` +
+      `<button type="button" class="btn small" data-style-edit="${esc(key)}" data-det-name="${esc(name)}" title="Color, fill, line weight and style for every ${esc(name)}">${styleSwatch(key) || '🎨'} Style…</button>` +
+      (kind ? `<button type="button" class="btn small" data-vis="${esc(key)}">${materialShown(key) ? '👁 Shown' : '🚫 Hidden'}</button>` : '') +
       (d.onsite ? '' : `<button type="button" class="btn small" data-det-today="${esc(key)}" title="Every ${esc(name)} arrived on site today">📦 Arrived today</button>`) + '</div></div>';
   }
   const DETAIL_COLS = (S) => [
@@ -2986,12 +2992,15 @@
       if (state.viewMode === 'single' && sp.page !== state.current) goToPage(sp.page, true);
       zoomToMarkup(sp);
     }
+    // its own style when it has one (set in the matrix), else the tool's in its color
     const style = { ...clone(state.toolStyles[tool] || DEFAULT_STYLES[tool]), stroke: meta.color };
     if (tool !== 'length' && tool !== 'polylength') Object.assign(style, { fill: meta.color, fillOpacity: tool === 'count' ? 0.35 : 0.2 });
+    if (t0.style) Object.assign(style, t0.style);
     setTool(tool);
     state.preset = { name: meta.name, tool, subject: meta.name, label: '', style, item: key };
     setHint(`${meta.name}: ${toolHint(tool)}`);
     updateItemBar();
+    renderAllAnnots(); // its markups show while you draw it
   }
   /** While marking up an item: its name, how much is drawn, the scale — and Back to Completion. */
   function updateItemBar() {
@@ -3023,6 +3032,7 @@
       fields: [
         { name: 'name', label: 'Name', value: '', attrs: { placeholder: 'e.g. Cabinets, Grab Bars, Wall tile WT-2', autocomplete: 'off' } },
         { name: 'measure', label: 'Quantity from the drawing', type: 'select', value: 'count', options: [...Object.entries(MEASURES).map(([k, m]) => ({ value: k, label: m.label })), { value: 'none', label: 'None — just check it off' }] },
+        { name: 'color', label: 'Color on the drawing (more style: 🎨 on its card)', type: 'color', value: ITEM_COLORS[Object.keys(state.itemTypes || {}).length % ITEM_COLORS.length] },
         ...detailFields({}, null),
       ],
       ok: 'Add item',
@@ -3032,9 +3042,119 @@
     const pref = store.get('pe:cmCols', {});
     pref[key] = true;
     store.set('pe:cmCols', pref);
-    setTypeDetails(key, { ...typeDetails(key), ...r, name, added: true, color: typeDetails(key).color || colorFor(key) });
+    setTypeDetails(key, { ...typeDetails(key), ...r, name, added: true, color: r.color || typeDetails(key).color || colorFor(key) });
     cm.drawer = { row: null, col: key };
     renderCompletion();
+  }
+
+  /* ---------------- a material's look: color, fill, line weight, line style — on all its markups ---------------- */
+  const STYLE_KEYS = ['stroke', 'fill', 'fillOpacity', 'width', 'dash', 'opacity'];
+  const pickStyle = (st) => {
+    const o = {};
+    for (const k of STYLE_KEYS) if (st && st[k] !== undefined) o[k] = st[k];
+    return o;
+  };
+  const itemMarkups = (key) => state.annots.filter((x) => isTracked(x) && markupTypeKey(x) === key);
+  /** An item's style, on every markup of it — and the next ones drawn. */
+  function setItemStyle(key, style, undo, name) {
+    const st = pickStyle(style);
+    if (undo !== false) pushUndo();
+    const t = typeDetails(key);
+    const nm = t.name || name || (itemMarkups(key)[0] && cmSubject(itemMarkups(key)[0])) || key;
+    state.itemTypes = { ...(state.itemTypes || {}), [key]: { ...t, name: nm, style: st, color: st.stroke || t.color } };
+    for (const a of itemMarkups(key)) a.style = { ...a.style, ...st };
+    if (state.preset && state.preset.item === key) state.preset.style = { ...state.preset.style, ...st };
+    changed();
+  }
+  const nearest = (v, list) => list.reduce((b, x) => (Math.abs(x - v) < Math.abs(b - v) ? x : b), list[0]);
+  /** Color, fill, line weight, line style and opacity for every one of an item. */
+  async function editItemStyle(key, name) {
+    const t = typeDetails(key);
+    const sample = itemMarkups(key)[0];
+    const kind = measureOf(key, cm.model);
+    const base = { ...DEFAULT_STYLES[kind === 'count' ? 'count' : kind === 'length' ? 'polylength' : 'area'], ...(sample ? pickStyle(sample.style) : {}), ...(t.style || {}) };
+    if (!base.stroke) base.stroke = t.color || colorFor(key);
+    const FO = [0.1, 0.2, 0.3, 0.4, 0.5, 0.75, 1], W = [0.5, 1, 1.5, 2, 3, 4, 6, 8], OP = [0.25, 0.5, 0.75, 1];
+    const pct = (v) => `${Math.round(v * 100)}%`;
+    const r = await dialog({
+      title: `${name} — style`,
+      html: `<p class="muted small">How every ${esc(name)} looks on the drawing — the ones already drawn and the next ones.</p>`,
+      fields: [
+        { name: 'stroke', label: 'Color', type: 'color', value: base.stroke },
+        { name: 'fillOn', label: 'Fill', type: 'checkbox', value: !!base.fill },
+        { name: 'fill', label: 'Fill color', type: 'color', value: base.fill || base.stroke },
+        { name: 'fillOpacity', label: 'Fill opacity', type: 'select', value: String(nearest(base.fillOpacity == null ? 0.2 : +base.fillOpacity, FO)), options: FO.map((v) => ({ value: String(v), label: pct(v) })) },
+        { name: 'width', label: 'Line weight', type: 'select', value: String(nearest(base.width == null ? 1.5 : +base.width, W)), options: W.map((v) => ({ value: String(v), label: `${v} pt` })) },
+        { name: 'dash', label: 'Line style', type: 'select', value: base.dash ? 'dash' : 'solid', options: [{ value: 'solid', label: 'Solid' }, { value: 'dash', label: 'Dashed' }] },
+        { name: 'opacity', label: 'Opacity', type: 'select', value: String(nearest(base.opacity == null ? 1 : +base.opacity, OP)), options: OP.map((v) => ({ value: String(v), label: pct(v) })) },
+      ],
+      ok: 'Apply to all',
+      focus: false,
+    });
+    if (!r) return;
+    setItemStyle(key, { stroke: r.stroke, fill: r.fillOn ? r.fill : null, fillOpacity: +r.fillOpacity, width: +r.width, dash: r.dash === 'dash', opacity: +r.opacity }, true, name);
+  }
+  /** A small sample of an item's look. */
+  function styleSwatch(key) {
+    const t = typeDetails(key), st = t.style || {}, col = st.stroke || t.color;
+    if (!col) return '';
+    const fill = st.fill ? `background:${st.fill};` : '';
+    return `<i class="st-sw" style="border-color:${esc(col)};${esc(fill)}${st.dash ? 'border-style:dashed;' : ''}"></i>`;
+  }
+
+  /* ---------------- what's drawn: materials and spaces stay hidden until shown ---------------- */
+  state.showMaterials = store.get('pe:showMaterials', false);
+  /** A markup drawn for a material: a count, area or length named after an item (not just "Area"). */
+  function isMaterial(a) {
+    if (!a || !TOOL_MEASURE[a.type] || !isTracked(a)) return false;
+    return cmSubject(a).toLowerCase() !== String(G.TYPE_NAMES[a.type] || '').toLowerCase();
+  }
+  function materialShown(key) {
+    const v = state.matVis && state.matVis[key];
+    return v != null ? !!v : !!state.showMaterials;
+  }
+  /** On the drawing? Spaces and materials hide until shown — and show while you draw them or have one selected. */
+  function markupShown(a, ignoreSel) {
+    if (!ignoreSel && a.id === state.sel) return true;
+    if (a.type === 'space') return state.showSpaces !== false || state.tool === 'space' || state.tool === 'spacerect';
+    if (a.hidden) return false;
+    if (!isMaterial(a)) return true;
+    const key = markupTypeKey(a);
+    if (state.preset && state.preset.item === key) return true;
+    return materialShown(key);
+  }
+  /** Selecting a hidden markup shows it (and it hides again when you move on). */
+  function revealOnSelect(prevId, id) {
+    const pages = new Set();
+    for (const x of [prevId, id]) {
+      const a = x && state.annots.find((m) => m.id === x);
+      if (a && !markupShown(a, true)) pages.add(a.page);
+    }
+    pages.forEach(renderAnnots);
+  }
+  function setShowMaterials(on) {
+    state.showMaterials = !!on;
+    state.matVis = {};
+    store.set('pe:showMaterials', state.showMaterials);
+    renderAllAnnots();
+    updateToggleButtons();
+    renderCompletion();
+    persist();
+    toast(on ? 'Materials shown — every count, area and length drawn for an item' : 'Materials hidden — one tap on Materials shows them');
+  }
+  /** One material on or off the drawing (from the matrix). */
+  function toggleMaterial(key) {
+    state.matVis = { ...(state.matVis || {}), [key]: !materialShown(key) };
+    renderAllAnnots();
+    renderCompletion();
+    persist();
+  }
+  /** One markup on or off the drawing. */
+  function toggleMarkupHidden(a) {
+    pushUndo();
+    if (a.hidden) delete a.hidden;
+    else a.hidden = true;
+    changed([a.page]);
   }
 
   /** Check items off (or back on): one undo step. */
@@ -3149,6 +3269,8 @@
     $$('#cm-show [data-cms]').forEach((b) => b.classList.toggle('active', b.dataset.cms === cm.show));
     $('#cm-sum').textContent = M.total ? `${M.done} of ${M.total} done · ${cmPct(M.done, M.total)}%` : '';
     $('#cm-undo').disabled = !state.undo.length;
+    $('#cm-vis-mat').classList.toggle('active', !!state.showMaterials);
+    $('#cm-vis-sp').classList.toggle('active', state.showSpaces !== false);
     const wrap = $('#cm-wrap');
     const st = wrap.scrollTop, sl = wrap.scrollLeft;
     const T = M.tierCols, nT = T.length;
@@ -3166,7 +3288,8 @@
       h += '<table class="cm-table"><thead><tr>';
       T.forEach((t, k) => (h += `<th class="cm-tc cm-corner${k === nT - 1 ? ' last' : ''}" style="${pin(k)}">${esc(tierName(t))}</th>`));
       M.cols.forEach((c, j) => {
-        h += `<th class="cm-col${c.fin ? ' fin' : ''}${cur.col === c.key && cur.row == null ? ' cur' : ''}" data-c="${j}" title="${esc(c.name)} in every space"><span class="cm-cn">${esc(c.name)}</span><span class="cm-cc">${c.done}/${c.n}</span>${(c.kind === 'area' || c.kind === 'length') && c.qTot.size ? `<span class="cm-cq">${esc(fmtQ(c.qTot))}</span>` : ''}${cmBar(c.done, c.n)}${c.fin ? '' : typeChips(typeDetails(c.key))}</th>`;
+        h += `<th class="cm-col${c.fin ? ' fin' : ''}${cur.col === c.key && cur.row == null ? ' cur' : ''}" data-c="${j}" title="${esc(c.name)} in every space"><span class="cm-cn">${c.fin ? '' : styleSwatch(c.key)}${esc(c.name)}</span><span class="cm-cc">${c.done}/${c.n}</span>${(c.kind === 'area' || c.kind === 'length') && c.qTot.size ? `<span class="cm-cq">${esc(fmtQ(c.qTot))}</span>` : ''}${cmBar(c.done, c.n)}${c.fin ? '' : typeChips(typeDetails(c.key))}` +
+          (!c.fin && c.kind ? `<button type="button" class="cm-eye${materialShown(c.key) ? ' on' : ''}" data-vis="${esc(c.key)}" title="${materialShown(c.key) ? 'Shown on the drawing — tap to hide' : 'Hidden on the drawing — tap to show'}">${materialShown(c.key) ? '👁' : '🚫'}</button>` : '') + '</th>';
       });
       h += '<th class="cm-pcol">Done</th></tr></thead><tbody>';
       if (!M.rows.length) h += `<tr><td class="cm-none-row" colspan="${nT + M.cols.length + 1}">No spaces match.</td></tr>`;
@@ -3257,6 +3380,12 @@
       (it.done ? `<span class="cm-it-when">✓ Completed${info.when ? ' ' + esc(cmDay(info.when)) : ''}${info.by ? ' · ' + esc(info.by) : ''}</span>` : '') +
       '</div>' +
       (pin ? `<button type="button" class="cm-pin" data-pin="${esc(pin.id)}" style="--st:${G.PUNCH_COLORS[pin.punch.status || 'Open'] || '#777'}" title="Show punch item #${pin.punch.no}">#${pin.punch.no}</button>` : '') +
+      (!it.fin && (isMaterial(a) || a.hidden) ? (() => {
+        // dimmed while its whole material is hidden
+        const byMat = !a.hidden && isMaterial(a) && !materialShown(markupTypeKey(a));
+        const tip = a.hidden ? 'Hidden — tap to show it' : byMat ? `Hidden with every ${it.subject} — tap to hide just this one` : 'Tap to hide just this one';
+        return `<button type="button" class="cm-eye-sm${a.hidden ? '' : ' on'}${byMat ? ' dim' : ''}" data-hide="${esc(a.id)}" title="${esc(tip)}${a.type === 'count' ? ' (the whole count)' : ''}">${a.hidden ? '🚫' : '👁'}</button>`;
+      })() : '') +
       `<button type="button" class="btn small" data-go="${i}">Show</button></div>`;
   }
   /** A space's floor, wall, base and ceiling: what they are (typed here), and a check box when done. */
@@ -3357,7 +3486,6 @@
   function cmShow(it) {
     closeCompletion(true);
     if (state.tool !== 'select') setTool('select');
-    if (it.a.type === 'space' && state.showSpaces === false) setShowSpaces(true);
     if (state.viewMode === 'single' && it.page !== state.current) goToPage(it.page, true);
     select(it.a.id);
     const pt = it.k >= 0 ? it.pt : anchorOf(it.a);
@@ -3557,12 +3685,19 @@
   $('#cm-undo').addEventListener('click', () => undo());
   $('#cm-cols').addEventListener('click', cmColumnsDialog);
   $('#cm-add').addEventListener('click', addItemDialog);
+  $('#cm-vis-mat').addEventListener('click', () => setShowMaterials(!state.showMaterials));
+  $('#cm-vis-sp').addEventListener('click', () => setShowSpaces(state.showSpaces === false));
   $('#cm-punch').addEventListener('click', () => {
     const M = cm.model || cmModel();
     cmPunchOpen(M.rows.flatMap((r) => r.items));
   });
   $('#cm-excel').addEventListener('click', exportCompletionExcel);
   $('#cm-wrap').addEventListener('click', (e) => {
+    const vb = e.target.closest('[data-vis]');
+    if (vb) {
+      e.stopPropagation();
+      return toggleMaterial(vb.dataset.vis);
+    }
     if (e.target.closest('[data-cm-spaces]')) {
       closeCompletion(false);
       return activateTab('spaces');
@@ -3601,6 +3736,16 @@
     }
     const dt = e.target.closest('[data-det-today]');
     if (dt) return setTypeDetails(dt.dataset.detToday, { ...typeDetails(dt.dataset.detToday), onsite: todayYMD() });
+    const se = e.target.closest('[data-style-edit]');
+    if (se) return editItemStyle(se.dataset.styleEdit, se.dataset.detName);
+    const vb = e.target.closest('[data-vis]');
+    if (vb) return toggleMaterial(vb.dataset.vis);
+    const hb = e.target.closest('[data-hide]');
+    if (hb) {
+      const a = state.annots.find((x) => x.id === hb.dataset.hide);
+      if (a) toggleMarkupHidden(a);
+      return;
+    }
     const mk = e.target.closest('[data-mk]');
     if (mk) {
       e.preventDefault();
@@ -3679,6 +3824,9 @@
       : `<div class="muted small">No details for ${esc(name)} yet: specification, submittal and approval, RFI, ordered, arrived on site.</div>`);
     $('#p-item [data-action="item-edit-type"]').textContent = `Every ${name}…`;
     $('#p-item [data-action="item-arrived"]').hidden = !!d.onsite;
+    $('#p-item [data-action="item-style-from"]').textContent = `🎨 Use this style for every ${name}`;
+    $('#p-item [data-action="item-hide-one"]').textContent = a.hidden ? '👁 Show this one' : '🚫 Hide this one';
+    $('#p-item [data-action="item-hide-one"]').hidden = !a.hidden && !isMaterial(a);
   }
   const countItems = (a) => (a && a.type === 'count' ? a.points.map((_, k) => ({ a, k, done: pointDone(a, k) })) : []);
 
@@ -4696,7 +4844,8 @@
   async function drawingPrintBytes() {
     if (state.draft) await finishDraft();
     const o = await saveOpts();
-    return PE.pdfio.flatten(state.bytes, state.annots, state.pages.map((x) => x.vp), scaleFor, { media: o.media, docFiles: o.docFiles });
+    // print what's shown on the drawing
+    return PE.pdfio.flatten(state.bytes, state.annots.filter((a) => markupShown(a, true)), state.pages.map((x) => x.vp), scaleFor, { media: o.media, docFiles: o.docFiles });
   }
   async function openPreview(kind) {
     if (!state.doc) return toast('Open a PDF first');
@@ -4984,16 +5133,16 @@
     for (const photos of [false, true]) { // photos are drawn underneath the other markups
       for (let k = state.annots.length - 1; k >= 0; k--) {
         const a = state.annots[k];
-        if (a.page !== i || a.type === 'space' || (a.type === 'image') !== photos) continue;
+        if (a.page !== i || a.type === 'space' || (a.type === 'image') !== photos || !markupShown(a)) continue;
         const g = geo(a);
         if (G.hitTest(a, p, tol, g.ctx, g.ops, g.bbox)) return a;
       }
     }
     // spaces last, and only by their outline or name (tapping inside a room isn't picking the room)
-    if (state.showSpaces !== false && !(opts && opts.noSpaces)) {
+    if (!(opts && opts.noSpaces)) {
       for (let k = state.annots.length - 1; k >= 0; k--) {
         const a = state.annots[k];
-        if (a.page === i && a.type === 'space' && a.points.length > 2 && onSpaceEdge(a, p, tol)) return a;
+        if (a.page === i && a.type === 'space' && a.points.length > 2 && markupShown(a) && onSpaceEdge(a, p, tol)) return a;
       }
     }
     return null;
@@ -5589,7 +5738,7 @@
     };
     if (state.snap.markup) {
       for (const a of state.annots) {
-        if (a.page !== i || a.id === excludeId) continue;
+        if (a.page !== i || a.id === excludeId || !markupShown(a)) continue; // not to what you can't see
         const b = geo(a).bbox;
         if (p[0] < b.x - tol || p[0] > b.x + b.w + tol || p[1] < b.y - tol || p[1] > b.y + b.h + tol) continue;
         for (const sg of markupSnapSegs(a)) test(sg[0], sg[1], sg[2], sg[3], 'markup');
@@ -5884,7 +6033,9 @@
   function select(id) {
     if (id) showProperties();
     if (state.sel === id) return;
+    const prevSel = state.sel;
     state.sel = id;
+    revealOnSelect(prevSel, id);
     state.activeVertex = null;
     const sa = selected();
     setHint(sa && sa.type === 'image' ? 'Photo: drag a corner to resize (Shift stretches it), drag it to move, tap it again to view it full size'
@@ -6220,16 +6371,19 @@
       fn(tgt.style, tgt.a);
       changed([tgt.a.page]);
     } else {
-      fn(tgt.style, null);
       if (tgt.item) {
-        // the item keeps its color for next time
-        const t = state.itemTypes && state.itemTypes[tgt.item.item];
-        if (t && tgt.style.stroke && t.color !== tgt.style.stroke) {
-          state.itemTypes = { ...state.itemTypes, [tgt.item.item]: { ...t, color: tgt.style.stroke } };
-          persist();
+        // marking up an item: its style, on every one of it (one undo step per change)
+        if (propUndoArmed) {
+          pushUndo();
+          propUndoArmed = false;
         }
+        fn(tgt.style, null);
+        setItemStyle(tgt.item.item, tgt.style, false, tgt.item.subject);
         updateItemBar();
-      } else store.set('pe:toolStyles', state.toolStyles);
+      } else {
+        fn(tgt.style, null);
+        store.set('pe:toolStyles', state.toolStyles);
+      }
       refreshProps();
     }
   }
@@ -8250,7 +8404,26 @@
     completion: openCompletion,
     'cm-back-close': () => ($('#cm-back').hidden = true),
     'done-all': () => setDone(countItems(selected()), true),
-    'item-mark-done': () => setTool('select'),
+    'item-mark-done': () => {
+      const p = state.preset;
+      setTool('select');
+      if (p && p.item && !materialShown(p.item)) toast(`${p.subject} hidden again — one tap on Materials shows it`, 3500);
+    },
+    'show-materials': () => setShowMaterials(!state.showMaterials),
+    'item-hide-one': () => {
+      const a = selected();
+      if (a) toggleMarkupHidden(a);
+    },
+    'item-style-edit': () => {
+      const a = selected();
+      if (a && holdsDetails(a)) editItemStyle(markupTypeKey(a), cmSubject(a));
+    },
+    'item-style-from': () => {
+      const a = selected();
+      if (!a || !holdsDetails(a)) return;
+      setItemStyle(markupTypeKey(a), a.style, true, cmSubject(a));
+      toast(`Every ${cmSubject(a)} now looks like this one`);
+    },
     'item-edit-type': () => {
       const a = selected();
       if (a && holdsDetails(a)) editTypeDetails(markupTypeKey(a), cmSubject(a));

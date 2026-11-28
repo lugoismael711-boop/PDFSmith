@@ -117,6 +117,9 @@ from markups as attachments of the PDF.
   reads **Room 401 Bedroom Closet**. Punch items fill in their location from it, and every Excel
   export has a **Location** column. **Location starts at** (in the same Levels box) chooses the
   level it starts from.
+- **Showing them:** spaces stay hidden until you tap **Spaces** (ribbon, matrix, or *Show spaces*
+  here). They show on their own while you draw one, and a space you pick in this tab shows while
+  it's selected.
 - **Floor, wall, base and ceiling:** every space carries them. Select a space to type each finish and, for a
   room, check it off when it's done (see [Completion matrix](#completion-matrix-before-the-punch-list)).
 - **Drawing spaces:**
@@ -271,6 +274,27 @@ Each item can take its quantity from what you draw for it: a **count** (EA), an 
 - **In Bluebeam:** they're ordinary Bluebeam measurements (Area, Polylength, Count) with the scale
   and the item's name as their subject, so Bluebeam's markups list and summary show the same
   quantities.
+
+### A material's look, and showing or hiding materials and spaces
+
+- **Style:** each material has one look: color, fill (on or off, its color and opacity), line
+  weight, solid or dashed, and opacity. Set it in the matrix: tap the item's column heading, then
+  **🎨 Style…**. Every markup of it changes, and so do the next ones you draw. While you mark an
+  item up, Properties *is* that item's style, so changing a color or line weight there changes all
+  of it. You can also style one markup in Properties and tap **🎨 Use this style for all** in its
+  Item details. **＋ Item** asks for its color straight away. Undo works on all of these.
+- **Hidden until you show them:** markups drawn for materials (counts, areas and lengths named
+  after an item) and spaces stay hidden, so the plan stays clean. One tap shows them:
+  **Materials** and **Spaces** in the ribbon (Home and View tabs), the same two switches at the
+  top of the matrix, and *Show spaces* in the Spaces tab. They also show on their own while you
+  work with them: an item while you're marking it up, spaces while you draw one, and any markup
+  or space while it's selected (picked in the list, the matrix or the Spaces tab). Hidden
+  markups can't be tapped by accident and nothing snaps to them.
+- **One material, or one markup:** in the matrix, the **👁** under a material's column heading
+  (or **👁 Shown / 🚫 Hidden** on its card) shows or hides just that material. In a list, the 👁
+  next to a markup hides or shows just that one; Properties has **🚫 Hide this one** too.
+- **Printing:** the print preview of the drawing prints what's shown. Saving and Bluebeam keep
+  every markup; hiding is only how PDFSmith shows the plan.
 
 **In Bluebeam:** a check-off is Bluebeam's **Completed** status, with its date and name, so the
 Status column of Bluebeam's markups list shows the same thing. Each point of a count is its own

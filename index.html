@@ -115,7 +115,7 @@
             <button class="btn small" data-tool-btn="spacerect" title="Drag a rectangle over it">▭ Rectangle</button>
             <button class="btn small" data-action="space-sheet" title="The whole sheet as a space (a floor) — on one or more sheets">Whole sheet</button>
           </div>
-          <label class="check small sp-show"><input type="checkbox" id="sp-show" checked /> Show spaces on the drawing</label>
+          <label class="check small sp-show"><input type="checkbox" id="sp-show" /> Show spaces on the drawing <span class="muted">(they show while you draw or select one)</span></label>
           <div id="sp-tree"></div>
         </div>
         <div class="tab-body punch-body" data-body="punch" hidden>
@@ -216,6 +216,9 @@
                 <button class="btn small" data-action="item-edit-type" title="Specification, submittal and approval, RFI and delivery for every one of these">Every…</button>
                 <button class="btn small" data-action="item-edit-own" title="Only where this one differs (say, it arrives later)">Just this one…</button>
                 <button class="btn small" data-action="item-arrived" title="This one arrived on site today">📦 Arrived today</button>
+                <button class="btn small" data-action="item-style-edit" title="Color, fill, line weight and style for every one of this item">🎨 Style…</button>
+                <button class="btn small" data-action="item-style-from" title="Give every one of this item this markup's color, fill and line">🎨 Use this style for all</button>
+                <button class="btn small" data-action="item-hide-one" title="Hide or show just this markup on the drawing">🚫 Hide this one</button>
               </div>
             </div>
             <div id="p-space" class="space-box" hidden>
@@ -527,6 +530,8 @@
       </div>
       <span class="grow"></span>
       <button class="btn small" id="cm-undo" title="Undo (Ctrl+Z)">↶ Undo</button>
+      <button class="btn small cm-vis" id="cm-vis-mat" title="Show or hide every material on the drawing (one material: its 👁 in the column)">👁 Materials</button>
+      <button class="btn small cm-vis" id="cm-vis-sp" title="Show or hide the spaces on the drawing">👁 Spaces</button>
       <button class="btn small" id="cm-add" title="A product to track: cabinets, LVT-1, wall tile… — then mark it up on the plan">＋ Item</button>
       <button class="btn small" id="cm-cols" title="Choose which items (subjects) are columns">Columns…</button>
       <button class="btn small" id="cm-punch" title="Make punch items for everything shown that isn't done">📍 Punch open items…</button>

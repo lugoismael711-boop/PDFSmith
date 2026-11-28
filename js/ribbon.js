@@ -28,7 +28,8 @@
     spacerect: ['spacerect', 'Space Rect', 'Space — drag a rectangle over the room'],
     'action:space-sheet': ['spacesheet', 'Sheet Space', 'The whole sheet as a space (a floor) — on one or more sheets'],
     'action:spaces': ['spacetree', 'Spaces', 'Spaces: the levels (Floor › Apartment › Room…) and every space'],
-    'action:show-spaces': ['eye', 'Show Spaces', 'Show or hide the spaces on the drawing'],
+    'action:show-spaces': ['eye', 'Spaces', 'Show or hide the spaces on the drawing (one tap) — they also show while you draw or select one'],
+    'action:show-materials': ['layers', 'Materials', 'Show or hide the markups drawn for materials (counts, areas, lengths named after an item) — one tap; single materials in the Completion matrix'],
     'action:completion': ['matrix', 'Completion', "Completion matrix: every space and what's in it (grab bars, cabinets…) — check things off as they're done"],
     'action:punch-list': ['checklist', 'Punch List', 'The punch list: every item with its photo, status and trade'],
     'action:export-punch': ['excel', 'Punch Excel', 'Export the punch list with photos to Excel'],
@@ -85,6 +86,7 @@
       G('Markup', ['pen', 'highlight', 'eraser', 'text', 'callout', 'cloud', 'stamp']),
       G('Photos & Punch', ['image', 'action:add-photo', 'punch', 'action:punch-list', 'action:completion']),
       G('Measure', ['dimension', 'length', 'area', 'count']),
+      G('Show', ['action:show-materials', 'action:show-spaces']),
       G('Snap', ['action:snap-markup', 'action:snap-drawing', 'action:repeat-tool']),
     ],
     markup: [
@@ -109,7 +111,7 @@
       G('Report', ['action:export-excel', 'action:export-csv']),
     ],
     view: [
-      G('Panels', ['action:toggle-left', 'action:toggle-right', 'action:toggle-markups', 'action:show-spaces']),
+      G('Panels', ['action:toggle-left', 'action:toggle-right', 'action:toggle-markups', 'action:show-materials', 'action:show-spaces']),
       G('Pages', ['action:view-mode', 'action:prev-page', 'action:next-page']),
       G('Zoom', ['action:zoom-out', 'zoom', 'action:zoom-in', 'action:fit-width', 'action:fit-page']),
       G('Snap & Tools', ['action:snap-markup', 'action:snap-drawing', 'action:repeat-tool']),
