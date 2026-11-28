@@ -81,20 +81,25 @@
 
   /* ---------- text metrics ---------- */
   let mctx = null;
-  function textWidth(str, size, bold) {
+  /** Text faces on screen; in the PDF they're the standard Helvetica, Times and Courier. */
+  const FONT_CSS = { helv: 'Helvetica, Arial, sans-serif', times: "'Times New Roman', Times, serif", cour: "'Courier New', Courier, monospace" };
+  const fontCss = (face) => FONT_CSS[face] || FONT_CSS.helv;
+  /** A text box's look: its face, bold, italic (as each line of its text carries it). */
+  const faceOf = (s) => ({ bold: !!(s && s.bold), italic: !!(s && s.italic), font: s && FONT_CSS[s.font] && s.font !== 'helv' ? s.font : undefined });
+  function textWidth(str, size, bold, italic, face) {
     if (!mctx) mctx = document.createElement('canvas').getContext('2d');
-    mctx.font = `${bold ? 'bold ' : ''}${size}px Helvetica, Arial, sans-serif`;
+    mctx.font = `${italic ? 'italic ' : ''}${bold ? 'bold ' : ''}${size}px ${fontCss(face)}`;
     return mctx.measureText(str).width;
   }
 
-  function wrapText(text, size, maxW, bold) {
+  function wrapText(text, size, maxW, bold, italic, face) {
     const out = [];
     for (const para of String(text || '').split('\n')) {
       const words = para.split(' ');
       let line = '';
       for (const w of words) {
         const test = line ? line + ' ' + w : w;
-        if (!line || textWidth(test, size, bold) <= maxW) line = test;
+        if (!line || textWidth(test, size, bold, italic, face) <= maxW) line = test;
         else {
           out.push(line);
           line = w;
@@ -552,8 +557,8 @@
       case 'text': {
         const r = rectFrom(p[0], p[1] || p[0]);
         if (fill || width > 0) paths.push({ ...base, cap: 'butt', cmds: rectCmds(r) });
-        const lines = wrapText(a.text, fs, Math.max(10, r.w - 8));
-        lines.forEach((ln, i) => texts.push({ x: r.x + 4, y: r.y + 4 + fs * 0.9 + i * fs * 1.2, text: ln, size: fs, color: s.textColor || stroke, opacity }));
+        const lines = wrapText(a.text, fs, Math.max(10, r.w - 8), s.bold, s.italic, s.font);
+        lines.forEach((ln, i) => texts.push({ x: r.x + 4, y: r.y + 4 + fs * 0.9 + i * fs * 1.2, text: ln, size: fs, color: s.textColor || stroke, opacity, ...faceOf(s) }));
         break;
       }
       case 'callout': {
@@ -565,8 +570,8 @@
         paths.push({ ...base, width: lw, stroke, fill: null, cmds: polyCmds([best, tip], false) });
         paths.push({ ...base, width: lw, stroke, dash: null, fill: stroke, fillOpacity: opacity, cmds: arrowCmds(tip, best, Math.max(7, lw * 4)) });
         paths.push({ ...base, width: lw, stroke, fill: fill || '#ffffff', cap: 'butt', cmds: rectCmds(r) });
-        const lines = wrapText(a.text, fs, Math.max(10, r.w - 8));
-        lines.forEach((ln, i) => texts.push({ x: r.x + 4, y: r.y + 4 + fs * 0.9 + i * fs * 1.2, text: ln, size: fs, color: s.textColor || stroke, opacity }));
+        const lines = wrapText(a.text, fs, Math.max(10, r.w - 8), s.bold, s.italic, s.font);
+        lines.forEach((ln, i) => texts.push({ x: r.x + 4, y: r.y + 4 + fs * 0.9 + i * fs * 1.2, text: ln, size: fs, color: s.textColor || stroke, opacity, ...faceOf(s) }));
         break;
       }
       case 'stamp': {
@@ -724,7 +729,7 @@
     const pts = [];
     for (const pth of ops.paths) for (const line of flatten(pth.cmds)) pts.push(...line);
     for (const t of ops.texts) {
-      const w = textWidth(t.text, t.size, t.bold);
+      const w = textWidth(t.text, t.size, t.bold, t.italic, t.font);
       const x0 = t.align === 'center' ? t.x - w / 2 : t.x;
       pts.push([x0, t.y - t.size], [x0 + w, t.y + t.size * 0.3]);
     }
@@ -755,7 +760,7 @@
       }
     }
     for (const t of ops.texts) {
-      const w = textWidth(t.text, t.size, t.bold);
+      const w = textWidth(t.text, t.size, t.bold, t.italic, t.font);
       const x0 = t.align === 'center' ? t.x - w / 2 : t.x;
       if (pt[0] >= x0 && pt[0] <= x0 + w && pt[1] >= t.y - t.size && pt[1] <= t.y + t.size * 0.3) return true;
     }
@@ -788,7 +793,7 @@
   };
 
   PE.geo = {
-    dist, bbox, rectFrom, polyLength, polyArea, centroid, distToSeg, pointInPoly, textWidth, wrapText, simplify, strokesOf,
+    dist, bbox, rectFrom, polyLength, polyArea, centroid, distToSeg, pointInPoly, textWidth, wrapText, simplify, strokesOf, fontCss, faceOf,
     shapeOps, markupBBox, hitTest, cmdsToD, flatten, measure, attachmentIcon, PUNCH_COLORS, fmtLength, fmtArea, fmtVolume, fmtFtIn, parseLength, netArea,
     UNITS, SCALE_PRESETS, DEFAULT_SCALE, MEASURE_TYPES, TYPE_NAMES,
   };

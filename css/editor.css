@@ -594,6 +594,15 @@ dialog ol.steps li { margin: 4px 0; }
 .hw-size select { font-size: 13px; padding: 5px 6px; border-radius: 6px; }
 .hw-step { min-width: 36px; font-weight: 600; }
 .hw-keys { display: flex; align-items: center; gap: 6px; }
+/* bold, italic and the font: on the pad (Text) and in Properties (text boxes and callouts) */
+.hw-face, .p-face { display: flex; align-items: center; gap: 4px; }
+.hw-face[hidden], .p-face[hidden] { display: none; }
+.hw-face select, .p-face select { font-size: 13px; padding: 5px 6px; border-radius: 6px; }
+.p-face { grid-column: 1 / -1; }
+.p-face-lab { font-size: 12px; color: var(--muted); margin-right: 4px; }
+.p-face select { flex: 1; min-width: 0; }
+.p-tog { min-width: 34px; font-family: Georgia, 'Times New Roman', serif; font-size: 14px; }
+.p-tog.active { background: var(--accent); border-color: var(--accent); color: #fff; }
 .hw-keys[hidden] { display: none; }
 .hw-keys .btn { min-width: 44px; }
 .hw-keys .btn svg { width: 18px; height: 18px; }

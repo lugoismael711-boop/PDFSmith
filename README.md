@@ -32,7 +32,7 @@ npm start
 | Area | What you get |
 | --- | --- |
 | **Viewing** | Continuous scrolling or **single page view** (one page at a time; turn pages with ‹ ›, arrow keys, Page Up/Down or by scrolling past the end). Hide either side panel with the toolbar buttons at each end or the `[` and `]` keys; the drawing refits to the space. Page thumbnails, fit width/page, Ctrl+wheel zoom around the cursor, pan (Space/H/middle mouse), light and dark themes |
-| **Markups** | Pen, **✍ Write** (a pad to write notes big and place them small and neat, or turn handwriting into text; see [Writing notes by hand](#writing-notes-by-hand--write)), highlighter, line, arrow, rectangle, ellipse, revision cloud, Cloud+ (polygon cloud), polyline, polygon, text box, callout, stamps (Approved, Approved as Noted, Revise & Resubmit, Rejected, custom…). **Dimension** (Shift+D) draws a dimension line with arrows: when you lift the pen, a box opens to type its value (such as `8'-6"`) or leave it blank. Tap a selected dimension again to change the value |
+| **Markups** | Text boxes and callouts in **bold**, *italic*, and Helvetica, Times or Courier (Properties › Font, B, I; Bluebeam keeps them). Pen, **✍ Write** (a pad to write notes big and place them small and neat, or turn handwriting into text; see [Writing notes by hand](#writing-notes-by-hand--write)), highlighter, line, arrow, rectangle, ellipse, revision cloud, Cloud+ (polygon cloud), polyline, polygon, text box, callout, stamps (Approved, Approved as Noted, Revise & Resubmit, Rejected, custom…). **Dimension** (Shift+D) draws a dimension line with arrows: when you lift the pen, a box opens to type its value (such as `8'-6"`) or leave it blank. Tap a selected dimension again to change the value |
 | **Measurement** | Calibrate from a known dimension or pick a preset scale (architectural, engineering, metric), per page or all pages. Length, polylength, perimeter, area (polygon or rectangle), volume (area × depth, in cubic yards for imperial), diameter (with circle area), angle and count. Cutouts subtract openings from areas and volumes. Feet-inches output to 1/16" |
 | **Editing** | Select, move, reshape with vertex handles, nudge with arrow keys, copy/paste/duplicate, undo/redo, color, fill, line width, opacity, dash, font size |
 | **Markups list** | Sortable and filterable table with subject, sheet/page label, label, measurement, author, date, status and comment, plus live totals |
@@ -525,6 +525,18 @@ the oldest first.
 - **Repeat Tool:** on (the default), a tool stays active so you can place the same markup again and
   again. Off, the app goes back to Select after each markup and selects it, as in Bluebeam.
 
+## Bold, italic and fonts for text
+
+Select a text box or callout, and **Properties** has **Font** (Helvetica, Times or Courier), **B** for
+bold and **I** for italic, next to Font size. The box resizes to fit its text in the new look. With
+the **Text Box** or **Callout** tool picked and nothing selected, the same settings apply to the next
+ones you draw. Each click is one **Undo** step.
+
+- **In Bluebeam:** they're saved with the PDF's own Helvetica, Times and Courier, so nothing is
+  embedded. Bluebeam also gets the text box's style and rich text, so the look stays when you edit
+  the text there.
+- **Coming back:** bold, italic, Times and Courier set in Bluebeam come back into PDFSmith.
+
 ## Writing notes by hand: ✍ Write
 
 Writing small on a plan with a finger or the Pencil comes out hard to read. **✍ Write** (Home and
@@ -555,6 +567,8 @@ Markup tabs, or **W**) gives you a pad to write on instead:
     indents and the **↵** key starts a new line.
   - On a keyboard, Tab indents in the box and Shift+Tab takes it back.
   - The indent stays on the drawing and in Bluebeam.
+  - **Font**, **B** (bold) and **I** (italic) set the look, and the box shows it as you write. The pad
+    remembers the look.
 - **A note already on the drawing:** select it and tap **Aa Convert to text…** in Properties. The
   pad opens in Text, with the handwriting shown above the box. Write it again with the Pencil or
   type it. **✓ Place** replaces the handwriting with the text, in the same spot and color. One

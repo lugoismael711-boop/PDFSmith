@@ -161,7 +161,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.43';
+  const APP_VERSION = '1.44';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -702,7 +702,7 @@
         const dsCol = /color:\s*(#[0-9a-f]{6})/i.exec(it.ds || '');
         const textColor = colM ? pdfColor([+colM[1], +colM[2], +colM[3]]) : dsCol ? dsCol[1] : pdfColor(it.color) || '#000000';
         const text = it.contents || (it.rc || '').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').trim();
-        const st = { ...style, stroke: textColor, fontSize: fsM ? +fsM[1] : 12, width: it.width == null ? 0 : it.width };
+        const st = { ...style, stroke: textColor, fontSize: fsM ? +fsM[1] : 12, width: it.width == null ? 0 : it.width, ...faceFromPdf(it) };
         const b = box(false);
         const ex = { text, comment: '', style: st };
         if (it.it === 'FreeTextCallout' && it.cl && it.cl.length >= 4) return one('callout', [V(it.cl[0], it.cl[1]), ...b], ex);
@@ -711,6 +711,20 @@
       default:
         return [];
     }
+  }
+
+  /** Bold, italic and Times / Courier from a text box's default style, rich text or font (as Bluebeam and Acrobat write them). */
+  function faceFromPdf(it) {
+    const ds = it.ds || '', rc = String(it.rc || '').slice(0, 4000), da = it.da || '';
+    const daFont = (/\/([A-Za-z0-9+-]+)\s+[\d.]+\s+Tf/.exec(da) || [])[1] || '';
+    const fam = (/font-family\s*:\s*['"]?([^;'"]+)/i.exec(ds + ';' + rc) || /font\s*:[^;]*?[\d.]+pt\s+['"]?([^;'"]+)/i.exec(ds) ||
+      /font\s*:\s*(?:(?:bold|italic|oblique|normal)\s+)*['"]?([A-Za-z][^;\d'"]*?)['"]?\s+[\d.]+pt/i.exec(ds) || [])[1] || daFont;
+    const out = {};
+    if (/font-weight\s*:\s*(bold|[6-9]00)/i.test(ds + rc) || /font\s*:[^;]*\bbold\b/i.test(ds) || /^(HeBo|HeBI|TiBo|TiBI|CoBo|CoBO|HelvB)|Bold/.test(daFont)) out.bold = true;
+    if (/font-style\s*:\s*(italic|oblique)/i.test(ds + rc) || /font\s*:[^;]*\b(italic|oblique)\b/i.test(ds) || /^(TiIt|TiBI|CoOb|CoBO|HelvI|HelvBI)|Italic|Oblique/.test(daFont)) out.italic = true;
+    if (/courier|mono|consolas|^Co(ur|Bo|Ob|BO)$/i.test(fam)) out.font = 'cour';
+    else if (/times|georgia|garamond|^Ti(Ro|Bo|It|BI)$/i.test(fam) || (/serif/i.test(fam) && !/sans/i.test(fam))) out.font = 'times';
+    return out;
   }
 
   /** Turn extracted PDF annotations into markups; restores this app's own data exactly when unedited. */
@@ -1340,7 +1354,7 @@
         ` stroke-linecap="${p.cap || 'round'}" stroke-linejoin="round"${p.dash ? ` stroke-dasharray="${p.dash.join(' ')}"` : ''}/>`;
     }
     for (const t of ops.texts) {
-      s += `<text x="${t.x}" y="${t.y}" font-size="${t.size}" font-family="Helvetica, Arial, sans-serif"${t.bold ? ' font-weight="bold"' : ''}` +
+      s += `<text x="${t.x}" y="${t.y}" font-size="${t.size}" font-family="${G.fontCss(t.font)}"${t.bold ? ' font-weight="bold"' : ''}${t.italic ? ' font-style="italic"' : ''}` +
         ` fill="${t.color}" fill-opacity="${t.opacity == null ? 1 : t.opacity}" text-anchor="${t.align === 'center' ? 'middle' : 'start'}" xml:space="preserve">${esc(t.text)}</text>`;
     }
     return s + '</g>';
@@ -1933,9 +1947,9 @@
     const i0 = d.type === 'callout' ? 1 : 0;
     const p0 = d.points[i0], p1 = d.points[i0 + 1];
     const r = G.rectFrom(p0, p1);
-    const longest = Math.max(...String(d.text).split('\n').map((l) => G.textWidth(l, fs)));
+    const longest = Math.max(...String(d.text).split('\n').map((l) => G.textWidth(l, fs, s.bold, s.italic, s.font)));
     if (longest + 10 < r.w && d.type === 'callout') r.w = Math.max(40, longest + 10);
-    const lines = G.wrapText(d.text, fs, Math.max(10, r.w - 8));
+    const lines = G.wrapText(d.text, fs, Math.max(10, r.w - 8), s.bold, s.italic, s.font);
     const needH = 8 + lines.length * fs * 1.2;
     r.h = Math.max(r.h, needH);
     if (d.type === 'callout') r.h = needH;
@@ -3708,6 +3722,27 @@
   const setPadFont = (v) => ($('#hw-size').value = String(nearestFont(+v || 10)));
   /** A Tab on the pad: an indent of non-breaking spaces (it shows on the drawing and in Bluebeam as it does here). */
   const HW_INDENT = '\u00a0\u00a0\u00a0\u00a0';
+  /** The pad's font, bold and italic for text (remembered). */
+  HW.face = (() => {
+    const f = store.get('pe:hwFace', null) || {};
+    return { font: f.font === 'times' || f.font === 'cour' ? f.font : 'helv', bold: !!f.bold, italic: !!f.italic };
+  })();
+  function applyPadFace() {
+    const f = HW.face;
+    $('#hw-font').value = f.font;
+    $$('#hw-face [data-hw-face]').forEach((b) => setPressed(b, !!f[b.dataset.hwFace]));
+    // the box shows the look
+    const ta = $('#hw-text');
+    ta.style.fontFamily = G.fontCss(f.font);
+    ta.style.fontWeight = f.bold ? 'bold' : '';
+    ta.style.fontStyle = f.italic ? 'italic' : '';
+  }
+  function setPadFace(change) {
+    Object.assign(HW.face, change);
+    store.set('pe:hwFace', HW.face);
+    applyPadFace();
+    showPadTarget();
+  }
   const hwCanvas = $('#hw-canvas');
   const r2c = (v) => Math.round(v * 100) / 100;
   /** The pen on the pad: a little bolder than a fine liner, in proportion to the lines. */
@@ -3771,6 +3806,8 @@
     $('#hw-text').hidden = HW.mode !== 'text';
     $('#hw-undo').hidden = HW.mode !== 'ink';
     $('#hw-keys').hidden = HW.mode !== 'text';
+    $('#hw-face').hidden = HW.mode !== 'text';
+    applyPadFace();
     const text = HW.mode === 'text';
     $('#hw-hint').innerHTML = text
       ? 'Write in the box with <b>Apple Pencil</b> — iPad turns it into text as you write (Scribble: Settings › Apple Pencil). Or type, or dictate with 🎤. The keys: delete (hold to keep deleting), <b>Tab</b> to indent, new line. <b>✓ Place</b> puts it on the drawing as a text box.'
@@ -3851,7 +3888,7 @@
   for (const t of ['touchstart', 'touchmove']) hwCanvas.addEventListener(t, (e) => HW.open && HW.mode === 'ink' && e.preventDefault(), { passive: false });
   // the rest of the sheet too (its buttons and boxes still work), and no press-and-hold menu on it
   $('#hw').addEventListener('touchstart', (e) => {
-    if (e.target.closest('[data-hw-key], [data-hw-step]') || !e.target.closest('button, select, input, textarea, label')) e.preventDefault();
+    if (e.target.closest('[data-hw-key], [data-hw-step], [data-hw-face]') || !e.target.closest('button, select, input, textarea, label')) e.preventDefault();
   }, { passive: false });
   $('#hw').addEventListener('contextmenu', (e) => {
     if (!e.target.closest('textarea')) e.preventDefault();
@@ -3894,10 +3931,16 @@
     const text = $('#hw-text').value.replace(/\s+$/, '').replace(/^\s*\n/, '');
     if (!text.trim()) return null;
     const fs = padFont();
-    const lines = text.split('\n');
-    const w = Math.ceil(Math.max(...lines.map((l) => G.textWidth(l, fs))) + 14), h = Math.ceil(8 + fs * 1.2 * lines.length + 2);
-    const [x, y] = HW.p;
     const st = { ...draftStyle('text'), stroke: hwColor(), fontSize: fs };
+    delete st.font;
+    delete st.bold;
+    delete st.italic;
+    if (HW.face.font !== 'helv') st.font = HW.face.font;
+    if (HW.face.bold) st.bold = true;
+    if (HW.face.italic) st.italic = true;
+    const lines = text.split('\n');
+    const w = Math.ceil(Math.max(...lines.map((l) => G.textWidth(l, fs, st.bold, st.italic, st.font))) + 14), h = Math.ceil(8 + fs * 1.2 * lines.length + 2);
+    const [x, y] = HW.p;
     return {
       id: uid(), type: 'text', page: HW.page, points: [[r2c(x), r2c(y)], [r2c(x + w), r2c(y + h)]], text, style: st,
       subject: G.TYPE_NAMES.text, label: '', author: state.author, created: new Date().toISOString(), comment: HW.ref ? HW.ref.comment || '' : '', status: '',
@@ -3984,6 +4027,7 @@
   });
   $('#hw-cancel').addEventListener('click', closePad);
   $('#hw-place').addEventListener('click', placePad);
+  $('#hw-font').addEventListener('change', () => setPadFace({ font: $('#hw-font').value }));
   $('#hw-size').addEventListener('change', () => {
     store.set('pe:hwFont', padFont());
     showPadTarget();
@@ -4031,9 +4075,10 @@
   };
   // keys act as they're pressed and keep the cursor (and the keyboard, if it's up) in the box; ⌫ held keeps deleting
   $('#hw').addEventListener('pointerdown', (e) => {
-    const k = e.target.closest('[data-hw-key]'), st = e.target.closest('[data-hw-step]');
-    if (!k && !st) return;
+    const k = e.target.closest('[data-hw-key]'), st = e.target.closest('[data-hw-step]'), fc = e.target.closest('[data-hw-face]');
+    if (!k && !st && !fc) return;
     e.preventDefault();
+    if (fc) return setPadFace({ [fc.dataset.hwFace]: !HW.face[fc.dataset.hwFace] });
     if (st) return padStep(+st.dataset.hwStep);
     stopRepeat();
     if (!HW_KEYS[k.dataset.hwKey]() || k.dataset.hwKey !== 'bksp') return;
@@ -4045,10 +4090,11 @@
   $('#hw').addEventListener('pointerout', (e) => hwPressed && !(e.relatedTarget && hwPressed.contains(e.relatedTarget)) && stopRepeat());
   // a key used from a keyboard (Space / Enter on the button)
   $('#hw').addEventListener('click', (e) => {
-    const k = e.target.closest('[data-hw-key]'), st = e.target.closest('[data-hw-step]');
+    const k = e.target.closest('[data-hw-key]'), st = e.target.closest('[data-hw-step]'), fc = e.target.closest('[data-hw-face]');
     if (e.detail !== 0) return;
     if (k) HW_KEYS[k.dataset.hwKey]();
     else if (st) padStep(+st.dataset.hwStep);
+    else if (fc) setPadFace({ [fc.dataset.hwFace]: !HW.face[fc.dataset.hwFace] });
   });
   // a keyboard's Tab indents in the box (Shift+Tab takes it back)
   hwTa.addEventListener('keydown', (e) => {
@@ -7185,6 +7231,13 @@
       $('#p-fill-opacity-out').textContent = Math.round(P.fillOpacity.value * 100) + '%';
       P.font.value = s.fontSize || 12;
       P.dash.checked = !!s.dash;
+      const faceOn = tgt.type === 'text' || tgt.type === 'callout';
+      $('#p-face-wrap').hidden = !faceOn;
+      if (faceOn) {
+        $('#p-face').value = s.font === 'times' || s.font === 'cour' ? s.font : 'helv';
+        setPressed($('#p-bold'), !!s.bold);
+        setPressed($('#p-italic'), !!s.italic);
+      }
       const hasFill = FILL_TYPES.has(tgt.type);
       showField(P.fill, hasFill);
       showField(P.fillOpacity, hasFill && !!s.fill);
@@ -7425,6 +7478,26 @@
     if (a && (a.type === 'text' || a.type === 'callout')) fitTextBox(a);
   }));
   P.dash.addEventListener('change', () => applyProp((s) => (s.dash = P.dash.checked)));
+  /** A toggle button's look (B, I). */
+  function setPressed(b, on) {
+    b.classList.toggle('active', !!on);
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+  }
+  // the font, bold and italic of a text box or callout (or of the next ones)
+  const refit = (a) => a && (a.type === 'text' || a.type === 'callout') && fitTextBox(a);
+  $('#p-face').addEventListener('change', () => applyProp((s, a) => {
+    const v = $('#p-face').value;
+    if (v === 'times' || v === 'cour') s.font = v;
+    else delete s.font;
+    refit(a);
+  }));
+  for (const [id, key] of [['#p-bold', 'bold'], ['#p-italic', 'italic']]) {
+    $(id).addEventListener('click', () => applyProp((s, a) => {
+      if (s[key]) delete s[key];
+      else s[key] = true;
+      refit(a);
+    }));
+  }
   P.pressure.addEventListener('change', () => applyProp((s) => (s.pressure = P.pressure.checked)));
   P.subject.addEventListener('input', () => applyProp((s, a) => a && (a.subject = P.subject.value)));
   P.label.addEventListener('input', () => applyProp((s, a) => a && (a.label = P.label.value)));

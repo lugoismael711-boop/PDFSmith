@@ -216,6 +216,12 @@
             <label>Opacity <span class="row"><input type="range" id="p-opacity" min="0.05" max="1" step="0.05" /><output id="p-opacity-out"></output></span></label>
             <label>Fill opacity <span class="row"><input type="range" id="p-fill-opacity" min="0.05" max="1" step="0.05" /><output id="p-fill-opacity-out"></output></span></label>
             <label>Font size <input type="number" id="p-font" min="4" max="144" step="1" /></label>
+            <div class="p-face" id="p-face-wrap" hidden>
+              <span class="p-face-lab">Font</span>
+              <select id="p-face" aria-label="Font"><option value="helv">Helvetica</option><option value="times">Times</option><option value="cour">Courier</option></select>
+              <button type="button" class="btn small p-tog" id="p-bold" aria-pressed="false" title="Bold"><b>B</b></button>
+              <button type="button" class="btn small p-tog" id="p-italic" aria-pressed="false" title="Italic"><i>I</i></button>
+            </div>
             <label class="check"><input type="checkbox" id="p-dash" /> Dashed line</label>
             <label class="check" id="p-pressure-wrap" hidden><input type="checkbox" id="p-pressure" /> Pressure-sensitive (smart pen)</label>
             <label id="p-depth-wrap" hidden>Depth <input type="text" id="p-depth" placeholder="0'-4&quot;" title="Depth for volume, e.g. 0'-4&quot;, 6&quot; or 0.33" /></label>
@@ -621,6 +627,11 @@
         <button type="button" class="btn small hw-step" data-hw-step="1" title="Bigger" aria-label="Bigger">A+</button>
       </div>
       <input type="color" id="hw-color" class="hw-color" value="#1a237e" title="Color" aria-label="Color" />
+      <div class="hw-face" id="hw-face" hidden>
+        <select id="hw-font" aria-label="Font" title="Font"><option value="helv">Helvetica</option><option value="times">Times</option><option value="cour">Courier</option></select>
+        <button type="button" class="btn small p-tog" data-hw-face="bold" aria-pressed="false" title="Bold"><b>B</b></button>
+        <button type="button" class="btn small p-tog" data-hw-face="italic" aria-pressed="false" title="Italic"><i>I</i></button>
+      </div>
       <span class="grow"></span>
       <div class="hw-keys" id="hw-keys" hidden>
         <button type="button" class="btn small" data-hw-key="bksp" title="Delete the character before the cursor — hold to keep deleting" aria-label="Backspace"><i data-icon="backspace"></i></button>

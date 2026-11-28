@@ -54,6 +54,7 @@
     const doc = await PDFDocument.load(bytes, { ignoreEncryption: true });
     const font = await doc.embedFont(StandardFonts.Helvetica);
     const bold = await doc.embedFont(StandardFonts.HelveticaBold);
+    const faces = await embedFaces(doc, annots, font, bold);
     const pages = doc.getPages();
     const touched = new Set();
     // photos lie underneath the other markups, as on screen
@@ -109,7 +110,7 @@
       }
 
       for (const t of ops.texts) {
-        const f = t.bold ? bold : font;
+        const f = faceFont(faces, t, font, bold);
         const txt = sanitize(t.text, f);
         if (!txt.trim()) continue;
         const w = f.widthOfTextAtSize(txt, t.size);
@@ -205,6 +206,41 @@
     return [c.red, c.green, c.blue];
   };
   const txt = (s) => PDFHexString.fromText(String(s == null ? '' : s));
+  /* text faces: Helvetica, Times and Courier — plain, bold, italic or both (the PDF's standard fonts: nothing embedded) */
+  const FACES = {
+    helv: ['Helvetica', 'Helvetica-Bold', 'Helvetica-Oblique', 'Helvetica-BoldOblique'],
+    times: ['Times-Roman', 'Times-Bold', 'Times-Italic', 'Times-BoldItalic'],
+    cour: ['Courier', 'Courier-Bold', 'Courier-Oblique', 'Courier-BoldOblique'],
+  };
+  const FACE_RES = { helv: ['Helv', 'HelvB', 'HelvI', 'HelvBI'], times: ['TiRo', 'TiBo', 'TiIt', 'TiBI'], cour: ['Cour', 'CoBo', 'CoOb', 'CoBO'] };
+  const FACE_FAMILY = { helv: 'Helvetica', times: 'Times New Roman', cour: 'Courier New' };
+  const faceKey = (f) => (FACES[f] ? f : 'helv');
+  const faceIdx = (t) => (t && t.bold ? 1 : 0) + (t && t.italic ? 2 : 0);
+  const faceRes = (t) => FACE_RES[faceKey(t && t.font)][faceIdx(t)];
+  const styled = (s) => !!(s && (s.bold || s.italic || (s.font && s.font !== 'helv')));
+  /** The fonts the text boxes use, ready by name (Helvetica and its bold are always there). */
+  async function embedFaces(doc, annots, font, bold) {
+    const out = { Helvetica: font, 'Helvetica-Bold': bold };
+    for (const a of annots || []) {
+      const s = a && a.style;
+      if (!a || (a.type !== 'text' && a.type !== 'callout') || !styled(s)) continue;
+      const nm = FACES[faceKey(s.font)][faceIdx(s)];
+      if (!out[nm]) out[nm] = await doc.embedFont(nm);
+    }
+    return out;
+  }
+  const faceFont = (faces, t, font, bold) => faces[FACES[faceKey(t.font)][faceIdx(t)]] || (t.bold ? bold : font);
+  const xmlEsc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  /** A styled text box as Bluebeam and Acrobat keep it: its default style (DS) and rich text (RC). */
+  function richText(text, s, fs, color) {
+    const fam = FACE_FAMILY[faceKey(s.font)];
+    const css = `font-size:${fs}pt;text-align:left;color:${color};font-weight:${s.bold ? 'bold' : 'normal'};font-style:${s.italic ? 'italic' : 'normal'};font-family:${fam};font-stretch:normal`;
+    const paras = String(text || '').split('\n').map((l) => `<p dir="ltr">${l ? xmlEsc(l) : '&#160;'}</p>`).join('');
+    return {
+      ds: `font: ${s.italic ? 'italic ' : ''}${s.bold ? 'bold ' : ''}${fs}pt ${fam}; text-align:left; color:${color}`,
+      rc: `<?xml version="1.0"?><body xmlns="http://www.w3.org/1999/xhtml" xmlns:xfa="http://www.xfa.org/schema/xfa-data/1.0/" xfa:APIVersion="Acrobat:11.0.23" xfa:spec="2.0.2" style="${css}">${paras}</body>`,
+    };
+  }
   /** Plain ASCII as a literal string (what Bluebeam writes), anything else as Unicode. */
   const ptxt = (s) => (/^[\x20-\x7e]*$/.test(String(s)) ? PDFString.of(String(s).replace(/[\\()]/g, '\\$&')) : txt(s));
 
@@ -480,6 +516,7 @@
     if (opts.base) pruneManaged(doc, keep, new Set(patch.values()));
     const font = await doc.embedFont(StandardFonts.Helvetica);
     const bold = await doc.embedFont(StandardFonts.HelveticaBold);
+    const faces = await embedFaces(doc, annots, font, bold);
     const pages = doc.getPages();
     const pictures = new Map(); // media id -> embedded image (once per file, however often it's used)
     const pictureFor = async (id) => {
@@ -541,6 +578,7 @@
           return gs[key].name;
         };
         let cs = '';
+        const usedFonts = {};
         const xs = [], ys = [];
         const ext = (pt, pad) => { xs.push(pt[0] - pad, pt[0] + pad); ys.push(pt[1] - pad, pt[1] + pad); };
         const xobjects = {};
@@ -583,7 +621,8 @@
         }
         for (const t of part.ops.texts) {
           if (!t) continue;
-          const f = t.bold ? bold : font;
+          const f = faceFont(faces, t, font, bold);
+          usedFonts[faceRes(t)] = f.ref;
           const str = sanitize(t.text, f);
           if (!str.trim()) continue;
           const w = f.widthOfTextAtSize(str, t.size);
@@ -591,7 +630,7 @@
           const o = P([x, t.y]);
           const cos = Math.cos((rot * Math.PI) / 180), sin = Math.sin((rot * Math.PI) / 180);
           const g = gsFor(t.opacity == null ? 1 : t.opacity, t.opacity == null ? 1 : t.opacity);
-          cs += `q /${g} gs BT /${t.bold ? 'HelvB' : 'Helv'} ${num(t.size)} Tf ${rgbArr(t.color).map(num).join(' ')} rg ` +
+          cs += `q /${g} gs BT /${faceRes(t)} ${num(t.size)} Tf ${rgbArr(t.color).map(num).join(' ')} rg ` +
             `${num(cos)} ${num(sin)} ${num(-sin)} ${num(cos)} ${num(o[0])} ${num(o[1])} Tm ${f.encodeText(str).toString()} Tj ET Q\n`;
           ext(P([x, t.y - t.size]), 2); ext(P([x + w, t.y + t.size * 0.3]), 2);
         }
@@ -599,7 +638,7 @@
         const rect = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
         const extG = {};
         Object.values(gs).forEach((v) => (extG[v.name] = v.dict));
-        const res = { ExtGState: ctx.obj(extG), Font: ctx.obj({ Helv: font.ref, HelvB: bold.ref }) };
+        const res = { ExtGState: ctx.obj(extG), Font: ctx.obj({ Helv: font.ref, HelvB: bold.ref, ...usedFonts }) };
         if (Object.keys(xobjects).length) res.XObject = ctx.obj(xobjects);
         const ap = ctx.register(ctx.stream(cs, {
           Type: 'XObject', Subtype: 'Form', BBox: rect,
@@ -707,8 +746,14 @@
           case 'callout': {
             contents = a.text || '';
             const fs = +s.fontSize || 12;
-            d.DA = PDFString.of(`/Helv ${num(fs)} Tf ${rgbArr(s.textColor || s.stroke || '#000000').map(num).join(' ')} rg`);
+            d.DA = PDFString.of(`/${faceRes(s)} ${num(fs)} Tf ${rgbArr(s.textColor || s.stroke || '#000000').map(num).join(' ')} rg`);
             d.Q = 0;
+            // bold, italic, Times or Courier: kept the way Bluebeam keeps them, so they stay when it's edited there
+            if (styled(s)) {
+              const rt = richText(a.text, s, num(fs), s.textColor || s.stroke || '#000000');
+              d.DS = txt(rt.ds);
+              d.RC = txt(rt.rc);
+            }
             if (a.type === 'callout') {
               d.IT = 'FreeTextCallout';
               const box = [P(pts[1]), P(pts[2])];
