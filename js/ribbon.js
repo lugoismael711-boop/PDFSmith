@@ -24,6 +24,11 @@
     stamp: ['stamp', 'Stamp', 'Stamp (S)'],
     image: ['camera', 'Photo', 'Photo (Shift+P) — tap the drawing, then take a photo or choose one'],
     punch: ['pin', 'Punch', 'Punch item (Shift+O) — tap the spot, then take a photo and describe it'],
+    space: ['space', 'Space', 'Space (Shift+S) — tap the corners of a floor, apartment, room or closet; markups inside take its name'],
+    spacerect: ['spacerect', 'Space Rect', 'Space — drag a rectangle over the room'],
+    'action:space-sheet': ['spacesheet', 'Sheet Space', 'The whole sheet as a space (a floor) — on one or more sheets'],
+    'action:spaces': ['spacetree', 'Spaces', 'Spaces: the levels (Floor › Apartment › Room…) and every space'],
+    'action:show-spaces': ['eye', 'Show Spaces', 'Show or hide the spaces on the drawing'],
     'action:punch-list': ['checklist', 'Punch List', 'The punch list: every item with its photo, status and trade'],
     'action:export-punch': ['excel', 'Punch Excel', 'Export the punch list with photos to Excel'],
     'action:punch-pdf': ['printer', 'Punch PDF', 'Punch list as a PDF report with photos — print preview first'],
@@ -89,6 +94,7 @@
       G('Text', ['text', 'callout', 'stamp', 'dimension']),
       G('Photos', ['image', 'action:add-photo', 'action:attachments']),
       G('Punch', ['punch', 'action:punch-list', 'action:export-punch', 'action:punch-pdf']),
+      G('Spaces', ['space', 'spacerect', 'action:space-sheet', 'action:spaces']),
       G('Snap', ['action:snap-markup', 'action:snap-drawing', 'action:repeat-tool']),
     ],
     measure: [
@@ -97,11 +103,12 @@
       G('Linear', ['dimension', 'length', 'polylength', 'perimeter']),
       G('Area & Volume', ['area', 'arearect', 'volume']),
       G('Other', ['diameter', 'angle', 'count']),
+      G('Spaces', ['space', 'action:spaces']),
       G('Snap', ['action:snap-markup', 'action:snap-drawing', 'action:repeat-tool']),
       G('Report', ['action:export-excel', 'action:export-csv']),
     ],
     view: [
-      G('Panels', ['action:toggle-left', 'action:toggle-right', 'action:toggle-markups']),
+      G('Panels', ['action:toggle-left', 'action:toggle-right', 'action:toggle-markups', 'action:show-spaces']),
       G('Pages', ['action:view-mode', 'action:prev-page', 'action:next-page']),
       G('Zoom', ['action:zoom-out', 'zoom', 'action:zoom-in', 'action:fit-width', 'action:fit-page']),
       G('Snap & Tools', ['action:snap-markup', 'action:snap-drawing', 'action:repeat-tool']),
@@ -114,7 +121,7 @@
   // compact (icons only) bar: every tool once, like the classic toolbar
   const COMPACT = [
     G('', ['select', 'pan']),
-    G('', ['pen', 'highlight', 'eraser', 'line', 'arrow', 'rect', 'ellipse', 'cloud', 'polycloud', 'polyline', 'polygon', 'text', 'callout', 'stamp', 'image', 'action:add-photo', 'punch']),
+    G('', ['pen', 'highlight', 'eraser', 'line', 'arrow', 'rect', 'ellipse', 'cloud', 'polycloud', 'polyline', 'polygon', 'text', 'callout', 'stamp', 'image', 'action:add-photo', 'punch', 'space']),
     G('', ['dimension', 'calibrate', 'length', 'polylength', 'perimeter', 'area', 'arearect', 'volume', 'diameter', 'angle', 'count']),
     G('', ['action:snap-markup', 'action:snap-drawing', 'action:repeat-tool']),
     G('', ['action:view-mode', 'action:zoom-out', 'zoom', 'action:zoom-in']),

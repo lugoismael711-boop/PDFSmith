@@ -564,6 +564,17 @@
         if (sub) texts.push({ x: r.x + r.w / 2, y: r.y + r.h * 0.55 + fs * 0.6, text: sub, size: Math.max(6, fs * 0.42), color: stroke, align: 'center', opacity });
         break;
       }
+      case 'space': {
+        // a named space (floor, unit, room…): light fill, dashed outline, its name in the corner
+        if (p.length < 3) break;
+        paths.push({ ...base, cap: 'butt', fill: fill, fillOpacity, cmds: polyCmds(p, true) });
+        const name = (a.space && a.space.name) || '';
+        if (name) {
+          const b = bbox(p);
+          texts.push({ x: b.x + fs * 0.4, y: b.y + fs * 1.15, text: name, size: fs, color: stroke, bold: true, opacity: 1 });
+        }
+        break;
+      }
       case 'punch': {
         // punch list pin: a disc in the item's status colour with its number
         const c = p[0];
@@ -753,7 +764,7 @@
     cloud: 'Cloud', polycloud: 'Cloud+', polyline: 'Polyline', polygon: 'Polygon', text: 'Text Box',
     callout: 'Callout', stamp: 'Stamp', length: 'Length', polylength: 'Polylength', perimeter: 'Perimeter',
     area: 'Area', count: 'Count', volume: 'Volume', diameter: 'Diameter', angle: 'Angle', dimension: 'Dimension',
-    image: 'Photo', attachment: 'Attachment', punch: 'Punch',
+    image: 'Photo', attachment: 'Attachment', punch: 'Punch', space: 'Space',
   };
 
   PE.geo = {

@@ -57,7 +57,7 @@
     const pages = doc.getPages();
     const touched = new Set();
     // photos lie underneath the other markups, as on screen
-    const ordered = [...annots.filter((a) => a.type === 'image'), ...annots.filter((a) => a.type !== 'image')];
+    const ordered = [...annots.filter((a) => a.type === 'image'), ...annots.filter((a) => a.type !== 'image' && a.type !== 'space')];
 
     for (const a of ordered) {
       const page = pages[a.page];
@@ -212,8 +212,8 @@
     punch: 'Stamp', // a stamp keeps the numbered pin exactly as drawn in Bluebeam
   };
   /** First line of a punch item's comment in Bluebeam: "Punch #12 · Open · Trade: Drywall · Location: Level 2". */
-  function punchLine(p) {
-    return [`Punch #${p.no}`, p.status || 'Open', p.trade ? `Trade: ${p.trade}` : '', p.loc ? `Location: ${p.loc}` : ''].filter(Boolean).join(' · ');
+  function punchLine(p, space) {
+    return [`Punch #${p.no}`, p.status || 'Open', p.trade ? `Trade: ${p.trade}` : '', space ? `Space: ${space}` : '', p.loc ? `Location: ${p.loc}` : ''].filter(Boolean).join(' · ');
   }
 
   /* ---------- embedded files (photos and attachments travel inside the PDF) ---------- */
@@ -366,6 +366,7 @@
     const list = [];
     const front = new Map(); // page -> photos put first in its markup list
     for (const a of annots) {
+      if (a.type === 'space') continue; // spaces are kept in the document info, not as markups
       list.push(a);
       if (a.photos && a.photos.length && viewports[a.page]) list.push(...photoItems(a, viewports[a.page], scaleFor(a.page), media));
     }
@@ -616,7 +617,7 @@
             break;
         }
         // punch items: number, status, trade and location lead the comment Bluebeam shows
-        if (a.punch && !a.photo) contents = punchLine(a.punch) + (contents ? `\n${contents}` : '');
+        if (a.punch && !a.photo) contents = punchLine(a.punch, opts.spaceOf ? opts.spaceOf(a) : '') + (contents ? `\n${contents}` : '');
         d.Contents = txt(contents);
         // App data so this app can restore the markup exactly when the file comes back.
         // `sig` lets the importer detect edits made in another program.
@@ -666,6 +667,8 @@
     }
     const df = opts.docFiles || {};
     updateEmbeddedFiles(doc, df.add, df.remove, df.edits);
+    // PDFSmith's spaces (floor › apartment › room…) travel in the document info
+    if (opts.spacesJson) doc.getInfoDict().set(PDFName.of('IshSpaces'), txt(opts.spacesJson));
     doc.setModificationDate(new Date());
     doc.setProducer('PDFSmith');
     return doc.save();
@@ -989,9 +992,10 @@
       page.drawText(T(`#${it.no}`, bold), { x: M, y: top - 12, size: 13, font: bold, color: ink });
       let hx = M + bold.widthOfTextAtSize(`#${it.no}`, 13) + 8;
       hx += chip(hx, top - 11, T(it.status, bold), stColor(it.status), 9) + 8;
-      const meta = [it.trade, it.loc ? `Location: ${it.loc}` : '', `Sheet ${it.sheet}${String(it.sheet) !== String(it.page) ? ` (page ${it.page})` : ''}`].filter(Boolean).join('  ·  ');
-      const metaLine = wrap(meta, font, 9.5, W - M - hx, 1)[0] || '';
-      page.drawText(metaLine, { x: hx, y: top - 11, size: 9.5, font, color: ink });
+      const meta = [it.trade, it.space ? `Space: ${it.space}` : '', it.loc ? `Location: ${it.loc}` : '', `Sheet ${it.sheet}${String(it.sheet) !== String(it.page) ? ` (page ${it.page})` : ''}`].filter(Boolean).join('  ·  ');
+      const metaLines = wrap(meta, font, 9.5, W - M - hx, 2);
+      metaLines.forEach((ln, k) => page.drawText(ln, { x: hx, y: top - 11 - k * 11, size: 9.5, font, color: ink }));
+      if (metaLines.length > 1) top -= 11;
       top -= 30;
       descLines.forEach((ln) => {
         page.drawText(ln, { x: M, y: top, size: 10, font, color: it.desc ? ink : mid });

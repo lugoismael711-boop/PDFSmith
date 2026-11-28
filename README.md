@@ -38,6 +38,7 @@ npm start
 | **Markups list** | Sortable and filterable table with subject, sheet/page label, label, measurement, author, date, status and comment, plus live totals |
 | **Excel export** | **Export to Excel** builds a `.xlsx` workbook like Bluebeam's Markups Summary: a *Summary* sheet with quantities grouped by subject and label plus totals, a *By Page* sheet, and a *Markups* sheet with every markup's length, perimeter, area, depth, volume, count, scale, author, date, status and comments. CSV is also available |
 | **Tool Chest** | Tool sets ready for takeoff and review: Markup, Review Stamps, Areas & Volumes (flooring, ceilings, concrete), Linear and Counts. Each tool remembers its color, settings, subject and label, so quantities group correctly in the summary. Save your own tools, then **Export** a set to a tool set file (`.json`) that teammates can **Import** |
+| **Spaces** | Like Bluebeam's Spaces: name your levels (Floor › Apartment › Room › Closet…), draw the spaces, and every markup inside one shows where it is, e.g. *4th floor › 401 › Bedroom 2 › Closet right*. The path appears in Properties, the markups list, Excel (a column per level plus a **By Space** sheet), the punch list and its PDF; see [Spaces](#spaces) |
 | **Punch list** | Tap the spot with the **Punch** tool, add a photo, description and trade, and a numbered pin goes on the drawing. Any markup can join the list too. The **Punch** tab tracks Open, Ready for review and Closed items, and **Export Excel** writes the list with a photo in every row; see [Punch list](#punch-list) |
 | **Photos & attachments** | Put photos on the drawing with the **Photo** tool, attach photos to any markup, and attach photos or files (PDFs, spreadsheets…) to the whole PDF. All of it is saved inside the PDF where Bluebeam can open it; see [Photos and attachments](#photos-and-attachments) |
 | **Pages** | Rotate, delete, insert a blank page, append another PDF |
@@ -105,6 +106,36 @@ device, and markups save automatically as you work.
 Photos are reduced to at most 2560 pixels on the long side (about 0.5–1 MB each) so drawings
 stay a manageable size. A **flattened copy** burns placed photos into the page and keeps photos
 from markups as attachments of the PDF.
+
+## Spaces
+
+- **Levels:** in the **Spaces** tab on the left, tap **Edit** next to *Levels* and type one level per
+  line, top first. The default is Floor, Apartment, Room, Area; you could use, say, Floor, Unit,
+  Room, Closet. Use as many levels as you need.
+- **Drawing spaces:**
+  - **Whole sheet** makes the sheet a space, such as *4th floor*. List more pages to give
+    them the same space, for example the architectural, electrical and plumbing plans of that
+    floor (*4, 12, 20* or *12-14*, or sheet names).
+  - **⬠ Draw** (Shift+S): tap the corners of an apartment, room or closet, then double-tap or press
+    Enter. It snaps to the walls.
+  - **▭ Rectangle:** drag one.
+  - Or select a rectangle, polygon, area or cloud you already drew and tap **⬠ Make a space from
+    this shape**.
+- **Naming:** each new space asks for its name and level. The level defaults to the one below the
+  space it's drawn in, so a room drawn inside *401* is offered as a Room.
+- **What it does:** every markup drawn inside a space takes all its levels, for example *4th floor ›
+  401 › Bedroom 2 › Closet right*. Move the markup and that updates. You see it:
+  - at the top of Properties and in the markups list's **Space** column (search it too);
+  - in Excel: one column per level, and a **By Space** sheet that counts and totals by space;
+  - in the punch list: the form, the Punch tab, the Excel and the PDF report.
+  Punch items also carry it into Bluebeam, in the line starting *Punch #…*.
+- **The tree:** the Spaces tab shows the floors, the apartments in them, the rooms in those, and so
+  on, with how many markups and punch items are in each. Tap one to go to it. Select a space (tap
+  its outline or name) to rename it, change its level or color, or move its corners.
+  **Show spaces** hides or shows them on the drawing. Tapping inside a room never selects
+  the room, so you can still pick what's drawn in it.
+- Spaces are saved inside the PDF for PDFSmith, so they come back on any device. They aren't
+  Bluebeam spaces, and Bluebeam doesn't show them.
 
 ## Punch list
 
@@ -253,7 +284,8 @@ Works with Apple Pencil (iPad), Surface Pen, Wacom and other styluses in Chrome,
 
 ## Keyboard shortcuts
 
-Open the **⋯ menu → Keyboard shortcuts** for the full list. The common ones are V select,
+On iPad, **tap with two fingers to undo** and with three fingers to redo, on the drawing and when
+marking up a photo. Open the **⋯ menu → Keyboard shortcuts** for the full list. The common ones are V select,
 P pen, C cloud, T text, Q callout, S stamp, M length, Shift+R area, O count, Ctrl+Z undo
 and Ctrl+S save.
 

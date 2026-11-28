@@ -63,19 +63,21 @@
     cutout: { stroke: '#d32f2f', width: 1, opacity: 1, dash: true },
     image: { stroke: '#1f6feb', width: 0, opacity: 1 },
     punch: { stroke: '#d32f2f', width: 1, opacity: 1, fontSize: 14 },
+    space: { stroke: '#1565c0', width: 1.5, opacity: 0.9, fill: '#1565c0', fillOpacity: 0.07, dash: true, fontSize: 11 },
+    spacerect: { stroke: '#1565c0', width: 1.5, opacity: 0.9, fill: '#1565c0', fillOpacity: 0.07, dash: true, fontSize: 11 },
   };
-  const TOOL_LABELS = { select: 'Select', pan: 'Pan', calibrate: 'Calibrate', ...G.TYPE_NAMES, arearect: 'Area (rectangle)', cutout: 'Cutout', eraser: 'Eraser' };
-  const DRAG_TOOLS = new Set(['pen', 'highlight', 'line', 'arrow', 'rect', 'ellipse', 'cloud', 'text', 'callout', 'length', 'calibrate', 'arearect', 'diameter', 'dimension']);
-  const MULTI_TOOLS = new Set(['polycloud', 'polyline', 'polygon', 'polylength', 'perimeter', 'area', 'count', 'volume', 'angle', 'cutout']);
+  const TOOL_LABELS = { select: 'Select', pan: 'Pan', calibrate: 'Calibrate', ...G.TYPE_NAMES, arearect: 'Area (rectangle)', cutout: 'Cutout', eraser: 'Eraser', spacerect: 'Space (rectangle)' };
+  const DRAG_TOOLS = new Set(['pen', 'highlight', 'line', 'arrow', 'rect', 'ellipse', 'cloud', 'text', 'callout', 'length', 'calibrate', 'arearect', 'diameter', 'dimension', 'spacerect']);
+  const MULTI_TOOLS = new Set(['polycloud', 'polyline', 'polygon', 'polylength', 'perimeter', 'area', 'count', 'volume', 'angle', 'cutout', 'space']);
   const LINE_TOOLS = new Set(['line', 'arrow', 'length', 'calibrate', 'diameter', 'dimension']);
-  const BOX_TOOLS = new Set(['rect', 'ellipse', 'cloud', 'text', 'arearect']);
-  const FILL_TYPES = new Set(['rect', 'ellipse', 'cloud', 'polycloud', 'polygon', 'text', 'callout', 'stamp', 'area', 'count', 'arearect', 'volume', 'diameter']);
-  const FONT_TYPES = new Set(['dimension', 'text', 'callout', 'stamp', 'length', 'polylength', 'perimeter', 'area', 'count', 'arearect', 'volume', 'diameter', 'angle', 'punch']);
+  const BOX_TOOLS = new Set(['rect', 'ellipse', 'cloud', 'text', 'arearect', 'spacerect']);
+  const FILL_TYPES = new Set(['rect', 'ellipse', 'cloud', 'polycloud', 'polygon', 'text', 'callout', 'stamp', 'area', 'count', 'arearect', 'volume', 'diameter', 'space', 'spacerect']);
+  const FONT_TYPES = new Set(['dimension', 'text', 'callout', 'stamp', 'length', 'polylength', 'perimeter', 'area', 'count', 'arearect', 'volume', 'diameter', 'angle', 'punch', 'space', 'spacerect']);
   // tools that create a markup of a different type
-  const TOOL_TYPE = { arearect: 'area' };
+  const TOOL_TYPE = { arearect: 'area', spacerect: 'space' };
   const toolType = (t) => TOOL_TYPE[t] || t;
   const TEXT_TYPES = new Set(['text', 'callout', 'stamp']);
-  const MIN_POINTS = { polycloud: 3, polyline: 2, polygon: 3, polylength: 2, perimeter: 3, area: 3, count: 1, volume: 3, angle: 3, cutout: 3 };
+  const MIN_POINTS = { polycloud: 3, polyline: 2, polygon: 3, polylength: 2, perimeter: 3, area: 3, count: 1, volume: 3, angle: 3, cutout: 3, space: 3 };
   const HINTS = {
     select: 'Click a markup to select · drag to move · drag handles to reshape · drag empty space to pan',
     pan: 'Drag to pan · Ctrl+wheel to zoom',
@@ -89,6 +91,8 @@
     eraser: 'Drag over markups to erase them · the eraser end of a pen works with any tool',
     image: 'Tap where the photo goes, then take a photo or choose one · to attach photos to a markup, select it and tap Add photo',
     punch: 'Punch: tap the spot that needs fixing, then take a photo and describe it',
+    space: 'Space: tap the corners of the room or area · double-tap or Enter to finish · it snaps to the walls',
+    spacerect: 'Space: drag a rectangle over the room or area',
   };
 
   const T = (name, tool, style, extra) => ({ name, tool, style: { ...DEFAULT_STYLES[tool], ...style }, ...(extra || {}) });
@@ -155,7 +159,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.25';
+  const APP_VERSION = '1.26';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -307,7 +311,7 @@
   function geo(a) {
     const sc = scaleFor(a.page);
     // everything the drawing depends on (a pin's colour and number come from its punch status)
-    const sig = JSON.stringify([a.type, a.points, a.holes, a.style, a.text, a.subtext, a.importedText, sc.unitsPerPt, sc.unit, a.type === 'punch' && a.punch ? [a.punch.no, a.punch.status] : 0, a.mime || 0]);
+    const sig = JSON.stringify([a.type, a.points, a.holes, a.style, a.text, a.subtext, a.importedText, sc.unitsPerPt, sc.unit, a.type === 'punch' && a.punch ? [a.punch.no, a.punch.status] : 0, a.mime || 0, a.space ? [a.space.name, a.space.tier] : 0]);
     let c = geoCache.get(a);
     if (!c || c.sig !== sig) {
       const ctx = { scale: sc };
@@ -394,6 +398,15 @@
     }
     state.pages = pages;
 
+    // spaces saved in the PDF by PDFSmith
+    let fileSpaces = null;
+    try {
+      const meta = await doc.getMetadata();
+      const js = meta && meta.info && meta.info.Custom && meta.info.Custom.IshSpaces;
+      if (js) fileSpaces = JSON.parse(js);
+    } catch (e) {
+      fileSpaces = null;
+    }
     // files attached to the PDF itself (Bluebeam's and Acrobat's Attachments panel)
     state.docFilesFromPdf = [];
     try {
@@ -423,6 +436,7 @@
       state.docFilesAdded = (saved && saved.docFiles && saved.docFiles.added) || [];
       state.docFilesRemoved = (saved && saved.docFiles && saved.docFiles.removed) || [];
       state.docFilesEdits = (saved && saved.docFiles && saved.docFiles.edits) || {};
+      state.spaceTiers = (saved && saved.spaceTiers) || null;
       state.undo = [];
       state.redo = [];
       state.sel = null;
@@ -451,6 +465,20 @@
           added++;
         }
         state.importedIds = [...seen, ...fromFile.map((a) => a.id)].filter((v, i, arr) => arr.indexOf(v) === i);
+        persist();
+      }
+      if (fileSpaces && Array.isArray(fileSpaces.spaces)) {
+        if (!state.spaceTiers && Array.isArray(fileSpaces.tiers) && fileSpaces.tiers.length) state.spaceTiers = fileSpaces.tiers;
+        const have = new Set(state.annots.map((a) => a.id));
+        const seen = new Set(state.importedIds || []);
+        for (const sp of fileSpaces.spaces) {
+          if (!sp || !sp.id || !Array.isArray(sp.points) || have.has(sp.id) || seen.has(sp.id) || sp.page >= pages.length) continue;
+          state.annots.push({
+            id: sp.id, type: 'space', page: sp.page, points: sp.points, style: { ...DEFAULT_STYLES.space, ...(sp.style || {}) }, space: { name: sp.name || 'Space', tier: +sp.tier || 0 },
+            subject: 'Space', label: '', author: sp.author || '', created: sp.created || new Date().toISOString(), comment: '', status: '',
+          });
+          (state.importedIds = state.importedIds || []).push(sp.id);
+        }
         persist();
       }
       if (reread) toast(`Re-read ${added} markup${added === 1 ? '' : 's'} from the PDF as they were drawn in Bluebeam`, 5000);
@@ -839,6 +867,7 @@
       const hl = svgEl('svg', { class: 'overlay hl', viewBox: vb, preserveAspectRatio: 'none', style: 'mix-blend-mode:multiply;pointer-events:none' });
       const svg = svgEl('svg', { class: 'overlay', viewBox: vb, preserveAspectRatio: 'none' });
       const layers = {
+        spaces: svgEl('g', { class: 'l-spaces' }),
         images: svgEl('g', { class: 'l-images' }),
         search: svgEl('g', { class: 'l-search' }),
         annots: svgEl('g', { class: 'l-annots' }),
@@ -849,7 +878,7 @@
         hl: svgEl('g'),
         hlDraft: svgEl('g'),
       };
-      svg.append(layers.images, layers.search, layers.annots, layers.badges, layers.sel, layers.draft, layers.snap);
+      svg.append(layers.spaces, layers.images, layers.search, layers.annots, layers.badges, layers.sel, layers.draft, layers.snap);
       hl.append(layers.hl, layers.hlDraft);
       const lab = document.createElement('div');
       lab.className = 'page-label';
@@ -1176,10 +1205,14 @@
   function renderAnnots(i) {
     const pg = state.pages[i];
     if (!pg || !pg.layers) return;
-    let main = '', hl = '';
+    let main = '', hl = '', spaces = '';
     const withPhotos = [];
     for (const a of state.annots) {
       if (a.page !== i) continue;
+      if (a.type === 'space') {
+        if (state.showSpaces !== false) spaces += opsToSVG(geo(a).ops, a.id);
+        continue;
+      }
       const g = geo(a);
       const svg = a.type === 'image' ? photoFrameSVG(a, g) : opsToSVG(g.ops, a.id);
       if (a.type === 'highlight') hl += svg;
@@ -1188,6 +1221,7 @@
     }
     pg.layers.annots.innerHTML = main;
     pg.layers.hl.innerHTML = hl;
+    pg.layers.spaces.innerHTML = spaces;
     pg.layers.badges.innerHTML = withPhotos.length ? badgesSVG(withPhotos) : '';
     renderImages(i);
   }
@@ -1417,6 +1451,7 @@
       'snap-markup': !!(state.snap && state.snap.markup),
       'snap-drawing': !!(state.snap && state.snap.drawing),
       'repeat-tool': state.repeatTool !== false,
+      'show-spaces': state.showSpaces !== false,
       labels: !!(PE.ribbon && PE.ribbon.labels),
       theme: root.dataset.theme === 'dark' || (!root.dataset.theme && matchMedia('(prefers-color-scheme: dark)').matches),
     };
@@ -1436,7 +1471,7 @@
       if (!state.docKey) return;
       if (state.projectId) projectsDB.patch(state.projectId, state.cloud && state.dirty ? { markups: state.annots.length, unsynced: true } : { markups: state.annots.length });
       const docFiles = { added: state.docFilesAdded || [], removed: state.docFilesRemoved || [], edits: state.docFilesEdits || {} };
-      if (!store.set('pe:doc:' + state.docKey, { annots: state.annots, scales: state.scales, imported: state.importedIds || [], importVersion: IMPORT_VERSION, docFiles, name: state.fileName, t: Date.now() })) {
+      if (!store.set('pe:doc:' + state.docKey, { annots: state.annots, scales: state.scales, imported: state.importedIds || [], importVersion: IMPORT_VERSION, docFiles, spaceTiers: state.spaceTiers || null, name: state.fileName, t: Date.now() })) {
         toast('Browser storage is full — export your markups (.json) to keep them');
       }
     }, 400);
@@ -1535,6 +1570,10 @@
       return { ...d, type: 'area', points: [[r.x, r.y], [r.x + r.w, r.y], [r.x + r.w, r.y + r.h], [r.x, r.y + r.h]] };
     }
     if (d.type === 'cutout') return { ...d, type: 'polygon' };
+    if (d.type === 'spacerect') {
+      const r = G.rectFrom(d.points[0], d.points[1] || d.points[0]);
+      return { ...d, type: 'space', points: [[r.x, r.y], [r.x + r.w, r.y], [r.x + r.w, r.y + r.h], [r.x, r.y + r.h]] };
+    }
     return d;
   }
 
@@ -1602,6 +1641,7 @@
       if (pts.length < MIN_POINTS[d.type]) return;
       d.points = pts;
       if (d.type === 'cutout') return addCutout(d);
+      if (d.type === 'space') return createSpace(d);
       place(newMarkup(d));
     }
   }
@@ -1645,6 +1685,7 @@
     }
     if (G.dist(d.points[0], d.points[1]) < 1 / state.scale) return;
     if (d.type === 'calibrate') return calibrate(d);
+    if (d.type === 'spacerect') return createSpace(expandDraft(d));
     const a = newMarkup(d);
     commit(a);
     if (a.type === 'dimension') openInlineEditor(a, true);
@@ -1927,6 +1968,227 @@
   /** First attached photo (after the markup's own picture, if it is one). */
   const firstPhotoIndex = (a) => ((a.type === 'image' || a.type === 'attachment') && a.media ? 1 : 0);
 
+  /* ---------------- spaces (floor › apartment › room › closet…, like Bluebeam) ---------------- */
+  const DEFAULT_TIERS = ['Floor', 'Apartment', 'Room', 'Area'];
+  const TIER_COLORS = ['#1565c0', '#2e7d32', '#ef6c00', '#6a1b9a', '#00838f', '#5d4037', '#ad1457'];
+  state.showSpaces = store.get('pe:showSpaces', true);
+  const spaceTiers = () => (state.spaceTiers && state.spaceTiers.length ? state.spaceTiers : store.get('pe:spaceTiers', DEFAULT_TIERS));
+  const tierName = (t) => spaceTiers()[t] || `Level ${t + 1}`;
+  const spaceText = (path) => path.map((x) => x.name).join(' › ');
+  let spaceIndex = { arr: null, v: -1, map: new Map() };
+  function spacesOnPage(page) {
+    if (spaceIndex.arr !== state.annots || spaceIndex.v !== state.editVersion) {
+      const map = new Map();
+      for (const a of state.annots) {
+        if (a.type !== 'space' || !a.space || a.points.length < 3) continue;
+        if (!map.has(a.page)) map.set(a.page, []);
+        map.get(a.page).push({ a, area: Math.abs(G.polyArea(a.points)) });
+      }
+      spaceIndex = { arr: state.annots, v: state.editVersion, map };
+    }
+    return spaceIndex.map.get(page) || [];
+  }
+  /** The point that decides which space a markup is in. */
+  function anchorOf(a) {
+    if (a.type === 'punch' || a.type === 'count') return a.points[0];
+    if (a.points && a.points.length > 2 && ['area', 'polygon', 'volume', 'polycloud', 'space', 'perimeter'].includes(a.type)) {
+      const c = G.centroid(a.points);
+      if (G.pointInPoly(c, a.points)) return c;
+    }
+    const b = geo(a).bbox;
+    return [b.x + b.w / 2, b.y + b.h / 2];
+  }
+  /** The spaces at a point, one per level (the smallest one of each), top level first. */
+  function spacePathAt(page, pt, exclude) {
+    const best = new Map();
+    for (const { a, area } of spacesOnPage(page)) {
+      if (a === exclude || !G.pointInPoly(pt, a.points)) continue;
+      const t = a.space.tier || 0;
+      const cur = best.get(t);
+      if (!cur || area < cur.area) best.set(t, { a, area });
+    }
+    return [...best.entries()].sort((x, y) => x[0] - y[0]).map(([t, v]) => ({ tier: t, name: v.a.space.name, id: v.a.id }));
+  }
+  /** "4th floor › 401 › Bedroom 2 › Closet right" for a markup (a space: its parents and itself). */
+  function spacePath(a) {
+    if (!a || !a.points || !a.points.length) return [];
+    if (a.type === 'space') {
+      if (!a.space) return [];
+      return [...spacePathAt(a.page, anchorOf(a), a).filter((x) => x.tier < a.space.tier), { tier: a.space.tier, name: a.space.name, id: a.id }];
+    }
+    return spacePathAt(a.page, anchorOf(a));
+  }
+  const spaceOf = (a) => spaceText(spacePath(a));
+  /** Name per level, for Excel columns. */
+  function spaceColumns(path) {
+    const out = spaceTiers().map(() => '');
+    for (const x of path) if (x.tier < out.length) out[x.tier] = x.name;
+    return out;
+  }
+
+  async function spaceDialog(title, init) {
+    const tiers = spaceTiers();
+    const options = tiers.map((n, i) => ({ value: String(i), label: `${i + 1}. ${n}` }));
+    if (init.tier >= tiers.length) options.push({ value: String(init.tier), label: `${init.tier + 1}. Level ${init.tier + 1}` });
+    const fields = [
+      { name: 'name', label: 'Name', value: init.name || '', attrs: { placeholder: `e.g. ${['4th floor', '401', 'Bedroom 2', 'Closet right'][Math.min(init.tier, 3)]}`, autocomplete: 'off' } },
+      { name: 'tier', label: 'Level', type: 'select', value: String(init.tier), options },
+    ];
+    if (init.pages != null) fields.push({ name: 'pages', label: 'On these pages (numbers or sheet names, e.g. 4, 12-13)', value: init.pages });
+    const r = await dialog({ title, html: init.html || '', fields, ok: init.ok || 'Add space' });
+    if (!r || !r.name.trim()) return null;
+    return { name: r.name.trim(), tier: +r.tier, pages: r.pages };
+  }
+  function newSpace(page, pts, name, tier) {
+    const col = TIER_COLORS[tier % TIER_COLORS.length];
+    const a = newMarkup({ type: 'space', page, points: pts, style: { ...clone(state.toolStyles.space || DEFAULT_STYLES.space), stroke: col, fill: col } });
+    a.space = { name, tier };
+    a.subject = 'Space';
+    return a;
+  }
+  /** After drawing a space's outline: name it and pick its level (the next one down from the space it's in). */
+  async function createSpace(d) {
+    const pts = d.points;
+    const tmp = { type: 'space', page: d.page, points: pts, space: { tier: 99, name: '' } };
+    const parents = spacePathAt(d.page, anchorOf(tmp));
+    const tier = parents.length ? parents[parents.length - 1].tier + 1 : 0;
+    const r = await spaceDialog('New space', { tier, html: parents.length ? `<p class="muted small">Inside: <b>${esc(spaceText(parents))}</b></p>` : '' });
+    if (!r) return;
+    const a = newSpace(d.page, pts, r.name, r.tier);
+    place(a);
+    toast(`Space added: ${spaceText(spacePath(a))} — anything drawn in it shows this`, 4500);
+  }
+  function parsePages(text) {
+    const out = new Set();
+    for (const tok of String(text || '').split(',').map((x) => x.trim()).filter(Boolean)) {
+      const byLabel = state.pages.findIndex((_, i) => pageLabel(i).toLowerCase() === tok.toLowerCase());
+      if (byLabel >= 0) { out.add(byLabel); continue; }
+      const m = /^(\d+)\s*-\s*(\d+)$/.exec(tok);
+      if (m) for (let k = Math.min(+m[1], +m[2]); k <= Math.max(+m[1], +m[2]); k++) out.add(k - 1);
+      else if (/^\d+$/.test(tok)) out.add(+tok - 1);
+    }
+    return [...out].filter((i) => i >= 0 && i < state.pages.length).sort((x, y) => x - y);
+  }
+  /** A floor (or building) that is the whole sheet — on one or several sheets. */
+  async function spaceWholeSheet() {
+    if (!state.doc) return toast('Open a PDF first');
+    const r = await spaceDialog('Whole sheet as a space', {
+      tier: 0, pages: String(state.current + 1), ok: 'Add',
+      html: '<p class="muted small">For a floor (or building) that fills the sheet. List more pages to give them the same space — for example the architectural, electrical and plumbing plans of the same floor.</p>',
+    });
+    if (!r) return;
+    const pages = parsePages(r.pages);
+    if (!pages.length) return toast('No such page');
+    pushUndo();
+    for (const pi of pages) {
+      const v = state.pages[pi].vp, m = 3;
+      state.annots.push(newSpace(pi, [[m, m], [v.width - m, m], [v.width - m, v.height - m], [m, v.height - m]], r.name, r.tier));
+    }
+    changed();
+    toast(`"${r.name}" covers ${pages.length > 1 ? pages.length + ' sheets' : 'the sheet'}`);
+  }
+  /** Use the outline of a rectangle, polygon, area or cloud as a space. */
+  function spaceFromMarkup() {
+    const a = selected();
+    if (!a) return;
+    let pts = null;
+    if (['rect', 'cloud', 'ellipse'].includes(a.type) && a.points[1]) {
+      const r = G.rectFrom(a.points[0], a.points[1]);
+      pts = [[r.x, r.y], [r.x + r.w, r.y], [r.x + r.w, r.y + r.h], [r.x, r.y + r.h]];
+    } else if (['polygon', 'area', 'volume', 'polycloud', 'perimeter'].includes(a.type) && a.points.length > 2) pts = clone(a.points);
+    if (!pts) return toast('Select a rectangle, polygon, area or cloud to make a space from');
+    createSpace({ page: a.page, points: pts });
+  }
+  async function editSpaceLevels() {
+    const r = await dialog({
+      title: 'Space levels',
+      html: '<p class="muted small">One level per line, top level first — for example Floor, Apartment, Room, Closet. A space drawn inside another one gets the next level down; you can change it.</p>',
+      fields: [{ name: 'l', label: 'Levels', type: 'textarea', rows: 6, value: spaceTiers().join('\n') }],
+      ok: 'Save',
+    });
+    if (!r) return;
+    const tiers = r.l.split('\n').map((x) => x.trim()).filter(Boolean).slice(0, 12);
+    if (!tiers.length) return;
+    state.spaceTiers = tiers;
+    store.set('pe:spaceTiers', tiers);
+    changed();
+  }
+  const onSpaceEdge = (a, pt, tol) => {
+    const P = a.points, w = ((a.style && +a.style.width) || 1) / 2;
+    for (let k = 0; k < P.length; k++) if (G.distToSeg(pt, P[k], P[(k + 1) % P.length]) <= tol + w) return true;
+    // or its name
+    const fs = (a.style && +a.style.fontSize) || 11, b = G.bbox(P);
+    const tw = G.textWidth((a.space && a.space.name) || '', fs, true);
+    return pt[0] >= b.x && pt[0] <= b.x + fs * 0.4 + tw + tol && pt[1] >= b.y && pt[1] <= b.y + fs * 1.5 + tol;
+  };
+
+  /* Spaces tab: the tree (floor › apartment › room…), how many markups are in each */
+  let spacesStale = true;
+  function renderSpaces() {
+    const body = $('[data-body="spaces"]');
+    if (!body || body.hidden) {
+      spacesStale = true;
+      return;
+    }
+    spacesStale = false;
+    $('#sp-levels').textContent = spaceTiers().join(' › ');
+    $('#sp-show').checked = state.showSpaces !== false;
+    const spaces = state.annots.filter((a) => a.type === 'space' && a.space);
+    if (!spaces.length) {
+      $('#sp-tree').innerHTML = '<p class="muted small">No spaces yet. Draw the floor (or use <b>Whole sheet</b>), then the apartments, rooms and closets inside it. Everything drawn inside a space shows its name — like <i>4th floor › 401 › Bedroom 2 › Closet right</i>.</p>';
+      return;
+    }
+    const counts = new Map(), punches = new Map();
+    for (const a of state.annots) {
+      if (a.type === 'space') continue;
+      for (const x of spacePath(a)) {
+        counts.set(x.id, (counts.get(x.id) || 0) + 1);
+        if (a.punch) punches.set(x.id, (punches.get(x.id) || 0) + 1);
+      }
+    }
+    const kids = new Map();
+    const roots = [];
+    for (const sp of spaces) {
+      const parents = spacePathAt(sp.page, anchorOf(sp), sp).filter((x) => x.tier < sp.space.tier);
+      const parent = parents.length ? parents[parents.length - 1].id : null;
+      if (parent) {
+        if (!kids.has(parent)) kids.set(parent, []);
+        kids.get(parent).push(sp);
+      } else roots.push(sp);
+    }
+    const byName = (x, y) => x.page - y.page || x.space.tier - y.space.tier || x.space.name.localeCompare(y.space.name, undefined, { numeric: true });
+    const pagesUsed = new Set(spaces.map((x) => x.page));
+    let html = '';
+    const row = (sp, depth) => {
+      const n = counts.get(sp.id) || 0, pn = punches.get(sp.id) || 0;
+      html += `<div class="sp-row${sp.id === state.sel ? ' sel' : ''}" data-sp="${esc(sp.id)}" style="--d:${depth}">` +
+        `<span class="sp-dot" style="background:${esc(sp.style.stroke)}"></span><span class="sp-name"><b>${esc(sp.space.name)}</b><span class="muted small">${esc(tierName(sp.space.tier))}${pagesUsed.size > 1 && !depth ? ' · ' + esc(pageLabel(sp.page)) : ''}</span></span>` +
+        `<span class="sp-n muted small">${n ? n + ' markup' + (n > 1 ? 's' : '') : ''}${pn ? ` · 📍${pn}` : ''}</span></div>`;
+      for (const c of (kids.get(sp.id) || []).sort(byName)) row(c, depth + 1);
+    };
+    roots.sort(byName).forEach((sp) => row(sp, 0));
+    $('#sp-tree').innerHTML = html;
+  }
+  $('[data-body="spaces"]').addEventListener('click', (e) => {
+    const r = e.target.closest('[data-sp]');
+    const a = r && state.annots.find((x) => x.id === r.dataset.sp);
+    if (!a) return;
+    if (state.showSpaces === false) setShowSpaces(true);
+    if (state.tool !== 'select') setTool('select');
+    if (state.viewMode === 'single' && a.page !== state.current) goToPage(a.page, true);
+    select(a.id);
+    zoomToMarkup(a);
+  });
+  function setShowSpaces(on) {
+    state.showSpaces = on;
+    store.set('pe:showSpaces', on);
+    if (!on && selected() && selected().type === 'space') select(null);
+    renderAllAnnots();
+    renderSpaces();
+    updateToggleButtons();
+  }
+  $('#sp-show').addEventListener('change', (e) => setShowSpaces(e.target.checked));
+
   /* ---------------- punch list ---------------- */
   const PUNCH_STATUS = ['Open', 'Ready for review', 'Closed'];
   const DEFAULT_TRADES = ['General', 'Demolition', 'Concrete', 'Masonry', 'Steel', 'Carpentry', 'Millwork', 'Roofing', 'Waterproofing', 'Doors & Hardware',
@@ -1968,9 +2230,11 @@
     refreshTradeList();
     const no = nextPunchNo();
     const recs = [];
+    const here = spaceText(spacePathAt(page, p));
     const pr = dialog({
       title: `New punch item #${no}`,
-      html: '<div class="punch-photos"><button type="button" class="btn" id="punch-photo-btn">📷 Take or choose a photo</button><div id="punch-photo-list" class="punch-thumbs"></div></div>',
+      html: (here ? `<p class="punch-space"><span class="muted small">Space</span> <b>${esc(here)}</b></p>` : '') +
+        '<div class="punch-photos"><button type="button" class="btn" id="punch-photo-btn">📷 Take or choose a photo</button><div id="punch-photo-list" class="punch-thumbs"></div></div>',
       fields: [
         { name: 'desc', label: 'Description', type: 'textarea', rows: 3, value: '', attrs: { placeholder: 'What needs to be fixed?' } },
         { name: 'trade', label: 'Trade / responsible', value: store.get('pe:lastTrade', ''), attrs: { list: 'punch-trades', placeholder: 'e.g. Drywall', autocomplete: 'off' } },
@@ -2091,7 +2355,7 @@
       `<span class="att-ic pl-ic" data-thumb="${esc(pid || '')}">${pid ? '' : '—'}</span>` +
       `<span class="pl-main"><span class="pl-top"><b>#${p.no}</b><span class="pl-st" style="--st:${G.PUNCH_COLORS[st] || '#777'}">${esc(st)}</span>${p.trade ? `<span class="pl-trade">${esc(p.trade)}</span>` : ''}</span>` +
       `<span class="pl-desc">${a.comment ? esc(a.comment) : '<i class="muted">No description</i>'}</span>` +
-      `<span class="muted small">${esc(pageLabel(a.page))}${p.loc ? ' · ' + esc(p.loc) : ''}${n ? ` · 📷 ${n}` : ''}</span></span></div>`;
+      `<span class="muted small">${esc([pageLabel(a.page), spaceOf(a), p.loc].filter(Boolean).join(' · '))}${n ? ` · 📷 ${n}` : ''}</span></span></div>`;
   }
 
   /** A small JPEG's pixel size (for placing photos in Excel). */
@@ -2125,8 +2389,9 @@
     if (!items.length) return toast('No punch items yet — use the Punch tool, or select a markup and tap Add to punch list', 5000);
     toast('Building the punch list…', 30000);
     const S = PE.xlsx.ST;
+    const tiers = state.annots.some((a) => a.type === 'space') ? spaceTiers() : [];
     const cols = [
-      ['#', 6, S.intTop], ['Status', 16], ['Description', 46, S.wrap], ['Trade', 16, S.top], ['Location', 22, S.wrap], ['Sheet', 11, S.top], ['Page', 6, S.intTop],
+      ['#', 6, S.intTop], ['Status', 16], ['Description', 46, S.wrap], ['Trade', 16, S.top], ...tiers.map((t) => [t, 14, S.top]), ['Location', 22, S.wrap], ['Sheet', 11, S.top], ['Page', 6, S.intTop],
       ['Photo', 19, S.top], ['Photos', 8, S.intTop], ['Created', 11, S.dateTop], ['Created By', 14, S.top], ['Closed', 11, S.dateTop], ['Photo Files', 28, S.wrap], ['Photo Descriptions', 40, S.wrap],
     ].map(([header, width, style]) => ({ header, width, style }));
     const stStyle = { Open: S.stOpen, 'Ready for review': S.stReady, Closed: S.stClosed };
@@ -2136,7 +2401,7 @@
       const list = photoList(a);
       const photos = list.filter((x) => x.media);
       rows.push([
-        p.no, st, a.comment || '', p.trade || '', p.loc || '', pageLabel(a.page), a.page + 1, '', photos.length || null,
+        p.no, st, a.comment || '', p.trade || '', ...(tiers.length ? spaceColumns(spacePath(a)) : []), p.loc || '', pageLabel(a.page), a.page + 1, '', photos.length || null,
         a.created ? new Date(a.created) : null, a.author || '', p.closed ? new Date(p.closed) : null,
         photos.map((x) => x.name).join('\n'), (a.photos || []).filter((x) => x.desc).map((x) => `${x.name}: ${x.desc}`).join('\n'),
       ]);
@@ -2154,7 +2419,7 @@
       }
       if (t) {
         const f = Math.min(128 / t.w, 96 / t.h);
-        images.push({ row: k, col: 7, bytes: t.bytes, w: Math.round(t.w * f), h: Math.round(t.h * f) });
+        images.push({ row: k, col: 7 + tiers.length, bytes: t.bytes, w: Math.round(t.w * f), h: Math.round(t.h * f) });
         heights.push(78);
       } else heights.push(null);
     }
@@ -2582,24 +2847,41 @@
     const r = peCanvas.getBoundingClientRect();
     return [(e.clientX - r.left) / pe.css, (e.clientY - r.top) / pe.css];
   };
-  peCanvas.addEventListener('pointerdown', async (e) => {
-    if (e.button > 0 || pe.draft || !pe.img) return;
+  const peTouch = new Map();
+  let peTap = null;
+  peCanvas.addEventListener('pointerdown', (e) => {
+    if (e.button > 0 || !pe.img) return;
     e.preventDefault();
-    const p = peToImg(e);
-    if (pe.tool === 'text') {
-      const r = await dialog({ title: 'Text on the photo', fields: [{ name: 't', label: 'Text', type: 'textarea', rows: 2, value: '' }], ok: 'Add' });
-      if (r && r.t.trim()) {
-        pe.marks.push({ type: 'text', pts: [p], text: r.t.trim(), color: pe.color, size: peLong() * ({ s: 0.025, m: 0.035, l: 0.05 }[pe.width] || 0.035) });
+    if (e.pointerType === 'touch') {
+      peTouch.set(e.pointerId, [e.clientX, e.clientY]);
+      if (peTouch.size === 1) peTap = { t0: performance.now(), n: 1, moved: 0, start: new Map([[e.pointerId, [e.clientX, e.clientY]]]) };
+      else {
+        // a second finger: not a stroke (a two-finger tap undoes)
+        if (peTap) {
+          peTap.n = Math.max(peTap.n, peTouch.size);
+          peTap.start.set(e.pointerId, [e.clientX, e.clientY]);
+        }
+        pe.draft = null;
+        pe.pid = null;
+        pe.textAt = null;
         drawPhotoEditor();
+        return;
       }
+    }
+    if (pe.draft) return;
+    const p = peToImg(e);
+    try { peCanvas.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+    if (pe.tool === 'text') {
+      pe.textAt = { p, pid: e.pointerId, x: e.clientX, y: e.clientY }; // the text box opens when the tap ends
       return;
     }
-    try { peCanvas.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
     pe.pid = e.pointerId;
     pe.draft = { type: pe.tool, color: pe.color, w: peWidth(), pts: pe.tool === 'pen' ? [p] : [p, p] };
     drawPhotoEditor();
   });
   peCanvas.addEventListener('pointermove', (e) => {
+    const st0 = peTap && peTap.start.get(e.pointerId);
+    if (st0) peTap.moved = Math.max(peTap.moved, Math.hypot(e.clientX - st0[0], e.clientY - st0[1]));
     if (!pe.draft || e.pointerId !== pe.pid) return;
     if (pe.draft.type === 'pen') {
       for (const ev of coalesced(e)) {
@@ -2611,6 +2893,23 @@
     if (!pe.raf) pe.raf = requestAnimationFrame(() => { pe.raf = 0; drawPhotoEditor(); });
   });
   const peEnd = (e) => {
+    if (e.pointerType === 'touch') {
+      peTouch.delete(e.pointerId);
+      if (!peTouch.size && peTap) {
+        const t = peTap;
+        peTap = null;
+        if (t.n >= 2) {
+          if (e.type === 'pointerup' && performance.now() - t.t0 < 450 && t.moved < 14) photoEditorUndo();
+          return;
+        }
+      }
+    }
+    if (pe.textAt && e.pointerId === pe.textAt.pid) {
+      const at = pe.textAt;
+      pe.textAt = null;
+      if (e.type === 'pointerup' && Math.hypot(e.clientX - at.x, e.clientY - at.y) < 12) addPhotoText(at.p);
+      return;
+    }
     if (!pe.draft || e.pointerId !== pe.pid) return;
     const d = pe.draft;
     pe.draft = null;
@@ -2644,6 +2943,13 @@
     pe.width = b.dataset.pew;
     $$('#pe-widths [data-pew]').forEach((x) => x.classList.toggle('active', x === b));
   });
+  async function addPhotoText(p) {
+    const r = await dialog({ title: 'Text on the photo', fields: [{ name: 't', label: 'Text', type: 'textarea', rows: 2, value: '' }], ok: 'Add' });
+    if (r && r.t.trim()) {
+      pe.marks.push({ type: 'text', pts: [p], text: r.t.trim(), color: pe.color, size: peLong() * ({ s: 0.025, m: 0.035, l: 0.05 }[pe.width] || 0.035) });
+      drawPhotoEditor();
+    }
+  }
   function photoEditorUndo() {
     if (!pe.marks.length) return;
     pe.marks.pop();
@@ -2882,7 +3188,7 @@
         if (j) photos.push(j);
       }
       data.items.push({
-        no: p2.no, status: st, trade: p2.trade || '', loc: p2.loc || '', sheet: pageLabel(a.page), page: a.page + 1, desc: a.comment || '',
+        no: p2.no, status: st, trade: p2.trade || '', loc: p2.loc || '', space: spaceOf(a), sheet: pageLabel(a.page), page: a.page + 1, desc: a.comment || '',
         created: day(a.created), author: a.author || '', closed: day(p2.closed), nPhotos: ids.length, photos, plan: crops.get(a.id) || null,
       });
     }
@@ -3124,7 +3430,7 @@
   }
 
   function eraseAt(i, p, dg, pointerType) {
-    const hit = hitAt(i, p, (pointerType === 'pen' ? 7 : 6) / state.scale);
+    const hit = hitAt(i, p, (pointerType === 'pen' ? 7 : 6) / state.scale, { noSpaces: true });
     if (!hit) return;
     if (!dg.undone) {
       pushUndo();
@@ -3166,14 +3472,21 @@
     select(hit.id);
   }
 
-  function hitAt(i, p, tolerance) {
+  function hitAt(i, p, tolerance, opts) {
     const tol = tolerance || 5 / state.scale;
     for (const photos of [false, true]) { // photos are drawn underneath the other markups
       for (let k = state.annots.length - 1; k >= 0; k--) {
         const a = state.annots[k];
-        if (a.page !== i || (a.type === 'image') !== photos) continue;
+        if (a.page !== i || a.type === 'space' || (a.type === 'image') !== photos) continue;
         const g = geo(a);
         if (G.hitTest(a, p, tol, g.ctx, g.ops, g.bbox)) return a;
+      }
+    }
+    // spaces last, and only by their outline or name (tapping inside a room isn't picking the room)
+    if (state.showSpaces !== false && !(opts && opts.noSpaces)) {
+      for (let k = state.annots.length - 1; k >= 0; k--) {
+        const a = state.annots[k];
+        if (a.page === i && a.type === 'space' && a.points.length > 2 && onSpaceEdge(a, p, tol)) return a;
       }
     }
     return null;
@@ -3287,6 +3600,7 @@
         renderDraft();
         setHint(toolHint(t));
         if (d.type === 'calibrate') calibrate(d);
+        else if (d.type === 'spacerect' && G.dist(d.points[0], d.points[1]) > 1 / state.scale) createSpace(expandDraft(d));
         else if (G.dist(d.points[0], d.points[1]) > 1 / state.scale) {
           const a = newMarkup(d);
           commit(a);
@@ -3305,6 +3619,8 @@
   function onPointerMove(e) {
     if (e.pointerType === 'touch' && touches.has(e.pointerId)) {
       touches.set(e.pointerId, [e.clientX, e.clientY]);
+      const st0 = multiTap && multiTap.start.get(e.pointerId);
+      if (st0) multiTap.moved = Math.max(multiTap.moved, Math.hypot(e.clientX - st0[0], e.clientY - st0[1]));
       if (state.gesture) return pinchMove();
     }
     const dg = state.drag;
@@ -3408,6 +3724,11 @@
     if (e.pointerType === 'touch') {
       touches.delete(e.pointerId);
       if (state.gesture && touches.size < 2) state.gesture = null;
+      if (!touches.size && multiTap) {
+        const t = multiTap;
+        multiTap = null;
+        if (t.n >= 2 && e.type === 'pointerup' && performance.now() - t.t0 < 450 && t.moved < 14) return multiFingerTap(t);
+      }
     }
     const dg = state.drag;
     if (dg && dg.pointerId != null && e.pointerId !== dg.pointerId) return;
@@ -3619,7 +3940,7 @@
       case 'diameter':
         if (P[1]) { chain(P.slice(0, 2)); pt([(P[0][0] + P[1][0]) / 2, (P[0][1] + P[1][1]) / 2]); }
         break;
-      case 'polygon': case 'polycloud': case 'area': case 'volume': case 'perimeter':
+      case 'polygon': case 'polycloud': case 'area': case 'volume': case 'perimeter': case 'space':
         chain(P, true);
         (a.holes || []).forEach((h) => chain(h, true));
         break;
@@ -3731,6 +4052,45 @@
     if (state.fingerMode === 'auto') toast('Pen detected — draw with the pen; use fingers to scroll and pinch to zoom', 5000);
   }
 
+  let multiTap = null;
+  /** Two-finger tap: undo; three-finger tap: redo (like other iPad drawing apps). */
+  function multiFingerTap(t) {
+    // the first finger may already have started something: take that back first
+    state.drag = null;
+    viewer.classList.remove('panning');
+    while (state.undo.length > t.undoLen) restore(state.undo.pop());
+    state.draft = t.draft;
+    renderDraft();
+    if (Math.abs(state.scale - t.scale) > 1e-6) {
+      if (t.zoomMode) setZoom(t.zoomMode, null, true);
+      else setZoom(t.scale, null, true);
+    }
+    viewer.scrollLeft = t.sl;
+    viewer.scrollTop = t.st;
+    if (t.n >= 3) {
+      if (!state.redo.length) return toast('Nothing to redo', 1200);
+      redo();
+      return toast('Redo', 1000);
+    }
+    const d = state.draft;
+    if (d && MULTI_TOOLS.has(d.type)) {
+      // drawing a polyline/area: take back the last point
+      const keep = d.type === 'count' ? 1 : 2;
+      if (d.points.length > keep) {
+        d.points.splice(d.points.length - (d.type === 'count' ? 1 : 2), 1);
+        renderDraft();
+      } else cancelDraft();
+      return toast('Undo', 1000);
+    }
+    if (d) {
+      cancelDraft();
+      return toast('Undo', 1000);
+    }
+    if (!state.undo.length) return toast('Nothing to undo', 1200);
+    undo();
+    toast('Undo', 1000);
+  }
+
   function startPinch() {
     const [a, b] = [...touches.values()];
     const mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
@@ -3798,6 +4158,15 @@
         return;
       }
       touches.set(e.pointerId, [e.clientX, e.clientY]);
+      // a quick tap with two fingers undoes, three fingers redoes (remember how things were before it)
+      const now = performance.now();
+      if (touches.size === 1) {
+        multiTap = { t0: now, n: 1, start: new Map([[e.pointerId, [e.clientX, e.clientY]]]), moved: 0, undoLen: state.undo.length,
+          draft: state.draft ? clone(state.draft) : null, scale: state.scale, zoomMode: state.zoomMode, sl: viewer.scrollLeft, st: viewer.scrollTop };
+      } else if (multiTap && now - multiTap.t0 < 300) {
+        multiTap.n = Math.max(multiTap.n, touches.size);
+        multiTap.start.set(e.pointerId, [e.clientX, e.clientY]);
+      } else multiTap = null;
       if (touches.size >= 2) {
         e.stopPropagation();
         if (state.drag && state.drag.kind === 'pan') {
@@ -4062,9 +4431,12 @@
               : a.type === 'count' ? `Count: ${m.text}` : `${G.TYPE_NAMES[a.type]}: ${esc(m.text)}`;
       }
     }
-    renderPhotoStrip(a);
+    const isSpace = !!(a && a.type === 'space');
+    $('#sel-props').classList.toggle('is-space', isSpace);
+    renderPhotoStrip(isSpace ? null : a);
     $('#photo-size-row').hidden = !(a && a.type === 'image');
-    renderPunchProps(a);
+    renderPunchProps(isSpace ? null : a);
+    renderSpaceProps(a);
     const stampOn = state.tool === 'stamp' || (a && a.type === 'stamp');
     $('#stamp-box').hidden = !stampOn;
     if (stampOn) {
@@ -4079,10 +4451,36 @@
     }
   }
 
+  /** Properties: a space's name and level; for other markups, the spaces they're in. */
+  function renderSpaceProps(a) {
+    const box = $('#p-space'), of = $('#p-spaceof');
+    box.hidden = !(a && a.type === 'space');
+    const path = a ? spacePath(a) : [];
+    of.hidden = !a || a.type === 'space' || !path.length;
+    if (a && a.type !== 'space' && path.length) of.innerHTML = `<span class="muted small">Space</span> ${path.map((x) => `<b>${esc(x.name)}</b>`).join(' › ')}`;
+    if (!a || a.type !== 'space') return;
+    if (document.activeElement !== $('#p-space-name')) $('#p-space-name').value = a.space.name || '';
+    const sel = $('#p-space-tier');
+    const tiers = spaceTiers();
+    sel.innerHTML = [...tiers.map((n, i) => `<option value="${i}">${i + 1}. ${esc(n)}</option>`), ...(a.space.tier >= tiers.length ? [`<option value="${a.space.tier}">${a.space.tier + 1}. Level ${a.space.tier + 1}</option>`] : [])].join('');
+    sel.value = String(a.space.tier);
+    const inside = state.annots.filter((x) => x.type !== 'space' && spacePath(x).some((y) => y.id === a.id));
+    const m = G.measure({ type: 'area', points: a.points }, scaleFor(a.page));
+    $('#p-space-info').innerHTML = `${path.length > 1 ? `In <b>${esc(spaceText(path.slice(0, -1)))}</b><br>` : ''}${inside.length} markup${inside.length === 1 ? '' : 's'} inside${inside.some((x) => x.punch) ? ` · ${inside.filter((x) => x.punch).length} punch` : ''}${m ? ` · ${esc(m.text)}` : ''}`;
+  }
+  $('#p-space-name').addEventListener('input', (e) => applyProp((s2, a) => a && a.space && (a.space.name = e.target.value)));
+  $('#p-space-tier').addEventListener('change', (e) => applyProp((s2, a) => {
+    if (!a || !a.space) return;
+    const old = TIER_COLORS[a.space.tier % TIER_COLORS.length];
+    a.space.tier = +e.target.value;
+    if (a.style.stroke === old) a.style.stroke = a.style.fill = TIER_COLORS[a.space.tier % TIER_COLORS.length]; // keep tier colours unless changed by hand
+  }));
+
   /** Punch section of Properties. */
   function renderPunchProps(a) {
     const box = $('#p-punch');
     $('#p-punch-add-row').hidden = !a || !!a.punch;
+    $('#p-space-from').hidden = !a || !['rect', 'cloud', 'ellipse', 'polygon', 'area', 'volume', 'polycloud', 'perimeter'].includes(a.type);
     box.hidden = !(a && a.punch);
     if (!a || !a.punch) return;
     const p = a.punch;
@@ -4383,22 +4781,24 @@
 
   function rowData(a, idx) {
     const m = G.measure(a, scaleFor(a.page));
-    return {
+    const r = {
       a, idx: idx + 1, subject: a.subject || G.TYPE_NAMES[a.type], page: a.page + 1, pageLabel: pageLabel(a.page),
       label: a.label || (a.type === 'stamp' ? a.text : (a.text || '').replace(/\s+/g, ' ')),
       measure: m ? m.text : '', m, q: qty(a, m), author: a.author || '', date: a.created || '',
-      status: a.status || '', comment: a.comment || '', photos: (a.photos || []).length,
+      status: a.status || '', comment: a.comment || '', photos: (a.photos || []).length, spacePath: spacePath(a),
       photoNames: (a.photos || []).map((ph) => ph.name).concat(a.type === 'image' || a.type === 'attachment' ? [a.fileName || ''] : []).filter(Boolean).join(', '),
       photoDescs: (a.photos || []).filter((ph) => ph.desc).map((ph) => `${ph.name}: ${ph.desc}`).join('; '),
     };
+    r.space = spaceText(r.spacePath);
+    return r;
   }
 
   function listRows() {
     const q = $('#markup-filter').value.trim().toLowerCase();
     const pageOnly = $('#markup-page-only').checked;
-    let rows = state.annots.map(rowData);
+    let rows = state.annots.filter((a) => a.type !== 'space').map(rowData);
     if (pageOnly) rows = rows.filter((r) => r.a.page === state.current);
-    if (q) rows = rows.filter((r) => [r.subject, r.label, r.comment, r.author, r.status, r.measure, r.pageLabel].join(' ').toLowerCase().includes(q));
+    if (q) rows = rows.filter((r) => [r.subject, r.label, r.comment, r.author, r.status, r.measure, r.pageLabel, r.space].join(' ').toLowerCase().includes(q));
     const { key, dir } = state.sort;
     rows.sort((x, y) => {
       let a = x[key], b = y[key];
@@ -4426,14 +4826,15 @@
     const rows = listRows();
     const tb = $('#markup-table tbody');
     tb.innerHTML = rows
-      .map((r) => `<tr data-id="${r.a.id}" class="${r.a.id === state.sel ? 'sel' : ''}"><td>${r.idx}</td><td>${esc(r.subject)}</td><td title="Page ${r.page}">${esc(r.pageLabel)}</td>` +
+      .map((r) => `<tr data-id="${r.a.id}" class="${r.a.id === state.sel ? 'sel' : ''}"><td>${r.idx}</td><td>${esc(r.subject)}</td><td title="Page ${r.page}">${esc(r.pageLabel)}</td><td title="${esc(r.space)}">${esc(r.space)}</td>` +
         `<td title="${esc(r.label)}">${esc(r.label)}</td><td>${esc(r.measure)}</td><td><span class="swatch" style="background:${esc(r.a.style.stroke)}"></span></td>` +
         `<td>${esc(r.author)}</td><td>${r.date ? esc(new Date(r.date).toLocaleString()) : ''}</td><td>${esc(r.status)}</td>` +
         `<td class="ph-col">${r.photos ? `<button class="ph-count" data-list-photos="${r.a.id}" title="View photos">📷 ${r.photos}</button>` : ''}</td><td title="${esc(r.comment)}">${esc(r.comment)}</td></tr>`)
       .join('');
     if (attachStale || !$('[data-body="attach"]').hidden) renderAttachments();
     if (punchStale || !$('[data-body="punch"]').hidden) renderPunch();
-    $('#markup-count').textContent = state.annots.length;
+    if (spacesStale || !$('[data-body="spaces"]').hidden) renderSpaces();
+    $('#markup-count').textContent = state.annots.filter((a) => a.type !== 'space').length;
     const parts = totals(rows).map((t) => `${t.kind}: ${fmtQty(t.kind, t.value, t.unit)}`);
     $('#markup-totals').textContent = parts.length ? 'Totals — ' + parts.join(' · ') : '';
   }
@@ -4464,12 +4865,13 @@
   }
 
   function exportCSV() {
-    if (!state.annots.length) return toast('No markups to export');
-    const head = ['#', 'Subject', 'Label', 'Type', 'Page', 'Page Label', 'Measurement', 'Quantity', 'Unit', 'Color', 'Author', 'Date', 'Status', 'Comment', 'Photos', 'Photo Files', 'Photo Descriptions'];
+    if (!state.annots.some((a) => a.type !== 'space')) return toast('No markups to export');
+    const tiers = spaceTiers();
+    const head = ['#', 'Subject', 'Label', 'Type', 'Page', 'Page Label', 'Space', ...tiers, 'Measurement', 'Quantity', 'Unit', 'Color', 'Author', 'Date', 'Status', 'Comment', 'Photos', 'Photo Files', 'Photo Descriptions'];
     const lines = [head.join(',')];
-    state.annots.forEach((a, i) => {
+    state.annots.filter((a) => a.type !== 'space').forEach((a, i) => {
       const r = rowData(a, i);
-      lines.push([r.idx, r.subject, r.label, G.TYPE_NAMES[a.type], r.page, r.pageLabel, r.measure, r.q ? +r.q.value.toFixed(4) : '', r.q ? r.q.unit : '',
+      lines.push([r.idx, r.subject, r.label, G.TYPE_NAMES[a.type], r.page, r.pageLabel, r.space, ...spaceColumns(r.spacePath), r.measure, r.q ? +r.q.value.toFixed(4) : '', r.q ? r.q.unit : '',
         a.style.stroke, r.author, r.date, r.status, r.comment, r.photos || '', r.photoNames, r.photoDescs].map(csvCell).join(','));
     });
     download('﻿' + lines.join('\r\n'), `${baseName()}-markups.csv`, 'text/csv');
@@ -4477,14 +4879,16 @@
 
   /** Bluebeam-style Markups Summary as an Excel workbook: Summary, By Page and Markups sheets. */
   function exportExcel() {
-    if (!state.annots.length) return toast('No markups to export');
+    if (!state.annots.some((a) => a.type !== 'space')) return toast('No markups to export');
     const S = PE.xlsx.ST;
-    const rows = state.annots.map(rowData);
+    const rows = state.annots.filter((a) => a.type !== 'space').map(rowData);
+    const hasSpaces = state.annots.some((a) => a.type === 'space');
+    const tiers = hasSpaces ? spaceTiers() : [];
     const n4 = (v) => (v == null || !isFinite(v) ? null : Math.round(v * 10000) / 10000);
 
     // --- Markups (one row per markup) ---
     const mCols = [
-      ['#', 5, S.int], ['Subject', 22], ['Label', 22], ['Type', 12], ['Page', 7, S.int], ['Page Label', 12], ['Measurement', 18],
+      ['#', 5, S.int], ['Subject', 22], ['Label', 22], ['Type', 12], ['Page', 7, S.int], ['Page Label', 12], ...tiers.map((t) => [t, 16]), ['Measurement', 18],
       ['Length', 11], ['Length Unit', 8], ['Perimeter', 11], ['Area', 11], ['Area Unit', 8], ['Depth', 9], ['Volume', 11], ['Volume Unit', 9],
       ['Count', 8, S.int], ['Angle (°)', 9], ['Scale', 18], ['Color', 9], ['Author', 16], ['Date', 17, S.date], ['Status', 11], ['Comments', 40, S.wrap], ['Text', 30, S.wrap],
       ['Photos', 8, S.int], ['Photo Files', 34, S.wrap], ['Photo Descriptions', 50, S.wrap],
@@ -4494,7 +4898,7 @@
       const linear = ['length', 'polylength', 'perimeter', 'diameter'].includes(a.type);
       const hasArea = ['area', 'volume', 'diameter'].includes(a.type);
       return [
-        r.idx, r.subject, a.label || '', G.TYPE_NAMES[a.type], r.page, r.pageLabel, r.measure,
+        r.idx, r.subject, a.label || '', G.TYPE_NAMES[a.type], r.page, r.pageLabel, ...(hasSpaces ? spaceColumns(r.spacePath) : []), r.measure,
         linear ? n4(raw.length) : null, linear && U ? U.label : '',
         a.type === 'area' || a.type === 'volume' ? n4(raw.length) : null,
         hasArea ? n4(raw.area) : null, hasArea && U ? U.area : '',
@@ -4538,11 +4942,30 @@
     const pStyles = pGroups.map((e) => [null, null, null, null, null, null, e.r.q.kind === 'Count' ? S.int : S.num]);
 
     const title = `${state.fileName} — Markup Summary (${new Date().toLocaleDateString()})`;
-    const blob = PE.xlsx.workbook([
+    const sheets = [
       { name: 'Summary', title, columns: sCols, rows: sRows, styles: sStyles, footer: sFooter },
       { name: 'By Page', title, columns: pCols, rows: pRows, styles: pStyles },
-      { name: 'Markups', columns: mCols, rows: mRows },
-    ]);
+    ];
+    if (hasSpaces) {
+      // quantities by space (floor › apartment › room…), like Bluebeam's summary by space
+      // every markup counts here (clouds, punch items…), with its quantity when it measures something
+      const xg = new Map();
+      for (const r of rows) {
+        const kind = r.q && r.q.kind !== 'Angle' ? r.q.kind : '';
+        const k = [r.space || '', r.subject, r.a.label || '', kind, kind ? r.q.unit : ''].join('\u0000');
+        if (!xg.has(k)) xg.set(k, { r, kind, items: 0, value: 0 });
+        const e = xg.get(k);
+        e.items++;
+        if (kind) e.value += r.q.value;
+      }
+      const xGroups = [...xg.values()].sort((x, y) => (x.r.space || '~').localeCompare(y.r.space || '~', undefined, { numeric: true }) || x.r.subject.localeCompare(y.r.subject));
+      const xCols = [...tiers.map((t) => [t, 16]), ['Subject', 24], ['Label', 20], ['Items', 8, S.int], ['Measure', 10], ['Quantity', 14], ['Unit', 8]].map(([header, width, style]) => ({ header, width, style }));
+      const xRows = xGroups.map((e) => [...spaceColumns(e.r.spacePath), e.r.subject, e.r.a.label || '', e.items, e.kind, e.kind ? n4(e.value) : null, e.kind ? e.r.q.unit : '']);
+      const xStyles = xGroups.map((e) => { const st = []; st[tiers.length + 4] = e.kind === 'Count' ? S.int : S.num; return st; });
+      sheets.push({ name: 'By Space', title, columns: xCols, rows: xRows, styles: xStyles });
+    }
+    sheets.push({ name: 'Markups', columns: mCols, rows: mRows });
+    const blob = PE.xlsx.workbook(sheets);
     download(blob, `${baseName().replace(/-(markup|flattened)$/i, '')}-markups.xlsx`);
     toast('Exported Excel markup summary');
   }
@@ -5441,7 +5864,12 @@
   async function saveOpts() {
     const pre = preserveOpts();
     const media = await mediaForSave(pre.keep);
-    return { ...pre, media, docFiles: docFilesForSave(media), report: {} };
+    const spaces = state.annots.filter((a) => a.type === 'space' && a.space);
+    const spacesJson = spaces.length || state.spaceTiers ? JSON.stringify({
+      v: 1, tiers: spaceTiers(),
+      spaces: spaces.map((a) => ({ id: a.id, page: a.page, points: a.points, name: a.space.name, tier: a.space.tier, style: a.style, author: a.author, created: a.created })),
+    }) : null;
+    return { ...pre, media, docFiles: docFilesForSave(media), report: {}, spacesJson, spaceOf };
   }
   function noteMissing(report) {
     const n = (report && report.missing && report.missing.length) || 0;
@@ -6050,6 +6478,7 @@
     if (name === 'search') setTimeout(() => $('#search-input').focus(), 0);
     if (name === 'attach') renderAttachments();
     if (name === 'punch') renderPunch();
+    if (name === 'spaces') renderSpaces();
   }
   $$('.tab').forEach((t) => t.addEventListener('click', () => activateTab(t.dataset.tab)));
 
@@ -6057,10 +6486,10 @@
     const rows = [
       ['V', 'Select'], ['H / hold Space', 'Pan'], ['P', 'Pen'], ['I', 'Highlighter'], ['L', 'Line'], ['A', 'Arrow'],
       ['R', 'Rectangle'], ['E', 'Ellipse'], ['C / Shift+C', 'Cloud / Cloud+'], ['N', 'Polyline'], ['G', 'Polygon'],
-      ['T', 'Text box'], ['Q', 'Callout'], ['S', 'Stamp'], ['Shift+P', 'Photo (take or choose one for the drawing)'], ['Shift+O', 'Punch item'], ['K', 'Calibrate'], ['M / Shift+M', 'Length / Polylength'],
+      ['T', 'Text box'], ['Q', 'Callout'], ['S', 'Stamp'], ['Shift+P', 'Photo (take or choose one for the drawing)'], ['Shift+O', 'Punch item'], ['Shift+S', 'Space'], ['K', 'Calibrate'], ['M / Shift+M', 'Length / Polylength'],
       ['Shift+A', 'Perimeter'], ['Shift+R / Shift+E', 'Area (polygon / rectangle)'], ['Shift+V', 'Volume'], ['D', 'Diameter'], ['U', 'Angle'], ['O', 'Count'], ['Enter / double-click', 'Finish polyline, area, count'],
       ['Shift+D', 'Dimension (type your own value)'], ['X', 'Eraser (or flip the pen to its eraser end)'], ['Two fingers', 'Pinch to zoom, drag to scroll'], ['Esc', 'Cancel / deselect'], ['Delete', 'Delete selected'], ['Arrows (+Shift)', 'Nudge selected'],
-      ['Ctrl+Z / Ctrl+Y', 'Undo / Redo'], ['Ctrl+C / Ctrl+V / Ctrl+D', 'Copy / Paste / Duplicate'], ['Ctrl+S', 'Save'], ['Ctrl+Shift+S', 'Save As'],
+      ['Ctrl+Z / Ctrl+Y', 'Undo / Redo'], ['Two-finger tap / three-finger tap', 'Undo / Redo (iPad)'], ['Ctrl+C / Ctrl+V / Ctrl+D', 'Copy / Paste / Duplicate'], ['Ctrl+S', 'Save'], ['Ctrl+Shift+S', 'Save As'],
       ['Ctrl+O', 'Open'], ['[ / ]', 'Hide or show the left / right panel'], ['← / → (single page view)', 'Previous / next page'], ['Home / End', 'First / last page'], ['Ctrl + wheel, Ctrl +/-', 'Zoom'], ['Ctrl+0', 'Fit width'], ['PgUp / PgDn', 'Previous / next page'],
     ];
     dialog({ title: 'Keyboard shortcuts', cancel: false, html: `<table class="kbd-table">${rows.map(([k, v]) => `<tr><td><kbd>${esc(k)}</kbd></td><td>${esc(v)}</td></tr>`).join('')}</table>` });
@@ -6102,6 +6531,11 @@
       if (a) openMarkupPhotos(a, firstPhotoIndex(a));
     },
     'punch-add': () => addToPunch(),
+    'space-sheet': spaceWholeSheet,
+    'space-levels': editSpaceLevels,
+    'space-from': spaceFromMarkup,
+    spaces: () => activateTab('spaces'),
+    'show-spaces': () => setShowSpaces(state.showSpaces === false),
     'punch-remove': removeFromPunch,
     'punch-list': () => activateTab('punch'),
     'export-punch': () => exportPunchExcel(),
@@ -6211,10 +6645,11 @@
       }
     },
     'clear-markups': () => {
-      if (!state.annots.length) return;
-      if (!confirm(`Delete all ${state.annots.length} markups?`)) return;
+      const n = state.annots.filter((a) => a.type !== 'space').length;
+      if (!n) return;
+      if (!confirm(`Delete all ${n} markups?${state.annots.length > n ? ' (Spaces stay.)' : ''}`)) return;
       pushUndo();
-      state.annots = [];
+      state.annots = state.annots.filter((a) => a.type === 'space');
       state.sel = null;
       changed();
     },
@@ -6336,7 +6771,7 @@
     v: 'select', h: 'pan', p: 'pen', i: 'highlight', l: 'line', a: 'arrow', r: 'rect', e: 'ellipse', c: 'cloud',
     n: 'polyline', g: 'polygon', t: 'text', q: 'callout', s: 'stamp', k: 'calibrate', m: 'length', o: 'count',
     'shift+c': 'polycloud', 'shift+m': 'polylength', 'shift+a': 'perimeter', 'shift+r': 'area',
-    'shift+e': 'arearect', 'shift+v': 'volume', d: 'diameter', u: 'angle', x: 'eraser', 'shift+d': 'dimension', 'shift+p': 'image', 'shift+o': 'punch',
+    'shift+e': 'arearect', 'shift+v': 'volume', d: 'diameter', u: 'angle', x: 'eraser', 'shift+d': 'dimension', 'shift+p': 'image', 'shift+o': 'punch', 'shift+s': 'space',
   };
 
   document.addEventListener('keydown', (e) => {

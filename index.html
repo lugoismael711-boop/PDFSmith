@@ -42,6 +42,7 @@
               <hr />
               <button data-action="attachments">Attachments: photos &amp; files in this PDF</button>
               <button data-action="ask-photo-desc">Ask for photo descriptions (on/off)</button>
+              <button data-action="spaces">Spaces: floors, apartments, rooms…</button>
               <button data-action="export-punch">Export punch list (Excel, with photos)</button>
               <button data-action="punch-pdf">Punch list PDF (print preview)…</button>
               <button data-action="print-preview">Print preview / PDF of the drawing with markups…</button>
@@ -73,8 +74,9 @@
         <div class="tabs">
           <button class="tab active" data-tab="pages">Pages</button>
           <button class="tab" data-tab="search">Search</button>
-          <button class="tab" data-tab="attach" title="Photos and files attached to this PDF and its markups">Attachments</button>
+          <button class="tab" data-tab="attach" title="Attachments: photos and files in this PDF and on its markups">Files</button>
           <button class="tab" data-tab="punch" title="Punch list">Punch</button>
+          <button class="tab" data-tab="spaces" title="Spaces: floors, apartments, rooms…">Spaces</button>
         </div>
         <div class="tab-body" data-body="pages">
           <div class="page-tools">
@@ -103,6 +105,16 @@
           <div class="att-sub">Photos on the drawing &amp; on markups</div>
           <div id="att-markups"></div>
           <p class="muted small att-foot" data-att-foot>Everything here is saved inside the PDF: Bluebeam lists it in its <b>Attachments</b> panel, and double-clicking a camera icon next to a markup opens its photo.</p>
+        </div>
+        <div class="tab-body spaces-body" data-body="spaces" hidden>
+          <div class="sp-levels"><span class="muted small">Levels</span> <b id="sp-levels"></b> <button class="linkish small" data-action="space-levels" title="Name the levels: Floor, Apartment, Room, Closet…">Edit</button></div>
+          <div class="row gap sp-actions">
+            <button class="btn small primary" data-tool-btn="space" title="Tap the corners of the floor, apartment or room">⬠ Draw</button>
+            <button class="btn small" data-tool-btn="spacerect" title="Drag a rectangle over it">▭ Rectangle</button>
+            <button class="btn small" data-action="space-sheet" title="The whole sheet as a space (a floor) — on one or more sheets">Whole sheet</button>
+          </div>
+          <label class="check small sp-show"><input type="checkbox" id="sp-show" checked /> Show spaces on the drawing</label>
+          <div id="sp-tree"></div>
         </div>
         <div class="tab-body punch-body" data-body="punch" hidden>
           <div class="row gap punch-actions">
@@ -172,6 +184,13 @@
           </div>
           <div id="sel-props" hidden>
             <hr />
+            <div id="p-spaceof" class="spaceof" hidden></div>
+            <div id="p-space" class="space-box" hidden>
+              <label class="block">Space name <input type="text" id="p-space-name" autocomplete="off" /></label>
+              <label class="block">Level <select id="p-space-tier"></select></label>
+              <div class="muted small" id="p-space-info"></div>
+              <button class="linkish small" data-action="space-levels">Edit the levels…</button>
+            </div>
             <label class="block">Subject <input type="text" id="p-subject" /></label>
             <label class="block">Label <input type="text" id="p-label" placeholder="e.g. Level 1 – Carpet" /></label>
             <label class="block" id="p-text-wrap">Text <textarea id="p-text" rows="3"></textarea></label>
@@ -219,7 +238,10 @@
               <button class="btn small" data-action="add-cutout" title="Subtract an opening (shaft, column, island) from this area">+ Cutout</button>
               <button class="btn small" data-action="clear-cutouts">Remove cutouts</button>
             </div>
-            <div class="row gap">
+            <div class="row gap" id="p-space-from" hidden>
+              <button class="btn small" data-action="space-from" title="Make a space (floor, apartment, room…) with this outline">⬠ Make a space from this shape</button>
+            </div>
+            <div class="row gap p-actions">
               <button class="btn small" data-action="duplicate">Duplicate</button>
               <button class="btn small" data-action="to-chest">Add to Tool Chest</button>
               <button class="btn small danger" data-action="delete">Delete</button>
@@ -284,6 +306,7 @@
               <th data-sort="idx">#</th>
               <th data-sort="subject">Subject</th>
               <th data-sort="page">Page</th>
+              <th data-sort="space">Space</th>
               <th data-sort="label">Label</th>
               <th data-sort="measure">Measurement</th>
               <th>Color</th>

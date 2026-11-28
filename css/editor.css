@@ -527,3 +527,21 @@ dialog ol.steps li { margin: 4px 0; }
 .pp-page { background: #fff; box-shadow: 0 2px 14px rgba(0, 0, 0, 0.35); flex: none; }
 .pp-page canvas { width: 100%; height: 100%; display: block; }
 .pp-wait { color: #fff; margin-top: 40px; font-size: 15px; }
+
+/* ---------- spaces ---------- */
+.sp-levels { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; font-size: 12.5px; margin-bottom: 6px; }
+.sp-actions { margin: 0 0 6px; }
+.sp-show { margin: 2px 0 8px; }
+.sp-row { display: flex; align-items: center; gap: 7px; padding: 5px 4px 5px calc(4px + var(--d, 0) * 14px); border-radius: 6px; cursor: pointer; }
+.sp-row:hover { background: var(--tool-hover); }
+.sp-row.sel { background: var(--accent-soft); }
+.sp-dot { flex: none; width: 10px; height: 10px; border-radius: 3px; }
+.sp-name { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: 12.5px; }
+.sp-name b, .sp-name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sp-n { flex: none; white-space: nowrap; }
+.spaceof { font-size: 12.5px; margin-bottom: 8px; line-height: 1.5; }
+.space-box { border: 1px solid var(--border); border-radius: 8px; padding: 8px; margin-bottom: 10px; background: var(--panel-2); }
+#sel-props.is-space > :not(#p-space):not(.p-actions):not(hr) { display: none !important; }
+#sel-props.is-space [data-action='to-chest'] { display: none; }
+.punch-space { margin: 0 0 8px; font-size: 13px; }
+.l-spaces { pointer-events: none; }
