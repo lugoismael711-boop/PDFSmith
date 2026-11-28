@@ -159,7 +159,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.28';
+  const APP_VERSION = '1.29';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -1376,8 +1376,15 @@
       const h = 7 * k;
       for (const p of handlePoints(a)) s += `<rect x="${p[0] - h}" y="${p[1] - h}" width="${h * 2}" height="${h * 2}" rx="${2 * k}" fill="#fff" stroke="#1f6feb" stroke-width="${2 * k}"/>`;
     } else {
-      for (const p of handlePoints(a)) {
-        s += `<circle cx="${p[0]}" cy="${p[1]}" r="${4.5 * k}" fill="#fff" stroke="#1f6feb" stroke-width="${1.5 * k}"/>`;
+      const av = state.activeVertex && state.activeVertex.id === a.id ? state.activeVertex.k : -1;
+      handlePoints(a).forEach((p, n) => {
+        s += `<circle cx="${p[0]}" cy="${p[1]}" r="${(n === av ? 6 : 4.5) * k}" fill="${n === av ? '#1f6feb' : '#fff'}" stroke="#1f6feb" stroke-width="${1.5 * k}"/>`;
+      });
+      // + on each edge: tap or drag it to add a corner
+      for (const m of edgeMidpoints(a)) {
+        const [x, y] = m.p, r = 6 * k;
+        s += `<g class="mid-h"><circle cx="${x}" cy="${y}" r="${r}" fill="#fff" fill-opacity="0.9" stroke="#1f6feb" stroke-width="${k}" stroke-dasharray="${2 * k} ${1.5 * k}"/>` +
+          `<path d="M${x - r * 0.5} ${y}H${x + r * 0.5}M${x} ${y - r * 0.5}V${y + r * 0.5}" stroke="#1f6feb" stroke-width="${1.4 * k}"/></g>`;
       }
     }
     pg.layers.sel.innerHTML = s;
@@ -3562,6 +3569,14 @@
         const hp = handlePoints(a);
         for (let k = 0; k < hp.length; k++) {
           if (G.dist(hp[k], p) <= reach(e, 7) / state.scale) {
+            // double-tap a corner of a space / polygon / area / polyline: remove it
+            const now = performance.now();
+            if (VERTEX_TYPES.has(a.type) && lastVertexTap && lastVertexTap.id === a.id && lastVertexTap.k === k && now - lastVertexTap.t < 400) {
+              lastVertexTap = null;
+              removeVertex(a, k);
+              return;
+            }
+            lastVertexTap = { id: a.id, k, t: now };
             const r = a.type === 'image' ? G.rectFrom(a.points[0], a.points[1]) : null;
             state.drag = {
               kind: 'handle', a, k, undone: false, page: i, pointerId: e.pointerId, pointerType: e.pointerType, orig: clone(a.points),
@@ -3569,6 +3584,21 @@
             };
             return;
           }
+        }
+        // a + on an edge: a new corner there, ready to drag
+        const mk = midpointHit(a, p, e);
+        if (mk >= 0) {
+          const before = clone(a.points);
+          pushUndo();
+          const q = edgeMidpoints(a).find((x) => x.k === mk).p;
+          a.points.splice(mk + 1, 0, [Math.round(q[0] * 100) / 100, Math.round(q[1] * 100) / 100]);
+          delete a.importedText;
+          state.activeVertex = { id: a.id, k: mk + 1 };
+          lastVertexTap = null;
+          state.drag = { kind: 'handle', a, k: mk + 1, undone: true, added: true, page: i, pointerId: e.pointerId, pointerType: e.pointerType, orig: before };
+          renderAnnots(a.page);
+          renderSel();
+          return;
         }
       }
       const bh = badgeHit(i, p, e);
@@ -3623,6 +3653,42 @@
       state.drag = { kind: 'draw', page: i, pointerId: e.pointerId, pointerType: e.pointerType };
       renderDraft();
     }
+  }
+
+  /* Reshaping spaces, polygons, areas and polylines after they're drawn */
+  const VERTEX_TYPES = new Set(['space', 'polygon', 'polycloud', 'area', 'volume', 'perimeter', 'polyline', 'polylength']);
+  const OPEN_VERTEX_TYPES = new Set(['polyline', 'polylength']);
+  let lastVertexTap = null;
+  /** The middle of each edge long enough to grab (where a + adds a corner). */
+  function edgeMidpoints(a) {
+    if (!VERTEX_TYPES.has(a.type) || !a.points || a.points.length < 2) return [];
+    const P = a.points, n = P.length, out = [];
+    const edges = OPEN_VERTEX_TYPES.has(a.type) ? n - 1 : n;
+    for (let k = 0; k < edges; k++) {
+      const q0 = P[k], q1 = P[(k + 1) % n];
+      if (G.dist(q0, q1) * state.scale < 30) continue; // too short to show a +
+      out.push({ k, p: [(q0[0] + q1[0]) / 2, (q0[1] + q1[1]) / 2] });
+    }
+    return out;
+  }
+  function midpointHit(a, p, e) {
+    const r = reach(e, 8) / state.scale;
+    let best = -1, bd = Infinity;
+    for (const m of edgeMidpoints(a)) {
+      const d = G.dist(m.p, p);
+      if (d <= r && d < bd) { bd = d; best = m.k; }
+    }
+    return best;
+  }
+  function removeVertex(a, k) {
+    const min = OPEN_VERTEX_TYPES.has(a.type) ? 2 : 3;
+    if (a.points.length <= min) return toast(`${a.type === 'space' ? 'A space' : 'This shape'} needs at least ${min} corners`);
+    pushUndo();
+    a.points.splice(k, 1);
+    delete a.importedText;
+    state.activeVertex = null;
+    changed([a.page]);
+    toast('Corner removed', 1200);
   }
 
   /* Point-by-point tools (space, polyline, area, polygon, count…): each tap adds a point.
@@ -3789,8 +3855,10 @@
     if (state.tool === 'select' && !dg) {
       const sa = selected();
       const corner = sa && sa.type === 'image' && sa.page === pgI ? photoCorners(sa).findIndex((c) => G.dist(c, p) <= 8 / state.scale) : -1;
-      const hit = corner < 0 && hitAt(pgI, p);
-      state.pages[pgI].svg.style.cursor = corner >= 0 ? (corner % 2 ? 'nesw-resize' : 'nwse-resize') : hit ? 'move' : '';
+      const onMid = sa && sa.page === pgI && corner < 0 && midpointHit(sa, p, e) >= 0;
+      const onVertex = sa && sa.page === pgI && VERTEX_TYPES.has(sa.type) && handlePoints(sa).some((h) => G.dist(h, p) <= 7 / state.scale);
+      const hit = corner < 0 && !onMid && !onVertex && hitAt(pgI, p);
+      state.pages[pgI].svg.style.cursor = corner >= 0 ? (corner % 2 ? 'nesw-resize' : 'nwse-resize') : onMid ? 'copy' : onVertex ? 'grab' : hit ? 'move' : '';
     }
   }
 
@@ -3838,6 +3906,13 @@
       if (dg.a.type === 'dimension') return openInlineEditor(dg.a, false);
       if (TEXT_TYPES.has(dg.a.type)) return editText(dg.a);
       if (dg.a.type === 'image' || dg.a.type === 'attachment' || (dg.a.type === 'punch' && dg.a.photos)) return openMarkupPhotos(dg.a, 0);
+    }
+    if (dg.kind === 'handle' && VERTEX_TYPES.has(dg.a.type)) {
+      state.activeVertex = { id: dg.a.id, k: dg.k };
+      if (!dg.undone) {
+        renderSel();
+        refreshProps();
+      }
     }
     if (dg.kind === 'handle' && dg.undone) delete dg.a.importedText;
     if (dg.kind === 'move' || dg.kind === 'handle') {
@@ -4277,6 +4352,7 @@
     if (i == null || i !== a.page) return false;
     const p = pagePoint(e, i);
     if (handlePoints(a).some((h) => G.dist(h, p) <= reach(e, 7) / state.scale)) return true;
+    if (midpointHit(a, p, e) >= 0) return true;
     if (a.type !== 'image' && a.type !== 'attachment') return false;
     const g = geo(a);
     return G.hitTest(a, p, reach(e, 3) / state.scale, g.ctx, g.ops, g.bbox);
@@ -4343,8 +4419,11 @@
     if (id) showProperties();
     if (state.sel === id) return;
     state.sel = id;
+    state.activeVertex = null;
     const sa = selected();
-    setHint(sa && sa.type === 'image' ? 'Photo: drag a corner to resize (Shift stretches it), drag it to move, tap it again to view it full size' : toolHint(state.tool));
+    setHint(sa && sa.type === 'image' ? 'Photo: drag a corner to resize (Shift stretches it), drag it to move, tap it again to view it full size'
+      : sa && VERTEX_TYPES.has(sa.type) ? 'Reshape: drag a corner to move it · tap or drag a + on an edge to add a corner · double-tap a corner to remove it'
+        : toolHint(state.tool));
     renderSel();
     refreshProps();
     refreshList();
@@ -4518,6 +4597,10 @@
     $('#photo-size-row').hidden = !(a && a.type === 'image');
     renderPunchProps(isSpace ? null : a);
     renderSpaceProps(a);
+    const av = a && state.activeVertex && state.activeVertex.id === a.id && VERTEX_TYPES.has(a.type) && a.points[state.activeVertex.k] ? state.activeVertex.k : -1;
+    $('#p-vertex-row').hidden = av < 0;
+    if (av >= 0) $('#p-vertex-info').textContent = `Corner ${av + 1} of ${a.points.length}`;
+    $('#p-reshape').hidden = !(a && VERTEX_TYPES.has(a.type));
     const stampOn = state.tool === 'stamp' || (a && a.type === 'stamp');
     $('#stamp-box').hidden = !stampOn;
     if (stampOn) {
@@ -6612,6 +6695,10 @@
       if (a) openMarkupPhotos(a, firstPhotoIndex(a));
     },
     'punch-add': () => addToPunch(),
+    'vertex-remove': () => {
+      const a = selected();
+      if (a && state.activeVertex && state.activeVertex.id === a.id) removeVertex(a, state.activeVertex.k);
+    },
     'space-sheet': spaceWholeSheet,
     'space-levels': editSpaceLevels,
     'space-from': spaceFromMarkup,
@@ -6927,7 +7014,13 @@
       e.preventDefault();
       return undoDraftPoint();
     }
-    if ((e.key === 'Delete' || e.key === 'Backspace') && state.sel) { e.preventDefault(); return deleteSelected(); }
+    if ((e.key === 'Delete' || e.key === 'Backspace') && state.sel) {
+      e.preventDefault();
+      const a = selected();
+      // with a corner picked: remove that corner, not the whole markup
+      if (a && state.activeVertex && state.activeVertex.id === a.id && VERTEX_TYPES.has(a.type)) return removeVertex(a, state.activeVertex.k);
+      return deleteSelected();
+    }
     if (e.key.startsWith('Arrow') && state.sel) {
       e.preventDefault();
       const s = e.shiftKey ? 10 : 1;

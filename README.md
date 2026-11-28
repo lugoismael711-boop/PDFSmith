@@ -140,6 +140,11 @@ from markups as attachments of the PDF.
 - **The tree:** the Spaces tab shows the floors, the apartments in them, the rooms in those, and so
   on, with how many markups and punch items are in each. Tap one to go to it. Select a space (tap
   its outline or name) to rename it, change its level or color, or move its corners.
+- **Changing a space's shape:** select it (tap its outline or name). Drag any corner to move it.
+  A **+** sits in the middle of each edge: tap it to add a corner there, or drag it to pull the new
+  corner where you want it. To remove a corner, double-tap it, or tap it and use **Remove
+  corner** in Properties (or the Delete key). Undo takes any of these back. The same works for
+  polygons, areas, clouds and polylines.
   **Show spaces** hides or shows them on the drawing. Tapping inside a room never selects
   the room, so you can still pick what's drawn in it.
 - Spaces are saved inside the PDF for PDFSmith, so they come back on any device. They aren't

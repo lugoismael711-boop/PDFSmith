@@ -541,7 +541,7 @@ dialog ol.steps li { margin: 4px 0; }
 .sp-n { flex: none; white-space: nowrap; }
 .spaceof { font-size: 12.5px; margin-bottom: 8px; line-height: 1.5; }
 .space-box { border: 1px solid var(--border); border-radius: 8px; padding: 8px; margin-bottom: 10px; background: var(--panel-2); }
-#sel-props.is-space > :not(#p-space):not(.p-actions):not(hr) { display: none !important; }
+#sel-props.is-space > :not(#p-space):not(.p-actions):not(hr):not(#p-reshape) { display: none !important; }
 #sel-props.is-space [data-action='to-chest'] { display: none; }
 .punch-space { margin: 0 0 8px; font-size: 13px; }
 .l-spaces { pointer-events: none; }
@@ -551,3 +551,5 @@ dialog ol.steps li { margin: 4px 0; }
 .draft-bar[hidden] { display: none; }
 .draft-bar #draft-info { font-size: 13px; font-weight: 600; }
 .draft-bar .btn { min-height: 36px; }
+.reshape-box { margin: 0 0 8px; }
+.reshape-box .row.gap { margin-top: 6px; }

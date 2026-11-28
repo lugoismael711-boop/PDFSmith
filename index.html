@@ -244,6 +244,13 @@
               <button class="btn small" data-action="add-cutout" title="Subtract an opening (shaft, column, island) from this area">+ Cutout</button>
               <button class="btn small" data-action="clear-cutouts">Remove cutouts</button>
             </div>
+            <div class="reshape-box" id="p-reshape" hidden>
+              <div class="muted small">Shape: drag a corner to move it · tap or drag a <b>+</b> on an edge to add a corner · double-tap a corner to remove it</div>
+              <div class="row gap" id="p-vertex-row" hidden>
+                <span class="small" id="p-vertex-info"></span>
+                <button class="btn small" data-action="vertex-remove" title="Remove this corner (Delete)">Remove corner</button>
+              </div>
+            </div>
             <div class="row gap" id="p-space-from" hidden>
               <button class="btn small" data-action="space-from" title="Make a space (floor, apartment, room…) with this outline — polylines too">⬠ Make a space from this shape</button>
             </div>
