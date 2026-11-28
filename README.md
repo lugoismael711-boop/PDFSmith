@@ -39,7 +39,7 @@ npm start
 | **Excel export** | **Export to Excel** builds a `.xlsx` workbook like Bluebeam's Markups Summary: a *Summary* sheet with quantities grouped by subject and label plus totals, a *By Page* sheet, and a *Markups* sheet with every markup's length, perimeter, area, depth, volume, count, scale, author, date, status and comments. CSV is also available |
 | **Tool Chest** | Tool sets ready for takeoff and review: Markup, Review Stamps, Areas & Volumes (flooring, ceilings, concrete), Linear and Counts. Each tool remembers its color, settings, subject and label, so quantities group correctly in the summary. Save your own tools, then **Export** a set to a tool set file (`.json`) that teammates can **Import** |
 | **Spaces** | Like Bluebeam's Spaces: name your levels (Floor › Apartment › Room › Closet…), draw the spaces, and every markup inside one shows where it is, e.g. *4th floor › 401 › Bedroom 2 › Closet right*. The path appears in Properties, the markups list, Excel (a column per level plus a **By Space** sheet), the punch list and its PDF; see [Spaces](#spaces) |
-| **Completion matrix** | Before the punch list (like a Studio Session for completion): every room down the side with each level in its own column (*Floor 1 \| Room 303 \| Kitchen*), its floor, wall and base finishes, the things you track across the top (grab bars, cabinets…), and how many of each are done. Each item holds its specification, submittal and approval, RFI, and order and delivery dates, and takes its quantity (EA, SF, LF) from what you draw for it. Tap a cell to check items off. It uses Bluebeam's own **Completed** status, so the office sees the same check-offs. **Excel** and **📍 Punch open items** are one tap away; see [Completion matrix](#completion-matrix-before-the-punch-list) |
+| **Completion matrix** | Before the punch list (like a Studio Session for completion): every room down the side with each level in its own column (*Floor 1 \| Room 303 \| Kitchen*), its floor, wall and base finishes, the things you track across the top (grab bars, cabinets…), and how many of each are done. Each item holds its specification, submittal and approval, RFI, and order and delivery dates, and takes its quantity (EA, SF, LF) from what you draw for it, room by room. Tap a cell to check items off. It uses Bluebeam's own **Completed** status, so the office sees the same check-offs. **Excel** and **📍 Punch open items** are one tap away; see [Completion matrix](#completion-matrix-before-the-punch-list) |
 | **Punch list** | Tap the spot with the **Punch** tool, add a photo, description and trade, and a numbered pin goes on the drawing. Any markup can join the list too. The **Punch** tab tracks Open, Ready for review and Closed items, and **Export Excel** writes the list with a photo in every row; see [Punch list](#punch-list) |
 | **Photos & attachments** | Put photos on the drawing with the **Photo** tool, attach photos to any markup, and attach photos or files (PDFs, spreadsheets…) to the whole PDF. All of it is saved inside the PDF where Bluebeam can open it; see [Photos and attachments](#photos-and-attachments) |
 | **Pages** | Rotate, delete, insert a blank page, append another PDF |
@@ -254,7 +254,7 @@ Each item can take its quantity from what you draw for it: a **count** (EA), an 
   with how it's measured and its details; it becomes a column straight away. Its card (tap its
   column heading) has buttons for marking it up: **⬠ Area** (polygon) and **▭ Rectangle** for SF,
   **〰 Polylength** and **⟋ Length** for LF, **✚ Count** for EA. Tap one and the plan opens with that
-  measuring tool, named after the item and in its color; from a room's list it zooms to that room.
+  measuring tool, named after the item and in its color; from a room's list the room fills the screen.
   After each markup a note says what it added and the new total. The bar at the top shows the
   item, how much is drawn and the scale; **✓ Done** ends it and **▦ Back to Completion** returns.
 - **Or start with the markup:** draw an area, length or count and give it the item's name as its
@@ -274,6 +274,27 @@ Each item can take its quantity from what you draw for it: a **count** (EA), an 
 - **In Bluebeam:** they're ordinary Bluebeam measurements (Area, Polylength, Count) with the scale
   and the item's name as their subject, so Bluebeam's markups list and summary show the same
   quantities.
+
+### Marking up room by room
+
+- **The rooms show while you mark up:** while you mark up an item from the matrix, every space
+  shows on the plan with its name, so you can see which room you're in. They hide again when you
+  tap **✓ Done**.
+- **Pick the room on the plan:** the bar at the top has **📍 Pick room**. Tap it, then tap the
+  room. The room gets an orange outline and fills the screen, and the bar shows its name and how
+  much of the item is in it (*📍 401 Kitchen · 120 SF*). Tap the room's name in the bar to pick
+  another one. A tap outside the rooms picks the floor (the space there); **Esc** stops picking.
+- **Or pick it in the matrix:** a room's list (tap the room's name) has **Mark up in this room**:
+  each item you track, how much of it is drawn there, and its tools (⬠ Area, ▭ Rectangle,
+  ✚ Count…). An empty cell shows **＋**; tap it to open that item in that room and mark it up
+  from there. Either way the plan opens on that room. **🗺 Show on plan** shows the room itself.
+- **What's here:** **👁 What's here** in the bar shows everything already marked up in the room,
+  including materials that are hidden elsewhere, so you can see what you've done. The same switch
+  is in the room's list in the matrix (**👁 Show what's marked up here**) and in Properties when a
+  space is selected. It includes the spaces inside the room (a closet in a bedroom) and stays on
+  until you turn it off; the **Materials** switch turns it off for every room at once.
+- After each markup, the note says where it was counted: *LVT-1: +48 SF in 401 Kitchen — 1,250 SF
+  in all*. Marking up an item keeps its tool until **✓ Done**, even with Repeat Tool off.
 
 ### A material's look, and showing or hiding materials and spaces
 

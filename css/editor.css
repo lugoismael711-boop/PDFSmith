@@ -553,7 +553,7 @@ dialog ol.steps li { margin: 4px 0; }
 .l-spaces { pointer-events: none; }
 
 /* ✓ Done / Undo point / Cancel while drawing point by point */
-.draft-bar { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 6; display: flex; align-items: center; gap: 8px; padding: 8px 10px 8px 14px; border-radius: 12px; background: var(--panel); color: var(--text); box-shadow: var(--shadow); max-width: calc(100% - 24px); flex-wrap: wrap; justify-content: center; }
+.draft-bar { position: absolute; left: 12px; right: 12px; margin: 0 auto; width: fit-content; bottom: 14px; z-index: 6; display: flex; align-items: center; gap: 8px; padding: 8px 10px 8px 14px; border-radius: 12px; background: var(--panel); color: var(--text); box-shadow: var(--shadow); max-width: calc(100% - 24px); flex-wrap: wrap; justify-content: center; }
 .draft-bar[hidden] { display: none; }
 .draft-bar #draft-info { font-size: 13px; font-weight: 600; }
 .draft-bar .btn { min-height: 36px; }
@@ -639,7 +639,7 @@ dialog ol.steps li { margin: 4px 0; }
 .cm-pin { flex: none; border: 0; border-radius: 11px; background: var(--st); color: #fff; font-weight: 700; font-size: 11.5px; padding: 4px 8px; cursor: pointer; }
 .cm-colpick { display: flex; flex-direction: column; gap: 8px; max-height: 50vh; overflow-y: auto; }
 .cm-colpick label { display: flex; align-items: center; gap: 8px; font-size: 14px; }
-.cm-back { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); z-index: 6; display: flex; align-items: center; gap: 4px; padding: 5px 5px 5px 6px; border-radius: 12px; background: var(--panel); color: var(--text); box-shadow: var(--shadow); }
+.cm-back { position: absolute; top: 10px; left: 12px; right: 12px; margin: 0 auto; width: fit-content; z-index: 6; display: flex; align-items: center; gap: 4px; padding: 5px 5px 5px 6px; border-radius: 12px; background: var(--panel); color: var(--text); box-shadow: var(--shadow); }
 .cm-back[hidden] { display: none; }
 .cm-pulse { transform-box: fill-box; transform-origin: center; animation: cm-pulse 0.7s ease-out 3; pointer-events: none; }
 @keyframes cm-pulse { from { transform: scale(0.45); opacity: 1; } to { transform: scale(1.5); opacity: 0; } }
@@ -719,8 +719,28 @@ dialog ol.steps li { margin: 4px 0; }
 .cm-fin-det .btn.small { padding: 3px 8px; }
 .cm-back-item { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; padding: 0 4px 0 6px; min-width: 0; }
 .cm-back-item .cbi-text { min-width: 0; max-width: 34vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.cm-back { max-width: calc(100% - 24px); }
 .cm-back-item[hidden] { display: none; }
+/* marking up room by room: the room you're in, what's here */
+.cm-back { flex-wrap: wrap; justify-content: center; row-gap: 4px; }
+.cm-back-item { flex-wrap: wrap; row-gap: 4px; }
+.cbi-room { display: inline-flex; gap: 4px; align-items: center; min-width: 0; }
+.cbi-pick { max-width: 42vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cbi-pick.picking { background: #ff8f00; border-color: #ff8f00; color: #fff; animation: cbi-blink 1.2s ease-in-out infinite; }
+@keyframes cbi-blink { 50% { opacity: 0.65; } }
+.cbi-show.on, .cm-showin.on, .space-showin.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.viewer.picking-room svg.overlay { cursor: crosshair; }
+.room-focus { pointer-events: none; }
+.space-showin { display: block; width: 100%; margin: 6px 0 2px; }
+.cm-room-acts { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
+.cm-mkhere { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
+.cm-mkrow { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel-2); }
+.cm-mkn { display: flex; align-items: center; gap: 6px; min-width: 0; flex-wrap: wrap; }
+.cm-mkn b { font-size: 13px; }
+.cm-mkb { display: flex; gap: 4px; flex: none; }
+.cm-c.empty.mk { cursor: pointer; }
+.cm-c.empty.mk span { color: var(--muted); opacity: 0.45; font-weight: 400; }
+.cm-c.empty.mk:hover span, .cm-c.empty.mk.cur span { opacity: 1; box-shadow: inset 0 0 0 2px var(--accent); }
+.cm-nothing { margin: 4px 2px 10px; }
 .cm-sw { display: inline-block; width: 12px; height: 12px; border-radius: 3px; flex: none; }
 
 /* materials: a sample of their look; on / off the drawing */

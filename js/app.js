@@ -159,7 +159,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.35';
+  const APP_VERSION = '1.36';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -453,6 +453,7 @@
       state.spaceLocFrom = saved && saved.spaceLocFrom != null ? saved.spaceLocFrom : null;
       // item details (specification, submittals, delivery): this device's, else the ones saved in the PDF
       state.matVis = (saved && saved.matVis) || {};
+      state.showIn = (saved && saved.showIn) || {};
       const savedTypes = saved && saved.itemTypes;
       state.itemTypes = savedTypes && Object.keys(savedTypes).length ? savedTypes : fileItems && fileItems.types && typeof fileItems.types === 'object' ? fileItems.types : {};
       // a finish (LVT-1) and a markup subject (LVT-1) are one product: older "fin:" entries join it
@@ -1299,6 +1300,13 @@
       else main += svg;
       if (hasBadge(a)) withPhotos.push(a);
     }
+    const fk = state.preset && state.preset.room;
+    if (fk) {
+      for (const { a } of spacesOnPage(i)) {
+        if (spaceKeyOf(a) !== fk) continue;
+        spaces += `<path class="room-focus" d="M${a.points.map((q) => `${q[0]} ${q[1]}`).join(' L')} Z" fill="#ffb300" fill-opacity="0.1" stroke="#ff8f00" stroke-width="4" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`;
+      }
+    }
     pg.layers.annots.innerHTML = main;
     pg.layers.hl.innerHTML = hl;
     pg.layers.spaces.innerHTML = spaces;
@@ -1585,7 +1593,7 @@
       if (!state.docKey) return;
       if (state.projectId) projectsDB.patch(state.projectId, state.cloud && state.dirty ? { markups: state.annots.length, unsynced: true } : { markups: state.annots.length });
       const docFiles = { added: state.docFilesAdded || [], removed: state.docFilesRemoved || [], edits: state.docFilesEdits || {} };
-      if (!store.set('pe:doc:' + state.docKey, { annots: state.annots, scales: state.scales, imported: state.importedIds || [], importVersion: IMPORT_VERSION, docFiles, spaceTiers: state.spaceTiers || null, spaceLocFrom: state.spaceLocFrom != null ? state.spaceLocFrom : null, itemTypes: state.itemTypes || {}, matVis: state.matVis || {}, name: state.fileName, t: Date.now() })) {
+      if (!store.set('pe:doc:' + state.docKey, { annots: state.annots, scales: state.scales, imported: state.importedIds || [], importVersion: IMPORT_VERSION, docFiles, spaceTiers: state.spaceTiers || null, spaceLocFrom: state.spaceLocFrom != null ? state.spaceLocFrom : null, itemTypes: state.itemTypes || {}, matVis: state.matVis || {}, showIn: state.showIn || {}, name: state.fileName, t: Date.now() })) {
         toast('Browser storage is full — export your markups (.json) to keep them');
       }
     }, 400);
@@ -1638,6 +1646,8 @@
     renderSnap(null);
     state.tool = t;
     state.preset = null;
+    state.pickRoom = false;
+    viewer.classList.remove('picking-room');
     if (document.querySelector('#chest .chest-item.active')) highlightChest();
     $$('.tool').forEach((b) => b.classList.toggle('active', b.dataset.tool === t));
     viewer.classList.toggle('tool-pan', t === 'pan');
@@ -1750,6 +1760,7 @@
   }
   function afterPlace(a) {
     if (state.repeatTool !== false || !a) return;
+    if (state.preset && state.preset.item) return; // marking up an item from the matrix: until ✓ Done
     if (state.inlineEditor && state.inlineEditor.a === a) {
       state.revertAfterEdit = a.id; // wait until the dimension value is typed
       return;
@@ -2977,6 +2988,9 @@
       if (!ok) return;
       if (ok === 'calibrate') {
         closeCompletion(true);
+        // the whole sheet, to find a dimension you know
+        if (sp && state.viewMode === 'single' && sp.page !== state.current) goToPage(sp.page, true);
+        setZoom('fit-width');
         if (sp) zoomToMarkup(sp);
         setTool('calibrate');
         state.afterCalibrate = () => markupItem(key, name, tool, roomKey);
@@ -2988,17 +3002,15 @@
     const meta = { name: t0.name || name, measure: t0.measure || TOOL_MEASURE[tool], color: t0.color || colorFor(key) };
     if (meta.name !== t0.name || meta.measure !== t0.measure || meta.color !== t0.color) setTypeDetails(key, { ...t0, ...meta });
     closeCompletion(true);
-    if (sp) {
-      if (state.viewMode === 'single' && sp.page !== state.current) goToPage(sp.page, true);
-      zoomToMarkup(sp);
-    }
+    if (sp) fitToMarkup(sp);
     // its own style when it has one (set in the matrix), else the tool's in its color
     const style = { ...clone(state.toolStyles[tool] || DEFAULT_STYLES[tool]), stroke: meta.color };
     if (tool !== 'length' && tool !== 'polylength') Object.assign(style, { fill: meta.color, fillOpacity: tool === 'count' ? 0.35 : 0.2 });
     if (t0.style) Object.assign(style, t0.style);
     setTool(tool);
     state.preset = { name: meta.name, tool, subject: meta.name, label: '', style, item: key };
-    setHint(`${meta.name}: ${toolHint(tool)}`);
+    if (row && row.path.length) Object.assign(state.preset, { room: row.key, roomPath: row.path });
+    setHint(`${meta.name}${row && row.path.length ? ' in ' + roomLabel(row.path) : ''}: ${toolHint(tool)}`);
     updateItemBar();
     renderAllAnnots(); // its markups show while you draw it
   }
@@ -3011,8 +3023,16 @@
     if (!p) return;
     const tot = productTotal(p.item);
     const sc = scaleFor(state.current);
+    let room;
+    if (state.pickRoom) room = '<button type="button" class="btn small cbi-pick picking" data-action="item-pick-room" title="Tap a room on the plan (tap here to stop)">📍 Tap a room…</button>';
+    else if (p.room) {
+      const q = roomQty(p.item, p.room), on = !!(state.showIn && state.showIn[p.room]);
+      room = `<button type="button" class="btn small cbi-pick" data-action="item-pick-room" title="${esc(spaceText(p.roomPath))} — tap to pick another room">📍 <span class="cbi-rn">${esc(roomLabel(p.roomPath))}</span>${q.size ? ` · ${esc(fmtQ(q))}` : ''}</button>` +
+        `<button type="button" class="btn small cbi-show${on ? ' on' : ''}" data-action="item-show-here" aria-pressed="${on}" title="${on ? 'Everything marked up in this room is shown — tap to hide what\'s hidden elsewhere' : 'Show everything already marked up in this room'}">👁 What's here</button>`;
+    } else room = `<button type="button" class="btn small cbi-pick" data-action="item-pick-room" title="Tap the room you'll mark up in">📍 Pick room</button>`;
     el.innerHTML = `<i class="cm-sw" style="background:${esc(p.style.stroke)}"></i><span class="cbi-text"><b>${esc(p.subject)}</b>${tot.size ? ` · ${esc(fmtQ(tot))}` : ''}` +
       (p.tool !== 'count' ? ` · <span class="muted">${esc(sc.name || scaleName(sc))}</span>` : '') + '</span>' +
+      `<span class="cbi-room">${room}</span>` +
       '<button type="button" class="btn small" data-action="item-mark-done" title="Stop marking up this item">✓ Done</button>';
     $('#cm-back').hidden = false;
   }
@@ -3021,7 +3041,10 @@
     const p = state.preset;
     if (!p || !p.item || !a || cmSubject(a).toLowerCase() !== p.item) return;
     const q = markupQty(a, -1);
-    if (q) toast(`${p.subject}: +${fmtNum(q.v, q.unit)} ${q.unit} — ${fmtQ(productTotal(p.item))} in all`, 3500);
+    // where it counts: its room (a count's points: their room, or how many rooms)
+    const rooms = new Set((a.type === 'count' ? a.points.map((pt) => spacePathAt(a.page, pt)) : [spacePath(a)]).map(roomLabel).filter(Boolean));
+    const where = rooms.size === 1 ? ` in ${[...rooms][0]}` : rooms.size > 1 ? ` in ${rooms.size} rooms` : '';
+    if (q) toast(`${p.subject}: +${fmtNum(q.v, q.unit)} ${q.unit}${where} — ${fmtQ(productTotal(p.item))} in all`, 3500);
     updateItemBar();
   }
   /** A new item in the matrix: a product to track, how it's measured, its details. */
@@ -3116,12 +3139,13 @@
   /** On the drawing? Spaces and materials hide until shown — and show while you draw them or have one selected. */
   function markupShown(a, ignoreSel) {
     if (!ignoreSel && a.id === state.sel) return true;
-    if (a.type === 'space') return state.showSpaces !== false || state.tool === 'space' || state.tool === 'spacerect';
+    // spaces show while you draw them, and while you mark up an item (to see which room you're in)
+    if (a.type === 'space') return state.showSpaces !== false || state.tool === 'space' || state.tool === 'spacerect' || !!(state.preset && state.preset.item);
     if (a.hidden) return false;
     if (!isMaterial(a)) return true;
     const key = markupTypeKey(a);
     if (state.preset && state.preset.item === key) return true;
-    return materialShown(key);
+    return materialShown(key) || inShownRoom(a);
   }
   /** Selecting a hidden markup shows it (and it hides again when you move on). */
   function revealOnSelect(prevId, id) {
@@ -3135,6 +3159,7 @@
   function setShowMaterials(on) {
     state.showMaterials = !!on;
     state.matVis = {};
+    state.showIn = {};
     store.set('pe:showMaterials', state.showMaterials);
     renderAllAnnots();
     updateToggleButtons();
@@ -3155,6 +3180,120 @@
     if (a.hidden) delete a.hidden;
     else a.hidden = true;
     changed([a.page]);
+  }
+
+  /* ---------------- mark up room by room: the room you're in, and what's already marked up there ---------------- */
+  state.showIn = {}; // rooms whose markups all show ("Show what's here"): { spaceKey: true }
+  let spKeyCache = { arr: null, v: -1, map: new Map() };
+  /** A space's key (its path of names), the same for its copies on other sheets. */
+  function spaceKeyOf(a) {
+    if (spKeyCache.arr !== state.annots || spKeyCache.v !== state.editVersion) spKeyCache = { arr: state.annots, v: state.editVersion, map: new Map() };
+    let k = spKeyCache.map.get(a.id);
+    if (k == null) spKeyCache.map.set(a.id, (k = spKey(spacePath(a))));
+    return k;
+  }
+  /** The spaces drawn for a room (and its copies on other sheets). */
+  const roomSpaces = (key) => state.annots.filter((a) => a.type === 'space' && a.space && a.points.length > 2 && spaceKeyOf(a) === key);
+  /** "Room 401 Kitchen" */
+  const roomLabel = (path) => (path && path.length ? spaceLocation(path) || path[path.length - 1].name : '');
+  /** In this room, or a space inside it? */
+  const pathIn = (path, key) => path.some((_, n) => spKey(path.slice(0, n + 1)) === key);
+  let showInCache = { arr: null, v: -1, sig: '', map: new Map() };
+  /** In a room whose markups are shown? A count: any of its points. */
+  function inShownRoom(a) {
+    const keys = Object.keys(state.showIn || {}).filter((k) => state.showIn[k]);
+    if (!keys.length) return false;
+    const sig = JSON.stringify(keys);
+    if (showInCache.arr !== state.annots || showInCache.v !== state.editVersion || showInCache.sig !== sig) showInCache = { arr: state.annots, v: state.editVersion, sig, map: new Map() };
+    const c = showInCache.map.get(a.id);
+    if (c != null) return c;
+    const paths = a.type === 'count' && a.points.length > 1 ? a.points.map((pt) => spacePathAt(a.page, pt)) : [spacePath(a)];
+    const hit = paths.some((path) => keys.some((k) => pathIn(path, k)));
+    showInCache.map.set(a.id, hit);
+    return hit;
+  }
+  /** Everything already marked up in a room on the drawing (or back to what's shown everywhere). */
+  function toggleShowIn(key, name) {
+    const on = !(state.showIn && state.showIn[key]);
+    const next = { ...(state.showIn || {}) };
+    if (on) next[key] = true;
+    else delete next[key];
+    state.showIn = next;
+    renderAllAnnots();
+    updateItemBar();
+    renderCompletion();
+    refreshProps();
+    persist();
+    if (name) toast(on ? `${name}: everything marked up here is shown` : `${name}: showing only what's shown everywhere`, 3000);
+  }
+  /** How much of an item is drawn in a room (and the spaces inside it); a count by each of its points. */
+  function roomQty(itemKey, roomKey) {
+    const tot = new Map();
+    for (const x of state.annots) {
+      if (!isTracked(x) || cmSubject(x).toLowerCase() !== itemKey) continue;
+      if (x.type === 'count') {
+        const n = x.points.filter((pt) => pathIn(spacePathAt(x.page, pt), roomKey)).length;
+        if (n) addQ(tot, 'EA', n);
+        continue;
+      }
+      if (!pathIn(spacePath(x), roomKey)) continue;
+      const q = markupQty(x, -1);
+      if (q) addQ(tot, q.unit, q.v);
+    }
+    return tot;
+  }
+  /** Zoom so a room fills the screen. */
+  function fitToMarkup(a) {
+    const pg = state.pages[a.page];
+    if (!pg) return;
+    if (state.viewMode === 'single' && a.page !== state.current) goToPage(a.page, true);
+    const b = geo(a).bbox;
+    // clear of the item bar on top and the drawing bar (Undo point · Done) at the bottom
+    const top = 72, bottom = 84, side = 24;
+    const availW = Math.max(120, viewer.clientWidth - 2 * side), availH = Math.max(120, viewer.clientHeight - top - bottom);
+    const s = Math.max(0.1, Math.min(4, Math.min(availW / Math.max(b.w, 1), availH / Math.max(b.h, 1)) * 0.94));
+    setZoom(s, null, true);
+    viewer.scrollLeft = pg.el.offsetLeft + (b.x + b.w / 2) * state.scale - viewer.clientWidth / 2;
+    viewer.scrollTop = pg.el.offsetTop + (b.y + b.h / 2) * state.scale - (top + availH / 2);
+  }
+  /** While marking up an item: the room you're marking up in (from the matrix, or tapped on the plan). */
+  function focusRoom(key, path, page) {
+    const p = state.preset;
+    if (!p || !p.item) return;
+    state.pickRoom = false;
+    viewer.classList.remove('picking-room');
+    p.room = key;
+    p.roomPath = path;
+    const sps = roomSpaces(key);
+    const sp = sps.find((x) => x.page === (page != null ? page : state.current)) || sps[0];
+    if (sp) fitToMarkup(sp);
+    renderAllAnnots();
+    updateItemBar();
+    setHint(`${p.subject} in ${roomLabel(path)}: ${toolHint(p.tool)}`);
+  }
+  function startPickRoom() {
+    const p = state.preset;
+    if (!p || !p.item) return;
+    if (state.pickRoom) return cancelPickRoom();
+    if (!state.annots.some((a) => a.type === 'space' && a.space && a.points.length > 2)) return toast('No rooms yet — draw them in the Spaces tab first', 4000);
+    state.pickRoom = true;
+    viewer.classList.add('picking-room');
+    setHint(`Tap the room you'll mark up ${p.subject} in`);
+    updateItemBar();
+  }
+  function cancelPickRoom() {
+    state.pickRoom = false;
+    viewer.classList.remove('picking-room');
+    const p = state.preset;
+    if (p && p.item) setHint(`${p.subject}${p.room ? ' in ' + roomLabel(p.roomPath) : ''}: ${toolHint(p.tool)}`);
+    updateItemBar();
+  }
+  /** "📍 Pick room", then a tap on the plan: the room there (the smallest space at that spot). */
+  function pickRoomAt(i, pt) {
+    const path = spacePathAt(i, pt);
+    if (!path.length) return toast('No room there — tap inside a room (rooms are drawn in the Spaces tab)', 3500);
+    focusRoom(spKey(path), path, i);
+    toast(`${roomLabel(path)} — mark up ${state.preset.subject} here`, 2500);
   }
 
   /** Check items off (or back on): one undo step. */
@@ -3324,8 +3463,11 @@
               } else h += '<td class="cm-c empty"></td>';
               return;
             }
-            if (!cell) h += '<td class="cm-c empty"></td>';
-            else {
+            if (!cell) {
+              h += r.path.length && r.spaces.length
+                ? `<td class="cm-c empty mk${here}" data-r="${r.i}" data-c="${j}" title="${esc(`No ${c.name} in ${rowTitle(r)} yet — tap to mark it up here`)}"><span>＋</span></td>`
+                : '<td class="cm-c empty"></td>';
+            } else {
               const cls = cell.done === cell.n ? 'all' : cell.done ? 'part' : 'none';
               h += `<td class="cm-c ${cls}${here}" data-r="${r.i}" data-c="${j}"><span>${esc(cellText(c, cell, cls))}</span></td>`;
             }
@@ -3415,6 +3557,20 @@
     }
     return h;
   }
+  /** A room's list: each item you track, how much is here, and its tools to mark it up in this room. */
+  function cmMarkupHereHTML(row) {
+    const cols = cm.model.cols.filter((c) => !c.fin);
+    if (!row.spaces.length || !cols.length) return '';
+    let h = '<div class="cm-ih">Mark up in this room</div><div class="cm-mkhere">';
+    for (const c of cols) {
+      const cell = row.cells.get(c.key);
+      const have = cell ? cellText(c, cell, cell.done === cell.n ? 'all' : cell.done ? 'part' : 'none') : '';
+      const tools = c.kind ? MEASURES[c.kind].tools : [['?', '📐 Mark up…']];
+      h += `<div class="cm-mkrow"><span class="cm-mkn">${styleSwatch(c.key)}<b>${esc(c.name)}</b><span class="muted small">${have ? esc(have) + ' here' : 'nothing here yet'}</span></span><span class="cm-mkb">` +
+        tools.map(([tool, label]) => `<button type="button" class="btn small mk" data-mk="${tool}" data-mk-key="${esc(c.key)}" data-mk-name="${esc(c.name)}" data-mk-room="${esc(row.key)}" title="Mark up ${esc(c.name)} in ${esc(rowTitle(row))}">${label}</button>`).join('') + '</span></div>';
+    }
+    return h + '</div>';
+  }
   function renderCmDrawer() {
     const box = $('#cm-drawer');
     const r = cmDrawerItems();
@@ -3450,7 +3606,14 @@
       }
       for (const [k, v] of codes) h += detailsCard(k, v, typeDetails(k));
     }
+    if (row && !col && row.spaces.length) {
+      const on = !!(state.showIn && state.showIn[row.key]);
+      h += '<div class="cm-room-acts"><button type="button" class="btn small" data-room-go title="This room on the drawing">🗺 Show on plan</button>' +
+        `<button type="button" class="btn small cm-showin${on ? ' on' : ''}" data-showin="${esc(row.key)}" aria-pressed="${on}" title="Every markup in this room on the drawing — even what's hidden elsewhere">👁 ${on ? "Showing what's marked up here" : "Show what's marked up here"}</button></div>`;
+    }
     if (row && !col) h += cmFinHTML(row, items, pins);
+    if (row && !col) h += cmMarkupHereHTML(row);
+    if (row && col && !col.fin && !items.length) h += `<p class="muted small cm-nothing">No ${esc(col.name)} in ${esc(rowTitle(row))} yet — tap a tool above to mark it up here.</p>`;
     let last = null;
     items.forEach((it, i) => {
       if (it.fin && row && !col) return; // listed with the finishes above
@@ -3744,6 +3907,17 @@
     if (hb) {
       const a = state.annots.find((x) => x.id === hb.dataset.hide);
       if (a) toggleMarkupHidden(a);
+      return;
+    }
+    const si = e.target.closest('[data-showin]');
+    if (si) {
+      const r = cmDrawerItems();
+      return toggleShowIn(si.dataset.showin, r && r.row ? roomLabel(r.row.path) : '');
+    }
+    if (e.target.closest('[data-room-go]')) {
+      const r = cmDrawerItems(), sps = r && r.row ? r.row.spaces : [];
+      const sp = sps.find((x) => x.page === state.current) || sps[0];
+      if (sp) cmShow({ a: sp, k: -1, page: sp.page });
       return;
     }
     const mk = e.target.closest('[data-mk]');
@@ -5105,6 +5279,7 @@
     const i = pageUnder(e);
     if (i == null) return;
     const p = pagePoint(e, i);
+    if (state.pickRoom) return pickRoomAt(i, p);
     if (state.tool === 'image') return pickPhotos({ kind: 'place', page: i, p });
     if (state.tool === 'punch') return newPunchAt(i, p);
     if (MULTI_TOOLS.has(state.tool)) {
@@ -5172,6 +5347,11 @@
     }
     if (e.button !== 0) return;
     let p = pagePoint(e, i);
+    if (state.pickRoom) {
+      capture(svg, e.pointerId);
+      state.drag = { kind: 'pickroom', page: i, p, pointerId: e.pointerId, pointerType: e.pointerType, x: e.clientX, y: e.clientY };
+      return;
+    }
     const t = state.tool;
     capture(svg, e.pointerId);
     const sp = snapAt(i, p, e);
@@ -5506,6 +5686,10 @@
     // a quick finger tap that didn't scroll selects the markup under it
     if (dg.kind === 'pan' && dg.pointerType === 'touch' && e.type === 'pointerup' && Math.hypot(e.clientX - dg.x, e.clientY - dg.y) < 10 && performance.now() - dg.t0 < 600) {
       return fingerTap(e);
+    }
+    if (dg.kind === 'pickroom') {
+      if (e.type === 'pointerup' && Math.hypot(e.clientX - dg.x, e.clientY - dg.y) <= reach(e, 10)) pickRoomAt(dg.page, dg.p);
+      return;
     }
     if (dg.kind === 'photo' || dg.kind === 'badge') {
       if (e.type !== 'pointerup' || Math.hypot(e.clientX - dg.x, e.clientY - dg.y) > reach(e, 10)) return;
@@ -6252,6 +6436,10 @@
     sel.value = String(a.space.tier);
     const inside = state.annots.filter((x) => x.type !== 'space' && spacePath(x).some((y) => y.id === a.id));
     const m = G.measure({ type: 'area', points: a.points }, scaleFor(a.page));
+    const on = !!(state.showIn && state.showIn[spaceKeyOf(a)]), sb = $('#p-space-showin');
+    sb.classList.toggle('on', on);
+    sb.setAttribute('aria-pressed', on ? 'true' : 'false');
+    sb.textContent = on ? "👁 Showing what's marked up here" : "👁 Show what's marked up here";
     $('#p-space-info').innerHTML = `${path.length > 1 ? `In <b>${esc(spaceText(path.slice(0, -1)))}</b><br>` : ''}Location <b>${esc(spaceLocation(path))}</b><br>${inside.length} markup${inside.length === 1 ? '' : 's'} inside${inside.some((x) => x.punch) ? ` · ${inside.filter((x) => x.punch).length} punch` : ''}${m ? ` · ${esc(m.text)}` : ''}`;
     renderSpaceFin(a);
   }
@@ -8410,6 +8598,15 @@
       if (p && p.item && !materialShown(p.item)) toast(`${p.subject} hidden again — one tap on Materials shows it`, 3500);
     },
     'show-materials': () => setShowMaterials(!state.showMaterials),
+    'item-pick-room': startPickRoom,
+    'item-show-here': () => {
+      const p = state.preset;
+      if (p && p.room) toggleShowIn(p.room, roomLabel(p.roomPath));
+    },
+    'space-show-here': () => {
+      const a = selected();
+      if (a && a.type === 'space') toggleShowIn(spaceKeyOf(a), roomLabel(spacePath(a)));
+    },
     'item-hide-one': () => {
       const a = selected();
       if (a) toggleMarkupHidden(a);
@@ -8756,6 +8953,7 @@
     }
     if (e.key === 'Escape' && state.doc && !$('#drop-hint').hidden) return showStart(false);
     if (e.key === 'Escape') {
+      if (state.pickRoom) return cancelPickRoom();
       if (state.draft) return cancelDraft();
       if (state.sel) return select(null);
       return setTool('select');
