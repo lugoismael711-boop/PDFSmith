@@ -128,7 +128,8 @@
       const what = [a.subject || PE.geo.TYPE_NAMES[a.type], a.label].filter(Boolean).join(' - ');
       (a.photos || []).forEach((ph, i) => {
         const m = media.get(ph.id);
-        if (m && m.bytes) files.push({ bytes: m.bytes, type: m.type, name: ph.name || `Photo ${i + 1}.jpg`, desc: `Photo ${i + 1} of ${a.photos.length} - ${what}, page ${a.page + 1}`, date: ph.added });
+        const where = `Photo ${i + 1} of ${a.photos.length} - ${what}, page ${a.page + 1}`;
+        if (m && m.bytes) files.push({ bytes: m.bytes, type: m.type, name: ph.name || `Photo ${i + 1}.jpg`, desc: ph.desc ? `${ph.desc} (${where})` : where, date: ph.added });
       });
       if (a.type === 'attachment' && a.media) {
         const m = media.get(a.media);
@@ -136,7 +137,7 @@
       }
     }
     const df = opts.docFiles || {};
-    updateEmbeddedFiles(doc, [...files, ...(df.add || [])], df.remove || []);
+    updateEmbeddedFiles(doc, [...files, ...(df.add || [])], df.remove || [], df.edits);
     doc.setModificationDate(new Date());
     doc.setProducer('PDFSmith');
     return doc.save();
@@ -234,10 +235,11 @@
     return out;
   }
   /** Add files to, or remove them from, the PDF's own attachments (Bluebeam's / Acrobat's Attachments panel). */
-  function updateEmbeddedFiles(doc, add, remove) {
+  function updateEmbeddedFiles(doc, add, remove, edits) {
     add = add || [];
     const gone = new Set(remove || []);
-    if (!add.length && !gone.size) return;
+    const descs = Object.entries(edits || {});
+    if (!add.length && !gone.size && !descs.length) return;
     const ctx = doc.context, N = (k) => PDFName.of(k);
     let names = doc.catalog.lookup(N('Names'));
     if (!(names instanceof PDFDict)) {
@@ -252,6 +254,15 @@
       names.set(N('EmbeddedFiles'), ctx.register(root));
     }
     const entries = nameTree(root, [], 0).filter((e) => !gone.has(e.text));
+    for (const e of entries) {
+      if (!descs.length || !Object.prototype.hasOwnProperty.call(edits, e.text)) continue;
+      const fs = ctx.lookup(e.value);
+      if (!(fs instanceof PDFDict)) continue;
+      const v = String(edits[e.text] || '').trim();
+      if (v) fs.set(N('Desc'), txt(v));
+      else fs.delete(N('Desc'));
+    }
+    if (!add.length && !gone.size) return; // descriptions only: the list itself stays as it is
     const used = new Set(entries.map((e) => e.text));
     for (const f of add) {
       const base = String(f.name || 'attachment');
@@ -266,6 +277,19 @@
     root.set(N('Names'), ctx.obj(entries.flatMap((e) => [e.key, e.value])));
   }
 
+  /** Descriptions of the files attached to the PDF itself, by name. */
+  async function attachmentDescriptions(bytes) {
+    const doc = await PDFDocument.load(bytes, { ignoreEncryption: true, updateMetadata: false });
+    const names = doc.catalog.lookup(PDFName.of('Names'));
+    const root = names instanceof PDFDict ? names.lookup(PDFName.of('EmbeddedFiles')) : null;
+    const out = {};
+    for (const e of nameTree(root, [], 0)) {
+      const fs = doc.context.lookup(e.value);
+      if (fs instanceof PDFDict) out[e.text] = strText(fs.lookup(PDFName.of('Desc')));
+    }
+    return out;
+  }
+
   /** Photos on a markup are saved as file attachments (camera icons) right beside it. */
   function photoItems(a, vp, scale, media) {
     const b = PE.geo.markupBBox(a, { scale });
@@ -276,11 +300,15 @@
     return a.photos.map((ph, i) => {
       const y = Math.max(0, Math.min(vp.height - H, b.y + i * (H + gap)));
       const m = media.get(ph.id);
+      const label = `Photo ${i + 1} of ${a.photos.length}`;
+      const desc = String(ph.desc || '').trim();
       return {
         type: 'attachment', id: `${a.id}-photo${i + 1}`, page: a.page, points: [[x, y], [x + W, y + H]],
         style: { stroke: '#1f6feb', width: 1, opacity: 1 }, mime: (m && m.type) || 'image/jpeg', media: ph.id,
         fileName: ph.name || `Photo ${i + 1}.jpg`, subject: 'Photo', author: a.author || '', created: ph.added || a.created,
-        comment: `Photo ${i + 1} of ${a.photos.length} — ${what}`, photo: { of: a, n: i + 1 },
+        // Bluebeam shows this as the comment (markups list) and the file's description (File Attachments)
+        comment: desc ? `${desc}\n— ${label}, ${what}` : `${label} — ${what}`, fileDesc: desc || `${label} — ${what}`,
+        photo: { of: a, n: i + 1, desc },
       };
     });
   }
@@ -358,7 +386,7 @@
           report.missing.push(a.fileName || 'attachment');
           continue;
         }
-        spec = fileSpec(ctx, { bytes: m.bytes, name: a.fileName || m.name, type: a.mime || m.type, desc: a.comment, date: a.created });
+        spec = fileSpec(ctx, { bytes: m.bytes, name: a.fileName || m.name, type: a.mime || m.type, desc: a.fileDesc || a.comment, date: a.created });
       }
 
       // Split counts into one marker annotation per item.
@@ -583,7 +611,7 @@
         if (a.photo) {
           // a photo on a markup: which markup it belongs to, so PDFSmith puts it back there
           const par = a.photo.of;
-          Object.assign(data, { photoOf: par.id, mediaId: a.media, name: a.fileName, n: a.photo.n, added: a.created });
+          Object.assign(data, { photoOf: par.id, mediaId: a.media, name: a.fileName, n: a.photo.n, added: a.created, desc: a.photo.desc });
           if (par.origin) Object.assign(data, { ofRef: par.origin.ref, ofPart: par.origin.part || 0 });
           delete data.scale;
         } else if (a.type === 'count') Object.assign(data, { group: a.id, part: part.n, of: a.points.length, markup: { ...a, points: [] } });
@@ -623,7 +651,7 @@
       }
     }
     const df = opts.docFiles || {};
-    updateEmbeddedFiles(doc, df.add, df.remove);
+    updateEmbeddedFiles(doc, df.add, df.remove, df.edits);
     doc.setModificationDate(new Date());
     doc.setProducer('PDFSmith');
     return doc.save();
@@ -852,5 +880,5 @@
     return { items, bytes: changed ? await doc.save() : null };
   }
 
-  PE.pdfio = { flatten, annotate, extractMarkups, rotatePage, deletePage, appendPdf, insertBlank, newDocument, updateEmbeddedFiles };
+  PE.pdfio = { flatten, annotate, extractMarkups, rotatePage, deletePage, appendPdf, insertBlank, newDocument, updateEmbeddedFiles, attachmentDescriptions };
 })();

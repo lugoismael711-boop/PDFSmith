@@ -153,7 +153,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.22';
+  const APP_VERSION = '1.23';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -239,7 +239,9 @@
         body.append(lab);
       }
       $('#dlg-ok').textContent = ok;
-      $('#dlg-form [value=cancel]').hidden = !cancel;
+      const cb = $('#dlg-form [value=cancel]');
+      cb.hidden = !cancel;
+      cb.textContent = typeof cancel === 'string' ? cancel : 'Cancel';
       const onClose = () => {
         dlg.removeEventListener('close', onClose);
         if (dlg.returnValue !== 'ok') return resolve(null);
@@ -399,7 +401,11 @@
         const type = guessMime(name);
         const id = 'd' + hashBytes(f.content);
         mediaStore.adopt(id, { bytes: f.content, name, type });
-        state.docFilesFromPdf.push({ key, name, type, size: f.content.length, media: id, fromFile: true });
+        state.docFilesFromPdf.push({ key, name, type, size: f.content.length, media: id, fromFile: true, desc: '' });
+      }
+      if (state.docFilesFromPdf.length) {
+        const descs = await PE.pdfio.attachmentDescriptions(work).catch(() => ({}));
+        state.docFilesFromPdf.forEach((f) => (f.desc = descs[f.key] || ''));
       }
     } catch (e) {
       console.warn('Could not read the attachments of this PDF', e);
@@ -413,6 +419,7 @@
       state.importedIds = (saved && saved.imported) || [];
       state.docFilesAdded = (saved && saved.docFiles && saved.docFiles.added) || [];
       state.docFilesRemoved = (saved && saved.docFiles && saved.docFiles.removed) || [];
+      state.docFilesEdits = (saved && saved.docFiles && saved.docFiles.edits) || {};
       state.undo = [];
       state.redo = [];
       state.sel = null;
@@ -683,7 +690,10 @@
       if (!id) continue;
       if (parent) {
         if (!byMarkup.has(parent)) byMarkup.set(parent, []);
-        byMarkup.get(parent).push({ n: j.n || 0, ph: { id, name: j.name || (it.file && it.file.name) || 'Photo.jpg', added: j.added || pdfDate(it.created) } });
+        const desc = it.sigOk ? j.desc || '' : photoDescFrom(it.contents);
+        const ph = { id, name: j.name || (it.file && it.file.name) || 'Photo.jpg', added: j.added || pdfDate(it.created) };
+        if (desc) ph.desc = desc;
+        byMarkup.get(parent).push({ n: j.n || 0, ph });
       } else {
         const r = it.rect, pg = state.pages[it.page];
         const c0 = pg.vp.convertToViewportPoint(r[0], r[1]), c1 = pg.vp.convertToViewportPoint(r[2], r[3]);
@@ -691,7 +701,7 @@
           id: it.nm || uid(), type: 'attachment', page: it.page,
           points: [[Math.min(c0[0], c1[0]), Math.min(c0[1], c1[1])], [Math.max(c0[0], c1[0]), Math.max(c0[1], c1[1])]].map((q) => q.map(r2)),
           style: { stroke: '#1f6feb', width: 1, opacity: 1 }, subject: 'Photo', label: '', author: it.author || '', created: pdfDate(it.created),
-          comment: it.contents || '', status: '', media: id, fileName: j.name || 'Photo.jpg', mime: it.file.type || 'image/jpeg',
+          comment: it.sigOk ? j.desc || '' : photoDescFrom(it.contents), status: '', media: id, fileName: j.name || 'Photo.jpg', mime: it.file.type || 'image/jpeg',
         });
       }
     }
@@ -718,6 +728,13 @@
       }
     }
     return out;
+  }
+
+  /** A photo's description from its comment, without the "— Photo 1 of 2, Cloud" PDFSmith adds. */
+  function photoDescFrom(contents) {
+    const c = String(contents || '').replace(/\r\n?/g, '\n').trim();
+    if (/^Photo \d+ of \d+ — [^\n]*$/.test(c)) return '';
+    return c.replace(/\n+— Photo \d+ of \d+, [^\n]*$/, '').trim();
   }
 
   function guessMime(name) {
@@ -1363,7 +1380,7 @@
     saveTimer = setTimeout(() => {
       if (!state.docKey) return;
       if (state.projectId) projectsDB.patch(state.projectId, state.cloud && state.dirty ? { markups: state.annots.length, unsynced: true } : { markups: state.annots.length });
-      const docFiles = { added: state.docFilesAdded || [], removed: state.docFilesRemoved || [] };
+      const docFiles = { added: state.docFilesAdded || [], removed: state.docFilesRemoved || [], edits: state.docFilesEdits || {} };
       if (!store.set('pe:doc:' + state.docKey, { annots: state.annots, scales: state.scales, imported: state.importedIds || [], importVersion: IMPORT_VERSION, docFiles, name: state.fileName, t: Date.now() })) {
         toast('Browser storage is full — export your markups (.json) to keep them');
       }
@@ -1639,10 +1656,20 @@
       }
     }
     if (!recs.length) return toast(asPhotos ? "Couldn't read that photo — try a JPEG or PNG" : "Couldn't read that file", 5000);
-    if (target.kind === 'place') placePhotos(target.page, target.p, recs);
-    else if (target.kind === 'markup') attachPhotos(target.id, recs);
-    else if (target.kind === 'doc') addDocFiles(recs);
+    let item = null; // the one new photo/file, to describe right away
+    if (target.kind === 'place') {
+      const made = placePhotos(target.page, target.p, recs);
+      if (made && made.length === 1) item = photoList(made[0])[0];
+    } else if (target.kind === 'markup') {
+      const a = attachPhotos(target.id, recs);
+      if (a && recs.length === 1) item = photoList(a).find((x) => x.media === recs[0].id);
+    } else if (target.kind === 'doc') {
+      const f = addDocFiles(recs);
+      if (f && recs.length === 1) item = docFileItems().find((x) => x.media === recs[0].id);
+    }
     if (failed) setTimeout(() => toast(`${failed} ${noun}${failed > 1 ? 's' : ''} could not be read`, 4000), 2700);
+    if (item && asPhotos) await askDescription(recs[0], item);
+    else if (recs.length > 1 && asPhotos) setTimeout(() => toast('Tap a photo to add its description', 4000), 2700);
   }
 
   /** Photo tool: the picture goes on the drawing, centred where you tapped. */
@@ -1669,6 +1696,7 @@
     setTool('select');
     select(made[made.length - 1].id);
     toast(made.length > 1 ? `Placed ${made.length} photos — drag a corner to resize` : 'Photo placed — drag a corner to resize it, or drag the photo to move it', 4500);
+    return made;
   }
 
   /** Properties − / +: resize the selected photo around its centre. */
@@ -1696,6 +1724,7 @@
     a.photos = [...(a.photos || []), ...recs.map((r) => ({ id: r.id, name: r.name, added: r.added }))];
     changed([a.page]);
     toast(`${recs.length > 1 ? recs.length + ' photos' : 'Photo'} attached to ${a.subject || G.TYPE_NAMES[a.type]} — saved with the PDF for Bluebeam`, 4000);
+    return a;
   }
 
   function removePhoto(markupId, mediaId) {
@@ -1712,13 +1741,76 @@
     const what = a.subject || G.TYPE_NAMES[a.type];
     const items = [];
     if ((a.type === 'image' || a.type === 'attachment') && a.media) {
-      items.push({ media: a.media, name: a.fileName || (a.type === 'image' ? 'Photo' : 'Attachment'), caption: `${a.type === 'image' ? 'On the drawing' : what} · page ${pageLabel(a.page)}` });
+      // a photo on the drawing (or a file attachment): its description is the markup's comment
+      items.push({
+        media: a.media, name: a.fileName || (a.type === 'image' ? 'Photo' : 'Attachment'), caption: `${a.type === 'image' ? 'On the drawing' : what} · page ${pageLabel(a.page)}`,
+        desc: a.comment || '', setDesc: (v) => setMarkupDesc(a.id, v),
+      });
     }
     (a.photos || []).forEach((ph, k) => items.push({
       media: ph.id, name: ph.name || `Photo ${k + 1}`, caption: `On ${what}${a.label ? ' – ' + a.label : ''} · page ${pageLabel(a.page)}`,
-      remove: () => removePhoto(a.id, ph.id),
+      desc: ph.desc || '', setDesc: (v) => setPhotoDesc(a.id, ph.id, v), remove: () => removePhoto(a.id, ph.id),
     }));
     return items;
+  }
+
+  /* ---------- photo descriptions ---------- */
+  function setPhotoDesc(markupId, mediaId, v) {
+    const a = state.annots.find((x) => x.id === markupId);
+    const ph = a && (a.photos || []).find((x) => x.id === mediaId);
+    if (!ph || (ph.desc || '') === v) return;
+    pushUndo();
+    if (v) ph.desc = v;
+    else delete ph.desc;
+    changed([a.page]);
+  }
+  function setMarkupDesc(markupId, v) {
+    const a = state.annots.find((x) => x.id === markupId);
+    if (!a || (a.comment || '') === v) return;
+    pushUndo();
+    a.comment = v;
+    changed([a.page]);
+  }
+  /** Edit the description of a photo or file shown in the viewer, Properties or Attachments. */
+  async function editDescription(it, after) {
+    if (!it || !it.setDesc) return;
+    const thumb = await mediaStore.thumbUrl(it.media);
+    const r = await dialog({
+      title: 'Photo description',
+      html: (thumb ? `<img class="dlg-photo" src="${thumb}" alt="">` : '') + `<p class="muted small">${esc(it.name || '')}</p>`,
+      fields: [{ name: 'd', label: 'Description', type: 'textarea', rows: 4, value: it.desc || '', attrs: { placeholder: 'e.g. Rebar at grid B-3 before the pour' } }],
+      ok: 'Save',
+    });
+    if (!r) return;
+    it.desc = r.d.trim();
+    it.setDesc(it.desc);
+    if (after) after();
+  }
+  /** Right after adding one photo: ask for its description (can be turned off). */
+  async function askDescription(rec, it) {
+    if (!store.get('pe:askPhotoDesc', true)) return;
+    const thumb = /^image\//.test(rec.type || '') ? await mediaStore.thumbUrl(rec.id) : null;
+    const r = await dialog({
+      title: 'Describe this photo',
+      html: (thumb ? `<img class="dlg-photo" src="${thumb}" alt="">` : '') +
+        '<p class="muted small">Optional. It shows with the photo here, and as its comment in Bluebeam. You can change it any time by tapping the photo.</p>',
+      fields: [
+        { name: 'd', label: 'Description', type: 'textarea', rows: 3, value: '', attrs: { placeholder: 'e.g. Rebar at grid B-3 before the pour' } },
+        { name: 'stop', label: "Don't ask when I add photos", type: 'checkbox', value: false },
+      ],
+      ok: 'Done',
+      cancel: false,
+    });
+    if (!r) return;
+    if (r.stop) {
+      store.set('pe:askPhotoDesc', false);
+      toast('OK — add descriptions by tapping a photo. To be asked again: ⋯ menu → Ask for photo descriptions', 6000);
+    }
+    const d = r.d.trim();
+    if (d) {
+      it.desc = d;
+      it.setDesc(d);
+    }
   }
   function openMarkupPhotos(a, index) {
     const items = photoList(a);
@@ -1745,6 +1837,7 @@
     $('#pv-sub').textContent = [it.caption, many ? `${pv.i + 1} of ${pv.items.length}` : ''].filter(Boolean).join(' · ');
     $('#pv-prev').hidden = $('#pv-next').hidden = !many;
     $('#pv-del').hidden = !it.remove;
+    showViewerDesc(it);
     const img = $('#pv-img'), card = $('#pv-file');
     pvReset();
     img.hidden = true;
@@ -1766,6 +1859,19 @@
         : `<p>This ${it.name ? esc(it.name) : 'file'} isn't on this device.</p><p class="muted small">Open the PDF it was added to (it travels inside the PDF once saved).</p>`;
     }
   }
+  function showViewerDesc(it) {
+    const box = $('#pv-desc');
+    box.hidden = !it.setDesc && !it.desc;
+    $('#pv-desc-text').textContent = it.desc || '';
+    $('#pv-desc-text').hidden = !it.desc;
+    const b = $('#pv-desc-edit');
+    b.hidden = !it.setDesc;
+    b.textContent = it.desc ? '✎ Edit description' : '✎ Add a description';
+  }
+  $('#pv-desc-edit').addEventListener('click', () => {
+    const it = pv.items[pv.i];
+    editDescription(it, () => pv.items[pv.i] === it && showViewerDesc(it));
+  });
   function closeViewer() {
     $('#photo-viewer').hidden = true;
     $('#pv-img').removeAttribute('src');
@@ -2896,6 +3002,9 @@
       $('#cutout-row').hidden = !(a.type === 'area' || a.type === 'volume');
       $('[data-action=clear-cutouts]').hidden = !(a.holes && a.holes.length);
       if (document.activeElement !== P.comment) P.comment.value = a.comment || '';
+      const described = a.type === 'image' || a.type === 'attachment';
+      $('#p-comment-label').textContent = described ? 'Description' : 'Comment';
+      P.comment.placeholder = described ? 'Describe this photo…' : 'Add a note…';
       if (document.activeElement !== P.text) P.text.value = a.text || '';
       P.status.value = a.status || '';
       $('#p-text-wrap').hidden = !(TEXT_TYPES.has(a.type) || a.type === 'dimension');
@@ -2943,11 +3052,13 @@
     $('#p-photo-count').textContent = n ? String(n) : '';
     $('#p-photo-count').hidden = !n;
     const strip = $('#p-photo-strip');
-    const key = a.id + '|' + items.map((x) => x.media).join(',');
+    const key = a.id + '|' + items.map((x) => x.media + ':' + (x.desc || '')).join('|');
     if (strip.dataset.key === key) return;
     strip.dataset.key = key;
     strip.hidden = !items.length;
-    strip.innerHTML = items.map((it, k) => `<button type="button" class="ph-thumb" data-pv="${k}" title="${esc(it.name)}"><span class="ph-wait">${esc(fileExt(it.name))}</span></button>`).join('');
+    strip.innerHTML = items.map((it, k) => `<div class="ph-row"><button type="button" class="ph-thumb" data-pv="${k}" title="View ${esc(it.name)}"><span class="ph-wait">${esc(fileExt(it.name))}</span></button>` +
+      `<button type="button" class="ph-desc" data-pdesc="${k}" title="Edit the description">${it.desc ? `<span class="ph-d">${esc(it.desc)}</span>` : '<span class="ph-d ph-none">Add a description…</span>'}` +
+      `<span class="ph-n">${esc(it.name)}</span></button></div>`).join('');
     items.forEach(async (it, k) => {
       const url = await mediaStore.thumbUrl(it.media);
       const b = strip.querySelector(`[data-pv="${k}"]`);
@@ -2958,9 +3069,12 @@
   }
   const fileExt = (name) => ((/\.([a-z0-9]{1,5})$/i.exec(name || '') || [])[1] || 'file').toUpperCase();
   $('#p-photo-strip').addEventListener('click', (e) => {
-    const b = e.target.closest('[data-pv]');
     const a = selected();
-    if (b && a) openMarkupPhotos(a, +b.dataset.pv);
+    if (!a) return;
+    const b = e.target.closest('[data-pv]');
+    if (b) return openMarkupPhotos(a, +b.dataset.pv);
+    const d = e.target.closest('[data-pdesc]');
+    if (d) editDescription(photoList(a)[+d.dataset.pdesc]);
   });
 
   let propUndoArmed = true;
@@ -3088,7 +3202,18 @@
   /* ---------------- files attached to the whole PDF (Bluebeam's Attachments panel) ---------------- */
   function docFiles() {
     const gone = new Set(state.docFilesRemoved || []);
-    return [...(state.docFilesFromPdf || []).filter((f) => !gone.has(f.key)), ...(state.docFilesAdded || [])];
+    const edits = state.docFilesEdits || {};
+    const fromPdf = (state.docFilesFromPdf || []).filter((f) => !gone.has(f.key))
+      .map((f) => (Object.prototype.hasOwnProperty.call(edits, f.key) ? { ...f, desc: edits[f.key] } : f));
+    return [...fromPdf, ...(state.docFilesAdded || [])];
+  }
+  function setDocFileDesc(f, v) {
+    if (f.fromFile) state.docFilesEdits = { ...(state.docFilesEdits || {}), [f.key]: v };
+    else {
+      const x = (state.docFilesAdded || []).find((y) => y.media === f.media);
+      if (x) x.desc = v;
+    }
+    docFilesChanged();
   }
   function docFilesChanged() {
     state.dirty = true;
@@ -3099,10 +3224,12 @@
     renderAttachments();
   }
   function addDocFiles(recs) {
-    state.docFilesAdded = [...(state.docFilesAdded || []), ...recs.map((r) => ({ media: r.id, name: r.name, type: r.type, size: r.size, added: r.added }))];
+    const added = recs.map((r) => ({ media: r.id, name: r.name, type: r.type, size: r.size, added: r.added }));
+    state.docFilesAdded = [...(state.docFilesAdded || []), ...added];
     docFilesChanged();
     activateTab('attach');
     toast(`${recs.length > 1 ? recs.length + ' files' : recs[0].name} attached to this PDF — Bluebeam shows it under Attachments`, 4500);
+    return added;
   }
   function removeDocFile(f) {
     if (f.fromFile) state.docFilesRemoved = [...(state.docFilesRemoved || []), f.key];
@@ -3110,7 +3237,7 @@
     docFilesChanged();
   }
   function docFileItems() {
-    return docFiles().map((f) => ({ media: f.media, name: f.name, caption: 'Attached to this PDF', remove: () => removeDocFile(f) }));
+    return docFiles().map((f) => ({ media: f.media, name: f.name, caption: 'Attached to this PDF', desc: f.desc || '', setDesc: (v) => setDocFileDesc(f, v), remove: () => removeDocFile(f) }));
   }
 
   let attachStale = true;
@@ -3124,7 +3251,7 @@
     const files = docFiles();
     $('#att-doc').innerHTML = files.length
       ? files.map((f, k) => `<div class="att-row" data-att-doc="${k}"><span class="att-ic" data-thumb="${esc(f.media)}">${esc(fileExt(f.name))}</span>` +
-        `<span class="att-name"><b>${esc(f.name)}</b><span class="muted small">${esc(fmtSize(f.size))}${f.fromFile ? '' : ' · new'}</span></span>` +
+        `<span class="att-name"><b>${esc(f.name)}</b>${f.desc ? `<span class="att-desc">${esc(f.desc)}</span>` : ''}<span class="muted small">${esc(fmtSize(f.size))}${f.fromFile ? '' : ' · new'}</span></span>` +
         `<button class="mini" data-att-del="${k}" title="Remove from this PDF"><i data-icon="trash"></i></button></div>`).join('')
       : '<p class="muted small">No files attached to this PDF yet.</p>';
     const list = state.annots.filter((a) => (a.photos && a.photos.length) || a.type === 'image' || a.type === 'attachment');
@@ -3133,8 +3260,9 @@
         const n = (a.photos || []).length;
         const first = a.media || (a.photos && a.photos[0] && a.photos[0].id) || '';
         const what = a.type === 'image' ? 'On the drawing' : a.type === 'attachment' ? esc(a.fileName || 'File') : `${n} photo${n > 1 ? 's' : ''}`;
+        const desc = a.type === 'image' || a.type === 'attachment' ? a.comment : (a.photos || []).map((ph) => ph.desc).filter(Boolean).join(' · ');
         return `<div class="att-row" data-att-mk="${esc(a.id)}"><button class="att-ic" data-thumb="${esc(first)}" data-att-view="${esc(a.id)}" title="View">${a.type === 'attachment' ? esc(fileExt(a.fileName)) : 'IMG'}</button>` +
-          `<span class="att-name"><b>${esc(a.subject || G.TYPE_NAMES[a.type])}${a.label ? ' – ' + esc(a.label) : ''}</b><span class="muted small">Page ${esc(pageLabel(a.page))} · ${what}</span></span></div>`;
+          `<span class="att-name"><b>${esc(a.subject || G.TYPE_NAMES[a.type])}${a.label ? ' – ' + esc(a.label) : ''}</b>${desc ? `<span class="att-desc">${esc(desc)}</span>` : ''}<span class="muted small">Page ${esc(pageLabel(a.page))} · ${what}</span></span></div>`;
       }).join('')
       : '<p class="muted small">To attach photos to a markup, select it and tap <b>Add photo</b> in Properties. The Photo tool puts a photo on the drawing.</p>';
     PE.icons.hydrate(body);
@@ -3200,6 +3328,7 @@
       measure: m ? m.text : '', m, q: qty(a, m), author: a.author || '', date: a.created || '',
       status: a.status || '', comment: a.comment || '', photos: (a.photos || []).length,
       photoNames: (a.photos || []).map((ph) => ph.name).concat(a.type === 'image' || a.type === 'attachment' ? [a.fileName || ''] : []).filter(Boolean).join(', '),
+      photoDescs: (a.photos || []).filter((ph) => ph.desc).map((ph) => `${ph.name}: ${ph.desc}`).join('; '),
     };
   }
 
@@ -3274,12 +3403,12 @@
 
   function exportCSV() {
     if (!state.annots.length) return toast('No markups to export');
-    const head = ['#', 'Subject', 'Label', 'Type', 'Page', 'Page Label', 'Measurement', 'Quantity', 'Unit', 'Color', 'Author', 'Date', 'Status', 'Comment', 'Photos', 'Photo Files'];
+    const head = ['#', 'Subject', 'Label', 'Type', 'Page', 'Page Label', 'Measurement', 'Quantity', 'Unit', 'Color', 'Author', 'Date', 'Status', 'Comment', 'Photos', 'Photo Files', 'Photo Descriptions'];
     const lines = [head.join(',')];
     state.annots.forEach((a, i) => {
       const r = rowData(a, i);
       lines.push([r.idx, r.subject, r.label, G.TYPE_NAMES[a.type], r.page, r.pageLabel, r.measure, r.q ? +r.q.value.toFixed(4) : '', r.q ? r.q.unit : '',
-        a.style.stroke, r.author, r.date, r.status, r.comment, r.photos || '', r.photoNames].map(csvCell).join(','));
+        a.style.stroke, r.author, r.date, r.status, r.comment, r.photos || '', r.photoNames, r.photoDescs].map(csvCell).join(','));
     });
     download('﻿' + lines.join('\r\n'), `${baseName()}-markups.csv`, 'text/csv');
   }
@@ -3296,7 +3425,7 @@
       ['#', 5, S.int], ['Subject', 22], ['Label', 22], ['Type', 12], ['Page', 7, S.int], ['Page Label', 12], ['Measurement', 18],
       ['Length', 11], ['Length Unit', 8], ['Perimeter', 11], ['Area', 11], ['Area Unit', 8], ['Depth', 9], ['Volume', 11], ['Volume Unit', 9],
       ['Count', 8, S.int], ['Angle (°)', 9], ['Scale', 18], ['Color', 9], ['Author', 16], ['Date', 17, S.date], ['Status', 11], ['Comments', 40, S.wrap], ['Text', 30, S.wrap],
-      ['Photos', 8, S.int], ['Photo Files', 34, S.wrap],
+      ['Photos', 8, S.int], ['Photo Files', 34, S.wrap], ['Photo Descriptions', 50, S.wrap],
     ].map(([header, width, style]) => ({ header, width, style }));
     const mRows = rows.map((r) => {
       const a = r.a, m = r.m, raw = (m && m.raw) || {}, U = m && G.UNITS[m.unit];
@@ -3313,7 +3442,7 @@
         m ? scaleFor(a.page).name || scaleName(scaleFor(a.page)) : '',
         a.style.stroke || '', r.author, r.date ? new Date(r.date) : null, r.status, r.comment,
         a.type === 'text' || a.type === 'callout' || a.type === 'stamp' || a.type === 'dimension' ? a.text || '' : '',
-        r.photos || null, r.photoNames,
+        r.photos || null, r.photoNames, r.photoDescs,
       ];
     });
 
@@ -4228,9 +4357,10 @@
     return {
       add: (state.docFilesAdded || []).map((f) => {
         const b = media.get(f.media);
-        return b && { bytes: b.bytes, name: f.name, type: f.type || b.type, date: f.added };
+        return b && { bytes: b.bytes, name: f.name, type: f.type || b.type, date: f.added, desc: f.desc || '' };
       }).filter(Boolean),
       remove: state.docFilesRemoved || [],
+      edits: state.docFilesEdits || {},
     };
   }
   /** Everything annotate() needs to write the markups, photos and attachments. */
@@ -4898,6 +5028,11 @@
     },
     'photo-smaller': () => resizePhoto(1 / 1.25),
     'photo-larger': () => resizePhoto(1.25),
+    'ask-photo-desc': () => {
+      const on = !store.get('pe:askPhotoDesc', true);
+      store.set('pe:askPhotoDesc', on);
+      toast(on ? 'PDFSmith will ask for a description when you add a photo' : "PDFSmith won't ask for photo descriptions (tap a photo to add one)", 4500);
+    },
     'attach-doc-photo': () => pickPhotos({ kind: 'doc' }),
     'attach-doc-file': () => pickFiles({ kind: 'doc' }),
     attachments: () => activateTab('attach'),

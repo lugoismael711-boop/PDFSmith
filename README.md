@@ -76,6 +76,13 @@ device, and markups save automatically as you work.
 - **Viewing:** photos open full screen. Pinch or double-tap to zoom in, drag to look around, and
   swipe or use ‹ › for the next photo. **Save / Share** sends the photo to Photos, Files, Mail or
   AirDrop. **Remove** takes it off the markup (Undo brings it back).
+- **Descriptions:** after you add one photo, PDFSmith asks for a description such as *Rebar at
+  grid B-3 before the pour*. It is optional: tap **Done** with the box empty to skip it. Add or
+  change a description later by tapping the text next to the photo in Properties, or **✎** under
+  the photo in the full-screen view. For a photo on the drawing, the description is its comment.
+  Files attached to the whole PDF have a description too. Descriptions show in the Attachments
+  tab and in the Excel/CSV export (*Photo Descriptions*). To stop the question, tick *Don't ask
+  when I add photos*. To turn it back on, use **⋯ → Ask for photo descriptions**.
 - **Files on the whole PDF:** the **Attachments** tab on the left lists the files attached to the
   PDF itself (and every photo in it). **Add photo** and **Add file** attach more; the trash button
   removes one.
@@ -85,9 +92,10 @@ device, and markups save automatically as you work.
 - A photo placed on the drawing is an image markup: it shows on the sheet and can be moved,
   resized or deleted there.
 - Each photo attached to a markup is saved as a small camera icon right beside that markup. It
-  is a standard PDF file attachment: double-click it in Bluebeam to open the photo. It also
-  appears in Bluebeam's **File Attachments** list, with a comment such as
-  *Photo 1 of 2 — Revision Cloud*.
+  is a standard PDF file attachment: double-click it in Bluebeam to open the photo. Its
+  description is the icon's comment in Bluebeam's markups list, followed by a line such as
+  *— Photo 1 of 2, Revision Cloud*. It is also the file's description in the **File Attachments**
+  list. A description changed in Bluebeam comes back into PDFSmith.
 - Files attached to the whole PDF are in Bluebeam's **File Attachments** panel too.
 - When the PDF comes back to PDFSmith, the photos go back onto their markups. That works on
   another iPad as well, because the photos travel inside the PDF. Attachments added in Bluebeam
