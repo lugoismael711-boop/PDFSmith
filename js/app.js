@@ -153,7 +153,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.20';
+  const APP_VERSION = '1.21';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -1245,7 +1245,13 @@
 
   function handlePoints(a) {
     if (a.type === 'pen' || a.type === 'highlight') return [];
+    if (a.type === 'image') return photoCorners(a);
     return a.points;
+  }
+  /** A photo's corners: top-left, top-right, bottom-right, bottom-left. */
+  function photoCorners(a) {
+    const r = G.rectFrom(a.points[0], a.points[1] || a.points[0]);
+    return [[r.x, r.y], [r.x + r.w, r.y], [r.x + r.w, r.y + r.h], [r.x, r.y + r.h]];
   }
 
   function renderSel() {
@@ -1258,8 +1264,14 @@
     const b = geo(a).bbox;
     const pad = 3 * k;
     let s = `<rect x="${b.x - pad}" y="${b.y - pad}" width="${b.w + pad * 2}" height="${b.h + pad * 2}" fill="none" stroke="#1f6feb" stroke-width="${k}" stroke-dasharray="${4 * k} ${3 * k}"/>`;
-    for (const p of handlePoints(a)) {
-      s += `<circle cx="${p[0]}" cy="${p[1]}" r="${4.5 * k}" fill="#fff" stroke="#1f6feb" stroke-width="${1.5 * k}"/>`;
+    if (a.type === 'image') {
+      // big square corner handles: drag any corner to resize the photo
+      const h = 7 * k;
+      for (const p of handlePoints(a)) s += `<rect x="${p[0] - h}" y="${p[1] - h}" width="${h * 2}" height="${h * 2}" rx="${2 * k}" fill="#fff" stroke="#1f6feb" stroke-width="${2 * k}"/>`;
+    } else {
+      for (const p of handlePoints(a)) {
+        s += `<circle cx="${p[0]}" cy="${p[1]}" r="${4.5 * k}" fill="#fff" stroke="#1f6feb" stroke-width="${1.5 * k}"/>`;
+      }
     }
     pg.layers.sel.innerHTML = s;
   }
@@ -1653,8 +1665,28 @@
       return a;
     });
     changed([page]);
-    toast(made.length > 1 ? `Placed ${made.length} photos` : 'Photo placed — with Select, drag it to move or drag a corner to resize', 4000);
-    afterPlace(made[made.length - 1]);
+    // ready to adjust: drag a corner to resize, drag the photo to move it
+    setTool('select');
+    select(made[made.length - 1].id);
+    toast(made.length > 1 ? `Placed ${made.length} photos — drag a corner to resize` : 'Photo placed — drag a corner to resize it, or drag the photo to move it', 4500);
+  }
+
+  /** Properties − / +: resize the selected photo around its centre. */
+  function resizePhoto(f) {
+    const a = selected();
+    if (!a || a.type !== 'image') return;
+    const pg = state.pages[a.page];
+    const r = G.rectFrom(a.points[0], a.points[1] || a.points[0]);
+    let w = r.w * f, h = r.h * f;
+    const fit = Math.min(1, pg.vp.width / w, pg.vp.height / h);
+    w *= fit;
+    h *= fit;
+    if (Math.min(w, h) < 12 / state.scale && f < 1) return toast('That is as small as it goes');
+    const x0 = Math.max(0, Math.min(pg.vp.width - w, r.x + r.w / 2 - w / 2));
+    const y0 = Math.max(0, Math.min(pg.vp.height - h, r.y + r.h / 2 - h / 2));
+    pushUndo();
+    a.points = [[x0, y0], [x0 + w, y0 + h]].map((q) => q.map((v) => Math.round(v * 100) / 100));
+    changed([a.page]);
   }
 
   function attachPhotos(id, recs) {
@@ -2042,7 +2074,10 @@
         for (let k = 0; k < hp.length; k++) {
           if (G.dist(hp[k], p) <= reach(e, 7) / state.scale) {
             const r = a.type === 'image' ? G.rectFrom(a.points[0], a.points[1]) : null;
-            state.drag = { kind: 'handle', a, k, undone: false, page: i, pointerId: e.pointerId, pointerType: e.pointerType, orig: clone(a.points), aspect: r && r.h > 0 ? r.w / r.h : null };
+            state.drag = {
+              kind: 'handle', a, k, undone: false, page: i, pointerId: e.pointerId, pointerType: e.pointerType, orig: clone(a.points),
+              aspect: r && r.h > 0 ? r.w / r.h : null, anchor: r ? hp[(k + 2) % 4] : null,
+            };
             return;
           }
         }
@@ -2166,10 +2201,23 @@
         dg.undone = true;
       }
       const a = dg.a;
+      if (a.type === 'image' && dg.anchor) {
+        const o = dg.anchor;
+        let q = dg.aspect && !e.shiftKey ? keepAspect(o, p, dg.aspect) : p;
+        const min = 12 / state.scale; // never smaller than a fingertip
+        if (Math.abs(q[0] - o[0]) < min || Math.abs(q[1] - o[1]) < min) {
+          const sx = Math.sign(q[0] - o[0]) || 1, sy = Math.sign(q[1] - o[1]) || 1;
+          const ar = dg.aspect && !e.shiftKey ? dg.aspect : 1;
+          q = ar >= 1 ? [o[0] + sx * min * ar, o[1] + sy * min] : [o[0] + sx * min, o[1] + sy * (min / ar)];
+        }
+        a.points = [[Math.min(o[0], q[0]), Math.min(o[1], q[1])], [Math.max(o[0], q[0]), Math.max(o[1], q[1])]];
+        renderAnnots(a.page);
+        renderSel();
+        return;
+      }
       let q = p;
-      const sq = a.type === 'pen' || a.type === 'highlight' || a.type === 'image' ? null : snapAt(dg.page, p, e, a.id);
+      const sq = a.type === 'pen' || a.type === 'highlight' ? null : snapAt(dg.page, p, e, a.id);
       if (sq) q = sq;
-      else if (a.type === 'image' && dg.aspect && !e.shiftKey) q = keepAspect(a.points[1 - dg.k], p, dg.aspect);
       else if (e.shiftKey && a.points.length === 2) q = constrain(a.points[1 - dg.k], p, BOX_TOOLS.has(a.type) || a.type === 'stamp');
       a.points[dg.k] = q;
       renderAnnots(a.page);
@@ -2201,8 +2249,10 @@
     }
     if (!dg && !NO_SNAP_TOOLS.has(state.tool)) snapAt(pgI, p, e);
     if (state.tool === 'select' && !dg) {
-      const hit = hitAt(pgI, p);
-      state.pages[pgI].svg.style.cursor = hit ? 'move' : '';
+      const sa = selected();
+      const corner = sa && sa.type === 'image' && sa.page === pgI ? photoCorners(sa).findIndex((c) => G.dist(c, p) <= 8 / state.scale) : -1;
+      const hit = corner < 0 && hitAt(pgI, p);
+      state.pages[pgI].svg.style.cursor = corner >= 0 ? (corner % 2 ? 'nesw-resize' : 'nwse-resize') : hit ? 'move' : '';
     }
   }
 
@@ -2615,6 +2665,8 @@
         return;
       }
       const onPage = e.target.closest && e.target.closest('svg.overlay');
+      // with a pen around, one finger scrolls — except on the selected markup's handles or a selected photo
+      if (onPage && fingersScroll() && state.pages.length && fingerOnSelection(e)) return;
       if (!onPage || fingersScroll() || !state.pages.length) {
         e.stopPropagation();
         capture(viewer, e.pointerId);
@@ -2624,6 +2676,19 @@
     },
     { capture: true },
   );
+
+  /** Is this finger on a handle of the selected markup, or on a selected photo (to move it)? */
+  function fingerOnSelection(e) {
+    const a = selected();
+    if (!a || state.tool !== 'select' || touches.size > 1) return false;
+    const i = pageUnder(e);
+    if (i == null || i !== a.page) return false;
+    const p = pagePoint(e, i);
+    if (handlePoints(a).some((h) => G.dist(h, p) <= reach(e, 7) / state.scale)) return true;
+    if (a.type !== 'image' && a.type !== 'attachment') return false;
+    const g = geo(a);
+    return G.hitTest(a, p, reach(e, 3) / state.scale, g.ctx, g.ops, g.bbox);
+  }
 
   function pageUnder(e) {
     for (const i of visible) {
@@ -2685,6 +2750,8 @@
     if (id) showProperties();
     if (state.sel === id) return;
     state.sel = id;
+    const sa = selected();
+    setHint(sa && sa.type === 'image' ? 'Photo: drag a corner to resize (Shift stretches it), drag it to move, tap it again to view it full size' : toolHint(state.tool));
     renderSel();
     refreshProps();
     refreshList();
@@ -2848,6 +2915,7 @@
       }
     }
     renderPhotoStrip(a);
+    $('#photo-size-row').hidden = !(a && a.type === 'image');
     const stampOn = state.tool === 'stamp' || (a && a.type === 'stamp');
     $('#stamp-box').hidden = !stampOn;
     if (stampOn) {
@@ -4828,6 +4896,8 @@
       const a = selected();
       if (a) openMarkupPhotos(a, firstPhotoIndex(a));
     },
+    'photo-smaller': () => resizePhoto(1 / 1.25),
+    'photo-larger': () => resizePhoto(1.25),
     'attach-doc-photo': () => pickPhotos({ kind: 'doc' }),
     'attach-doc-file': () => pickFiles({ kind: 'doc' }),
     attachments: () => activateTab('attach'),

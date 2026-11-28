@@ -422,3 +422,5 @@ dialog ol.steps li { margin: 4px 0; }
 .pv .btn.danger { background: rgba(209, 36, 47, 0.85); }
 .pv-stage { overflow: hidden; }
 .pv-stage img { transform-origin: center center; will-change: transform; }
+.photo-size { font-size: 12px; color: var(--muted); margin-bottom: 8px; }
+.photo-size .btn { min-width: 40px; font-size: 16px; line-height: 1; padding: 6px 10px; }

@@ -62,10 +62,13 @@ device, and markups save automatically as you work.
 ## Photos and attachments
 
 - **Photo on the drawing:** pick the **Photo** tool (Home or Markup tab, or Shift+P) and tap where
-  the photo goes. On iPad you choose **Take Photo** or **Photo Library**. The photo lands at a
-  readable size; with Select, drag it to move it or drag a corner to resize it (it keeps its
-  proportions; hold Shift to stretch it). Photos lie underneath your other markups, so clouds and
-  arrows drawn over a photo stay visible.
+  the photo goes. On iPad you choose **Take Photo** or **Photo Library**. The new photo comes in
+  selected, with a handle on each corner.
+- **Resizing a photo:** drag any corner handle, with a finger or the pen. The photo keeps its
+  proportions (hold Shift to stretch it). You can also use **Photo size − / +** in Properties.
+  Drag the photo itself to move it. This works with a finger even after a pen has been used,
+  when one finger otherwise scrolls the drawing. Photos lie underneath your other markups, so
+  clouds and arrows drawn over a photo stay visible.
 - **Photos on a markup:** select any markup (a cloud, a count, a Bluebeam rectangle…) and tap
   **📷 Add photo** in Properties, or **Attach Photo** in the ribbon. You can pick several at once. A
   blue camera badge appears on the markup; tap it to see its photos. The **Photos** column of the
