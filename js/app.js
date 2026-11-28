@@ -262,7 +262,13 @@
       dlg.addEventListener('close', onClose);
       dlg.showModal();
       const first = body.querySelector('input,textarea,select');
-      if (first && focus) setTimeout(() => { first.focus(); if (first.select) first.select(); }, 30);
+      // the first box, ready to type over — unless you're already typing in another one
+      if (first && focus) setTimeout(() => {
+        const at = document.activeElement;
+        if (at !== first && body.contains(at) && /^(INPUT|TEXTAREA|SELECT)$/.test(at.tagName)) return;
+        first.focus();
+        if (first.select) first.select();
+      }, 30);
     });
   }
 
