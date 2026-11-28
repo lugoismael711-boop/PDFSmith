@@ -470,6 +470,22 @@
   }
 
   /* ---------- shape ops ---------- */
+  /** How far extension lines run past a pulled dimension line (PDF: the leader line extension, /LLE). */
+  const leaderExt = (a) => Math.max(2, (+((a.style || {}).fontSize) || 12) * 0.3);
+  /** A length's or dimension's line, pulled out by a.offset (page units) at right angles: positive is the side
+   *  clockwise from its direction (PDF's leader length, /LL). Its extension lines, from the measured points (which
+   *  stay where they are) to just past the pulled line, go into paths. Returns the line's two ends. */
+  function pulledLine(a, paths, base, width, fs) {
+    const p = a.points, q0 = p[0], q1 = p[1] || p[0];
+    const L = dist(q0, q1), off = L > 0.5 ? +a.offset || 0 : 0;
+    if (!off) return [q0, q1];
+    const nx = -(q1[1] - q0[1]) / L, ny = (q1[0] - q0[0]) / L;
+    const b0 = [q0[0] + nx * off, q0[1] + ny * off], b1 = [q1[0] + nx * off, q1[1] + ny * off];
+    const e = Math.sign(off) * leaderExt(a);
+    const ext = { ...base, dash: null, fill: null, width: Math.max(0.5, width * 0.6) };
+    for (const [q, b] of [[q0, b0], [q1, b1]]) paths.push({ ...ext, cmds: polyCmds([q, [b[0] + nx * e, b[1] + ny * e]], false) });
+    return [b0, b1];
+  }
   function label(texts, paths, cx, cy, str, size, color) {
     const w = textWidth(str, size) + 8, h = size + 5;
     paths.push({ cmds: rectCmds({ x: cx - w / 2, y: cy - h / 2, w, h }), fill: '#ffffff', fillOpacity: 0.9, stroke: color, width: 0.6, opacity: 1 });
@@ -635,8 +651,9 @@
         break;
       }
       case 'dimension': {
-        // Dimension line with arrows at both ends and a value you type (not measured).
-        const a0 = p[0], a1 = p[1] || p[0];
+        // Dimension line with arrows at both ends and a value you type (not measured); pulled out, extension
+        // lines lead back to the points it's pinned to.
+        const [a0, a1] = pulledLine(a, paths, base, width, fs);
         paths.push({ ...base, fill: null, cmds: polyCmds([a0, a1], false) });
         if (dist(a0, a1) > 1) {
           const size = Math.max(7, width * 4);
@@ -648,7 +665,8 @@
         break;
       }
       case 'length': {
-        const a0 = p[0], a1 = p[1] || p[0];
+        // what was measured stays pinned (p[0], p[1]); the dimension line may be pulled out from it
+        const [a0, a1] = pulledLine(a, paths, base, width, fs);
         paths.push({ ...base, fill: null, cmds: polyCmds([a0, a1], false) });
         const L = dist(a0, a1);
         if (L > 0.5) {
@@ -806,7 +824,7 @@
 
   PE.geo = {
     dist, bbox, rectFrom, polyLength, polyArea, centroid, distToSeg, pointInPoly, textWidth, wrapText, simplify, strokesOf, fontCss, faceOf,
-    shapeOps, markupBBox, hitTest, cmdsToD, flatten, measure, attachmentIcon, PUNCH_COLORS, fmtLength, fmtArea, fmtVolume, fmtFtIn, parseLength, netArea,
+    shapeOps, markupBBox, hitTest, cmdsToD, flatten, measure, attachmentIcon, leaderExt, PUNCH_COLORS, fmtLength, fmtArea, fmtVolume, fmtFtIn, parseLength, netArea,
     UNITS, SCALE_PRESETS, DEFAULT_SCALE, MEASURE_TYPES, TYPE_NAMES,
   };
 })();

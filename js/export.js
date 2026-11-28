@@ -481,6 +481,15 @@
     });
   }
 
+  /** A length or dimension pulled out from what it measures: its leader lines (/LL from the measured points, which
+   *  stay in /L; /LLE past the line; no gap, /LLO 0). Positive pulls to the side clockwise from the line's direction. */
+  function leaders(d, a) {
+    const off = +a.offset || 0;
+    if (!off) return;
+    d.LL = Math.round(off * 1000) / 1000;
+    d.LLE = Math.round(PE.geo.leaderExt(a) * 1000) / 1000;
+    d.LLO = 0;
+  }
   function measureDict(ctx, scale) {
     const fmt = (u, c) => ctx.obj({ Type: 'NumberFormat', U: PDFString.of(u), C: c, D: 100, F: 'D', RT: PDFString.of(''), RD: PDFString.of('.') });
     const area = PE.geo.UNITS[scale.unit].area;
@@ -676,6 +685,7 @@
             // a line whose caption is the typed value (shown by Bluebeam and Acrobat)
             d.L = flat(pts.slice(0, 2));
             d.LE = [PDFName.of('ClosedArrow'), PDFName.of('ClosedArrow')];
+            leaders(d, a);
             const v = String(a.text || '').trim();
             if (v) {
               d.Cap = true;
@@ -694,6 +704,7 @@
               d.Measure = measureDict(ctx, scale);
               d.LE = [PDFName.of('Butt'), PDFName.of('Butt')];
               d.Cap = true;
+              leaders(d, a);
             }
             break;
           case 'rect':
@@ -819,6 +830,8 @@
           for (const [k, v] of Object.entries(d)) if (!skip.has(k) && v !== undefined) orig.set(PDFName.of(k), ctx.obj(v));
           orig.delete(PDFName.of('AS'));
           if (orig.has(PDFName.of('RC'))) orig.delete(PDFName.of('RC')); // stale rich text would hide the new text
+          // a length or dimension put back onto what it measures: no leader lines left over
+          if ((a.type === 'length' || a.type === 'dimension') && !(+a.offset)) for (const k of ['LL', 'LLE', 'LLO']) orig.delete(PDFName.of(k));
         } else {
           ref = ctx.register(ctx.obj(d));
           page.node.addAnnot(ref);
@@ -1132,6 +1145,7 @@
         nm: strOf(look(d, 'NM')),
         created: strOf(look(d, 'CreationDate')) || strOf(look(d, 'M')),
         measure,
+        ll: numOf(look(d, 'LL')), llo: numOf(look(d, 'LLO')),
         cap: (() => { const c = look(d, 'Cap'); return c instanceof PDFBool ? c.asBoolean() : false; })(),
         replies: [],
       };

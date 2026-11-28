@@ -630,6 +630,12 @@ Works with Apple Pencil (iPad), Surface Pen, Wacom and other styluses in Chrome,
 - **Dimension (Shift+D)** is for photos and anything without a reliable scale. You draw the line
   and type whatever value you want, or nothing. It never calculates anything.
 - **Length (M)** calculates the distance from the sheet's scale, so it's for scaled drawings.
+- **Pull a dimension out:** with **Select**, drag a length or dimension. Its line moves out parallel,
+  with extension lines back to the points you measured, and those points stay pinned where they are,
+  so the value doesn't change. Pull it to either side. Drag back close to what you measured and it
+  snaps back onto it, or use **Back onto the line** in Properties. Drag an end to measure again. Undo
+  works. It's saved as the PDF line's leader lines (`/LL`), which Bluebeam draws the same way, and
+  lengths pulled out in Bluebeam open pulled out here.
 - To turn length measurements you've already drawn into blank dimensions, use
   **⋯ → Turn all length measurements into dimensions**. For a single one, select it and click
   **Make it a dimension** in Properties.

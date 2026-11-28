@@ -167,7 +167,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.51';
+  const APP_VERSION = '1.52';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -384,7 +384,7 @@
   function geo(a) {
     const sc = scaleFor(a.page, a);
     // everything the drawing depends on (a pin's colour and number come from its punch status)
-    const sig = JSON.stringify([a.type, a.points, a.breaks || 0, a.holes, a.style, a.text, a.subtext, a.importedText, sc.unitsPerPt, sc.unit, a.type === 'punch' && a.punch ? [a.punch.no, a.punch.status] : 0, a.mime || 0, a.space ? [a.space.name, a.space.tier] : 0, a.vp ? [a.vp.name, sc.name] : 0]);
+    const sig = JSON.stringify([a.type, a.points, a.breaks || 0, a.holes, a.style, a.text, a.subtext, a.importedText, sc.unitsPerPt, sc.unit, a.type === 'punch' && a.punch ? [a.punch.no, a.punch.status] : 0, a.mime || 0, a.space ? [a.space.name, a.space.tier] : 0, a.vp ? [a.vp.name, sc.name] : 0, a.offset || 0]);
     let c = geoCache.get(a);
     if (!c || c.sig !== sig) {
       const ctx = { scale: sc };
@@ -757,14 +757,17 @@
       case 'Line': {
         let pts = pairs(it.l).slice(0, 2);
         if (pts.length < 2) return [];
+        // its leader lines: the line pulled out from the points it's pinned to (LLO, then LL), as Bluebeam draws it
+        const pull = isFinite(it.ll) && it.ll ? Math.sign(it.ll) * (Math.abs(it.ll) + (isFinite(it.llo) ? Math.abs(it.llo) : 0)) : 0;
+        const pulled = pull ? { offset: Math.round(pull * 100) / 100 } : {};
         const bothArrows = /Arrow/.test(le[0] || '') && /Arrow/.test(le[1] || '');
         if (/dimension/i.test(it.subj || '') || (it.cap && !it.measure && it.it !== 'LineDimension') || (bothArrows && !it.measure && it.it !== 'LineDimension')) {
           // shown exactly as the other program labeled it: its text (typed or measured), or blank
           const lines = String(it.contents || '').split('\n');
           const shown = it.cap || it.measure || it.it === 'LineDimension' || /dimension/i.test(it.subj || '');
-          return one('dimension', pts, { text: shown ? lines[0].trim() : '', comment: shown ? lines.slice(1).join('\n') : it.contents || '', style: { ...style, fontSize: fontSize || 12 } });
+          return one('dimension', pts, { text: shown ? lines[0].trim() : '', comment: shown ? lines.slice(1).join('\n') : it.contents || '', style: { ...style, fontSize: fontSize || 12 }, ...pulled });
         }
-        if (it.it === 'LineDimension' || it.measure) return one('length', pts);
+        if (it.it === 'LineDimension' || it.measure) return one('length', pts, pulled);
         if (/Arrow/.test(le[1] || '')) return one('arrow', pts);
         if (/Arrow/.test(le[0] || '')) return one('arrow', [pts[1], pts[0]]);
         return one('line', pts);
@@ -6670,7 +6673,9 @@
     closeInlineEditor(true);
     const pg = state.pages[a.page];
     if (!pg || !a.points[1]) return;
-    const mid = [(a.points[0][0] + a.points[1][0]) / 2, (a.points[0][1] + a.points[1][1]) / 2];
+    const q0 = a.points[0], q1 = a.points[1], L = G.dist(q0, q1), off = L > 0.5 ? +a.offset || 0 : 0;
+    // on the line as drawn: pulled out from the points it's pinned to
+    const mid = [(q0[0] + q1[0]) / 2 - (off * (q1[1] - q0[1])) / (L || 1), (q0[1] + q1[1]) / 2 + (off * (q1[0] - q0[0])) / (L || 1)];
     const inp = document.createElement('input');
     inp.type = 'text';
     inp.className = 'inline-edit';
@@ -6939,7 +6944,11 @@
       if (hit) {
         const wasSelected = state.sel === hit.id;
         select(hit.id);
-        state.drag = { kind: 'move', wasSelected, a: hit, start: p, orig: clone(hit.points), origHoles: hit.holes ? clone(hit.holes) : null, undone: false, page: i, pointerId: e.pointerId, pointerType: e.pointerType };
+        state.drag = {
+          kind: 'move', wasSelected, a: hit, start: p, orig: clone(hit.points), origHoles: hit.holes ? clone(hit.holes) : null, undone: false, page: i, pointerId: e.pointerId, pointerType: e.pointerType,
+          // a length or dimension: dragging pulls its line out; its ends stay pinned to what was measured
+          pull: PULL_TYPES.has(hit.type) && hit.points.length > 1 ? { off0: +hit.offset || 0 } : null,
+        };
       } else {
         select(null);
         startPan(e);
@@ -6990,6 +6999,18 @@
     }
   }
 
+  /* Pulling a length's or dimension's line out (its ends stay where they were measured) */
+  const PULL_TYPES = new Set(['length', 'dimension']);
+  /** Pull a's line to off0 + the drag (dx, dy) across it; close to the measured line, it goes back onto it. */
+  function pullTo(a, off0, dx, dy) {
+    const q0 = a.points[0], q1 = a.points[1], L = G.dist(q0, q1);
+    if (!(L > 0.01)) return;
+    let off = off0 + (dx * -(q1[1] - q0[1]) + dy * (q1[0] - q0[0])) / L;
+    if (Math.abs(off) * state.scale < 4) off = 0;
+    off = Math.round(off * 100) / 100;
+    if (off) a.offset = off;
+    else delete a.offset;
+  }
   /* Reshaping spaces, polygons, areas and polylines after they're drawn */
   const VERTEX_TYPES = new Set(['space', 'polygon', 'polycloud', 'area', 'volume', 'perimeter', 'polyline', 'polylength']);
   const OPEN_VERTEX_TYPES = new Set(['polyline', 'polylength']);
@@ -7127,6 +7148,12 @@
         if (Math.hypot(dx, dy) * state.scale < 2) return;
         pushUndo();
         dg.undone = true;
+      }
+      if (dg.pull) {
+        pullTo(dg.a, dg.pull.off0, dx, dy);
+        renderAnnots(dg.a.page);
+        renderSel();
+        return;
       }
       dg.a.points = dg.orig.map((q) => [q[0] + dx, q[1] + dy, ...q.slice(2)]);
       if (dg.origHoles) dg.a.holes = dg.origHoles.map((h) => h.map((q) => [q[0] + dx, q[1] + dy]));
@@ -7624,6 +7651,10 @@
     } else if ((dg.kind === 'move' || dg.kind === 'handle') && dg.undone) {
       state.undo.pop();
       dg.a.points = dg.orig;
+      if (dg.pull) {
+        if (dg.pull.off0) dg.a.offset = dg.pull.off0;
+        else delete dg.a.offset;
+      }
       if (dg.origHoles) dg.a.holes = dg.origHoles;
       renderAnnots(dg.a.page);
       renderSel();
@@ -7767,7 +7798,8 @@
     const sa = selected();
     setHint(sa && sa.type === 'image' ? 'Photo: drag a corner to resize (Shift stretches it), drag it to move, tap it again to view it full size'
       : sa && VERTEX_TYPES.has(sa.type) ? 'Reshape: drag a corner to move it · tap or drag a + on an edge to add a corner · double-tap a corner to remove it'
-        : toolHint(state.tool));
+        : sa && PULL_TYPES.has(sa.type) ? 'Drag it to pull the dimension line out — its ends stay pinned to what you measured · drag an end to measure again'
+          : toolHint(state.tool));
     renderSel();
     refreshProps();
     refreshScaleUI(); // a viewport (or a markup in one) selected: the scale box is its scale
@@ -7945,6 +7977,12 @@
             : a.type === 'diameter'
               ? `Diameter: ${esc(m.text)}<br><span class="small">Area: ${esc(m.areaText)}</span>`
               : a.type === 'count' ? `Count: ${m.text}` : `${G.TYPE_NAMES[a.type]}: ${esc(m.text)}`;
+      }
+      const pr = $('#p-pull');
+      pr.hidden = !PULL_TYPES.has(a.type);
+      if (!pr.hidden) {
+        $('#p-pull-note').textContent = a.offset ? 'Pulled out — its ends stay where you measured. Drag it to move the line; drag an end to measure again.' : 'Drag it to pull the dimension line out; its ends stay pinned to what you measured.';
+        $('#p-pull-reset').hidden = !a.offset;
       }
     }
     const isSpace = !!(a && a.type === 'space');
@@ -10861,6 +10899,13 @@
     'print-preview': () => openPreview('drawing'),
     'photo-smaller': () => resizePhoto(1 / 1.25),
     'photo-larger': () => resizePhoto(1.25),
+    'pull-reset': () => {
+      const a = selected();
+      if (!a || !PULL_TYPES.has(a.type) || !a.offset) return;
+      pushUndo();
+      delete a.offset;
+      changed([a.page]);
+    },
     'vp-calibrate': () => {
       const a = selected();
       if (!a || a.type !== 'viewport') return;
