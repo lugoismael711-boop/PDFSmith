@@ -45,7 +45,7 @@ npm start
 | **Legends** | Like Bluebeam's Legend (**Markup › Legend** or **Measure › Legend**, Shift+L): a table of the markups on the sheet (or every sheet), each kind with its symbol, how many and how much, that keeps up as you mark up; see [Legends](#legends) |
 | **Compare** | Like Bluebeam's Overlay and Compare (**View › Compare**): lay this sheet over an older revision (another PDF, or another page). What changed shows red and blue, and **☁ Cloud the changes** puts revision clouds round it; see [Comparing revisions](#comparing-revisions) |
 | **Layers** | Like Bluebeam's Layers panel (**View › Layers**): show or hide the drawing's own layers (CAD layers in the PDF) and markup layers, make layers and put markups on them. Saved in the PDF, where Bluebeam and Acrobat show them; see [Layers](#layers) |
-| **Auto Sheets** | One click (**View › Sheets › Auto Sheets**) reads every sheet's number and title from its title block and makes the **page labels**, a **bookmark per sheet** (*A-101 FIRST FLOOR PLAN*) and **links** from the details, sections, callouts, notes and the drawing index to their sheets. Tap a link to go there, **← Back** to come back. The links are the PDF's own, so Bluebeam follows them too; see [Auto Sheets](#auto-sheets-labels-bookmarks-and-links-in-one-click) |
+| **Auto Sheets** | One click (**View › Sheets › Auto Sheets**) reads every sheet's number and name from its title block and makes the **page labels** (*A-200.00 - North Elevation*), a **bookmark per sheet** named the same, and **links** from the details, sections, callouts, notes and the drawing index to their sheets. Tap a link to go there, **← Back** to come back. The links are the PDF's own, so Bluebeam follows them too; see [Auto Sheets](#auto-sheets-labels-bookmarks-and-links-in-one-click) |
 | **Pages** | The left panel has three tabs: **Pages** (thumbnails), **Search** and **Bookmarks**. The files, the punch list and the space list open there from the ribbon (**Attachments**, **Punch List**, **Space List**), with a tab while they're open. Rotate, delete, insert a blank page, append another PDF. **Page labels** (sheet numbers such as A-101 instead of 1, 2, 3) and **bookmarks**, like Bluebeam's, saved in the PDF; see [Page labels and bookmarks](#page-labels-and-bookmarks) |
 | **Search** | Find text across the document with highlighted hits |
 | **Saving** | **Ctrl+S** saves back into the PDF you opened, as Bluebeam does (Chrome and Edge; other browsers download a copy). **Ctrl+Shift+S** saves a copy elsewhere. Markups stay editable in Bluebeam Revu and Acrobat, with author, subject, comments, status and measurement scale. A dot next to the file name shows unsaved changes. Recent projects open with one tap from the start screen. **⋯ → Share PDF** sends the file through the system share menu, and **Save flattened copy** saves a copy with every markup burned into the page (to burn some of them into the drawing you're working on, use [Flatten](#flatten)). Work also auto-saves in the browser |
@@ -464,8 +464,8 @@ it. The buttons along the top:
 - **↑ ↓** move it up and down. **⇥** puts it inside the one above (a group like *Architectural*),
   **⇤** takes it back out. **▸ / ▾** fold a group.
 - **Create…** makes one bookmark per page, titled with its page label, or with the text in a box
-  you draw on the title block (the sheet title), optionally after the label: *A-101 FIRST FLOOR
-  PLAN*. They replace the bookmarks there are; Undo brings those back.
+  you draw on the title block (the sheet title), optionally after the label: *A-101 - FIRST FLOOR
+  PLAN*. (**Auto Sheets** does both at once; see below.) They replace the bookmarks there are; Undo brings those back.
 - Deleting a page removes its bookmark (any bookmarks inside it move up a level), and the others
   still go to their sheets.
 
@@ -478,14 +478,19 @@ written into the PDF. If you don't change them, the PDF's own stay exactly as th
 does what Bluebeam takes three steps for (page labels from the title block, Create Bookmarks, and
 Batch Link), all at once:
 
-- **Page labels.** It finds each sheet's number in its title block. That's the big *A-101* where the
-  title block keeps it, in the same place on every sheet (beside *SHEET NO.* if there's one), so a
-  sheet number in the drawing index or in a note isn't taken for the sheet's own. A page with no
-  number (a notes page, a scan) keeps the label it had.
-- **Bookmarks.** One per sheet, with its number and title: *A-101 FIRST FLOOR PLAN*. The title is
-  the sheet title next to the number in the title block, on two or three lines too. Text that's on
-  every sheet (the firm, the project, the date) isn't taken for it. They replace the bookmarks there
-  were.
+- **Page labels.** Each sheet's number, then its name: *A-200.00 - North Elevation*. They show on
+  the thumbnails, in the page box and above each page, and Bluebeam shows them too.
+  - The number is the big *A-200.00* where the title block keeps it, in the same place on every
+    sheet (beside *SHEET NO.* if there's one). A sheet number in the drawing index or in a note
+    isn't taken for the sheet's own, nor a number on every sheet (the project's).
+  - The name is the sheet title next to it in the title block, on two or three lines too. Text
+    that's on every sheet (the firm, the project, the date) isn't taken for it.
+  - Names written in capitals on the drawing (*NORTH ELEVATION*) come out in Title Case (*North
+    Elevation*). Short words stay small (*Sections and Wall Types*), and acronyms, numbers and
+    letters stay as they are (*MEP*, *RCP*, *1st*, *Stair A*, *Phase II*).
+  - A page with no number (a notes page, a scan) keeps the label it had.
+- **Bookmarks.** One per sheet, named exactly like its label: *A-200.00 - North Elevation*. They
+  replace the bookmarks there were.
 - **Links.** Every place a drawing names another sheet of the set becomes a link to it:
   - a detail or section bubble (*3* over *A-501*; the link takes in the whole bubble);
   - a reference like *1/A-301*, *SIM. 2/A-501*, *DETAIL 3/A-501* or *SEE A-201*;
@@ -494,12 +499,22 @@ Batch Link), all at once:
   A sheet that isn't in the set (*M-101*) gets no link, and neither does a sheet's own number.
   Neither does a spot that already has a link in the PDF.
 
-When it's done it says what it made (*5 page labels · 6 bookmarks · 12 links to sheets*). **Undo**
-puts all of it back in one step. **Review…** on that note lists each page's label and title to fix.
-There you can also turn any of the three off, and **group the bookmarks by discipline**
-(*General, Architectural, Structural…*, from the sheet numbers' letters). Apply, and the bookmarks
-and links follow your fixes. Running it again (after adding sheets, say) makes the links again from
-the labels as they are now.
+When it's done it says what it made (*5 page labels · 6 bookmarks · 12 links to sheets — like
+"A-101 - First Floor Plan"*). **Undo** puts all of it back in one step. **Review…** on that note
+lists each page's sheet number and name to fix, and shows how the first sheet will read. There you
+can also:
+
+- turn any of the three off;
+- make the labels **number only** (*A-200.00*; the bookmarks still read *A-200.00 - North
+  Elevation*);
+- keep the names **in the drawing's capitals** (*NORTH ELEVATION*);
+- **group the bookmarks by discipline** (*General, Architectural, Structural…*, from the sheet
+  numbers' letters).
+
+Apply, and the labels, bookmarks and links follow your fixes. The next one click names them the
+same way. Running it again (after adding sheets, say) makes the links again from the labels as they
+are now. Links go by the sheet number at the start of a label, so labels Bluebeam made the same way
+(*G-002.00 - ACCESSIBILITY NOTES & DIAGRAMS*) link too.
 
 **Following links:**
 

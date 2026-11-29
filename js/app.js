@@ -174,7 +174,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.64';
+  const APP_VERSION = '1.65';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -1318,7 +1318,7 @@
       c.style.height = h + 'px';
       const cap = document.createElement('span');
       cap.className = 'thumb-cap';
-      cap.textContent = thumbCaption(i);
+      cap.textContent = cap.title = thumbCaption(i);
       d.append(c, cap);
       d.addEventListener('click', () => goToPage(i));
       wrap.append(d);
@@ -9464,7 +9464,7 @@
     if (!el) return;
     const i = state.current, l = state.pages.length ? pageLabel(i) : '';
     el.hidden = !l || l === String(i + 1);
-    el.textContent = l;
+    el.textContent = el.title = l;
   }
   /** Labels everywhere they show: on the pages, the thumbnails, the page box, lists, bookmarks. */
   function refreshPageLabels() {
@@ -9474,7 +9474,7 @@
     });
     $$('#thumbs .thumb').forEach((d) => {
       const cap = d.querySelector('.thumb-cap');
-      if (cap) cap.textContent = thumbCaption(+d.dataset.page);
+      if (cap) cap.textContent = cap.title = thumbCaption(+d.dataset.page);
     });
     updatePageLab();
     refreshList();
@@ -9888,14 +9888,14 @@
       html: '<p class="muted small">One bookmark for every page, like Bluebeam\'s Create Bookmarks. They replace the bookmarks there are now (Undo brings them back).</p>',
       fields: [
         { name: 'from', label: 'Titles from', type: 'select', value: 'labels', options: [{ value: 'labels', label: 'The page labels (A-101, A-102…)' }, { value: 'region', label: 'The title block: sheet titles (draw a box)…' }] },
-        { name: 'withLabel', label: 'Start each title with its page label (A-101 First Floor Plan)', type: 'checkbox', value: true },
+        { name: 'withLabel', label: 'Start each title with its page label (A-101 - First Floor Plan)', type: 'checkbox', value: true },
       ],
       ok: 'Create',
     });
     if (!r) return;
     const title = (i, t) => {
       const l = pageLabel(i) !== String(i + 1) ? pageLabel(i) : `Page ${i + 1}`;
-      return t ? (r.withLabel && !t.startsWith(l) ? `${l} ${t}` : t) : l;
+      return t ? (r.withLabel ? withTitle(l, t) : t) : l;
     };
     if (r.from === 'labels') return setBookmarks(state.pages.map((_, i) => ({ title: title(i, ''), page: i })), '0', `${state.pages.length} bookmark${state.pages.length > 1 ? 's' : ''} from the page labels`);
     startRegion('Drag a box around the sheet title in the title block', async (page, rr) => {
@@ -10070,7 +10070,7 @@
     const v = viewHistory[viewHistory.length - 1];
     const el = $('#link-back');
     el.hidden = !v || !state.pages[v.page];
-    if (!el.hidden) $('#link-back-to').textContent = pageLabel(v.page) !== String(v.page + 1) ? pageLabel(v.page) : `page ${v.page + 1}`;
+    if (!el.hidden) $('#link-back-to').textContent = shortLabel(v.page);
   }
   function setShowLinks(on) {
     state.showLinks = !!on;
@@ -10127,6 +10127,54 @@
   /** A word without what's around it: "(A-501)," → "A-501". */
   const bareWord = (s) => String(s || '').replace(/[‐-―−]/g, '-').replace(/^[\s([{"'“‘<]+|[\s)\]}"'”’>,;:.!?]+$/g, '');
   const normText = (s) => String(s || '').toUpperCase().replace(/\s+/g, ' ').trim();
+  /** The sheet number a label starts with: "A-200.00 - North Elevation" → "A-200.00" (the label itself when it's just one). */
+  function sheetNoOf(l) {
+    const s = String(l || '').trim();
+    if (isSheetNo(s)) return s;
+    const m = /^([A-Z]{1,3}[-.]?\d{1,4}(?:[.-]\d{1,3})?[A-Z]{0,2})(?:\s*[-–—:|]\s*|\s+)\S/i.exec(s);
+    return m && isSheetNo(m[1]) ? m[1] : '';
+  }
+  /** "A-200.00 - North Elevation": the sheet number, then its name (just the one when it already says the other). */
+  function withTitle(no, title) {
+    const n = String(no || '').trim(), t = String(title || '').trim();
+    if (!t || !n) return n || t;
+    const N = normText(n), T = normText(t);
+    if (N.includes(T)) return n;
+    if (T.startsWith(N)) return t;
+    return `${n} - ${t}`;
+  }
+  /** A page's label, short: its sheet number (A-200.00), else its label, else "page 3". */
+  const shortLabel = (i) => sheetNoOf(pageLabel(i)) || (pageLabel(i) !== String(i + 1) ? pageLabel(i) : `page ${i + 1}`);
+  // names as people write them — "North Elevation" for NORTH ELEVATION: short words small; acronyms, numbers and letters kept
+  const TC_SMALL = new Set('A AN AND AS AT BUT BY FOR FROM IN INTO NOR OF ON OR PER THE TO VIA VS WITH'.split(' '));
+  const TC_KEEP = new Set('ADA AHU AV BMS CCTV CMU DOAS EIFS ERV FCU FFE GWB HVAC IBC ICC IDF IT LED MDF MEP MEPF NFPA NTS OSHA PV RCP RTU TYP UL VAV VRF'.split(' '));
+  const TC_ROMAN = /^(II|III|IV|VI|VII|VIII|IX|XI|XII|XIII|XIV|XV)$/;
+  function titleCase(s) {
+    s = String(s || '');
+    if (/[a-z]/.test(s)) return s; // written in its own case: kept as it is
+    let start = true;
+    return s.split(/(\s+|[-–—(),:;/&+])/).map((w) => {
+      if (!w) return w;
+      if (/^(\s+|[-–—(),:;/&+])$/.test(w)) {
+        if (/[-–—(:;/]/.test(w)) start = true;
+        return w;
+      }
+      const first = start;
+      start = false;
+      const core = w.replace(/[.'’]+$/, '');
+      if (TC_KEEP.has(core) || TC_ROMAN.test(core)) return w;
+      const ord = /^(\d+)(ST|ND|RD|TH)(\W*)$/.exec(w);
+      if (ord) return ord[1] + ord[2].toLowerCase() + ord[3];
+      if (/\d/.test(w) || core.length === 1) return w; // B1, #2, A-501, a letter (BUILDING A)
+      if (!/[AEIOUY]/.test(core) && core.length <= 4) return w; // RCP, MDF, BLDG
+      if (!first && TC_SMALL.has(core)) return w.toLowerCase();
+      return w.charAt(0) + w.slice(1).toLowerCase();
+    }).join('');
+  }
+  /** How Auto Sheets names things, as last chosen in Review…: labels with the name or the number alone, Title Case, groups. */
+  const autoPrefs = () => ({ format: 'both', titleCase: true, group: false, ...(store.get('pe:autoSheets', null) || {}) });
+  /** A sheet's label, as Auto Sheets makes it: "A-101 - First Floor Plan" (or "A-101"). */
+  const sheetLabelOf = (s, format) => (format === 'number' ? s.label : withTitle(s.label, s.title));
   const median = (v) => {
     const s = v.slice().sort((a, b) => a - b);
     return s.length ? s[Math.floor(s.length / 2)] : 0;
@@ -10334,14 +10382,18 @@
     picks.forEach((p, i) => {
       if (p && !p.slot && inPlace.has(sheetKey(p.t))) picks[i] = null;
     });
-    const sheets = picks.map((p, i) => ({ page: i, label: p ? p.t : '', title: p ? sheetTitle(words[i], p, common) : '' }));
+    const sheets = picks.map((p, i) => {
+      const raw = p ? sheetTitle(words[i], p, common) : '';
+      return { page: i, label: p ? p.t : '', raw, title: raw };
+    });
     return { sheets, words, numbered: sheets.filter((s) => s.label).length };
   }
   /** The labels to link to: sheet number → page (and without dashes and dots, when that's still one sheet). */
   function sheetIndex() {
     const exact = new Map(), loose = new Map();
-    allLabels().forEach((l, i) => {
-      if (!isSheetNo(l)) return;
+    allLabels().forEach((lab, i) => {
+      const l = sheetNoOf(lab); // "A-200.00 - North Elevation" links as A-200.00
+      if (!l) return;
       if (!exact.has(sheetKey(l))) exact.set(sheetKey(l), i);
       const lk = looseKey(l);
       loose.set(lk, loose.has(lk) && loose.get(lk) !== i ? -1 : i);
@@ -10403,17 +10455,15 @@
     Q: 'Equipment', F: 'Fire Protection', P: 'Plumbing', D: 'Process', M: 'Mechanical', E: 'Electrical', T: 'Telecommunications', R: 'Resource', X: 'Other Disciplines',
     Z: 'Contractor / Shop Drawings', O: 'Operations', W: 'Distributed Energy', CS: 'General', FP: 'Fire Protection', FA: 'Fire Alarm', AD: 'Architectural Demolition', ID: 'Interiors', LS: 'Life Safety',
   };
-  /** One bookmark per sheet ("A-101 First Floor Plan"), or grouped by discipline. */
+  /** One bookmark per sheet named like its label, "A-101 - First Floor Plan" (or grouped by discipline). */
   function sheetBookmarks(sheets, group) {
-    const mark = (s) => {
-      const lab = pageLabel(s.page) !== String(s.page + 1) ? pageLabel(s.page) : `Page ${s.page + 1}`;
-      return { title: s.title ? `${lab} ${s.title}` : lab, page: s.page };
-    };
+    const noOf = (s) => s.label || sheetNoOf(pageLabel(s.page)) || (pageLabel(s.page) !== String(s.page + 1) ? pageLabel(s.page) : '');
+    const mark = (s) => ({ title: withTitle(noOf(s), s.title) || `Page ${s.page + 1}`, page: s.page });
     if (!group) return sheets.map(mark);
     const out = [], groups = new Map();
     for (const s of sheets) {
-      const lab = pageLabel(s.page);
-      const pre = isSheetNo(lab) ? (/^[A-Z]+/i.exec(lab) || [''])[0].toUpperCase() : '';
+      const no = sheetNoOf(noOf(s));
+      const pre = no ? (/^[A-Z]+/i.exec(no) || [''])[0].toUpperCase() : '';
       if (!pre) {
         out.push(mark(s));
         continue;
@@ -10444,7 +10494,7 @@
       const labels = allLabels();
       for (const s of found.sheets) {
         if (!s.label && !found.reviewed) continue;
-        labels[s.page] = s.label || String(s.page + 1);
+        labels[s.page] = sheetLabelOf(s, opts.format) || String(s.page + 1); // A-101 - First Floor Plan
         if (s.label) res.labels++;
       }
       state.pageLabels = labels.every((l, i) => l === String(i + 1)) ? null : labels;
@@ -10489,35 +10539,75 @@
       await Promise.all(state.pages.map((_, i) => extLinksOf(i))); // links already in the PDF stay: none made on top of them
       const before = { labels: state.pageLabels ? [...state.pageLabels] : null, labelsEdited: !!state.labelsEdited, bookmarks: state.bookmarks ? clone(state.bookmarks) : null, bookmarksEdited: !!state.bookmarksEdited };
       const had = (before.bookmarks || []).length;
-      const res = applySheets(found, { labels: true, bookmarks: true, group: false, links: true });
-      lastAuto = { found, before, doc: state.doc, opts: { labels: true, bookmarks: true, group: false, links: true } };
+      const pr = autoPrefs();
+      for (const s of found.sheets) s.title = pr.titleCase ? titleCase(s.raw) : s.raw;
+      const opts = { labels: true, bookmarks: true, links: true, group: !!pr.group, format: pr.format === 'number' ? 'number' : 'both', titleCase: pr.titleCase !== false };
+      const res = applySheets(found, opts);
+      lastAuto = { found, before, doc: state.doc, opts };
       const pl = (k, w) => `${k} ${w}${k === 1 ? '' : 's'}`;
-      toastAction(`Auto Sheets: ${pl(res.labels, 'page label')} · ${pl(res.bookmarks, 'bookmark')}${had ? ' (in place of the ones there were)' : ''} · ${pl(res.links, 'link')} to sheets — Undo puts it all back`, 'Review…', () => reviewSheets(), 12000);
+      const ex = found.sheets.find((s) => s.label && s.title) || found.sheets.find((s) => s.label);
+      const like = ex ? ` — like "${sheetLabelOf(ex, opts.format)}"` : '';
+      toastAction(`Auto Sheets: ${pl(res.labels, 'page label')} · ${pl(res.bookmarks, 'bookmark')}${had ? ' (in place of the ones there were)' : ''} · ${pl(res.links, 'link')} to sheets${like}. Undo puts it all back`, 'Review…', () => reviewSheets(), 12000);
     } finally {
       autoBusy = false;
     }
   }
-  /** What Auto Sheets read, page by page: fix a label or a title and Apply — the bookmarks and links follow. */
+  /** What Auto Sheets read, page by page: fix a number or a name and Apply — the labels, bookmarks and links follow. */
   async function reviewSheets() {
     if (!lastAuto || lastAuto.doc !== state.doc || lastAuto.found.sheets.length !== state.pages.length) return autoSheets(); // another drawing (or pages changed): read it again
     const { found, before, opts } = lastAuto;
     const nLinks = state.annots.filter((a) => a.type === 'link' && a.auto).length;
     const row = (s) => `<div class="as-row${s.label ? '' : ' none'}"><span class="pl-no">${s.page + 1}</span>` +
-      `<input type="text" data-as-l="${s.page}" value="${esc(s.label || pageLabel(s.page))}" placeholder="${s.page + 1}" autocomplete="off" autocapitalize="characters" aria-label="Page ${s.page + 1}: label" />` +
-      `<input type="text" data-as-t="${s.page}" value="${esc(s.title)}" placeholder="Title" autocomplete="off" aria-label="Page ${s.page + 1}: title" /></div>`;
+      `<input type="text" data-as-l="${s.page}" value="${esc(s.label || sheetNoOf(pageLabel(s.page)) || (pageLabel(s.page) !== String(s.page + 1) ? pageLabel(s.page) : ''))}" placeholder="${s.page + 1}" autocomplete="off" autocapitalize="characters" aria-label="Page ${s.page + 1}: sheet number" />` +
+      `<input type="text" data-as-t="${s.page}" value="${esc(s.title)}" placeholder="Name" autocomplete="off" aria-label="Page ${s.page + 1}: name" /></div>`;
     const chk = (k, on, text) => `<label class="dlg-field check"><input type="checkbox" data-as-o="${k}"${on ? ' checked' : ''} />${text}</label>`;
-    const r = await dialog({
+    const pr = dialog({
       title: 'Auto Sheets',
-      html: `<p class="muted small">Read from each sheet's title block: ${found.numbered} of ${found.sheets.length} sheet${found.sheets.length > 1 ? 's' : ''} had a number (the others keep theirs). Fix any label or title, then Apply — the bookmarks and links follow.</p>` +
-        `<div class="as-opts">${chk('labels', opts.labels, 'Page labels (A-101, A-102…)')}${chk('bookmarks', opts.bookmarks, 'Bookmarks: one per sheet, in place of the ones there were')}` +
-        `${chk('group', opts.group, 'Group the bookmarks by discipline (Architectural, Structural…)')}${chk('links', opts.links, `Links: details, sections and callouts to their sheets (${nLinks} now)`)}</div>` +
-        `<div class="as-head"><span>Page</span><span>Label</span><span>Title</span></div><div class="as-list">${found.sheets.map(row).join('')}</div>`,
+      html: `<p class="muted small">Read from each sheet's title block: ${found.numbered} of ${found.sheets.length} sheet${found.sheets.length > 1 ? 's' : ''} had a number (the others keep theirs). Fix any number or name, then Apply — the labels, bookmarks and links follow.</p>` +
+        `<div class="as-opts"><div class="as-optrow">${chk('labels', opts.labels, 'Page labels:')}<select data-as-o="format" aria-label="How the page labels read"><option value="both"${opts.format !== 'number' ? ' selected' : ''}>number - name</option><option value="number"${opts.format === 'number' ? ' selected' : ''}>number only</option></select></div>` +
+        `${chk('bookmarks', opts.bookmarks, 'Bookmarks: one per sheet, number - name, in place of the ones there were')}${chk('group', opts.group, 'Group the bookmarks by discipline (General, Architectural…)')}` +
+        `${chk('tc', opts.titleCase !== false, 'Names in Title Case (North Elevation, not NORTH ELEVATION)')}${chk('links', opts.links, `Links: details, sections and callouts to their sheets (${nLinks} now)`)}</div>` +
+        `<div class="as-eg muted small" id="as-eg"></div>` +
+        `<div class="as-head"><span>Page</span><span>Sheet no.</span><span>Name</span></div><div class="as-list">${found.sheets.map(row).join('')}</div>`,
       ok: 'Apply',
       focus: false,
     });
+    const body = $('#dlg-body');
+    const val = (sel) => body.querySelector(sel);
+    // how the first sheet will read, as you change things
+    const example = () => {
+      const k = found.sheets.findIndex((s) => val(`[data-as-l="${s.page}"]`).value.trim());
+      const eg = $('#as-eg');
+      if (k < 0) return (eg.textContent = '');
+      const s = { label: val(`[data-as-l="${k}"]`).value.trim(), title: val(`[data-as-t="${k}"]`).value.trim() };
+      const lab = val('[data-as-o="labels"]').checked ? sheetLabelOf(s, val('[data-as-o="format"]').value) : '';
+      const bm = val('[data-as-o="bookmarks"]').checked ? withTitle(s.label, s.title) : '';
+      eg.innerHTML = lab && lab === bm ? `Page ${k + 1}'s label and bookmark: <b>${esc(lab)}</b>`
+        : [lab && `Page ${k + 1}'s label: <b>${esc(lab)}</b>`, bm && `bookmark: <b>${esc(bm)}</b>`].filter(Boolean).join(' · ');
+    };
+    const onInput = (e) => {
+      if (e.target.dataset.asT != null) e.target.dataset.edited = '1'; // yours: Title Case leaves it as you typed it
+      example();
+    };
+    const onChange = (e) => {
+      if (e.target.dataset.asO === 'tc') {
+        for (const s of found.sheets) {
+          const inp = val(`[data-as-t="${s.page}"]`);
+          if (!inp.dataset.edited) inp.value = e.target.checked ? titleCase(s.raw) : s.raw;
+        }
+      }
+      example();
+    };
+    body.addEventListener('input', onInput);
+    body.addEventListener('change', onChange);
+    example();
+    const r = await pr;
+    body.removeEventListener('input', onInput);
+    body.removeEventListener('change', onChange);
     if (!r) return;
-    const val = (sel) => $(`#dlg-body ${sel}`);
     const o = Object.fromEntries(['labels', 'bookmarks', 'group', 'links'].map((k) => [k, !!val(`[data-as-o="${k}"]`).checked]));
+    o.format = val('[data-as-o="format"]').value === 'number' ? 'number' : 'both';
+    o.titleCase = !!val('[data-as-o="tc"]').checked;
     for (const s of found.sheets) {
       s.label = val(`[data-as-l="${s.page}"]`).value.trim().slice(0, 60);
       s.title = val(`[data-as-t="${s.page}"]`).value.trim().slice(0, 120);
@@ -10525,6 +10615,7 @@
     found.reviewed = true;
     const res = applySheets(found, o, before);
     lastAuto.opts = o;
+    store.set('pe:autoSheets', { format: o.format, titleCase: o.titleCase, group: o.group }); // the next one click names them the same way
     toast(`Auto Sheets: ${o.labels ? `${res.labels} page labels` : 'page labels as they were'} · ${o.bookmarks ? `${res.bookmarks} bookmarks` : 'bookmarks as they were'} · ${o.links ? `${res.links} links` : 'no links'}`, 5000);
   }
 
@@ -13665,5 +13756,5 @@
   };
 
   // expose for debugging / automation
-  PE.app = { state, flushOutbox, showOutbox, openFromCloud, openBytes, openFile, save, saveAs, savePdf, buildPdf, sampleDrawing, setTool, setZoom, goToPage, exportCSV, exportExcel, activatePreset, select, selectMany, multiSel, flattenMarkups, unflattenOps, mediaStore, openCompletion, trackItems, activateTab, autoSheets, findSheets, pageWords, linkAt, followLink, goBack };
+  PE.app = { state, flushOutbox, showOutbox, openFromCloud, openBytes, openFile, save, saveAs, savePdf, buildPdf, sampleDrawing, setTool, setZoom, goToPage, exportCSV, exportExcel, activatePreset, select, selectMany, multiSel, flattenMarkups, unflattenOps, mediaStore, openCompletion, trackItems, activateTab, autoSheets, findSheets, pageWords, linkAt, followLink, goBack, titleCase, sheetNoOf };
 })();

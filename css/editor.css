@@ -125,7 +125,7 @@ i[data-icon] { display: inline-grid; place-items: center; font-style: normal; }
 .page-tools .pl-pair { margin-left: auto; display: inline-flex; gap: 2px; }
 .page-tools .pl-btn { display: inline-flex; align-items: center; gap: 4px; }
 .page-tools .pl-btn i svg { width: 16px; height: 16px; }
-.thumb-cap { display: block; margin-top: 2px; }
+.thumb-cap { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin-top: 2px; line-height: 1.3; overflow-wrap: anywhere; }
 /* Pages tab: thumbnails or bookmarks */
 .pg-seg { display: flex; margin: 0 0 8px; padding: 2px; gap: 2px; border-radius: 9px; background: var(--panel-2); box-shadow: inset 0 0 0 1px var(--border); }
 .pg-seg button { flex: 1; border: 0; border-radius: 7px; background: transparent; color: var(--text); opacity: 0.75; padding: 6px 4px; font-size: 12px; font-weight: 600; cursor: pointer; }
@@ -147,7 +147,7 @@ i[data-icon] { display: inline-grid; place-items: center; font-style: normal; }
 .bm-pg { flex: none; font-size: 11px; line-height: 18px; padding-top: 4px; color: var(--muted); white-space: nowrap; }
 .bm-empty { padding: 12px 6px; font-size: 13px; }
 .bm-empty p { margin: 6px 0 0; }
-.page-lab { font-weight: 600; color: var(--accent); margin-left: 2px; }
+.page-lab { font-weight: 600; color: var(--accent); margin-left: 2px; display: inline-block; max-width: 28ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
 /* page labels dialog */
 .pl-acts { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; }
 .pl-preview { margin: 2px 0 4px; font-size: 13px; }
@@ -733,6 +733,10 @@ dialog ol.steps li { margin: 4px 0; }
 /* Auto Sheets' review: each page's label and title */
 .as-opts { display: flex; flex-direction: column; gap: 2px; margin: 4px 0 8px; }
 .as-opts .dlg-field { margin: 0; }
+.as-optrow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.as-optrow select { width: auto; }
+.as-eg { min-height: 1.4em; margin: 0 0 6px; }
+.as-eg b { color: var(--text); }
 .as-head, .as-row { display: grid; grid-template-columns: 34px minmax(70px, 1fr) minmax(120px, 2.4fr); gap: 6px; align-items: center; }
 .as-head { font-size: 11px; color: var(--muted); padding: 0 2px 2px; text-transform: uppercase; letter-spacing: 0.04em; }
 .as-list { max-height: min(46vh, 420px); overflow: auto; display: flex; flex-direction: column; gap: 4px; padding: 2px; }
