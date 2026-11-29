@@ -100,14 +100,13 @@
       G('Snap', ['action:snap-markup', 'action:snap-drawing', 'action:repeat-tool']),
     ],
     markup: [
-      G('Select', ['select', 'selectbox', 'pan']),
+      G('Select', ['select', 'selectbox', 'pan', 'action:flatten']),
       G('Draw', ['pen', 'write', 'highlight', 'eraser']),
       G('Shapes', ['line', 'arrow', 'rect', 'ellipse', 'polyline', 'polygon']),
       G('Clouds', ['cloud', 'polycloud']),
       G('Text', ['text', 'callout', 'stamp', 'dimension']),
       G('Photos', ['image', 'action:add-photo', 'action:attachments']),
       G('Punch', ['punch', 'action:punch-list', 'action:export-punch', 'action:punch-pdf']),
-      G('Flatten', ['action:flatten']),
       G('Snap', ['action:snap-markup', 'action:snap-drawing', 'action:repeat-tool']),
     ],
     measure: [
