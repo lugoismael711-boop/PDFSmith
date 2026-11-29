@@ -174,7 +174,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.71';
+  const APP_VERSION = '1.72';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -10672,6 +10672,8 @@
     const r = scanRefs(asr.found.words, asr.rows.map((x) => x.no));
     asr.links = r.links.map((l) => ({ ...l, key: linkKey(l) }));
     asr.missing = r.missing.map((l) => ({ ...l, key: linkKey(l) }));
+    // what you left out last time stays left out (tick it to make it after all)
+    for (const l of asr.links) if (!asr.keep.has(l.key) && leftBefore(l)) asr.keep.set(l.key, false);
     asr.stale = false;
   }
   const linkOn = (l) => asr.keep.get(l.key) !== false;
@@ -10739,19 +10741,22 @@
     const o = asr.opts;
     const sheetOpts = (sel, none) => (none ? `<option value=""${sel == null ? ' selected' : ''}>— not linked —</option>` : '') +
       asr.rows.map((r) => `<option value="${r.page}"${sel === r.page ? ' selected' : ''}>${esc(rowName(r))}</option>`).join('');
+    const nWas = asr.links.filter((l) => leftBefore(l)).length;
     let h = '<div class="asr-intro"><p>Every place the drawings name another sheet of this set. Check each goes to the right sheet: the picture is the spot on the drawing (<b>👁 Show</b> takes you there). ' +
       'Untick one to leave it out, or pick another sheet. They go by the sheet numbers on the Index tab.</p>' +
-      `<div class="asr-opts">${chkHTML('links', o.links, 'Make the links')}<span class="muted small">${asr.links.length} found${asr.missing.length ? ` · ${asr.missing.length} sheet number${asr.missing.length > 1 ? 's' : ''} not in this set` : ''}</span>` +
+      `<div class="asr-opts">${chkHTML('links', o.links, 'Make the links')}<span class="muted small">${asr.links.length} found${nWas ? ` · ${nWas} left out last time, unticked` : ''}${asr.missing.length ? ` · ${asr.missing.length} sheet number${asr.missing.length > 1 ? 's' : ''} not in this set` : ''}</span>` +
       (asr.links.length ? '<button type="button" class="btn small" data-asr="all-on">Tick all</button><button type="button" class="btn small" data-asr="all-off">Untick all</button>' : '') + '</div></div>';
     if (!o.links) return h + '<p class="muted asr-off">The links are left as they are.</p>';
     const by = new Map();
     for (const l of asr.links) (by.get(l.page) || by.set(l.page, []).get(l.page)).push(l);
     const row = (l, miss) => {
       const to = linkTo(l), on = miss ? to != null : linkOn(l);
+      // left out last time (checked in the Index Report as not a link, or not): it says so
+      const lo = miss ? null : leftBefore(l), txt = `<span class="asr-txt">${esc(l.text)}</span>`;
       return `<div class="asr-link${on ? '' : ' off'}${miss ? ' miss' : ''}" data-asr-link="${esc(l.key)}">` +
         (miss ? `<span class="asr-pgtag">${esc(rowName(asr.rows[l.page]))}${checkOf(state.sheetIndex, l.part) ? '<span class="asr-ck" title="Checked in the Index Report: not in this set">✓ Checked</span>' : ''}</span>` : `<input type="checkbox" data-asr-keep="${esc(l.key)}"${on ? ' checked' : ''} aria-label="Make this link" />`) +
         cropHTML(l.page, l.box, 'link') +
-        `<span class="asr-txt">${esc(l.text)}</span><span class="asr-arrow">→</span>` +
+        (lo ? `<span class="asr-txtc">${txt}<span class="asr-ck${lo.checked ? '' : ' was'}" title="${lo.checked ? 'Checked in the Index Report: not a link' : 'Unticked the last time Auto Sheets ran'}">${lo.checked ? '✓ Checked: left out' : 'Left out last time'}</span></span>` : txt) + '<span class="asr-arrow">→</span>' +
         `<select data-asr-to="${esc(l.key)}" aria-label="Goes to">${sheetOpts(to, miss)}</select>` +
         `<button type="button" class="btn small" data-asr-show="${esc(l.key)}" title="See it on the drawing">👁 Show</button></div>`;
     };
@@ -10950,7 +10955,10 @@
       opts: { labels: o.labels, format: o.format, bookmarks: o.bookmarks, group: o.group, titleCase: o.titleCase, links: o.links },
       sheets,
       links: o.links ? links.map((l) => ({ page: l.page, text: l.text, to: l.target, by: l.mine ? 'you' : 'auto' })) : [],
-      left: o.links ? asr.links.filter((l) => !linkOn(l)).map((l) => ({ page: l.page, text: l.text, to: l.target })) : [],
+      left: o.links ? asr.links.filter((l) => !linkOn(l)).map((l) => {
+        const w = ((was && was.left) || []).find((x) => sameSpot(x, l)); // checked as not a link: still
+        return { page: l.page, text: l.text, to: l.target, box: rb(l.box), ...(w && w.checked ? { checked: w.checked } : {}) };
+      }) : [],
       unlinked: o.links ? asr.missing.filter((l) => linkTo(l) == null).map((l) => ({ page: l.page, text: l.text, part: l.part, box: rb(l.box) })) : [],
       // the numbers checked in the report as not in this set stay checked — until a sheet has that number
       notInSet: ((was && was.notInSet) || []).filter((c) => idxNow.find(c.no) == null),
@@ -11112,6 +11120,38 @@
     }
     return { spots, covered };
   }
+  /** The same spot on the drawing: the same words on the same page, in the same place (when the record has it). */
+  const sameSpot = (a, b) => {
+    if (a.page !== b.page || a.text !== b.text) return false;
+    if (!a.box || !b.box) return true;
+    const d = Math.hypot(a.box.x + a.box.w / 2 - (b.box.x + b.box.w / 2), a.box.y + a.box.h / 2 - (b.box.y + b.box.h / 2));
+    return d <= Math.max(6, Math.min(a.box.h, b.box.h));
+  };
+  /** What the last record says was left out in the review at a link's spot. */
+  const leftBefore = (l) => ((state.sheetIndex && state.sheetIndex.left) || []).find((x) => sameSpot(x, l)) || null;
+  /** A page in a list: its label (A-101.00 - First Floor Plan), or "Page 6". */
+  const pageName = (i) => (pageLabel(i) === String(i + 1) ? `Page ${i + 1}` : pageLabel(i));
+  /** A note as written — a long one, around the words that matter. */
+  const quoteAround = (ph, t) => {
+    if (ph.length <= 70) return ph;
+    const at0 = Math.max(0, ph.indexOf(t)), a = Math.max(0, at0 - 30), b = Math.min(ph.length, at0 + t.length + 30);
+    return `${a ? '…' : ''}${ph.slice(a, b).trim()}${b < ph.length ? '…' : ''}`;
+  };
+  /** Where a recorded reference is on its page now: the same words, nearest where they were (a link on it or not). */
+  async function spotOf(row) {
+    const { spots, covered } = await refSpots(row.page, baseKey(refNo(row)));
+    const far = (q) => (row.box ? Math.hypot(q.box.x - row.box.x, q.box.y - row.box.y) : 0);
+    const all = [...spots.map((q) => ({ ...q, linked: false })), ...covered.map((q) => ({ ...q, linked: true }))];
+    return all.sort((a, b) => (a.text === row.text ? 0 : 1) - (b.text === row.text ? 0 : 1) || far(a) - far(b) || (a.linked ? 1 : 0) - (b.linked ? 1 : 0))[0] || null;
+  }
+  /** The picture of the note a reference is in, the reference marked. */
+  function refPicHTML(page, spot, no) {
+    if (!spot) return '<span class="asr-crop none ref" title="Not found on the drawing"></span>';
+    const b = spot.box, c = [b.x + b.w / 2, b.y + b.h / 2], half = Math.max(b.w * 1.6, b.h * 1.6, spot.h * 14);
+    return `<canvas class="asr-crop ref" id="rx-crop" data-crop="${page}|${c[0] - half}|${c[1] - half / 3.4}|${half * 2}|${(half * 2) / 3.4}|ref|${b.x}|${b.y}|${b.w}|${b.h}" aria-label="Where the drawing says ${esc(no)}"></canvas>`;
+  }
+  /** One of the answers in a fix. */
+  const rxOpt = (v, html, on, off) => `<label class="rx-opt${on ? ' on' : ''}${off ? ' off' : ''}"><input type="radio" name="rx" value="${v}"${on ? ' checked' : ''}${off ? ' disabled' : ''} /><span>${html}</span></label>`;
   /** How far apart two short words are: one letter changed, added or dropped, or two swapped, is 1. */
   function editDist(a, b) {
     const d = [];
@@ -11165,21 +11205,8 @@
     const d = sheetReportData(), at = d.sheetOf(row.page);
     const others = d.unlinked.filter((x) => x.k !== k && baseKey(x.part) === key);
     // where it's written: the picture of the note it's in, the reference marked
-    const { spots, covered } = await refSpots(row.page, key);
-    const far = (q) => (row.box ? Math.hypot(q.box.x - row.box.x, q.box.y - row.box.y) : 0);
-    const spot = [...spots, ...covered].sort((a, b) => (a.text === row.text ? 0 : 1) - (b.text === row.text ? 0 : 1) || far(a) - far(b))[0];
-    let pic = '<span class="asr-crop none ref" title="Not found on the drawing"></span>';
-    if (spot) {
-      const b = spot.box, c = [b.x + b.w / 2, b.y + b.h / 2], half = Math.max(b.w * 1.6, b.h * 1.6, spot.h * 14);
-      pic = `<canvas class="asr-crop ref" id="rx-crop" data-crop="${row.page}|${c[0] - half}|${c[1] - half / 3.4}|${half * 2}|${(half * 2) / 3.4}|ref|${b.x}|${b.y}|${b.w}|${b.h}" aria-label="Where the drawing says ${esc(no)}"></canvas>`;
-    }
-    const nameOf = (i) => (pageLabel(i) === String(i + 1) ? `Page ${i + 1}` : pageLabel(i));
-    // the note it's in, as written (a long one: around it)
-    const quote = (ph, t) => {
-      if (ph.length <= 70) return ph;
-      const at0 = Math.max(0, ph.indexOf(t)), a = Math.max(0, at0 - 30), b = Math.min(ph.length, at0 + t.length + 30);
-      return `${a ? '…' : ''}${ph.slice(a, b).trim()}${b < ph.length ? '…' : ''}`;
-    };
+    const spot = await spotOf(row);
+    const pic = refPicHTML(row.page, spot, no), nameOf = pageName, quote = quoteAround;
     // 1. a sheet of this set: the one it may mean first, else one of its discipline
     const near = nearSheet(no, row.page), msh = numShape(no);
     const sheetsTo = state.pages.map((_, i) => i).filter((i) => i !== row.page);
@@ -11190,7 +11217,7 @@
     const no2 = setForm(no), fmt = rec.opts && rec.opts.format === 'number' ? 'number' : 'both';
     const nameFor = (i) => { const r = rec.sheets.find((x) => x.page === i); return (r && r.name) || (pageLabel(i) !== String(i + 1) ? pageLabel(i) : ''); };
     const area = bare.length ? titleBlockArea(bare[0]) : null;
-    const opt = (v, html, on, off) => `<label class="rx-opt${on ? ' on' : ''}${off ? ' off' : ''}"><input type="radio" name="rx" value="${v}"${on ? ' checked' : ''}${off ? ' disabled' : ''} /><span>${html}</span></label>`;
+    const opt = rxOpt;
     const pr = dialog({
       title: `Fix ${no} — on ${at}`,
       html: `<p class="muted small">No page of this set is numbered ${esc(no)}, so ${spot && spot.phrase.trim() !== spot.text ? `“${esc(quote(spot.phrase.trim(), spot.text))}”` : 'it'} isn't linked. What is ${esc(no)}?</p>` + pic +
@@ -11300,6 +11327,91 @@
     const nS = new Set(made.map((q) => q.page)).size, lost = found.length - done.length;
     toast(made.length ? `${no} links to ${pageLabel(target)} now — ${made.length} link${made.length === 1 ? '' : 's'}${nS > 1 ? ` on ${nS} sheets` : ''}${lost ? ` · not found on ${lost} sheet${lost > 1 ? 's' : ''}` : ''} · Undo puts it back` : `${no}: a link is on it already — Undo puts it back`, 5000);
   }
+  /** Fix a link left out in the review: make it after all (to the sheet it would have gone to, or another), or check
+   *  it isn't a link — it stays left out when Auto Sheets runs again. */
+  async function fixLeftOut(k) {
+    if (rxBusy || $('#dlg').open) return; // one at a time (a quick second tap)
+    rxBusy = true;
+    try {
+      return await askLeftOut(k);
+    } finally {
+      rxBusy = false;
+    }
+  }
+  async function askLeftOut(k) {
+    const rec = state.sheetIndex, row = rec && (rec.left || [])[k];
+    if (!row || !state.pages[row.page]) return;
+    const no = refNo(row), ck = row.checked || null, at = pageName(row.page);
+    const spot = await spotOf(row);
+    const to0 = state.pages[row.to] && row.to !== row.page ? row.to : null;
+    const sheetsTo = state.pages.map((_, i) => i).filter((i) => i !== row.page);
+    const pre = to0 != null ? to0 : sheetsTo[0];
+    const said = spot && spot.phrase.trim() !== spot.text ? `“${esc(quoteAround(spot.phrase.trim(), spot.text))}”` : `<b>${esc(row.text)}</b>`;
+    const pr = dialog({
+      title: `Fix ${row.text} — on ${at}`,
+      html: `<p class="muted small">Left out in the review: ${said} would have gone to ${to0 != null ? esc(pageName(to0)) : 'another sheet'}. Is it a link?</p>` + refPicHTML(row.page, spot, no) +
+        `<div class="muted small fx-cap">On ${esc(at)}${spot && spot.linked ? ' — a link is on it now' : ''}</div>` +
+        '<div class="rx-opts">' +
+        rxOpt('link', '<b>A link</b> — make it after all') +
+        `<div class="rx-sub" data-rx-sub="link" hidden><select id="rx-to" aria-label="The sheet it goes to">${sheetsTo.map((i) => `<option value="${i}"${i === pre ? ' selected' : ''}>${esc(pageName(i))}</option>`).join('')}</select></div>` +
+        rxOpt('none', '<b>Not a link</b> — leave it out, as checked', !!ck) +
+        `<div class="rx-sub" data-rx-sub="none"${ck ? '' : ' hidden'}><div class="small muted">It stays left out when Auto Sheets runs again.${ck ? ` Checked${ck.by ? ` by ${esc(ck.by)}` : ''} on ${esc(whenText(ck.when))}.` : ''}</div></div>` +
+        (ck ? rxOpt('open', '<b>Not checked yet</b> — back to Left out') : '') +
+        '</div>',
+      ok: 'Save the fix',
+      focus: false,
+    });
+    const body = $('#dlg-body'), okBtn = $('#dlg-ok');
+    const how = () => (body.querySelector('[name="rx"]:checked') || {}).value || '';
+    const upd = () => {
+      const v = how();
+      body.querySelectorAll('.rx-opt').forEach((o) => o.classList.toggle('on', o.querySelector('input').checked));
+      body.querySelectorAll('[data-rx-sub]').forEach((x) => (x.hidden = x.dataset.rxSub !== v));
+      okBtn.disabled = !v; // what it is, picked first
+    };
+    body.addEventListener('change', upd);
+    upd();
+    setTimeout(() => $('#rx-crop') && drawCrop($('#rx-crop')).catch(() => {}), 30);
+    const res = await pr;
+    const v = how();
+    body.removeEventListener('change', upd);
+    okBtn.disabled = false;
+    if (!res || !v || state.sheetIndex !== rec || !(rec.left || []).includes(row)) return;
+    if (v === 'link') return linkLeftOut(row, +$('#rx-to').value);
+    if (v === 'none' && ck) return; // checked already
+    return checkLeftOut(row, v === 'none');
+  }
+  /** A link left out in the review, made after all: yours, so Auto Sheets leaves it as it is. */
+  async function linkLeftOut(row, target) {
+    const rec = state.sheetIndex;
+    if (!rec || !(rec.left || []).includes(row) || !state.pages[target] || target === row.page) return;
+    const spot = await spotOf(row);
+    if (state.sheetIndex !== rec) return;
+    if (!spot) return toast(`${row.text} isn't on the drawing any more: nothing to link`, 4000);
+    pushUndo();
+    if (!spot.linked) {
+      const a = linkMarkup(row.page, spot.box, target, spot.text);
+      delete a.auto; // yours: Auto Sheets leaves it as it is
+      state.annots.push(a);
+      rec.links = [...rec.links, { page: row.page, text: spot.text, to: target, by: 'you' }];
+    }
+    rec.left = rec.left.filter((x) => x !== row);
+    docMetaChanged();
+    changed([row.page]);
+    renderSheetReport();
+    toast(spot.linked ? `${row.text}: a link is on it already — Undo puts it back` : `${row.text} links to ${pageLabel(target)} now · Undo puts it back`, 5000);
+  }
+  /** A link left out in the review, checked as not a link (or the check taken back). */
+  function checkLeftOut(row, on) {
+    const rec = state.sheetIndex;
+    if (!rec || !(rec.left || []).includes(row)) return;
+    pushUndo();
+    if (on) row.checked = { when: new Date().toISOString(), by: state.author || '' };
+    else delete row.checked;
+    docMetaChanged();
+    renderSheetReport();
+    toast(on ? `${row.text}: checked — not a link, it stays left out · Undo puts it back` : `${row.text}: not checked — back to Left out`, 4500);
+  }
   /** Check a number as not in this set, every place the drawings name it (or take the check back). */
   function checkReference(no, on) {
     const rec = state.sheetIndex;
@@ -11401,7 +11513,10 @@
         const by = ck ? [ck.by, whenText(ck.when)].filter(Boolean).join(' · ') : '';
         return { ...x, part, checked: ck, by, status: ck ? 'Checked' : 'Not linked', statusLong: ck ? `Checked: not in this set${by ? ` (${by})` : ''}` : 'Not linked' };
       }) : [],
-      left: rec ? (rec.left || []).filter((x) => state.pages[x.page]) : [],
+      left: rec ? (rec.left || []).map((x, k) => ({ ...x, k })).filter((x) => state.pages[x.page]).map((x) => {
+        const ck = x.checked || null, by = ck ? [ck.by, whenText(ck.when)].filter(Boolean).join(' · ') : '';
+        return { ...x, by, status: ck ? 'Checked' : 'Left out', statusLong: ck ? `Checked: not a link${by ? ` (${by})` : ''}` : 'Left out' };
+      }) : [],
       runs: runs.reverse(),
     };
   }
@@ -11430,7 +11545,7 @@
     h += rec
       ? `<p><b>Indexed by Auto Sheets</b> on ${esc(whenText(rec.when))}${rec.by ? ` by <b>${esc(rec.by)}</b>` : ''} · labels ${rec.opts.labels ? (rec.opts.format === 'number' ? 'number only' : 'number - name') : 'as they were'} · bookmarks ${rec.opts.bookmarks ? (rec.opts.group ? 'grouped by discipline' : 'one per sheet') : 'as they were'}</p>`
       : '<p class="srp-none">Not indexed with Auto Sheets yet — this is the index as the page labels and the links are now. <button type="button" class="btn small" data-srp="auto">Auto Sheets…</button></p>';
-    h += `<div class="srp-chips"><span><b>${d.sheets.length}</b> sheets</span><span><b>${numbered}</b> numbered</span><span><b>${d.links.length}</b> hyperlinks</span>${d.notIndexed.length ? `<span class="warn"><b>${d.notIndexed.length}</b> could not be indexed</span>` : ''}${d.notIndexed.some((x) => x.toFix) ? `<span class="warn"><b>${d.notIndexed.filter((x) => x.toFix).length}</b> to fix</span>` : ''}${d.unlinked.length ? `<span${d.unlinked.some((l) => !l.checked) ? ' class="warn"' : ''}><b>${d.unlinked.length}</b> not in this set${d.unlinked.some((l) => l.checked) ? ` · ${d.unlinked.filter((l) => l.checked).length} checked` : ''}</span>` : ''}${d.left.length ? `<span><b>${d.left.length}</b> left out</span>` : ''}</div></div>`;
+    h += `<div class="srp-chips"><span><b>${d.sheets.length}</b> sheets</span><span><b>${numbered}</b> numbered</span><span><b>${d.links.length}</b> hyperlinks</span>${d.notIndexed.length ? `<span class="warn"><b>${d.notIndexed.length}</b> could not be indexed</span>` : ''}${d.notIndexed.some((x) => x.toFix) ? `<span class="warn"><b>${d.notIndexed.filter((x) => x.toFix).length}</b> to fix</span>` : ''}${d.unlinked.length ? `<span${d.unlinked.some((l) => !l.checked) ? ' class="warn"' : ''}><b>${d.unlinked.length}</b> not in this set${d.unlinked.some((l) => l.checked) ? ` · ${d.unlinked.filter((l) => l.checked).length} checked` : ''}</span>` : ''}${d.left.length ? `<span${d.left.some((l) => !l.checked) ? ' class="warn"' : ''}><b>${d.left.length}</b> left out${d.left.some((l) => l.checked) ? ` · ${d.left.filter((l) => l.checked).length} checked` : ''}</span>` : ''}</div></div>`;
     if (d.notIndexed.length) {
       h += `<h3 class="srp-warn">Could not be indexed <span class="muted">(${d.notIndexed.length}) — what Auto Sheets couldn't read, and why</span></h3><div class="srp-scroll"><table class="srp-table" id="srp-notidx"><thead><tr><th>Page</th><th>Sheet</th><th>Status</th><th>Why</th><th></th></tr></thead><tbody>`;
       for (const x of d.notIndexed) {
@@ -11459,8 +11574,11 @@
       h += '</tbody></table></div>';
     }
     if (d.left.length) {
-      h += `<h3>Left out in the review <span class="muted">(${d.left.length})</span></h3><div class="srp-scroll"><table class="srp-table"><thead><tr><th>On sheet</th><th>Written there</th><th>Would have gone to</th></tr></thead><tbody>`;
-      for (const l of d.left) h += `<tr data-srp-page="${l.page}">${td(esc(d.sheetOf(l.page)))}${td(esc(l.text), 'b')}${td(esc(d.sheetOf(l.to)))}</tr>`;
+      h += `<h3>Left out in the review <span class="muted">(${d.left.length}) — links unticked there, so not made</span></h3><div class="srp-scroll"><table class="srp-table" id="srp-left"><thead><tr><th>On sheet</th><th>Written there</th><th>Would have gone to</th><th>Status</th><th></th></tr></thead><tbody>`;
+      for (const l of d.left) {
+        h += `<tr data-srp-page="${l.page}" class="${l.checked ? 'fixed' : 'flag'}">${td(esc(d.sheetOf(l.page)))}${td(esc(l.text), 'b')}${td(esc(d.sheetOf(l.to)))}${td(`${esc(l.status)}${l.by ? `<div class="srp-by">${esc(l.by)}</div>` : ''}`, `nw st-${l.checked ? 'done' : 'open'}`)}` +
+          `${td(`<button type="button" class="btn small${l.checked ? '' : ' primary'}" data-srp-lfix="${l.k}" title="${l.checked ? 'Checked as not a link: change it' : 'Make the link after all, or check it isn\'t one'}">${l.checked ? 'Edit…' : 'Fix…'}</button>`, 'nw')}</tr>`;
+      }
       h += '</tbody></table></div>';
     }
     if (d.runs.length) {
@@ -11496,7 +11614,7 @@
       sheets.push({
         name: 'Not Linked', title,
         columns: cols([['On Sheet', 40, S.wrap], ['On Page', 9, S.intTop], ['Written There', 18, S.top], ['Why', 40, S.wrap], ['Status', 40, S.wrap]]),
-        rows: [...d.unlinked.map((l) => [d.sheetOf(l.page), l.page + 1, l.text, 'Not in this set', l.statusLong]), ...d.left.map((l) => [d.sheetOf(l.page), l.page + 1, l.text, `Left out in the review (to ${d.sheetOf(l.to)})`, ''])],
+        rows: [...d.unlinked.map((l) => [d.sheetOf(l.page), l.page + 1, l.text, 'Not in this set', l.statusLong]), ...d.left.map((l) => [d.sheetOf(l.page), l.page + 1, l.text, `Left out in the review (to ${d.sheetOf(l.to)})`, l.statusLong])],
       });
     }
     if (d.runs.length) {
@@ -11516,13 +11634,13 @@
     return {
       title: 'Sheet Index',
       subtitle: `${d.file} · ${rec ? `indexed by Auto Sheets on ${whenText(rec.when)}${rec.by ? ` by ${rec.by}` : ''}` : 'not indexed with Auto Sheets yet'} · printed ${whenText(new Date().toISOString())}`,
-      summary: `${d.sheets.length} sheets · ${d.sheets.filter((x) => x.no).length} numbered · ${d.links.length} hyperlinks${rec ? ` · ${d.notIndexed.length} could not be indexed` : ''}${d.unlinked.length ? ` · ${d.unlinked.length} not in this set${d.unlinked.some((l) => l.checked) ? ` (${d.unlinked.filter((l) => l.checked).length} checked)` : ''}` : ''}`,
+      summary: `${d.sheets.length} sheets · ${d.sheets.filter((x) => x.no).length} numbered · ${d.links.length} hyperlinks${rec ? ` · ${d.notIndexed.length} could not be indexed` : ''}${d.unlinked.length ? ` · ${d.unlinked.length} not in this set${d.unlinked.some((l) => l.checked) ? ` (${d.unlinked.filter((l) => l.checked).length} checked)` : ''}` : ''}${d.left.length ? ` · ${d.left.length} left out${d.left.some((l) => l.checked) ? ` (${d.left.filter((l) => l.checked).length} checked)` : ''}` : ''}`,
       tables: [
         ...(rec ? [{ title: `Could not be indexed (${d.notIndexed.length})`, cols: [['Page', 40], ['Sheet', 210], ['Status', 100], ['Why', 370]], rows: d.notIndexed.map((x) => [String(x.page + 1), x.sheet, x.status, x.reason]) }] : []),
         { title: `Sheets (${d.sheets.length})`, cols: [['Page', 34], ['Sheet no.', 74], ['Name', 180], ['Read on its title block', 186], ['Links from', 50], ['Links to', 46], ['Notes', 150]], rows: d.sheets.map((s) => [String(s.page + 1), s.no || '—', s.name, s.read, String(s.out), String(s.into), s.notes.join('; ')]) },
         { title: `Hyperlinks (${d.links.length})`, cols: [['On sheet', 240], ['Written there', 90], ['Goes to', 240], ['Made by', 150]], rows: d.links.map((l) => [d.sheetOf(l.page), l.text || '—', d.sheetOf(l.to), l.by]) },
         ...(d.unlinked.length ? [{ title: `Not in this set (${d.unlinked.length})`, cols: [['On sheet', 270], ['Written there', 130], ['Status', 320]], rows: d.unlinked.map((l) => [d.sheetOf(l.page), l.text, l.statusLong]) }] : []),
-        ...(d.left.length ? [{ title: `Left out in the review (${d.left.length})`, cols: [['On sheet', 260], ['Written there', 140], ['Would have gone to', 320]], rows: d.left.map((l) => [d.sheetOf(l.page), l.text, d.sheetOf(l.to)]) }] : []),
+        ...(d.left.length ? [{ title: `Left out in the review (${d.left.length})`, cols: [['On sheet', 210], ['Written there', 100], ['Would have gone to', 210], ['Status', 200]], rows: d.left.map((l) => [d.sheetOf(l.page), l.text, d.sheetOf(l.to), l.statusLong]) }] : []),
         ...(d.runs.length ? [{ title: `Indexing history (${d.runs.length})`, cols: [['When', 200], ['By', 200], ['Sheets', 100], ['Numbered', 110], ['Hyperlinks', 110]], rows: d.runs.map((r) => [whenText(r.when), r.by || '', String(r.sheets), String(r.numbered), String(r.links)]) }] : []),
       ],
     };
@@ -11533,6 +11651,8 @@
     if (fx) return fixSheet(+fx.dataset.srpFix);
     const ux = e.target.closest('[data-srp-ufix]');
     if (ux) return fixReference(+ux.dataset.srpUfix);
+    const lx = e.target.closest('[data-srp-lfix]');
+    if (lx) return fixLeftOut(+lx.dataset.srpLfix);
     const b = e.target.closest('[data-srp]');
     if (b) {
       const act = b.dataset.srp;

@@ -544,7 +544,8 @@ When Auto Sheets has read the set, the review opens over the drawing with two ta
 
 **✓ Apply** makes the page labels, bookmarks and links exactly as the review shows them, in one
 step. **Undo** puts it all back. A link you re-aimed or linked by hand there is yours: running Auto
-Sheets again leaves it as it is. **Cancel** (or Esc) changes nothing. If you fixed something, it
+Sheets again leaves it as it is. A link you unticked stays unticked the next time you run it, marked
+*Left out last time*; tick it there to make it. **Cancel** (or Esc) changes nothing. If you fixed something, it
 asks first.
 
 How you set the labels, bookmarks and capitals is remembered for next time. Running it again (after
@@ -612,8 +613,18 @@ takes the record back with the indexing.
 
   **Save the fix** does it in one step (Undo puts it back). A checked row has **Edit…**, to change
   it or take the check back (**Not checked yet**). The count at the top says how many are checked.
-- **Left out in the review** (links you unticked), and the **Indexing history**: each run, when and
-  by whom.
+- **Left out in the review:** each link you unticked in the review, the sheet it would have gone
+  to, and its status: *Left out*, or *Checked* (by whom, and when).
+
+  **Fix…** next to each shows a picture of the note it's in and asks if it's a link:
+  - **A link:** make it after all, to the sheet it would have gone to or another one you pick. It's
+    yours, so running Auto Sheets again leaves it as it is.
+  - **Not a link:** leave it out, as checked.
+
+  **Save the fix** does it in one step (Undo puts it back). A checked row has **Edit…**. What's left
+  out stays left out when Auto Sheets runs again: the review shows it unticked, marked *Left out
+  last time* (or *✓ Checked: left out*), and you can tick it there to make it.
+- The **Indexing history**: each run, when and by whom.
 
 Tap a sheet to go to it, or a hyperlink to see its spot on the drawing, lit up. **↩ Back to the
 Index Report** brings you back. **Excel** saves the report as a workbook: *Sheet Index*, *Not
