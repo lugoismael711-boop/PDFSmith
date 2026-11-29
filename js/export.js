@@ -60,6 +60,7 @@
     // photos lie underneath the other markups, as on screen
     const ordered = [...annots.filter((a) => a.type === 'image'), ...annots.filter((a) => a.type !== 'image' && a.type !== 'space' && a.type !== 'viewport')];
 
+    const drawnFrom = new Map(); // page -> where this flatten's drawing starts in its content
     for (const a of ordered) {
       const page = pages[a.page];
       const vp = viewports[a.page];
@@ -67,6 +68,7 @@
       if (!touched.has(a.page)) {
         isolate(doc, page);
         touched.add(a.page);
+        drawnFrom.set(a.page, page.node.Contents().size()); // what's drawn from here on is this flatten's
       }
       const toPdf = (x, y) => vp.convertToPdfPoint(x, y);
       const tf = (x, y) => {
@@ -141,6 +143,19 @@
     updateEmbeddedFiles(doc, [...files, ...(df.add || [])], df.remove || [], df.edits);
     // flattened in the drawing: the markups they were (as Bluebeam drew them) leave its page
     if (opts.drop) dropAnnots(doc, opts.drop.refs, opts.drop.ids);
+    // kept to unflatten: this flatten's drawing tagged on each page, and the markups it was in the file
+    if (opts.keep) {
+      for (const [pi, n0] of drawnFrom) {
+        const arr = pages[pi].node.Contents();
+        for (let k = n0; arr instanceof PDFArray && k < arr.size(); k++) {
+          const st = doc.context.lookup(arr.get(k));
+          if (st && st.dict) st.dict.set(PDFName.of(FLAT_KEY), PDFString.of(opts.keep.id));
+        }
+      }
+      const kept = flattenedIn(doc);
+      kept.push({ id: opts.keep.id, at: opts.keep.at, by: opts.keep.by || '', markups: opts.keep.markups });
+      doc.getInfoDict().set(PDFName.of(FLAT_LIST), txt(JSON.stringify(kept)));
+    }
     if (opts.layers) layerRefs(doc, opts.layers);
     if (opts.pageLabels !== undefined) setPageLabels(doc, opts.pageLabels);
     if (opts.bookmarks !== undefined) setOutlines(doc, opts.bookmarks);
@@ -1062,6 +1077,45 @@
     }
   }
 
+  /* Unflatten: a flatten kept for it tags its drawing (each page's content stream it added, /IshFlatten id) and
+   * keeps the markups it was in the document info (IshFlattened) — so it can come off the page and be markups again. */
+  const FLAT_KEY = 'IshFlatten', FLAT_LIST = 'IshFlattened';
+  function flattenedIn(doc) {
+    const v = doc.getInfoDict().lookup(PDFName.of(FLAT_LIST));
+    if (!(v instanceof PDFString || v instanceof PDFHexString)) return [];
+    try {
+      const list = JSON.parse(v.decodeText());
+      return Array.isArray(list) ? list : [];
+    } catch (e) {
+      return [];
+    }
+  }
+  /** Take these flattens' drawing off the pages, and off the list of what can come back. {bytes, found}. */
+  async function unflatten(bytes, ids) {
+    const doc = await PDFDocument.load(bytes, { ignoreEncryption: true, updateMetadata: false });
+    const want = new Set(ids), N = (k) => PDFName.of(k);
+    let found = 0;
+    for (const page of doc.getPages()) {
+      const arr = page.node.Contents();
+      if (!(arr instanceof PDFArray)) continue; // ours are always in a list (the page's content was wrapped first)
+      const keep = arr.asArray().filter((raw) => {
+        const st = doc.context.lookup(raw);
+        const tag = st && st.dict ? st.dict.lookup(N(FLAT_KEY)) : null;
+        const v = tag instanceof PDFString || tag instanceof PDFHexString ? tag.decodeText() : '';
+        if (v && want.has(v)) {
+          found++;
+          return false;
+        }
+        return true;
+      });
+      if (keep.length !== arr.size()) page.node.set(N('Contents'), doc.context.obj(keep));
+    }
+    const rest = flattenedIn(doc).filter((f) => !want.has(f.id));
+    if (rest.length) doc.getInfoDict().set(N(FLAT_LIST), txt(JSON.stringify(rest)));
+    else doc.getInfoDict().delete(N(FLAT_LIST));
+    return { bytes: await doc.save(), found };
+  }
+
   /** The PDF's layers (optional content groups) by name — made for the ones it doesn't have yet, renamed where
    *  renamed here, gone where deleted here — each shown or hidden in the file's default view (/D ON and OFF), the
    *  way Bluebeam and Acrobat open it. lay: {list: [{name, visible, was}], dropped: [names]}. Returns name -> OCG. */
@@ -1570,5 +1624,5 @@
     return doc.save();
   }
 
-  PE.pdfio = { punchReport, flatten, annotate, extractMarkups, layerUse, extractViewports, rotatePage, deletePage, appendPdf, insertBlank, newDocument, updateEmbeddedFiles, attachmentDescriptions, labelNumber, labelRanges, rangeLabel, setPageLabels, setOutlines };
+  PE.pdfio = { punchReport, flatten, unflatten, annotate, extractMarkups, layerUse, extractViewports, rotatePage, deletePage, appendPdf, insertBlank, newDocument, updateEmbeddedFiles, attachmentDescriptions, labelNumber, labelRanges, rangeLabel, setPageLabels, setOutlines };
 })();

@@ -8,6 +8,7 @@
   const T = {
     select: ['select', 'Select', 'Select (V) — Shift-click adds more, Ctrl+A selects the whole page'],
     selectbox: ['selectmulti', 'Select Multiple', 'Select multiple markups: drag a box around them or tap each one — then move, restyle, delete or flatten them together'],
+    'action:unflatten': ['unflatten', 'Unflatten', 'Unflatten: bring back markups flattened with "Keep them in the PDF" — even after the PDF was saved and opened again'],
     'action:flatten': ['flatten', 'Flatten', 'Flatten: burn markups into the drawing so they can\'t be moved or edited — the selected ones, this page or all pages (Undo brings them back)'],
     pan: ['hand', 'Pan', 'Pan (H, or hold Space)'],
     pen: ['pen', 'Pen', 'Pen (P) — pressure-sensitive with a smart pen'],
@@ -103,7 +104,7 @@
       G('Snap', ['action:snap-markup', 'action:snap-drawing', 'action:repeat-tool']),
     ],
     markup: [
-      G('Select', ['select', 'selectbox', 'pan', 'action:flatten']),
+      G('Select', ['select', 'selectbox', 'pan', 'action:flatten', 'action:unflatten']),
       G('Draw', ['pen', 'write', 'highlight', 'eraser']),
       G('Shapes', ['line', 'arrow', 'rect', 'ellipse', 'polyline', 'polygon']),
       G('Clouds', ['cloud', 'polycloud']),

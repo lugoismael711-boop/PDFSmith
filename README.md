@@ -597,6 +597,13 @@ stamps, notes or clouds that should stay as they are.
   flattened unless you selected them.
 - **Undo** brings them back as markups, and the drawing as it was, while the drawing is open. The
   message after flattening has **Undo** too.
+- **Unflatten later** (Bluebeam's *Allow Unflatten*): with **Keep them in the PDF** ticked (the
+  default), the flattened markups are kept inside the PDF. **⋯ → Unflatten** or **Markup ›
+  Unflatten** brings them back later, even after the PDF was saved, closed and opened again,
+  here or on another device. It lists each flatten (when, by whom, how many of what, on which pages);
+  tick the ones to undo. Their drawing comes off the page and they're markups again, as they were.
+  A drawing another program has rewritten since can't be unflattened. A photo placed on the drawing
+  comes back only where the photo is stored (the device it was taken on).
 - **Bluebeam's markups:** a markup that came from Bluebeam is drawn into the page and removed from the
   PDF's markups, so Bluebeam shows it as part of the drawing and not twice.
 - **Photos and files** on a flattened markup can't be opened from the page any more. They stay

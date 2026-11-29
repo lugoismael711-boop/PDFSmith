@@ -170,7 +170,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.60';
+  const APP_VERSION = '1.61';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -532,6 +532,15 @@
       if (js) fileSpaces = JSON.parse(js);
     } catch (e) {
       fileSpaces = null;
+    }
+    // flattens kept so they can be unflattened (in the file itself)
+    try {
+      const meta = await doc.getMetadata();
+      const js = meta && meta.info && meta.info.Custom && meta.info.Custom.IshFlattened;
+      state.flattened = js ? JSON.parse(js) : [];
+      if (!Array.isArray(state.flattened)) state.flattened = [];
+    } catch (e) {
+      state.flattened = [];
     }
     // files attached to the PDF itself (Bluebeam's and Acrobat's Attachments panel)
     state.docFilesFromPdf = [];
@@ -11888,6 +11897,7 @@
       fields: [
         { name: 'what', label: 'Flatten', type: 'select', value: sel.length ? 'sel' : 'page', options },
         ...(state.pages.length > 1 ? [{ name: 'pages', label: 'Pages (such as 1-3, 5 or A-101)', value: pageLabel(state.current) }] : []),
+        { name: 'keep', label: 'Keep them in the PDF so ⋯ › Unflatten can bring them back later', type: 'checkbox', value: store.get('pe:flatKeep', true) },
       ],
       ok: 'Flatten',
       focus: false,
@@ -11908,12 +11918,13 @@
       list = all.filter((a) => pg.has(a.page));
     }
     if (!list.length) return toast('There are no markups to flatten there');
-    return flattenMarkups(list);
+    store.set('pe:flatKeep', !!r.keep);
+    return flattenMarkups(list, !!r.keep);
   }
 
   /** Burn these markups into the drawing — and into the file it was opened from, where Bluebeam's markups are
    *  kept; their originals go from it. One Undo brings them back. */
-  async function flattenMarkups(list) {
+  async function flattenMarkups(list, keep) {
     while (docBusy) await new Promise((r) => setTimeout(r, 50)); // an undo still rebuilding the drawing
     list = (list || []).filter((a) => state.annots.includes(a) && listed(a) && !a.locked && state.pages[a.page]);
     if (!list.length || !state.doc) return;
@@ -11923,11 +11934,16 @@
     if (media.missing && !confirm(`${media.missing} photo${media.missing > 1 ? 's or files' : ' or file'} on these markups can't be found on this device and would be lost. Flatten anyway?`)) return;
     toast(`Flattening ${list.length} markup${list.length > 1 ? 's' : ''}…`, 20000);
     let bytes, orig = null;
+    // kept to unflatten: the markups as they are now go into the file with the drawing
+    const kept = keep ? { id: 'f' + uid(), at: new Date().toISOString(), by: state.author || '', markups: clone(list).map((a) => {
+      delete a.origin;
+      return a;
+    }) } : null;
     try {
-      bytes = await PE.pdfio.flatten(state.bytes, list, vps, scaleFor, { media });
+      bytes = await PE.pdfio.flatten(state.bytes, list, vps, scaleFor, { media, ...(kept ? { keep: kept } : {}) });
       if (state.origBytes) {
         const refs = [...new Set(list.filter((a) => a.origin && a.origin.ref).map((a) => a.origin.ref))];
-        orig = await PE.pdfio.flatten(state.origBytes, list, vps, scaleFor, { media, drop: { refs, ids: [...ids] } });
+        orig = await PE.pdfio.flatten(state.origBytes, list, vps, scaleFor, { media, drop: { refs, ids: [...ids] }, ...(kept ? { keep: kept } : {}) });
       }
     } catch (e) {
       console.error(e);
@@ -11956,7 +11972,82 @@
       schedulePrebuild();
     }
     const n = list.length;
-    toastAction(`Flattened ${n} markup${n > 1 ? 's' : ''} into the drawing`, 'Undo', undo, 6000);
+    toastAction(`Flattened ${n} markup${n > 1 ? 's' : ''} into the drawing${kept ? ' (⋯ › Unflatten brings them back later)' : ''}`, 'Undo', undo, 6000);
+  }
+
+  /** What a kept flatten was: when, how many of what, on which pages. */
+  function describeFlatten(f) {
+    const ms = f.markups || [], kinds = new Map();
+    for (const m of ms) {
+      const n = m.subject || G.TYPE_NAMES[m.type] || m.type;
+      kinds.set(n, (kinds.get(n) || 0) + 1);
+    }
+    const pages = [...new Set(ms.map((m) => m.page))].sort((x, y) => x - y).map((i) => (state.pages[i] ? pageLabel(i) : i + 1));
+    const when = f.at ? new Date(f.at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '';
+    return `${when}${f.by ? ` by ${f.by}` : ''}: ${ms.length} markup${ms.length === 1 ? '' : 's'} (${[...kinds].map(([n, c]) => (c > 1 ? `${n} ×${c}` : n)).join(', ')}) on ${pages.length > 1 ? 'pages' : 'page'} ${pages.join(', ')}`;
+  }
+  /** Unflatten: bring back markups flattened with "Keep them" — even after the PDF was saved, closed and opened again. */
+  async function unflattenDialog() {
+    if (!state.doc) return toast('Open a PDF first');
+    const fl = state.flattened || [];
+    if (!fl.length) return toast('Nothing to unflatten in this PDF: only markups flattened here with "Keep them in the PDF" can come back', 4500);
+    const r = await dialog({
+      title: 'Unflatten',
+      html: '<p class="muted small">Brings flattened markups back as markups you can move and change — they come off the drawing. Tick the flattens to undo (the newest is ticked).</p>',
+      fields: fl.map((f, k) => ({ name: `f${k}`, type: 'checkbox', label: describeFlatten(f), value: k === fl.length - 1 })),
+      ok: 'Unflatten',
+    });
+    if (!r) return;
+    const pick = fl.filter((_, k) => r[`f${k}`]);
+    if (pick.length) return unflattenOps(pick);
+  }
+  async function unflattenOps(pick) {
+    while (docBusy) await new Promise((res) => setTimeout(res, 50));
+    const ids = pick.map((f) => f.id);
+    const back = pick.flatMap((f) => clone(f.markups || []));
+    // photos on the drawing are in the page as pictures: here, they need the photo on this device
+    const missing = [];
+    for (const m of back) if (m.type === 'image' && m.media && !(await mediaStore.load(m.media))) missing.push(m);
+    if (missing.length && !confirm(`${missing.length} photo${missing.length > 1 ? 's' : ''} placed on the drawing ${missing.length > 1 ? "aren't" : "isn't"} on this device, so ${missing.length > 1 ? 'they' : 'it'} would come back empty. Unflatten anyway?`)) return;
+    toast('Unflattening…', 20000);
+    let res, orig = null;
+    try {
+      res = await PE.pdfio.unflatten(state.bytes, ids);
+      if (state.origBytes) orig = (await PE.pdfio.unflatten(state.origBytes, ids)).bytes;
+    } catch (e) {
+      console.error(e);
+      return toast('Unflatten failed: ' + (e.message || e), 6000);
+    }
+    if (!res.found) return toast("Can't unflatten these in this copy: another program has rewritten the drawing since", 5000);
+    docBusy = true;
+    state.editVersion = (state.editVersion || 0) + 1;
+    const sl = viewer.scrollLeft, st = viewer.scrollTop;
+    try {
+      pushDocUndo();
+      const have = new Set(state.annots.map((a) => a.id));
+      for (const m of back) {
+        if (have.has(m.id)) m.id = uid();
+        have.add(m.id);
+        if (!state.pages[m.page]) continue;
+        state.annots.push(m);
+      }
+      state.sel = null;
+      state.multi = null;
+      state.dirty = true;
+      state.bytes = res.bytes;
+      if (orig) state.origBytes = orig;
+      await openBytes(res.bytes, state.fileName, { keepAnnots: true, keepPage: state.current });
+      viewer.scrollLeft = sl;
+      viewer.scrollTop = st;
+      afterPageEdit(orig);
+    } finally {
+      docBusy = false;
+      state.editVersion = (state.editVersion || 0) + 1;
+      updateUndoButtons();
+      schedulePrebuild();
+    }
+    selectMany(back.filter((m) => state.annots.includes(m)).map((m) => m.id));
+    toastAction(`Unflattened ${back.length} markup${back.length > 1 ? 's' : ''}: markups again`, 'Undo', undo, 6000);
   }
 
   async function pageOp(kind) {
@@ -12271,6 +12362,7 @@
     },
     'select-none': () => select(null),
     flatten: () => flattenDialog(),
+    unflatten: () => unflattenDialog(),
     'add-cutout': startCutout,
     'add-photo': () => {
       const a = selected();
@@ -12874,5 +12966,5 @@
   };
 
   // expose for debugging / automation
-  PE.app = { state, flushOutbox, showOutbox, openFromCloud, openBytes, openFile, save, saveAs, savePdf, buildPdf, sampleDrawing, setTool, setZoom, goToPage, exportCSV, exportExcel, activatePreset, select, selectMany, multiSel, flattenMarkups, mediaStore, openCompletion, trackItems, activateTab };
+  PE.app = { state, flushOutbox, showOutbox, openFromCloud, openBytes, openFile, save, saveAs, savePdf, buildPdf, sampleDrawing, setTool, setZoom, goToPage, exportCSV, exportExcel, activatePreset, select, selectMany, multiSel, flattenMarkups, unflattenOps, mediaStore, openCompletion, trackItems, activateTab };
 })();
