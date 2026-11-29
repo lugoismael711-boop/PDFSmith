@@ -93,14 +93,13 @@
   };
 
   const G = (caption, items, opts) => ({ caption, items, ...(opts || {}) });
+  // each tool on its own tab: measuring and counting only on Measure, spaces only on Spaces, photos and the
+  // punch list on Photos & Punch
   const TABS = {
     home: [
       G('File', ['action:home', 'action:open', 'action:cloud-open', 'action:save']),
       G('Select', ['select', 'selectbox', 'pan', 'action:flatten']),
       G('Markup', ['pen', 'write', 'highlight', 'eraser', 'text', 'callout', 'cloud', 'stamp']),
-      G('Photos & Punch', ['image', 'action:add-photo', 'punch', 'action:punch-list', 'action:completion']),
-      G('Measure', ['dimension', 'length', 'area', 'count']),
-      G('Show', ['action:show-materials', 'action:show-spaces']),
       G('Snap', ['action:snap-markup', 'action:snap-drawing', 'action:repeat-tool']),
     ],
     markup: [
@@ -108,9 +107,7 @@
       G('Draw', ['pen', 'write', 'highlight', 'eraser']),
       G('Shapes', ['line', 'arrow', 'rect', 'ellipse', 'polyline', 'polygon']),
       G('Clouds', ['cloud', 'polycloud']),
-      G('Text', ['text', 'callout', 'stamp', 'dimension', 'legend']),
-      G('Photos', ['image', 'action:add-photo', 'action:attachments']),
-      G('Punch', ['punch', 'action:punch-list', 'action:export-punch', 'action:punch-pdf']),
+      G('Text', ['text', 'callout', 'stamp']),
       G('Snap', ['action:snap-markup', 'action:snap-drawing', 'action:repeat-tool']),
     ],
     measure: [
@@ -131,17 +128,23 @@
       G('Completion', ['action:completion', 'action:export-completion']),
       G('Snap', ['action:snap-markup', 'action:snap-drawing', 'action:repeat-tool']),
     ],
+    // photos on the drawing and on markups, attachments, and the punch list
+    photos: [
+      G('Select', ['select', 'selectbox', 'pan']),
+      G('Photos', ['image', 'action:add-photo', 'action:attachments']),
+      G('Punch', ['punch', 'action:punch-list', 'action:export-punch', 'action:punch-pdf']),
+    ],
     view: [
-      G('Panels', ['action:toggle-left', 'action:toggle-right', 'action:toggle-markups', 'action:layers', 'action:show-materials', 'action:show-spaces']),
+      G('Panels', ['action:toggle-left', 'action:toggle-right', 'action:toggle-markups', 'action:layers']),
       G('Pages', ['action:view-mode', 'action:prev-page', 'action:next-page', 'action:page-labels', 'action:bookmarks']),
       G('Zoom', ['action:zoom-out', 'zoom', 'action:zoom-in', 'action:fit-width', 'action:fit-page']),
       G('Snap & Tools', ['action:snap-markup', 'action:snap-drawing', 'action:repeat-tool']),
       G('Compare', ['action:compare']),
-      G('Print', ['action:print-preview', 'action:punch-pdf']),
+      G('Print', ['action:print-preview']),
       G('Display', ['action:labels', 'action:theme']),
     ],
   };
-  const TAB_NAMES = { home: 'Home', markup: 'Markup', measure: 'Measure', spaces: 'Spaces', view: 'View' };
+  const TAB_NAMES = { home: 'Home', markup: 'Markup', measure: 'Measure', spaces: 'Spaces', photos: 'Photos & Punch', view: 'View' };
 
   // compact (icons only) bar: every tool once, like the classic toolbar
   const COMPACT = [
