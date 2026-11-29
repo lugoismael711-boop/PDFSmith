@@ -168,7 +168,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.56';
+  const APP_VERSION = '1.57';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -590,6 +590,8 @@
       state.redo = [];
       state.sel = null;
       state.multi = null;
+      state.colFilter = {};
+      closeColFilter();
       state.dirty = false;
       let restored = state.annots.length;
       let added = 0, reread = 0;
@@ -9426,12 +9428,43 @@
     return r;
   }
 
-  function listRows() {
+  /* The markups list's column filters, like Bluebeam's (and Excel's): each column lists the values in it, and
+   * you tick the ones to show. Select all then selects every markup the list shows. */
+  const ymdOf = (iso) => {
+    const d = iso ? new Date(iso) : null;
+    return d && !isNaN(d) ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` : '';
+  };
+  /** The columns you can filter by: each row's value in it, how that reads, and how the values sort. */
+  const COL_FILTERS = {
+    subject: { name: 'Subject', key: (r) => r.subject || '' },
+    page: { name: 'Page', key: (r) => String(r.a.page), text: (v) => pageLabel(+v), order: (v) => +v },
+    space: { name: 'Space', key: (r) => r.space || '', blank: '(not in a space)' },
+    label: { name: 'Label', key: (r) => r.label || '' },
+    measure: { name: 'Measurement', key: (r) => (r.q ? r.q.kind : ''), blank: '(no measurement)' },
+    color: { name: 'Color', key: (r) => String((r.a.style && r.a.style.stroke) || '').toLowerCase(), text: (v) => v.toUpperCase(), swatch: true },
+    author: { name: 'Author', key: (r) => r.author || '' },
+    date: { name: 'Date', key: (r) => ymdOf(r.date), text: (v) => dayOf(v), order: (v) => v, blank: '(no date)' },
+    status: { name: 'Status', key: (r) => r.a.status || '', blank: 'None' },
+    photos: { name: 'Photos', key: (r) => (r.photos ? 'yes' : 'no'), text: (v) => (v === 'yes' ? 'With photos' : 'No photos') },
+  };
+  const colText = (f, v) => (v === '' ? f.blank || '(blank)' : f.text ? f.text(v) : v);
+  state.colFilter = {}; // column -> the values it shows (no entry: all of them)
+  /** The list's rows: the search box, Current page only, and every column's filter but skip's. */
+  function filteredRows(skip) {
     const q = $('#markup-filter').value.trim().toLowerCase();
     const pageOnly = $('#markup-page-only').checked;
     let rows = state.annots.filter(listed).map(rowData);
     if (pageOnly) rows = rows.filter((r) => r.a.page === state.current);
     if (q) rows = rows.filter((r) => [r.subject, r.label, r.comment, r.author, r.status, r.measure, r.pageLabel, r.space].join(' ').toLowerCase().includes(q));
+    for (const [k, keep] of Object.entries(state.colFilter)) {
+      if (k === skip || !keep || !COL_FILTERS[k]) continue;
+      rows = rows.filter((r) => keep.has(COL_FILTERS[k].key(r)));
+    }
+    return rows;
+  }
+
+  function listRows() {
+    const rows = filteredRows(null);
     const { key, dir } = state.sort;
     rows.sort((x, y) => {
       let a = x[key], b = y[key];
@@ -9472,7 +9505,133 @@
     $('#markup-count').textContent = state.annots.filter(listed).length;
     const parts = totals(rows).map((t) => `${t.kind}: ${fmtQty(t.kind, t.value, t.unit)}`);
     $('#markup-totals').textContent = parts.length ? 'Totals — ' + parts.join(' · ') : '';
+    // the column filters on, and Select all (how many it selects)
+    const on = Object.keys(state.colFilter).filter((k) => state.colFilter[k] && COL_FILTERS[k]);
+    $$('#markup-table .col-filt').forEach((b) => {
+      const k = b.dataset.col;
+      b.classList.toggle('on', on.includes(k));
+      b.setAttribute('aria-pressed', on.includes(k) ? 'true' : 'false');
+    });
+    const cf = $('#col-filters');
+    cf.hidden = !on.length;
+    if (on.length) $('#col-filters-what').textContent = `Showing ${rows.length} of ${state.annots.filter(listed).length} — filtered by ${on.map((k) => COL_FILTERS[k].name).join(', ')}`;
+    const sa = $('#list-select-all');
+    sa.textContent = rows.length > 1 ? `Select all ${rows.length}` : 'Select all';
+    sa.disabled = !rows.length;
   }
+
+  /** Select every markup the list shows (as filtered) — on the drawing too. */
+  function selectListed() {
+    const rows = listRows();
+    if (!rows.length) return toast('There are no markups in the list to select');
+    if (state.tool !== 'select' && state.tool !== 'selectbox') setTool('select');
+    selectMany(rows.map((r) => r.a.id));
+    // none of them on this page: go to the first one's
+    if (!rows.some((r) => r.a.page === state.current)) goToPage(Math.min(...rows.map((r) => r.a.page)));
+    const pages = new Set(rows.map((r) => r.a.page));
+    if (rows.length > 1) toast(`${rows.length} markups selected${pages.size > 1 ? ` on ${pages.size} pages` : ''}`, 2500);
+  }
+
+  /** A column's filter: its values (in the rows the other filters leave), each with how many, ticked if shown. */
+  let colMenu = null; // {k, vals} while one is open
+  function openColFilter(k, btn) {
+    const f = COL_FILTERS[k], m = $('#col-menu');
+    if (!f) return;
+    const rows = filteredRows(k);
+    const counts = new Map();
+    for (const r of rows) {
+      const v = f.key(r);
+      counts.set(v, (counts.get(v) || 0) + 1);
+    }
+    const sortKey = (v) => (f.order ? f.order(v) : colText(f, v).toLowerCase());
+    const vals = [...counts.keys()].sort((x, y) => (x === '') - (y === '') || (sortKey(x) < sortKey(y) ? -1 : sortKey(x) > sortKey(y) ? 1 : 0));
+    const keep = state.colFilter[k];
+    m.innerHTML = `<div class="cf-head"><b>${esc(f.name)}</b><span class="muted small">${rows.length} markup${rows.length === 1 ? '' : 's'}</span></div>` +
+      (vals.length > 8 ? '<input type="search" class="cf-find" placeholder="Find…" aria-label="Find a value" autocomplete="off" />' : '') +
+      '<label class="cf-row cf-all"><input type="checkbox" data-cf-all /><span class="cf-t">(Select all)</span></label>' +
+      `<div class="cf-vals">${vals.map((v, n) => `<label class="cf-row"><input type="checkbox" data-cf-v="${n}"${!keep || keep.has(v) ? ' checked' : ''} />` +
+        `${f.swatch ? `<span class="swatch" style="background:${esc(v || 'transparent')}"></span>` : ''}<span class="cf-t" title="${esc(colText(f, v))}">${esc(colText(f, v))}</span><span class="cf-n">${counts.get(v)}</span></label>`).join('') ||
+        '<div class="muted small cf-none">No markups in the list</div>'}</div>` +
+      '<div class="cf-acts"><button type="button" class="btn small" data-cf="clear">Clear filter</button><span class="grow"></span>' +
+      '<button type="button" class="btn small" data-cf="show" title="Show only these in the list">Show</button>' +
+      '<button type="button" class="btn small primary" data-cf="select" title="Show only these, and select them on the drawing">Select them</button></div>';
+    $('[data-cf="clear"]', m).disabled = !keep;
+    colMenu = { k, vals };
+    m.hidden = false;
+    // under the column's heading, or over it when there's more room there (the list is at the bottom)
+    const r = btn.closest('th').getBoundingClientRect();
+    const w = Math.min(300, innerWidth - 16);
+    m.style.width = `${w}px`;
+    m.style.left = `${Math.max(8, Math.min(r.left, innerWidth - w - 8))}px`;
+    const below = innerHeight - r.bottom - 10, above = r.top - 10;
+    if (below >= Math.min(320, m.scrollHeight) || below >= above) {
+      m.style.top = `${r.bottom + 2}px`;
+      m.style.bottom = '';
+      m.style.maxHeight = `${Math.min(480, below)}px`;
+    } else {
+      m.style.top = '';
+      m.style.bottom = `${innerHeight - r.top + 2}px`;
+      m.style.maxHeight = `${Math.min(480, above)}px`;
+    }
+    syncColMenu();
+  }
+  function closeColFilter() {
+    colMenu = null;
+    $('#col-menu').hidden = true;
+  }
+  /** (Select all) ticked when every value shown is, half when some are; Show and Select need one. */
+  function syncColMenu() {
+    const m = $('#col-menu');
+    const all = $('[data-cf-all]', m);
+    const vis = $$('.cf-vals .cf-row:not([hidden]) input', m);
+    all.checked = vis.length > 0 && vis.every((b) => b.checked);
+    all.indeterminate = !all.checked && vis.some((b) => b.checked);
+    $('[data-cf="show"]', m).disabled = $('[data-cf="select"]', m).disabled = !colPicked().length;
+  }
+  /** The values ticked — while something is typed in Find, only the ones it finds (as in Excel). */
+  function colPicked() {
+    const find = $('#col-menu .cf-find');
+    const searching = !!(find && find.value.trim());
+    return colMenu ? colMenu.vals.filter((_, n) => {
+      const box = $(`#col-menu [data-cf-v="${n}"]`);
+      return box && box.checked && !(searching && box.closest('.cf-row').hidden);
+    }) : [];
+  }
+  $('#col-menu').addEventListener('change', (e) => {
+    const all = e.target.closest('[data-cf-all]');
+    if (all) $$('#col-menu .cf-vals .cf-row:not([hidden]) input').forEach((b) => (b.checked = all.checked));
+    syncColMenu();
+  });
+  $('#col-menu').addEventListener('input', (e) => {
+    if (!e.target.closest('.cf-find')) return;
+    const q = e.target.value.trim().toLowerCase();
+    $$('#col-menu .cf-vals .cf-row').forEach((row) => (row.hidden = !!q && !row.textContent.toLowerCase().includes(q)));
+    syncColMenu();
+  });
+  $('#col-menu').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-cf]');
+    if (!b || !colMenu) return;
+    const { k, vals } = colMenu;
+    if (b.dataset.cf === 'clear') delete state.colFilter[k];
+    else {
+      const keep = new Set(colPicked());
+      if (keep.size === vals.length) delete state.colFilter[k];
+      else state.colFilter[k] = keep;
+    }
+    closeColFilter();
+    refreshList();
+    if (b.dataset.cf === 'select') selectListed();
+  });
+  // a tap anywhere else closes it (nothing changes); so does Esc
+  document.addEventListener('pointerdown', (e) => {
+    if (colMenu && !e.target.closest('#col-menu') && !e.target.closest('.col-filt')) closeColFilter();
+  }, true);
+  document.addEventListener('keydown', (e) => {
+    if (colMenu && e.key === 'Escape') {
+      e.stopPropagation();
+      closeColFilter();
+    }
+  }, true);
 
   $('#markup-table tbody').addEventListener('click', (e) => {
     const tr = e.target.closest('tr');
@@ -9490,6 +9649,8 @@
     zoomToMarkup(a);
   });
   $('#markup-table thead').addEventListener('click', (e) => {
+    const fb = e.target.closest('.col-filt');
+    if (fb) return colMenu && colMenu.k === fb.dataset.col ? closeColFilter() : openColFilter(fb.dataset.col, fb);
     const th = e.target.closest('th[data-sort]');
     if (!th) return;
     const k = th.dataset.sort;
@@ -11152,6 +11313,7 @@
     state.redo = [];
     state.sel = null;
     state.multi = null;
+    delete state.colFilter.page; // the pages moved: the list's page filter no longer means the same sheets
     state.dirty = true;
     await openBytes(bytes, state.fileName, { keepAnnots: true, keepPage: kind === 'insert-blank' ? i + 1 : i });
     afterPageEdit(orig);
@@ -11362,7 +11524,7 @@
       ['T', 'Text box'], ['Q', 'Callout'], ['S', 'Stamp'], ['Shift+P', 'Photo (take or choose one for the drawing)'], ['Shift+O', 'Punch item'], ['Shift+S', 'Space'], ['K', 'Calibrate'], ['Shift+K', 'Viewport (a detail at its own scale)'], ['M / Shift+M', 'Length / Polylength'],
       ['Shift+A', 'Perimeter'], ['Shift+R / Shift+E', 'Area (polygon / rectangle)'], ['Shift+V', 'Volume'], ['D', 'Diameter'], ['U', 'Angle'], ['O', 'Count'], ['Enter / double-click', 'Finish polyline, area, count'],
       ['Shift+D', 'Dimension (type your own value)'], ['X', 'Eraser (or flip the pen to its eraser end)'], ['Two fingers', 'Pinch to zoom, drag to scroll'], ['Esc', 'Cancel / deselect'], ['Delete', 'Delete selected'], ['Arrows (+Shift)', 'Nudge selected'],
-      ['Shift-click / Ctrl-click', 'Add a markup to the selection (or take it out)'], ['Shift + drag on empty paper', 'Select the markups inside a box'], ['Ctrl+A', 'Select every markup on the page'],
+      ['Shift-click / Ctrl-click', 'Add a markup to the selection (or take it out)'], ['Shift + drag on empty paper', 'Select the markups inside a box'], ['Ctrl+A', 'Select every markup on the page (in the markups list: every markup it shows)'],
       ['Ctrl+Z / Ctrl+Y', 'Undo / Redo'], ['Two-finger tap / three-finger tap', 'Undo / Redo (iPad)'], ['Ctrl+C / Ctrl+V / Ctrl+D', 'Copy / Paste / Duplicate'], ['Ctrl+S', 'Save'], ['Ctrl+Shift+S', 'Save As'],
       ['Ctrl+O', 'Open'], ['[ / ]', 'Hide or show the left / right panel'], ['← / → (single page view)', 'Previous / next page'], ['Home / End', 'First / last page'], ['Ctrl + wheel, Ctrl +/-', 'Zoom'], ['Ctrl+0', 'Fit width'], ['PgUp / PgDn', 'Previous / next page'],
     ];
@@ -11395,6 +11557,11 @@
     'delete-page': () => pageOp('delete-page'),
     delete: deleteSelected,
     'select-all-page': () => selectAllOnPage(state.current),
+    'list-select-all': () => selectListed(),
+    'clear-col-filters': () => {
+      state.colFilter = {};
+      refreshList();
+    },
     'select-none': () => select(null),
     flatten: () => flattenDialog(),
     'add-cutout': startCutout,
@@ -11812,7 +11979,11 @@
       if (key === 'z' && !e.shiftKey) { e.preventDefault(); return undo(); }
       if (key === 'y' || (key === 'z' && e.shiftKey)) { e.preventDefault(); return redo(); }
       if (key === 'd') { e.preventDefault(); return duplicateSelected(); }
-      if (key === 'a' && state.pages.length) { e.preventDefault(); return selectAllOnPage(state.current); }
+      if (key === 'a' && state.pages.length) {
+        e.preventDefault();
+        const inList = document.activeElement && document.activeElement.closest && document.activeElement.closest('#markups');
+        return inList ? selectListed() : selectAllOnPage(state.current);
+      }
       if (key === 'c' && selection().length) {
         const list = selection();
         state.clipboard = clone(list);

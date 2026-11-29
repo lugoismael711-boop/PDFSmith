@@ -35,7 +35,7 @@ npm start
 | **Markups** | Text boxes and callouts in **bold**, *italic*, and Helvetica, Times or Courier (Properties › Font, B, I; Bluebeam keeps them). Pen, **✍ Write** (a pad to write notes big and place them small and neat, or turn handwriting into text; see [Writing notes by hand](#writing-notes-by-hand--write)), highlighter, line, arrow, rectangle, ellipse, revision cloud, Cloud+ (polygon cloud), polyline, polygon, text box, callout, stamps (Approved, Approved as Noted, Revise & Resubmit, Rejected, custom…). **Dimension** (Shift+D) draws a dimension line with arrows: when you lift the pen, a box opens to type its value (such as `8'-6"`) or leave it blank. Tap a selected dimension again to change the value |
 | **Measurement** | Calibrate from a known dimension or pick a preset scale (architectural, engineering, metric), per page or all pages; measuring on a sheet with no scale asks for one, like Bluebeam. **Viewports** give a detail drawn at another scale its own scale (see [Viewports](#viewports-details-at-another-scale)), saved in the PDF for Bluebeam. Length, polylength, perimeter, area (polygon or rectangle), volume (area × depth, in cubic yards for imperial), diameter (with circle area), angle and count. Cutouts subtract openings from areas and volumes. Feet-inches output to 1/16" |
 | **Editing** | Select, move, reshape with vertex handles, nudge with arrow keys, copy/paste/duplicate, undo/redo, color, fill, line width, opacity, dash, font size. **Select several at once** (**Select Multiple**, Shift-click, Ctrl+A) to move, restyle, delete or flatten them together, and **Flatten** markups into the drawing; see [Selecting several markups](#selecting-several-markups) and [Flatten](#flatten) |
-| **Markups list** | Sortable and filterable table with subject, sheet/page label, label, measurement, author, date, status and comment, plus live totals |
+| **Markups list** | Sortable and filterable table with subject, sheet/page label, label, measurement, author, date, status and comment, plus live totals. **Column filters** like Bluebeam's: tick the subjects, pages, colors, statuses… to show, and **Select all** selects every markup the list shows; see [Picking markups from the list](#picking-markups-from-the-list) |
 | **Excel export** | **Export to Excel** builds a `.xlsx` workbook like Bluebeam's Markups Summary: a *Summary* sheet with quantities grouped by subject and label plus totals, a *By Page* sheet, and a *Markups* sheet with every markup's length, perimeter, area, depth, volume, count, scale, author, date, status and comments. CSV is also available |
 | **Tool Chest** | Tool sets ready for takeoff and review: Markup, Review Stamps, Areas & Volumes (flooring, ceilings, concrete), Linear and Counts. Each tool remembers its color, settings, subject and label, so quantities group correctly in the summary. Save your own tools, then **Export** a set to a tool set file (`.json`) that teammates can **Import** |
 | **Spaces** | Like Bluebeam's Spaces: name your levels (Floor › Apartment › Room › Closet…), draw the spaces, and every markup inside one shows where it is, e.g. *4th floor › 401 › Bedroom 2 › Closet right*. The path appears in Properties, the markups list, Excel (a column per level plus a **By Space** sheet), the punch list and its PDF. Every space tool is on the ribbon's own **Spaces** tab; see [Spaces](#spaces) |
@@ -555,6 +555,29 @@ the oldest first.
   paste (Ctrl+C, Ctrl+V) and Delete work too. The Delete message has **Undo**. Esc clears the
   selection.
 - Spaces and viewports aren't picked with the others. Select them one at a time.
+
+### Picking markups from the list
+
+The markups list (at the bottom) picks markups by what they are, like Bluebeam's Markups List
+filters.
+
+- **Column filters:** each column (Subject, Page, Space, Label, Measurement, Color, Author, Date,
+  Status, Photos) has a funnel at the right of its heading. Tap it for that column's values, each
+  with how many markups have it, and tick the ones you want. **(Select all)** ticks or unticks them
+  all, and **Find…** narrows a long list.
+  - **Show** shows only those in the list.
+  - **Select them** also selects them on the drawing, ready to move, restyle, delete or flatten.
+  - **Clear filter** shows the whole column again.
+- **Filters add up:** filter Subject to *Cloud*, then Color shows only the clouds' colors. A
+  lit funnel marks a column that's filtering, and the bar says *Showing 3 of 12 — filtered by
+  Subject, Color* with **Clear filters**.
+- **Select all** (in the bar, with how many) selects every markup the list shows, with its
+  filters, the search box and *Current page only*. With a keyboard, **Ctrl+A** in the list does the
+  same, and Ctrl+A on the drawing selects the page's markups.
+- Selected markups can be on several pages. Properties says so (*3 markups selected — on 2 pages*),
+  and if none is on the page you're on, the drawing goes to the first.
+- Tap a column's name to sort by it, as before. The filters only change what the list shows; the
+  Excel and CSV exports still have every markup.
 
 ## Flatten
 

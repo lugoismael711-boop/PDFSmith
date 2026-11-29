@@ -249,6 +249,31 @@ label.block input, label.block select, label.block textarea { display: block; wi
 #markup-table tr.sel td { background: var(--accent-soft); }
 #markup-table tbody tr { cursor: pointer; }
 #markup-table tbody tr:hover td { background: var(--tool-hover); }
+.markups-table-wrap:focus { outline: none; }
+/* column filters (like Bluebeam's): a funnel in each heading, lit while it filters */
+#markup-table th.has-filt { padding-right: 30px; }
+#markup-table th .col-filt { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 22px; padding: 0; border: 0; border-radius: 5px; background: none; color: var(--muted); cursor: pointer; }
+#markup-table th .col-filt svg { width: 13px; height: 13px; }
+#markup-table th .col-filt:hover { background: var(--tool-hover); color: var(--text); }
+#markup-table th .col-filt.on { color: #fff; background: var(--accent); }
+#markup-table th .col-filt.on svg { fill: currentColor; }
+.col-filters { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--accent); }
+.col-filters[hidden] { display: none; }
+.col-menu { position: fixed; z-index: 60; display: flex; flex-direction: column; gap: 4px; padding: 8px; background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 8px; box-shadow: var(--shadow); font-size: 13px; }
+.col-menu[hidden] { display: none; }
+.cf-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 0 4px 2px; }
+.cf-find { width: 100%; box-sizing: border-box; }
+.cf-vals { overflow: auto; flex: 1 1 auto; min-height: 40px; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); padding: 2px 0; }
+.cf-row { display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 1px 6px; cursor: pointer; border-radius: 5px; }
+.cf-row[hidden] { display: none; }
+@media (hover: hover) { .cf-row:hover { background: var(--tool-hover); } }
+.col-menu, #markup-table th .col-filt { -webkit-tap-highlight-color: transparent; }
+.cf-row input { width: 18px; height: 18px; margin: 0; flex: none; }
+.cf-all { font-weight: 600; }
+.cf-t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cf-n { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.cf-none { padding: 10px 6px; }
+.cf-acts { display: flex; align-items: center; gap: 6px; padding-top: 4px; }
 .swatch { display: inline-block; width: 12px; height: 12px; border-radius: 2px; vertical-align: middle; border: 1px solid rgba(0, 0, 0, 0.25); }
 
 /* ---------- status bar ---------- */

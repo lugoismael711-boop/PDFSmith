@@ -415,26 +415,28 @@
         <strong>Markups</strong> <span id="markup-count" class="badge">0</span>
         <input id="markup-filter" type="search" placeholder="Filter…" />
         <label class="check small"><input type="checkbox" id="markup-page-only" /> Current page only</label>
+        <button class="btn small" id="list-select-all" data-action="list-select-all" title="Select every markup the list shows (as filtered), on the drawing too — Ctrl+A in the list">Select all</button>
+        <span id="col-filters" class="col-filters" hidden><span id="col-filters-what"></span> <button class="linkish small" data-action="clear-col-filters">Clear filters</button></span>
         <span class="grow"></span>
         <span id="markup-totals" class="muted small"></span>
         <button class="btn small primary" data-action="export-excel" title="Bluebeam-style summary workbook">Export to Excel</button>
         <button class="btn small" data-action="export-csv">CSV</button>
       </div>
-      <div class="markups-table-wrap">
+      <div class="markups-table-wrap" tabindex="-1">
         <table id="markup-table">
           <thead>
             <tr>
               <th data-sort="idx">#</th>
-              <th data-sort="subject">Subject</th>
-              <th data-sort="page">Page</th>
-              <th data-sort="space">Space</th>
-              <th data-sort="label">Label</th>
-              <th data-sort="measure">Measurement</th>
-              <th>Color</th>
-              <th data-sort="author">Author</th>
-              <th data-sort="date">Date</th>
-              <th data-sort="status">Status</th>
-              <th data-sort="photos" title="Photos attached to the markup">Photos</th>
+              <th class="has-filt" data-sort="subject">Subject<button type="button" class="col-filt" data-col="subject" title="Filter by subject — tick the ones to show or select" aria-label="Filter by subject" aria-pressed="false"><i data-icon="funnel"></i></button></th>
+              <th class="has-filt" data-sort="page">Page<button type="button" class="col-filt" data-col="page" title="Filter by page — tick the ones to show or select" aria-label="Filter by page" aria-pressed="false"><i data-icon="funnel"></i></button></th>
+              <th class="has-filt" data-sort="space">Space<button type="button" class="col-filt" data-col="space" title="Filter by space — tick the ones to show or select" aria-label="Filter by space" aria-pressed="false"><i data-icon="funnel"></i></button></th>
+              <th class="has-filt" data-sort="label">Label<button type="button" class="col-filt" data-col="label" title="Filter by label — tick the ones to show or select" aria-label="Filter by label" aria-pressed="false"><i data-icon="funnel"></i></button></th>
+              <th class="has-filt" data-sort="measure">Measurement<button type="button" class="col-filt" data-col="measure" title="Filter by measurement — tick the ones to show or select" aria-label="Filter by measurement" aria-pressed="false"><i data-icon="funnel"></i></button></th>
+              <th class="has-filt">Color<button type="button" class="col-filt" data-col="color" title="Filter by color — tick the ones to show or select" aria-label="Filter by color" aria-pressed="false"><i data-icon="funnel"></i></button></th>
+              <th class="has-filt" data-sort="author">Author<button type="button" class="col-filt" data-col="author" title="Filter by author — tick the ones to show or select" aria-label="Filter by author" aria-pressed="false"><i data-icon="funnel"></i></button></th>
+              <th class="has-filt" data-sort="date">Date<button type="button" class="col-filt" data-col="date" title="Filter by date — tick the ones to show or select" aria-label="Filter by date" aria-pressed="false"><i data-icon="funnel"></i></button></th>
+              <th class="has-filt" data-sort="status">Status<button type="button" class="col-filt" data-col="status" title="Filter by status — tick the ones to show or select" aria-label="Filter by status" aria-pressed="false"><i data-icon="funnel"></i></button></th>
+              <th class="has-filt" data-sort="photos" title="Photos attached to the markup">Photos<button type="button" class="col-filt" data-col="photos" title="Filter by photos — tick the ones to show or select" aria-label="Filter by photos" aria-pressed="false"><i data-icon="funnel"></i></button></th>
               <th data-sort="comment">Comment</th>
             </tr>
           </thead>
@@ -483,6 +485,7 @@
   <datalist id="phase-names"></datalist>
   <script src="js/xlsx.js"></script>
 
+  <div id="col-menu" class="col-menu" role="dialog" aria-label="Filter the markups list" hidden></div>
   <dialog id="dlg">
     <form method="dialog" id="dlg-form">
       <h3 id="dlg-title"></h3>

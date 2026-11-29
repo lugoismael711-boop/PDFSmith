@@ -91,6 +91,7 @@
     bookmark: '<path d="M6 3h12v18l-6-4.5L6 21z"/>',
     checklist: '<path d="M4 6l1.5 1.5L8 5M4 12l1.5 1.5L8 11M4 18l1.5 1.5L8 17"/><path d="M11 6.5h9M11 12.5h9M11 18.5h9"/>',
     selectmulti: '<rect x="3" y="3" width="13" height="12" rx="1" stroke-dasharray="2.4 2"/><path d="M12 10l8.5 4.6-3.8 1-1.9 3.9z"/>',
+    funnel: '<path d="M4 5h16l-6.2 7.4V19l-3.6 1.8v-8.4z"/>',
     flatten: '<path d="M12 3v8.5"/><path d="M8.5 8.5 12 12l3.5-3.5"/><path d="M3 16.5 12 13l9 3.5-9 3.5z"/>',
   };
   function hydrate(root) {
