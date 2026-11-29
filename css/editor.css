@@ -744,6 +744,59 @@ dialog ol.steps li { margin: 4px 0; }
 .as-row.none input[data-as-l] { color: var(--muted); }
 /* a number given its .00 to match the set */
 .as-row input.fixed { border-color: #f9a825; box-shadow: inset 3px 0 0 #f9a825; }
+/* Auto Sheets' review: the index and the links, before they're applied */
+.asr .badge { margin-left: 4px; }
+.asr-tabs button { min-width: 96px; }
+.asr-sum { white-space: nowrap; }
+.asr-body { flex: 1; min-height: 0; overflow: auto; padding: 14px 16px 60px; padding-bottom: max(60px, env(safe-area-inset-bottom)); background: var(--bg); color: var(--text); -webkit-overflow-scrolling: touch; }
+.asr-intro, .asr-head, .asr-rows, .asr-links { max-width: 1040px; margin-left: auto; margin-right: auto; }
+.asr-intro { font-size: 13px; margin-bottom: 10px; }
+.asr-intro p { margin: 0 0 8px; line-height: 1.45; }
+.asr-opts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; font-size: 13px; }
+.asr-opts label { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.asr-opts select { width: auto; }
+.asr-opts input[type='checkbox'], .asr-link input[type='checkbox'] { width: 20px; height: 20px; }
+.asr-head { display: grid; grid-template-columns: 64px minmax(0, 0.8fr) minmax(0, 1.4fr); gap: 12px; padding: 0 11px 4px; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.asr-rows, .asr-links { display: flex; flex-direction: column; gap: 8px; }
+.asr-row { display: grid; grid-template-columns: 64px minmax(0, 0.8fr) minmax(0, 1.4fr); grid-template-areas: 'pg no name' 'pg out out'; gap: 6px 12px; align-items: center; padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel); }
+.asr-row.none { border-style: dashed; }
+.asr-pg { grid-area: pg; font-size: 12px; color: var(--muted); align-self: start; padding-top: 8px; }
+.asr-cell { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.asr-cell.no { grid-area: no; }
+.asr-cell.name { grid-area: name; }
+.asr-cell input { flex: 1; min-width: 70px; font-size: 14px; }
+.asr-cell input.fixed { border-color: #f9a825; box-shadow: inset 3px 0 0 #f9a825; }
+.asr-out { grid-area: out; font-size: 13px; line-height: 1.45; }
+.asr-was { font-size: 12px; color: var(--muted); }
+.asr-flags { margin-top: 3px; display: flex; flex-wrap: wrap; gap: 4px; }
+.asr-flag { display: inline-block; font-size: 12px; color: #8d6e00; background: rgba(249, 168, 37, 0.16); border-radius: 4px; padding: 1px 6px; }
+.asr-flag.bad { color: #b71c1c; background: rgba(211, 47, 47, 0.13); }
+.asr-crop { flex: none; background: #fff; border: 1px solid var(--border); border-radius: 4px; display: block; }
+canvas.asr-crop.no { width: 100px; height: 34px; }
+canvas.asr-crop.name { width: 170px; height: 34px; }
+canvas.asr-crop.link { width: 130px; height: 60px; }
+.asr-crop.none { width: 56px; height: 34px; background: repeating-linear-gradient(135deg, transparent 0 6px, rgba(127, 127, 127, 0.15) 6px 12px); }
+.asr-group { margin: 14px 0 0; font-size: 13px; }
+.asr-group:first-child { margin-top: 0; }
+.asr-link { display: grid; grid-template-columns: 24px 132px minmax(70px, 130px) 14px minmax(160px, 380px) auto; justify-content: start; align-items: center; gap: 10px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel); }
+.asr-link.miss { grid-template-columns: minmax(60px, 120px) 132px minmax(70px, 130px) 14px minmax(160px, 380px) auto; }
+.asr-link > .asr-crop.none { width: 130px; height: 60px; }
+.asr-link.off { opacity: 0.5; }
+.asr-link select { width: 100%; min-width: 0; }
+.asr-txt { font-weight: 600; min-width: 70px; overflow-wrap: anywhere; }
+.asr-arrow { color: var(--muted); }
+.asr-pgtag { font-size: 12px; color: var(--muted); max-width: 160px; }
+.asr-off { max-width: 1040px; margin: 10px auto; }
+.asr-back { z-index: 7; }
+.asr-spot { animation: asr-pulse 1s ease-in-out 4; }
+@keyframes asr-pulse { 50% { fill-opacity: 0.45; } }
+@media (max-width: 640px) {
+  .asr-link, .asr-link.miss { display: flex; flex-wrap: wrap; }
+  .asr-link select { flex: 1 1 180px; width: auto; }
+  .asr-head { display: none; }
+  .asr-row { grid-template-columns: 1fr; grid-template-areas: 'pg' 'no' 'name' 'out'; }
+  .asr-pg { padding-top: 0; }
+}
 .as-fixed { margin: 0 0 6px; padding: 4px 8px; border-left: 3px solid #f9a825; background: rgba(249, 168, 37, 0.1); border-radius: 4px; }
 #sel-props.is-viewport [data-action='to-chest'] { display: none; }
 /* iPad: a text box with the cursor but no on-screen keyboard — ⌨ Keyboard asks for it */

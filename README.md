@@ -45,7 +45,7 @@ npm start
 | **Legends** | Like Bluebeam's Legend (**Markup › Legend** or **Measure › Legend**, Shift+L): a table of the markups on the sheet (or every sheet), each kind with its symbol, how many and how much, that keeps up as you mark up; see [Legends](#legends) |
 | **Compare** | Like Bluebeam's Overlay and Compare (**View › Compare**): lay this sheet over an older revision (another PDF, or another page). What changed shows red and blue, and **☁ Cloud the changes** puts revision clouds round it; see [Comparing revisions](#comparing-revisions) |
 | **Layers** | Like Bluebeam's Layers panel (**View › Layers**): show or hide the drawing's own layers (CAD layers in the PDF) and markup layers, make layers and put markups on them. Saved in the PDF, where Bluebeam and Acrobat show them; see [Layers](#layers) |
-| **Auto Sheets** | One click (**View › Sheets › Auto Sheets**) reads every sheet's number and name from its title block and makes the **page labels** (*A-200.00 - North Elevation*), a **bookmark per sheet** named the same, and **links** from the details, sections, callouts, notes and the drawing index to their sheets. Tap a link to go there, **← Back** to come back. The links are the PDF's own, so Bluebeam follows them too; see [Auto Sheets](#auto-sheets-labels-bookmarks-and-links-in-one-click) |
+| **Auto Sheets** | One click (**View › Sheets › Auto Sheets**) reads every sheet's number and name from its title block and every reference to another sheet. A **review** shows the index and the hyperlinks, with a picture of what was read, to check and fix. **Apply** then makes the **page labels** (*A-200.00 - North Elevation*), a **bookmark per sheet** named the same, and **links** from the details, sections, callouts, notes and the drawing index to their sheets. Tap a link to go there, **← Back** to come back. The links are the PDF's own, so Bluebeam follows them too; see [Auto Sheets](#auto-sheets-labels-bookmarks-and-links-in-one-click) |
 | **Pages** | The left panel has three tabs: **Pages** (thumbnails), **Search** and **Bookmarks**. The files, the punch list and the space list open there from the ribbon (**Attachments**, **Punch List**, **Space List**), with a tab while they're open. Rotate, delete, insert a blank page, append another PDF. **Page labels** (sheet numbers such as A-101 instead of 1, 2, 3) and **bookmarks**, like Bluebeam's, saved in the PDF; see [Page labels and bookmarks](#page-labels-and-bookmarks) |
 | **Search** | Find text across the document with highlighted hits |
 | **Saving** | **Ctrl+S** saves back into the PDF you opened, as Bluebeam does (Chrome and Edge; other browsers download a copy). **Ctrl+Shift+S** saves a copy elsewhere. Markups stay editable in Bluebeam Revu and Acrobat, with author, subject, comments, status and measurement scale. A dot next to the file name shows unsaved changes. Recent projects open with one tap from the start screen. **⋯ → Share PDF** sends the file through the system share menu, and **Save flattened copy** saves a copy with every markup burned into the page (to burn some of them into the drawing you're working on, use [Flatten](#flatten)). Work also auto-saves in the browser |
@@ -475,8 +475,10 @@ written into the PDF. If you don't change them, the PDF's own stay exactly as th
 ## Auto Sheets: labels, bookmarks and links in one click
 
 **View › Sheets › Auto Sheets** (also **Auto** in the Pages and Bookmarks tabs, and the **⋯ menu**)
-does what Bluebeam takes three steps for (page labels from the title block, Create Bookmarks, and
-Batch Link), all at once:
+does what Bluebeam takes three steps for: page labels from the title block, Create Bookmarks, and
+Batch Link. It reads every sheet, then shows you **the review**: the index and the hyperlinks it
+found, to check and fix. Nothing changes until you **Apply** (see
+[The review](#the-review-check-the-index-and-the-links-before-anything-changes)). It makes:
 
 - **Page labels.** Each sheet's number, then its name: *A-200.00 - North Elevation*. They show on
   the thumbnails, in the page box and above each page, and Bluebeam shows them too.
@@ -489,8 +491,8 @@ Batch Link), all at once:
     Elevation*). Short words stay small (*Sections and Wall Types*), and acronyms, numbers and
     letters stay as they are (*MEP*, *RCP*, *1st*, *Stair A*, *Phase II*).
   - When most sheets are numbered with a *.00* (*A-200.00*) and one title block leaves it off
-    (*A-200*), that sheet gets it too (*A-200.00*), so the whole set reads the same. The note when
-    it's done and **Review…** say which (*A-200 → A-200.00*). The same goes for *.0* or *.000*.
+    (*A-200*), that sheet gets it too (*A-200.00*), so the whole set reads the same. The review
+    says which (*A-200 → A-200.00*) and marks its box. The same goes for *.0* or *.000*.
   - A page with no number (a notes page, a scan) keeps the label it had.
 - **Bookmarks.** One per sheet, named exactly like its label: *A-200.00 - North Elevation*. They
   replace the bookmarks there were.
@@ -503,22 +505,52 @@ Batch Link), all at once:
   *A-501*. A sheet that isn't in the set (*M-101*) gets no link, and neither does a sheet's own
   number. Neither does a spot that already has a link in the PDF.
 
-When it's done it says what it made (*5 page labels · 6 bookmarks · 12 links to sheets — like
-"A-101 - First Floor Plan"*). **Undo** puts all of it back in one step. **Review…** on that note
-lists each page's sheet number and name to fix, and shows how the first sheet will read. There you
-can also:
+### The review: check the index and the links before anything changes
 
-- turn any of the three off;
-- make the labels **number only** (*A-200.00*; the bookmarks still read *A-200.00 - North
-  Elevation*);
-- keep the names **in the drawing's capitals** (*NORTH ELEVATION*);
-- **group the bookmarks by discipline** (*General, Architectural, Structural…*, from the sheet
-  numbers' letters).
+When Auto Sheets has read the set, the review opens over the drawing with two tabs.
 
-Apply, and the labels, bookmarks and links follow your fixes. The next one click names them the
-same way. Running it again (after adding sheets, say) makes the links again from the labels as they
-are now. Links go by the sheet number at the start of a label, so labels Bluebeam made the same way
-(*G-002.00 - ACCESSIBILITY NOTES & DIAGRAMS*) link too.
+**Index:** one row per page.
+
+- What was read on its title block, as a picture: the number, and the name. Next to each, a box
+  with it to fix.
+- How its label and bookmark will read (*A-101 - First Floor Plan*), and *now labeled 2* when that
+  changes. It updates as you type.
+- What needs a look is flagged:
+  - a page with no number read;
+  - two pages with the same number;
+  - a number given its *.00* to match the set.
+- Above the rows:
+  - **Page labels** as *number - name* or *number only* (the bookmarks always read *A-200.00 -
+    North Elevation*);
+  - **Bookmarks**, also **grouped by discipline** (*General, Architectural, Structural…*, from the
+    sheet numbers' letters);
+  - **Names in Title Case**, or as written on the drawing (*NORTH ELEVATION*). A name you typed
+    stays as you typed it.
+
+**Hyperlinks:** every link it found, grouped by the sheet it's on.
+
+- Each row has:
+  - a picture of the spot (the bubble, the callout, the note) with the link's box;
+  - what's written there (*3/A-501*);
+  - the sheet it goes to, which you can change;
+  - a tick to keep it.
+- **Tick all** and **Untick all** do every row. **👁 Show** takes you to the spot on the drawing,
+  zoomed in and lit up. **↩ Back to the Auto Sheets review** brings you back, as you left it.
+- **Not in this set** lists the sheet numbers the drawings name that no page has (*M-101*). Pick a
+  sheet to link one anyway.
+- The links go by the sheet numbers on the Index tab. Fix a number there, and the links to it
+  follow; what you unticked or re-aimed stays as you left it.
+
+**✓ Apply** makes the page labels, bookmarks and links exactly as the review shows them, in one
+step. **Undo** puts it all back. A link you re-aimed or linked by hand there is yours: running Auto
+Sheets again leaves it as it is. **Cancel** (or Esc) changes nothing. If you fixed something, it
+asks first.
+
+How you set the labels, bookmarks and capitals is remembered for next time. Running it again (after
+adding sheets, say) reads the set again and shows the review with what it finds now. A page with no
+number read keeps its label in the review, so what you typed before isn't lost. Links go by the
+sheet number at the start of a label, so labels Bluebeam made the same way (*G-002.00 -
+ACCESSIBILITY NOTES & DIAGRAMS*) link too.
 
 **Following links:**
 

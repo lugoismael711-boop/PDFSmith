@@ -39,7 +39,7 @@
     'action:show-materials': ['layers', 'Materials', 'Show or hide the markups drawn for materials (counts, areas, lengths named after an item) — one tap; single materials in the Completion matrix'],
     'action:page-labels': ['tag', 'Page Labels', 'Page labels: sheet numbers (A-101, A-102…) instead of 1, 2, 3 — by range, from the title block, or page by page. Saved in the PDF for Bluebeam'],
     'action:bookmarks': ['bookmark', 'Bookmarks', 'Bookmarks: add, rename, nest and reorder them, or create one per sheet. Saved in the PDF for Bluebeam'],
-    'action:auto-sheets': ['autosheets', 'Auto Sheets', 'Auto Sheets (one click): every sheet\'s number and title read from its title block → page labels, a bookmark per sheet, and links from the details, sections and callouts to their sheets. Undo puts it all back'],
+    'action:auto-sheets': ['autosheets', 'Auto Sheets', 'Auto Sheets: every sheet\'s number and name read from its title block, and every detail, section and callout that names another sheet — then a review to check and fix the index and the links before the page labels, bookmarks and links are made'],
     link: ['link', 'Link', 'Link: drag a box over a callout or a note and pick the sheet it goes to — or tap a link to move, resize or re-aim it. Saved as a PDF link Bluebeam follows'],
     'action:show-links': ['showlinks', 'Show Links', 'Show or hide the links on the drawing (a faint blue box) — hidden, a tap on a callout still goes to its sheet'],
     'action:completion': ['matrix', 'Completion', "Completion matrix: every space and what's in it (grab bars, cabinets…) — check things off as they're done"],

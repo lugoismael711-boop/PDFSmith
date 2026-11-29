@@ -174,7 +174,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.66';
+  const APP_VERSION = '1.67';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -10331,7 +10331,7 @@
       if (text !== ph.text.trim()) score *= 2; // "SHEET TITLE: …"
       list.push({ ph, text, score });
     }
-    if (!list.length) return '';
+    if (!list.length) return null;
     list.sort((a, b) => b.score - a.score);
     const top = list[0], lines = [top];
     const same = (x, cur) => Math.abs(x.ph.dir[0] - cur.ph.dir[0]) < 0.05 && Math.abs(x.ph.dir[1] - cur.ph.dir[1]) < 0.05 && Math.abs(x.ph.h - cur.ph.h) <= cur.ph.h * 0.2;
@@ -10346,7 +10346,7 @@
       }
     }
     lines.sort((a, b) => a.ph.base - b.ph.base);
-    return lines.map((x) => x.text).join(' ').replace(/\s+/g, ' ').trim().slice(0, 120);
+    return { text: lines.map((x) => x.text).join(' ').replace(/\s+/g, ' ').trim().slice(0, 120), box: lines.map((x) => x.ph.box).reduce(unionBox) };
   }
   /** Every page's sheet number and title, read where the title block keeps them (the same place on every sheet). */
   async function findSheets(progress) {
@@ -10385,8 +10385,9 @@
       if (p && !p.slot && inPlace.has(baseKey(p.t))) picks[i] = null;
     });
     const sheets = picks.map((p, i) => {
-      const raw = p ? sheetTitle(words[i], p, common) : '';
-      return { page: i, label: p ? p.t : '', raw, title: raw };
+      const tt = p ? sheetTitle(words[i], p, common) : null;
+      const raw = tt ? tt.text : '';
+      return { page: i, label: p ? p.t : '', raw, title: raw, numBox: p ? p.tk.box : null, titleBox: tt ? tt.box : null };
     });
     const completed = sameDecimals(sheets);
     return { sheets, words, numbered: sheets.filter((s) => s.label).length, completed };
@@ -10394,10 +10395,7 @@
   /** A set's own way of numbering: when most sheets end in .00 (A-200.00), one whose title block says A-200 gets its
    *  .00 too (A-200.00) — the same for .0 or .000. Returns the sheets it completed (`read`: as written on the drawing). */
   function sameDecimals(sheets) {
-    const shapeOf = (no) => {
-      const m = /^([A-Z]{1,3})([-.]?)(\d{1,4})(?:\.(\d{1,3}))?([A-Z]{0,2})$/i.exec(no || '');
-      return m && { sep: m[2], digits: m[3].length, dec: m[4] ? m[4].length : 0, tail: m[5] };
-    };
+    const shapeOf = numShape;
     const groups = new Map(); // the numbers of the same kind (A-200, S-101, G-001…: a dash and three digits)
     for (const s of sheets) {
       const sh = s.label && shapeOf(s.label);
@@ -10421,11 +10419,21 @@
     }
     return done;
   }
+  /** A sheet number's make-up: A-200.00 → A, -, three digits, two decimals. */
+  function numShape(no) {
+    const m = /^([A-Z]{1,3})([-.]?)(\d{1,4})(?:\.(\d{1,3}))?([A-Z]{0,2})$/i.exec(no || '');
+    return m && { pre: m[1].toUpperCase(), sep: m[2], digits: m[3].length, dec: m[4] ? m[4].length : 0, tail: m[5] };
+  }
+  /** The sheet-number part of a word: "3/A-501" → "A-501". */
+  const refPart = (word) => {
+    const w = bareWord(word);
+    return [w, ...w.split(/[/\\]/)].map(bareWord).find((s) => s && isSheetNo(s)) || '';
+  };
   /** The labels to link to: sheet number → page — also without its .00, its dashes or its dots, while that's still one sheet. */
-  function sheetIndex() {
+  function sheetIndex(labels) {
     const exact = new Map(), base = new Map(), loose = new Map(), looseBase = new Map();
     const put = (m, k, i) => m.set(k, m.has(k) && m.get(k) !== i ? -1 : i);
-    allLabels().forEach((lab, i) => {
+    (labels || allLabels()).forEach((lab, i) => {
       const l = sheetNoOf(lab); // "A-200.00 - North Elevation" links as A-200.00
       if (!l) return;
       if (!exact.has(sheetKey(l))) exact.set(sheetKey(l), i);
@@ -10470,29 +10478,45 @@
     }
     return box;
   }
-  /** Every reference to another sheet on the drawings — details, sections, callouts, notes, the drawing index — as links. */
-  function findLinks(words) {
-    const idx = sheetIndex();
-    if (!idx.size) return [];
-    const kept = state.annots.filter((a) => a.type === 'link');
-    const out = [];
+  /** Every reference to another sheet on the drawings — details, sections, callouts, notes, the drawing index — as links
+   *  (by the sheet numbers in `labels`, page by page); and the sheet numbers they name that no page has (M-101). */
+  function scanRefs(words, labels) {
+    const idx = sheetIndex(labels);
+    const links = [], missing = [];
+    if (!idx.size) return { links, missing };
+    // the set's kind of number (a dash and three digits…) and its disciplines' letters: a word like them names a sheet
+    const shapes = new Set(), prefixes = new Set();
+    for (const l of labels) {
+      const sh = numShape(sheetNoOf(l));
+      if (!sh) continue;
+      shapes.add(`${sh.sep}|${sh.digits}`);
+      prefixes.add(sh.pre);
+    }
+    const kept = state.annots.filter((a) => a.type === 'link' && !a.auto); // yours stay; Auto Sheets' own are made again
     words.forEach((pw, i) => {
       const taken = [...kept.filter((a) => a.page === i).map((a) => G.rectFrom(a.points[0], a.points[1])), ...((state.pages[i] && state.pages[i].extLinks) || [])];
-      const mine = [];
+      const own = sheetNoOf(labels[i]);
+      const mine = [], miss = [];
       for (const ph of pw.phrases) {
         for (const tk of ph.tokens) {
           const t = targetOf(tk.t, idx);
-          if (t == null || t === i) continue;
+          if (t === i) continue;
+          const part = t == null ? refPart(tk.t) : '';
+          const sh = part && numShape(part);
+          if (t == null && (!sh || !shapes.has(`${sh.sep}|${sh.digits}`) || !(DISCIPLINES[sh.pre] || prefixes.has(sh.pre)) || (own && baseKey(part) === baseKey(own)))) continue;
           const box = withBubble(pw, ph, padBox(tk.box, ph.h * 0.18));
           const c = [box.x + box.w / 2, box.y + box.h / 2];
           if (taken.some((r) => c[0] >= r.x && c[0] <= r.x + r.w && c[1] >= r.y && c[1] <= r.y + r.h)) continue; // a link's already there
-          if (mine.some((m) => m.target === t && overlapOf(m.box, box) > 0.5)) continue;
-          mine.push({ page: i, box, target: t, text: tk.t });
+          if (t != null) {
+            if (mine.some((m) => m.target === t && overlapOf(m.box, box) > 0.5)) continue;
+            mine.push({ page: i, box, target: t, text: tk.t });
+          } else if (!miss.some((m) => baseKey(m.part) === baseKey(part))) miss.push({ page: i, box, target: null, text: tk.t, part });
         }
       }
-      out.push(...mine);
+      links.push(...mine);
+      missing.push(...miss);
     });
-    return out;
+    return { links, missing };
   }
   // the disciplines' letters (US National CAD Standard), to group bookmarks
   const DISCIPLINES = {
@@ -10524,21 +10548,14 @@
     }
     return out;
   }
-  let autoBusy = false, lastAuto = null;
-  /** Labels, bookmarks and links from what Auto Sheets read — one undo step. `base`: as it was before Auto Sheets. */
-  function applySheets(found, opts, base) {
+  let autoBusy = false;
+  /** The page labels, bookmarks and links as confirmed in the review — one undo step. `links`: the ones to make. */
+  function applySheets(sheets, opts, links) {
     pushUndo();
-    if (base) {
-      state.pageLabels = base.labels ? [...base.labels] : null;
-      state.labelsEdited = base.labelsEdited;
-      state.bookmarks = base.bookmarks ? clone(base.bookmarks) : null;
-      state.bookmarksEdited = base.bookmarksEdited;
-    }
     const res = { labels: 0, bookmarks: 0, links: 0 };
     if (opts.labels) {
       const labels = allLabels();
-      for (const s of found.sheets) {
-        if (!s.label && !found.reviewed) continue;
+      for (const s of sheets) {
         labels[s.page] = sheetLabelOf(s, opts.format) || String(s.page + 1); // A-101 - First Floor Plan
         if (s.label) res.labels++;
       }
@@ -10546,18 +10563,20 @@
       state.labelsEdited = true;
     }
     if (opts.bookmarks) {
-      state.bookmarks = sheetBookmarks(found.sheets, opts.group);
+      state.bookmarks = sheetBookmarks(sheets, opts.group);
       state.bookmarksEdited = true;
       state.bmSel = null;
-      res.bookmarks = found.sheets.length;
+      res.bookmarks = sheets.length;
     }
-    // links: made again from the labels as they are now (the ones you drew, moved or aimed stay)
+    // links: Auto Sheets' own made again as confirmed (the ones you drew, moved or aimed stay)
     const pages = new Set();
-    for (const a of state.annots) if (a.type === 'link' && a.auto) pages.add(a.page);
-    state.annots = state.annots.filter((a) => !(a.type === 'link' && a.auto));
     if (opts.links) {
-      for (const l of findLinks(found.words)) {
-        state.annots.push(linkMarkup(l.page, l.box, l.target, l.text));
+      for (const a of state.annots) if (a.type === 'link' && a.auto) pages.add(a.page);
+      state.annots = state.annots.filter((a) => !(a.type === 'link' && a.auto));
+      for (const l of links) {
+        const a = linkMarkup(l.page, l.box, l.target, l.text);
+        if (l.mine) delete a.auto; // aimed (or linked) by you in the review: yours
+        state.annots.push(a);
         pages.add(l.page);
         res.links++;
       }
@@ -10569,103 +10588,371 @@
     updateLinkBack();
     return res;
   }
-  /** One click: every sheet's number and title from its title block → page labels, a bookmark per sheet, and links. */
+  /** One click: every title block and every reference read — then the review, to check and fix it all before anything changes. */
   async function autoSheets() {
     if (!state.doc) return toast('Open a PDF first');
+    if (asr.open && asr.doc === state.doc) return showReview(); // still being reviewed
     if (autoBusy) return;
     autoBusy = true;
     try {
       toast('Auto Sheets: reading the title blocks…', 8000);
       const found = await findSheets((k, n) => toast(`Auto Sheets: reading sheet ${k + 1} of ${n}…`, 8000));
-      if (!found.numbered) {
-        toast('Auto Sheets found no sheet numbers. Scanned sheets have no text to read — set the labels in Labels… › Page by page, then run it again for the bookmarks and links', 9000);
+      if (!found.words.some((pw) => pw.phrases.length)) {
+        toast('Auto Sheets: these sheets have no text to read (scans, or lettering drawn as lines) — set the labels in Labels… › Page by page', 9000);
         return;
       }
       await Promise.all(state.pages.map((_, i) => extLinksOf(i))); // links already in the PDF stay: none made on top of them
-      const before = { labels: state.pageLabels ? [...state.pageLabels] : null, labelsEdited: !!state.labelsEdited, bookmarks: state.bookmarks ? clone(state.bookmarks) : null, bookmarksEdited: !!state.bookmarksEdited };
-      const had = (before.bookmarks || []).length;
-      const pr = autoPrefs();
-      for (const s of found.sheets) s.title = pr.titleCase ? titleCase(s.raw) : s.raw;
-      const opts = { labels: true, bookmarks: true, links: true, group: !!pr.group, format: pr.format === 'number' ? 'number' : 'both', titleCase: pr.titleCase !== false };
-      const res = applySheets(found, opts);
-      lastAuto = { found, before, doc: state.doc, opts };
-      const pl = (k, w) => `${k} ${w}${k === 1 ? '' : 's'}`;
-      const ex = found.sheets.find((s) => s.label && s.title) || found.sheets.find((s) => s.label);
-      const like = ex ? ` — like "${sheetLabelOf(ex, opts.format)}"` : '';
-      const fx = found.completed || [];
-      const fixed = !fx.length ? '' : fx.length === 1 ? ` · ${fx[0].read} made ${fx[0].label} to match the others` : ` · ${fx.length} numbers given their ${fx[0].label.slice(fx[0].read.length)} to match the others`;
-      toastAction(`Auto Sheets: ${pl(res.labels, 'page label')} · ${pl(res.bookmarks, 'bookmark')}${had ? ' (in place of the ones there were)' : ''} · ${pl(res.links, 'link')} to sheets${fixed}${like}. Undo puts it all back`, 'Review…', () => reviewSheets(), 12000);
+      $('#toast').hidden = true;
+      openReview(found);
     } finally {
       autoBusy = false;
     }
   }
-  /** What Auto Sheets read, page by page: fix a number or a name and Apply — the labels, bookmarks and links follow. */
-  async function reviewSheets() {
-    if (!lastAuto || lastAuto.doc !== state.doc || lastAuto.found.sheets.length !== state.pages.length) return autoSheets(); // another drawing (or pages changed): read it again
-    const { found, before, opts } = lastAuto;
-    const nLinks = state.annots.filter((a) => a.type === 'link' && a.auto).length;
-    const row = (s) => `<div class="as-row${s.label ? '' : ' none'}"><span class="pl-no">${s.page + 1}</span>` +
-      `<input type="text" data-as-l="${s.page}"${s.read && s.label.startsWith(s.read) ? ` class="fixed" title="${esc(`${s.read} on the drawing: ${s.label.slice(s.read.length)} added to match the other sheets`)}"` : ''} value="${esc(s.label || sheetNoOf(pageLabel(s.page)) || (pageLabel(s.page) !== String(s.page + 1) ? pageLabel(s.page) : ''))}" placeholder="${s.page + 1}" autocomplete="off" autocapitalize="characters" aria-label="Page ${s.page + 1}: sheet number" />` +
-      `<input type="text" data-as-t="${s.page}" value="${esc(s.title)}" placeholder="Name" autocomplete="off" aria-label="Page ${s.page + 1}: name" /></div>`;
-    const chk = (k, on, text) => `<label class="dlg-field check"><input type="checkbox" data-as-o="${k}"${on ? ' checked' : ''} />${text}</label>`;
-    const pr = dialog({
-      title: 'Auto Sheets',
-      html: `<p class="muted small">Read from each sheet's title block: ${found.numbered} of ${found.sheets.length} sheet${found.sheets.length > 1 ? 's' : ''} had a number (the others keep theirs). Fix any number or name, then Apply — the labels, bookmarks and links follow.</p>` +
-        ((found.completed || []).length ? `<p class="small as-fixed">${found.completed.map((s) => `<b>${esc(s.read)}</b> → <b>${esc(s.label)}</b>`).join(', ')}: written without ${esc(found.completed[0].label.slice(found.completed[0].read.length))} on the drawing, given it to match the other sheets.</p>` : '') +
-        `<div class="as-opts"><div class="as-optrow">${chk('labels', opts.labels, 'Page labels:')}<select data-as-o="format" aria-label="How the page labels read"><option value="both"${opts.format !== 'number' ? ' selected' : ''}>number - name</option><option value="number"${opts.format === 'number' ? ' selected' : ''}>number only</option></select></div>` +
-        `${chk('bookmarks', opts.bookmarks, 'Bookmarks: one per sheet, number - name, in place of the ones there were')}${chk('group', opts.group, 'Group the bookmarks by discipline (General, Architectural…)')}` +
-        `${chk('tc', opts.titleCase !== false, 'Names in Title Case (North Elevation, not NORTH ELEVATION)')}${chk('links', opts.links, `Links: details, sections and callouts to their sheets (${nLinks} now)`)}</div>` +
-        `<div class="as-eg muted small" id="as-eg"></div>` +
-        `<div class="as-head"><span>Page</span><span>Sheet no.</span><span>Name</span></div><div class="as-list">${found.sheets.map(row).join('')}</div>`,
-      ok: 'Apply',
-      focus: false,
+  const reviewSheets = () => autoSheets();
+
+  /* ---------------- Auto Sheets' review: the index and the links, checked and fixed before they're applied ---------------- */
+  const asr = { open: false, rows: [], links: [], missing: [], keep: new Map(), aim: new Map() };
+  const rowName = (r) => withTitle(r.no, r.name) || `Page ${r.page + 1}`;
+  const linkKey = (l) => `${l.page}:${Math.round(l.box.x)}:${Math.round(l.box.y)}:${l.text}`;
+  function openReview(found) {
+    const pr = autoPrefs();
+    const tc = pr.titleCase !== false;
+    const rows = found.sheets.map((s) => {
+      const was = pageLabel(s.page), wasNo = sheetNoOf(was);
+      // no number read on it: it keeps what its label has (the number and the name)
+      const no = s.label || wasNo || (was !== String(s.page + 1) && !wasNo ? was : '');
+      const name = s.label ? (tc ? titleCase(s.raw) : s.raw) : wasNo ? was.slice(wasNo.length).replace(/^\s*[-–—:|]\s*/, '').trim() : '';
+      return { page: s.page, no, name, raw: s.raw, read: s.read || '', found: !!s.label, was, numBox: s.numBox, titleBox: s.titleBox, edited: false };
     });
-    const body = $('#dlg-body');
-    const val = (sel) => body.querySelector(sel);
-    // how the first sheet will read, as you change things
-    const example = () => {
-      const k = found.sheets.findIndex((s) => val(`[data-as-l="${s.page}"]`).value.trim());
-      const eg = $('#as-eg');
-      if (k < 0) return (eg.textContent = '');
-      const s = { label: val(`[data-as-l="${k}"]`).value.trim(), title: val(`[data-as-t="${k}"]`).value.trim() };
-      const lab = val('[data-as-o="labels"]').checked ? sheetLabelOf(s, val('[data-as-o="format"]').value) : '';
-      const bm = val('[data-as-o="bookmarks"]').checked ? withTitle(s.label, s.title) : '';
-      eg.innerHTML = lab && lab === bm ? `Page ${k + 1}'s label and bookmark: <b>${esc(lab)}</b>`
-        : [lab && `Page ${k + 1}'s label: <b>${esc(lab)}</b>`, bm && `bookmark: <b>${esc(bm)}</b>`].filter(Boolean).join(' · ');
-    };
-    const onInput = (e) => {
-      if (e.target.dataset.asT != null) e.target.dataset.edited = '1'; // yours: Title Case leaves it as you typed it
-      example();
-    };
-    const onChange = (e) => {
-      if (e.target.dataset.asO === 'tc') {
-        for (const s of found.sheets) {
-          const inp = val(`[data-as-t="${s.page}"]`);
-          if (!inp.dataset.edited) inp.value = e.target.checked ? titleCase(s.raw) : s.raw;
-        }
-      }
-      example();
-    };
-    body.addEventListener('input', onInput);
-    body.addEventListener('change', onChange);
-    example();
-    const r = await pr;
-    body.removeEventListener('input', onInput);
-    body.removeEventListener('change', onChange);
-    if (!r) return;
-    const o = Object.fromEntries(['labels', 'bookmarks', 'group', 'links'].map((k) => [k, !!val(`[data-as-o="${k}"]`).checked]));
-    o.format = val('[data-as-o="format"]').value === 'number' ? 'number' : 'both';
-    o.titleCase = !!val('[data-as-o="tc"]').checked;
-    for (const s of found.sheets) {
-      s.label = val(`[data-as-l="${s.page}"]`).value.trim().slice(0, 60);
-      s.title = val(`[data-as-t="${s.page}"]`).value.trim().slice(0, 120);
-    }
-    found.reviewed = true;
-    const res = applySheets(found, o, before);
-    lastAuto.opts = o;
-    store.set('pe:autoSheets', { format: o.format, titleCase: o.titleCase, group: o.group }); // the next one click names them the same way
-    toast(`Auto Sheets: ${o.labels ? `${res.labels} page labels` : 'page labels as they were'} · ${o.bookmarks ? `${res.bookmarks} bookmarks` : 'bookmarks as they were'} · ${o.links ? `${res.links} links` : 'no links'}`, 5000);
+    Object.assign(asr, {
+      open: true, doc: state.doc, found, rows, tab: 'index', dirty: false, stale: false,
+      opts: { labels: true, bookmarks: true, links: true, group: !!pr.group, format: pr.format === 'number' ? 'number' : 'both', titleCase: tc },
+      keep: new Map(), aim: new Map(), // links taken out, and links aimed elsewhere (by where they are)
+    });
+    refreshReviewLinks();
+    renderReview();
+    $('#as-review').hidden = false;
+    $('#asr-back').hidden = true;
   }
+  /** The links, from the sheet numbers as they are in the review now. */
+  function refreshReviewLinks() {
+    const r = scanRefs(asr.found.words, asr.rows.map((x) => x.no));
+    asr.links = r.links.map((l) => ({ ...l, key: linkKey(l) }));
+    asr.missing = r.missing.map((l) => ({ ...l, key: linkKey(l) }));
+    asr.stale = false;
+  }
+  const linkOn = (l) => asr.keep.get(l.key) !== false;
+  const linkTo = (l) => (asr.aim.has(l.key) ? asr.aim.get(l.key) : l.target);
+  function reviewCounts() {
+    const n = asr.rows.length;
+    const links = asr.links.filter(linkOn).length + asr.missing.filter((l) => linkTo(l) != null).length;
+    $('#asr-n-index').textContent = n;
+    $('#asr-n-links').textContent = asr.opts.links ? links : '–';
+    $('#asr-sum').textContent = `${n} sheet${n > 1 ? 's' : ''} · ${asr.rows.filter((r) => r.no).length} numbered · ${asr.opts.links ? `${links} link${links === 1 ? '' : 's'}` : 'links as they are'}`;
+  }
+  function renderReview() {
+    if (asr.tab === 'links' && asr.stale) refreshReviewLinks();
+    $$('#as-review [data-asr-tab]').forEach((b) => b.classList.toggle('on', b.dataset.asrTab === asr.tab));
+    const body = $('#asr-body');
+    body.innerHTML = asr.tab === 'index' ? reviewIndexHTML() : reviewLinksHTML();
+    if (asr.tab === 'index') updateIndexOut();
+    reviewCounts();
+    hookCrops(body);
+  }
+  const chkHTML = (k, on, text) => `<label class="check"><input type="checkbox" data-asr-o="${k}"${on ? ' checked' : ''} /> ${text}</label>`;
+  function reviewIndexHTML() {
+    const o = asr.opts;
+    const fixed = asr.rows.filter((r) => r.read && r.no !== r.read && r.no.startsWith(r.read));
+    let h = `<div class="asr-intro"><p>Read from each sheet's title block: <b>${asr.found.numbered} of ${asr.rows.length}</b> sheet${asr.rows.length > 1 ? 's' : ''} had a number. ` +
+      'Check each number and name against the picture of what was read, and fix anything. Nothing changes until you <b>Apply</b>: then the page labels and bookmarks are made from them, and the links go by these numbers.</p>' +
+      (fixed.length ? `<p class="as-fixed small">${fixed.map((r) => `<b>${esc(r.read)}</b> → <b>${esc(r.no)}</b>`).join(', ')}: written without ${esc(fixed[0].no.slice(fixed[0].read.length))} on the drawing — given it to match the other sheets.</p>` : '') +
+      `<div class="asr-opts">${chkHTML('labels', o.labels, 'Page labels:')}<select data-asr-o="format" aria-label="How the page labels read"><option value="both"${o.format !== 'number' ? ' selected' : ''}>number - name</option><option value="number"${o.format === 'number' ? ' selected' : ''}>number only</option></select>` +
+      `${chkHTML('bookmarks', o.bookmarks, 'Bookmarks: number - name (in place of the ones there are)')}${chkHTML('group', o.group, 'grouped by discipline')}${chkHTML('tc', o.titleCase, 'Names in Title Case')}</div></div>`;
+    h += '<div class="asr-head"><span>Page</span><span>Sheet number — as read, and yours</span><span>Name — as read, and yours</span></div><div class="asr-rows">';
+    for (const r of asr.rows) {
+      h += `<div class="asr-row${r.found ? '' : ' none'}" data-asr-row="${r.page}"><div class="asr-pg">Page ${r.page + 1}</div>` +
+        `<div class="asr-cell no">${cropHTML(r.page, r.numBox, 'no')}<input type="text" data-asr-no="${r.page}" value="${esc(r.no)}" placeholder="none" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Page ${r.page + 1}: sheet number"${r.read && r.no !== r.read ? ` class="fixed" title="${esc(`${r.read} on the drawing`)}"` : ''} /></div>` +
+        `<div class="asr-cell name">${cropHTML(r.page, r.titleBox, 'name')}<input type="text" data-asr-name="${r.page}" value="${esc(r.name)}" placeholder="none" autocomplete="off" aria-label="Page ${r.page + 1}: name" /></div>` +
+        `<div class="asr-out" data-asr-out="${r.page}"></div></div>`;
+    }
+    return h + '</div>';
+  }
+  /** Each sheet: how its label and bookmark will read — and what doesn't look right. */
+  function updateIndexOut() {
+    const o = asr.opts;
+    const same = new Map();
+    for (const r of asr.rows) if (r.no) (same.get(baseKey(r.no)) || same.set(baseKey(r.no), []).get(baseKey(r.no))).push(r.page + 1);
+    for (const r of asr.rows) {
+      const el = $(`#asr-body [data-asr-out="${r.page}"]`);
+      if (!el) continue;
+      const lab = sheetLabelOf({ label: r.no, title: r.name }, o.format) || String(r.page + 1);
+      const bm = withTitle(r.no || sheetNoOf(r.was) || (r.was !== String(r.page + 1) ? r.was : ''), r.name) || `Page ${r.page + 1}`;
+      const parts = [];
+      if (o.labels && o.bookmarks && lab === bm) parts.push(`<span class="muted">Label and bookmark:</span> <b>${esc(lab)}</b>`);
+      else {
+        if (o.labels) parts.push(`<span class="muted">Label:</span> <b>${esc(lab)}</b>`);
+        if (o.bookmarks) parts.push(`<span class="muted">Bookmark:</span> <b>${esc(bm)}</b>`);
+      }
+      if (o.labels && r.was !== lab) parts.push(`<span class="asr-was">now labeled ${esc(r.was)}</span>`);
+      const flags = [];
+      if (!r.no) flags.push('<span class="asr-flag">No number read on its title block: type it, or leave it empty for the page number</span>');
+      const dup = r.no ? (same.get(baseKey(r.no)) || []).filter((p) => p !== r.page + 1) : [];
+      if (dup.length) flags.push(`<span class="asr-flag bad">The same number as page ${dup.join(', ')}</span>`);
+      if (r.found && !r.name) flags.push('<span class="asr-flag">No name read: type it if it has one</span>');
+      el.innerHTML = parts.join(' · ') + (flags.length ? `<div class="asr-flags">${flags.join(' ')}</div>` : '');
+    }
+  }
+  function reviewLinksHTML() {
+    const o = asr.opts;
+    const sheetOpts = (sel, none) => (none ? `<option value=""${sel == null ? ' selected' : ''}>— not linked —</option>` : '') +
+      asr.rows.map((r) => `<option value="${r.page}"${sel === r.page ? ' selected' : ''}>${esc(rowName(r))}</option>`).join('');
+    let h = '<div class="asr-intro"><p>Every place the drawings name another sheet of this set. Check each goes to the right sheet: the picture is the spot on the drawing (<b>👁 Show</b> takes you there). ' +
+      'Untick one to leave it out, or pick another sheet. They go by the sheet numbers on the Index tab.</p>' +
+      `<div class="asr-opts">${chkHTML('links', o.links, 'Make the links')}<span class="muted small">${asr.links.length} found${asr.missing.length ? ` · ${asr.missing.length} sheet number${asr.missing.length > 1 ? 's' : ''} not in this set` : ''}</span>` +
+      (asr.links.length ? '<button type="button" class="btn small" data-asr="all-on">Tick all</button><button type="button" class="btn small" data-asr="all-off">Untick all</button>' : '') + '</div></div>';
+    if (!o.links) return h + '<p class="muted asr-off">The links are left as they are.</p>';
+    const by = new Map();
+    for (const l of asr.links) (by.get(l.page) || by.set(l.page, []).get(l.page)).push(l);
+    const row = (l, miss) => {
+      const to = linkTo(l), on = miss ? to != null : linkOn(l);
+      return `<div class="asr-link${on ? '' : ' off'}${miss ? ' miss' : ''}" data-asr-link="${esc(l.key)}">` +
+        (miss ? `<span class="asr-pgtag">${esc(rowName(asr.rows[l.page]))}</span>` : `<input type="checkbox" data-asr-keep="${esc(l.key)}"${on ? ' checked' : ''} aria-label="Make this link" />`) +
+        cropHTML(l.page, l.box, 'link') +
+        `<span class="asr-txt">${esc(l.text)}</span><span class="asr-arrow">→</span>` +
+        `<select data-asr-to="${esc(l.key)}" aria-label="Goes to">${sheetOpts(to, miss)}</select>` +
+        `<button type="button" class="btn small" data-asr-show="${esc(l.key)}" title="See it on the drawing">👁 Show</button></div>`;
+    };
+    h += '<div class="asr-links">';
+    for (const [pg, list] of [...by.entries()].sort((a, b) => a[0] - b[0])) {
+      h += `<div class="asr-group">On <b>${esc(rowName(asr.rows[pg]))}</b> <span class="muted">· page ${pg + 1} · ${list.length} link${list.length > 1 ? 's' : ''}</span></div>`;
+      h += list.map((l) => row(l, false)).join('');
+    }
+    if (!asr.links.length) h += '<p class="muted">No references to other sheets of this set were found.</p>';
+    if (asr.missing.length) {
+      h += `<div class="asr-group">Not in this set <span class="muted">· sheet numbers the drawings name that no page has — pick a sheet to link one anyway</span></div>`;
+      h += asr.missing.map((l) => row(l, true)).join('');
+    }
+    return h + '</div>';
+  }
+
+  /* pictures of what was read: a title block's number and name, a callout — drawn as they scroll into view */
+  function cropHTML(page, box, kind) {
+    if (!box) return `<span class="asr-crop none ${kind}" title="Nothing was read here"></span>`;
+    return `<canvas class="asr-crop ${kind}" data-crop="${page}|${box.x}|${box.y}|${box.w}|${box.h}|${kind}" aria-hidden="true"></canvas>`;
+  }
+  const snapCache = new Map(); // page → the sheet drawn once (the last two kept)
+  let cropIO = null, cropQueue = Promise.resolve();
+  function hookCrops(root) {
+    if (cropIO) cropIO.disconnect();
+    if (!('IntersectionObserver' in window)) {
+      root.querySelectorAll('canvas[data-crop]').forEach((c) => (cropQueue = cropQueue.then(() => drawCrop(c)).catch(() => {})));
+      return;
+    }
+    cropIO = new IntersectionObserver((entries) => {
+      for (const en of entries) {
+        if (!en.isIntersecting) continue;
+        cropIO.unobserve(en.target);
+        cropQueue = cropQueue.then(() => drawCrop(en.target)).catch(() => {});
+      }
+    }, { root: $('#asr-body'), rootMargin: '300px' });
+    root.querySelectorAll('canvas[data-crop]').forEach((c) => cropIO.observe(c));
+  }
+  async function pageSnap(i) {
+    if (snapCache.has(i)) return snapCache.get(i);
+    const pg = state.pages[i];
+    const s = Math.min(2, Math.sqrt(12e6 / (pg.vp.width * pg.vp.height)));
+    const vp = pg.pdfPage.getViewport({ scale: s });
+    const c = document.createElement('canvas');
+    c.width = Math.floor(vp.width);
+    c.height = Math.floor(vp.height);
+    const g = c.getContext('2d');
+    g.fillStyle = '#ffffff';
+    g.fillRect(0, 0, c.width, c.height);
+    await pg.pdfPage.render(renderParams(g, vp)).promise;
+    const snap = { c, s };
+    snapCache.set(i, snap);
+    while (snapCache.size > 2) {
+      const k = snapCache.keys().next().value;
+      snapCache.get(k).c.width = 0; // let the memory go (iPad)
+      snapCache.delete(k);
+    }
+    return snap;
+  }
+  async function drawCrop(el) {
+    if (!el.isConnected) return;
+    const [page, x, y, w, h, kind] = el.dataset.crop.split('|');
+    const i = +page, box = { x: +x, y: +y, w: +w, h: +h }, pg = state.pages[i];
+    if (!pg) return;
+    const pad = kind === 'link' ? Math.max(10, Math.max(box.w, box.h) * 0.4) : Math.max(3, box.h * 0.2);
+    const r = { x: Math.max(0, box.x - pad), y: Math.max(0, box.y - pad) };
+    r.w = Math.max(1, Math.min(pg.vp.width, box.x + box.w + pad) - r.x);
+    r.h = Math.max(1, Math.min(pg.vp.height, box.y + box.h + pad) - r.y);
+    // the same size for each kind (the rows line up); the spot fitted in it
+    const cssW = el.clientWidth || (kind === 'link' ? 130 : kind === 'no' ? 100 : 170), cssH = el.clientHeight || (kind === 'link' ? 60 : 34);
+    const dpr = Math.min(3, window.devicePixelRatio || 1);
+    el.width = Math.round(cssW * dpr);
+    el.height = Math.round(cssH * dpr);
+    const snap = await pageSnap(i);
+    if (!el.isConnected) return;
+    const g = el.getContext('2d');
+    const k = Math.min(el.width / r.w, el.height / r.h);
+    const dw = r.w * k, dh = r.h * k, dx = (el.width - dw) / 2, dy = (el.height - dh) / 2;
+    g.fillStyle = '#ffffff';
+    g.fillRect(0, 0, el.width, el.height);
+    g.drawImage(snap.c, r.x * snap.s, r.y * snap.s, r.w * snap.s, r.h * snap.s, dx, dy, dw, dh);
+    if (kind === 'link') {
+      g.strokeStyle = '#1565c0';
+      g.lineWidth = 1.5 * dpr;
+      g.strokeRect(dx + (box.x - r.x) * k, dy + (box.y - r.y) * k, box.w * k, box.h * k);
+    }
+    el.classList.add('done');
+  }
+
+  /* see a link's spot on the drawing, then come back to the review */
+  function flashSpot(i, box) {
+    $$('.l-flash').forEach((g) => (g.innerHTML = ''));
+    const pg = state.pages[i];
+    if (!pg || !pg.svg || !box) return;
+    let g = pg.svg.querySelector('.l-flash');
+    if (!g) {
+      g = svgEl('g', { class: 'l-flash' });
+      pg.svg.append(g);
+    }
+    const p = 4;
+    g.innerHTML = `<rect class="asr-spot" x="${box.x - p}" y="${box.y - p}" width="${box.w + p * 2}" height="${box.h + p * 2}" rx="3" fill="#ff9800" fill-opacity="0.2" stroke="#ff6d00" stroke-width="2.5" vector-effect="non-scaling-stroke"/>`;
+  }
+  function showOnDrawing(key) {
+    const l = asr.links.find((x) => x.key === key) || asr.missing.find((x) => x.key === key);
+    const pg = l && state.pages[l.page];
+    if (!pg) return;
+    $('#as-review').hidden = true;
+    $('#asr-back').hidden = false;
+    if (state.viewMode === 'single') goToPage(l.page, true);
+    else setCurrent(l.page);
+    // big enough to read the callout
+    setZoom(Math.min(4, Math.max(state.scale, Math.min(viewer.clientWidth / (l.box.w * 10), viewer.clientHeight / (l.box.h * 10)))), null, true);
+    viewer.scrollLeft = pg.el.offsetLeft + (l.box.x + l.box.w / 2) * state.scale - viewer.clientWidth / 2;
+    viewer.scrollTop = pg.el.offsetTop + (l.box.y + l.box.h / 2) * state.scale - viewer.clientHeight / 2;
+    setCurrent(l.page);
+    flashSpot(l.page, l.box);
+  }
+  function showReview() {
+    if (!asr.open) return;
+    if (asr.doc !== state.doc) return closeReview(); // another drawing now
+    $$('.l-flash').forEach((g) => (g.innerHTML = ''));
+    $('#asr-back').hidden = true;
+    $('#as-review').hidden = false;
+  }
+  function closeReview() {
+    asr.open = false;
+    $('#as-review').hidden = true;
+    $('#asr-back').hidden = true;
+    $$('.l-flash').forEach((g) => (g.innerHTML = ''));
+    if (cropIO) cropIO.disconnect();
+    for (const v of snapCache.values()) v.c.width = 0;
+    snapCache.clear();
+    $('#asr-body').innerHTML = '';
+  }
+  function cancelReview() {
+    if (asr.dirty && !confirm('Leave the review? Nothing has been changed yet, and what you fixed here goes.')) return;
+    closeReview();
+    toast('Auto Sheets: nothing changed', 2500);
+  }
+  function applySheetsReview() {
+    if (asr.doc !== state.doc) {
+      closeReview();
+      return toast('The drawing changed since — run Auto Sheets again');
+    }
+    if (asr.stale) refreshReviewLinks();
+    const o = asr.opts;
+    const sheets = asr.rows.map((r) => ({ page: r.page, label: r.no.trim().slice(0, 60), title: r.name.trim().slice(0, 120) }));
+    const links = [];
+    for (const l of asr.links) {
+      const t = linkTo(l);
+      if (linkOn(l) && t != null && t !== l.page && state.pages[t]) links.push({ ...l, target: t, mine: asr.aim.has(l.key) && t !== l.target });
+    }
+    for (const l of asr.missing) {
+      const t = linkTo(l);
+      if (t != null && t !== l.page && state.pages[t]) links.push({ ...l, target: t, mine: true });
+    }
+    const res = applySheets(sheets, o, links);
+    store.set('pe:autoSheets', { format: o.format, titleCase: o.titleCase, group: o.group }); // the next one names them the same way
+    closeReview();
+    const pl = (k, w) => `${k} ${w}${k === 1 ? '' : 's'}`;
+    toast(`Auto Sheets applied: ${o.labels ? pl(res.labels, 'page label') : 'labels as they were'} · ${o.bookmarks ? pl(res.bookmarks, 'bookmark') : 'bookmarks as they were'} · ${o.links ? `${pl(res.links, 'link')} to sheets` : 'links as they were'} — Undo puts it all back`, 7000);
+  }
+  // what you do in the review
+  $('#as-review').addEventListener('input', (e) => {
+    const t = e.target;
+    if (t.dataset.asrNo != null) {
+      const r = asr.rows[+t.dataset.asrNo];
+      r.no = t.value.trim();
+      t.classList.toggle('fixed', !!(r.read && r.no !== r.read && r.no.startsWith(r.read)));
+      asr.dirty = asr.stale = true; // the links go by the numbers
+      updateIndexOut();
+      reviewCounts();
+    } else if (t.dataset.asrName != null) {
+      const r = asr.rows[+t.dataset.asrName];
+      r.name = t.value.trim();
+      r.edited = asr.dirty = true; // yours: Title Case leaves it as you typed it
+      updateIndexOut();
+    }
+  });
+  $('#as-review').addEventListener('change', (e) => {
+    const t = e.target;
+    if (t.dataset.asrO) {
+      const k = t.dataset.asrO;
+      if (k === 'format') asr.opts.format = t.value === 'number' ? 'number' : 'both';
+      else if (k === 'tc') {
+        asr.opts.titleCase = t.checked;
+        for (const r of asr.rows) if (r.found && !r.edited) r.name = t.checked ? titleCase(r.raw) : r.raw;
+        return renderReview();
+      } else asr.opts[k] = t.checked;
+      asr.dirty = true;
+      if (k === 'links') return renderReview();
+      updateIndexOut();
+      reviewCounts();
+    } else if (t.dataset.asrKeep != null) {
+      asr.keep.set(t.dataset.asrKeep, t.checked);
+      t.closest('.asr-link').classList.toggle('off', !t.checked);
+      asr.dirty = true;
+      reviewCounts();
+    } else if (t.dataset.asrTo != null) {
+      const key = t.dataset.asrTo;
+      if (t.value === '') asr.aim.delete(key);
+      else asr.aim.set(key, +t.value);
+      const miss = asr.missing.some((l) => l.key === key);
+      if (miss) t.closest('.asr-link').classList.toggle('off', t.value === '');
+      else if (t.value !== '' && !linkOn({ key })) { // aimed: it's in
+        asr.keep.set(key, true);
+        const cb = t.closest('.asr-link').querySelector('[data-asr-keep]');
+        if (cb) cb.checked = true;
+        t.closest('.asr-link').classList.remove('off');
+      }
+      asr.dirty = true;
+      reviewCounts();
+    }
+  });
+  $('#as-review').addEventListener('click', (e) => {
+    const tab = e.target.closest('[data-asr-tab]');
+    if (tab) {
+      asr.tab = tab.dataset.asrTab;
+      return renderReview();
+    }
+    const sh = e.target.closest('[data-asr-show]');
+    if (sh) return showOnDrawing(sh.dataset.asrShow);
+    const b = e.target.closest('[data-asr]');
+    if (!b) return;
+    const act = b.dataset.asr;
+    if (act === 'apply') return applySheetsReview();
+    if (act === 'cancel') return cancelReview();
+    if (act === 'all-on' || act === 'all-off') {
+      for (const l of asr.links) asr.keep.set(l.key, act === 'all-on');
+      asr.dirty = true;
+      return renderReview();
+    }
+  });
+  $('#asr-back').addEventListener('click', (e) => e.target.closest('[data-asr="back"]') && showReview());
 
   function pageLabel(i) {
     const l = state.pageLabels && state.pageLabels[i];
@@ -13575,6 +13862,13 @@
         return photoEditorUndo();
       }
       return;
+    }
+    if (!$('#as-review').hidden && !$('#dlg').open) {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        return cancelReview();
+      }
+      return; // the review has the keys (typing in it)
     }
     if (!$('#compare').hidden && !$('#dlg').open) {
       if (e.key === 'Escape') return closeCompare();
