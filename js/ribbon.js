@@ -40,6 +40,7 @@
     'action:page-labels': ['tag', 'Page Labels', 'Page labels: sheet numbers (A-101, A-102…) instead of 1, 2, 3 — by range, from the title block, or page by page. Saved in the PDF for Bluebeam'],
     'action:bookmarks': ['bookmark', 'Bookmarks', 'Bookmarks: add, rename, nest and reorder them, or create one per sheet. Saved in the PDF for Bluebeam'],
     'action:auto-sheets': ['autosheets', 'Auto Sheets', 'Auto Sheets: every sheet\'s number and name read from its title block, and every detail, section and callout that names another sheet — then a review to check and fix the index and the links before the page labels, bookmarks and links are made'],
+    'action:sheet-report': ['indexreport', 'Index Report', 'Index Report: the record of what Auto Sheets indexed — every sheet\'s number and name (and what was read on its title block), every hyperlink, what isn\'t linked, and when it was indexed and by whom. Export it to Excel or PDF'],
     link: ['link', 'Link', 'Link: drag a box over a callout or a note and pick the sheet it goes to — or tap a link to move, resize or re-aim it. Saved as a PDF link Bluebeam follows'],
     'action:show-links': ['showlinks', 'Show Links', 'Show or hide the links on the drawing (a faint blue box) — hidden, a tap on a callout still goes to its sheet'],
     'action:completion': ['matrix', 'Completion', "Completion matrix: every space and what's in it (grab bars, cabinets…) — check things off as they're done"],
@@ -140,7 +141,7 @@
     view: [
       G('Panels', ['action:toggle-left', 'action:toggle-right', 'action:toggle-markups', 'action:layers']),
       G('Pages', ['action:view-mode', 'action:prev-page', 'action:next-page']),
-      G('Sheets', ['action:auto-sheets', 'action:page-labels', 'action:bookmarks', 'link', 'action:show-links']),
+      G('Sheets', ['action:auto-sheets', 'action:sheet-report', 'action:page-labels', 'action:bookmarks', 'link', 'action:show-links']),
       G('Zoom', ['action:zoom-out', 'zoom', 'action:zoom-in', 'action:fit-width', 'action:fit-page']),
       G('Snap & Tools', ['action:snap-markup', 'action:snap-drawing', 'action:repeat-tool']),
       G('Compare', ['action:compare']),

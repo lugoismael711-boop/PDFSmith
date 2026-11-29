@@ -788,6 +788,26 @@ canvas.asr-crop.link { width: 130px; height: 60px; }
 .asr-pgtag { font-size: 12px; color: var(--muted); max-width: 160px; }
 .asr-off { max-width: 1040px; margin: 10px auto; }
 .asr-back { z-index: 7; }
+/* the Index Report */
+.srp-body { flex: 1; min-height: 0; overflow: auto; padding: 14px 16px 60px; padding-bottom: max(60px, env(safe-area-inset-bottom)); background: var(--bg); color: var(--text); -webkit-overflow-scrolling: touch; }
+.srp-body > * { max-width: 1100px; margin-left: auto; margin-right: auto; }
+.srp-head p { margin: 0 0 8px; font-size: 13px; line-height: 1.45; }
+.srp-none { padding: 8px 10px; border-left: 3px solid #f9a825; background: rgba(249, 168, 37, 0.1); border-radius: 4px; }
+.srp-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 6px; }
+.srp-chips span { font-size: 13px; padding: 3px 10px; border-radius: 999px; background: var(--panel); border: 1px solid var(--border); }
+.srp-body h3 { font-size: 14px; margin: 18px auto 6px; }
+.srp-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; border: 1px solid var(--border); border-radius: 10px; background: var(--panel); }
+.srp-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.srp-table th { text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: 0.03em; color: var(--muted); padding: 7px 10px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+.srp-table td { padding: 7px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+.srp-table tr:last-child td { border-bottom: 0; }
+.srp-table tbody tr { cursor: pointer; }
+.srp-table tbody tr:hover td { background: rgba(31, 111, 235, 0.06); }
+.srp-table td.num { text-align: right; font-variant-numeric: tabular-nums; width: 1%; white-space: nowrap; }
+.srp-table td.b { font-weight: 600; white-space: nowrap; }
+.srp-table td.nw { white-space: nowrap; }
+.srp-table tr.flag td:first-child { box-shadow: inset 3px 0 0 #f9a825; }
+.srp-note { display: inline-block; font-size: 12px; color: #8d6e00; background: rgba(249, 168, 37, 0.16); border-radius: 4px; padding: 1px 6px; margin: 0 2px 2px 0; }
 .asr-spot { animation: asr-pulse 1s ease-in-out 4; }
 @keyframes asr-pulse { 50% { fill-opacity: 0.45; } }
 @media (max-width: 640px) {

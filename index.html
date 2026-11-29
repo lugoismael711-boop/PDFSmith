@@ -52,6 +52,7 @@
               <button data-action="print-preview">Print preview / PDF of the drawing with markups…</button>
               <button data-action="compare">Compare with another revision…</button>
               <button data-action="auto-sheets">Auto Sheets: page labels, bookmarks and links from the title blocks</button>
+              <button data-action="sheet-report">Index Report: the record of the indexed sheets and hyperlinks…</button>
               <button data-action="show-links">Show links on the drawing (on/off)</button>
               <button data-action="append-pdf">Append pages from PDF…</button>
               <button data-action="insert-blank">Insert blank page after current</button>
@@ -200,6 +201,9 @@
         </div>
         <div id="viewer" tabindex="0">
           <div id="pages"></div>
+        </div>
+        <div id="srp-back" class="cm-back asr-back" hidden>
+          <button class="btn small primary" data-srp="back">↩ Back to the Index Report</button>
         </div>
         <div id="asr-back" class="cm-back asr-back" hidden>
           <button class="btn small primary" data-asr="back">↩ Back to the Auto Sheets review</button>
@@ -648,6 +652,19 @@
       <button type="button" class="btn small primary" data-asr="apply" title="Make the page labels, bookmarks and links as they are here">✓ Apply</button>
     </div>
     <div class="asr-body" id="asr-body"></div>
+  </div>
+
+  <div id="sheet-report" class="pp srp" role="dialog" aria-modal="true" aria-label="Index Report: the sheets and hyperlinks Auto Sheets indexed" hidden>
+    <div class="pp-bar">
+      <b>Index Report</b>
+      <span class="muted small" id="srp-sub"></span>
+      <span class="grow"></span>
+      <button type="button" class="btn small" data-srp="excel" title="The report as an Excel workbook: the sheets, the hyperlinks, what's not linked, the history">Excel</button>
+      <button type="button" class="btn small" data-srp="pdf" title="The report as a PDF: print preview, then save, share or print">PDF / Print…</button>
+      <button type="button" class="btn small" data-srp="auto" title="Read the set again: the review, then Apply">Auto Sheets…</button>
+      <button type="button" class="pv-x" data-srp="close" title="Close (Esc)" aria-label="Close">✕</button>
+    </div>
+    <div class="srp-body" id="srp-body"></div>
   </div>
 
   <div id="compare" class="pp cmp" role="dialog" aria-modal="true" aria-label="Compare revisions" hidden>

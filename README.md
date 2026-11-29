@@ -45,7 +45,7 @@ npm start
 | **Legends** | Like Bluebeam's Legend (**Markup › Legend** or **Measure › Legend**, Shift+L): a table of the markups on the sheet (or every sheet), each kind with its symbol, how many and how much, that keeps up as you mark up; see [Legends](#legends) |
 | **Compare** | Like Bluebeam's Overlay and Compare (**View › Compare**): lay this sheet over an older revision (another PDF, or another page). What changed shows red and blue, and **☁ Cloud the changes** puts revision clouds round it; see [Comparing revisions](#comparing-revisions) |
 | **Layers** | Like Bluebeam's Layers panel (**View › Layers**): show or hide the drawing's own layers (CAD layers in the PDF) and markup layers, make layers and put markups on them. Saved in the PDF, where Bluebeam and Acrobat show them; see [Layers](#layers) |
-| **Auto Sheets** | One click (**View › Sheets › Auto Sheets**) reads every sheet's number and name from its title block and every reference to another sheet. A **review** shows the index and the hyperlinks, with a picture of what was read, to check and fix. **Apply** then makes the **page labels** (*A-200.00 - North Elevation*), a **bookmark per sheet** named the same, and **links** from the details, sections, callouts, notes and the drawing index to their sheets. Tap a link to go there, **← Back** to come back. The links are the PDF's own, so Bluebeam follows them too; see [Auto Sheets](#auto-sheets-labels-bookmarks-and-links-in-one-click) |
+| **Auto Sheets** | One click (**View › Sheets › Auto Sheets**) reads every sheet's number and name from its title block and every reference to another sheet. A **review** shows the index and the hyperlinks, with a picture of what was read, to check and fix. **Apply** then makes the **page labels** (*A-200.00 - North Elevation*), a **bookmark per sheet** named the same, and **links** from the details, sections, callouts, notes and the drawing index to their sheets. Tap a link to go there, **← Back** to come back. The links are the PDF's own, so Bluebeam follows them too. A record of each run is kept in the PDF: **View › Sheets › Index Report** shows it, with Excel and PDF exports; see [Auto Sheets](#auto-sheets-labels-bookmarks-and-links-in-one-click) |
 | **Pages** | The left panel has three tabs: **Pages** (thumbnails), **Search** and **Bookmarks**. The files, the punch list and the space list open there from the ribbon (**Attachments**, **Punch List**, **Space List**), with a tab while they're open. Rotate, delete, insert a blank page, append another PDF. **Page labels** (sheet numbers such as A-101 instead of 1, 2, 3) and **bookmarks**, like Bluebeam's, saved in the PDF; see [Page labels and bookmarks](#page-labels-and-bookmarks) |
 | **Search** | Find text across the document with highlighted hits |
 | **Saving** | **Ctrl+S** saves back into the PDF you opened, as Bluebeam does (Chrome and Edge; other browsers download a copy). **Ctrl+Shift+S** saves a copy elsewhere. Markups stay editable in Bluebeam Revu and Acrobat, with author, subject, comments, status and measurement scale. A dot next to the file name shows unsaved changes. Recent projects open with one tap from the start screen. **⋯ → Share PDF** sends the file through the system share menu, and **Save flattened copy** saves a copy with every markup burned into the page (to burn some of them into the drawing you're working on, use [Flatten](#flatten)). Work also auto-saves in the browser |
@@ -551,6 +551,34 @@ adding sheets, say) reads the set again and shows the review with what it finds 
 number read keeps its label in the review, so what you typed before isn't lost. Links go by the
 sheet number at the start of a label, so labels Bluebeam made the same way (*G-002.00 -
 ACCESSIBILITY NOTES & DIAGRAMS*) link too.
+
+### The Index Report: a record of what was indexed
+
+Every time you apply the review, Auto Sheets keeps a record of it with the drawing and inside the
+PDF itself. Whoever opens that PDF in PDFSmith next, on another iPad or computer, has it too. **Undo**
+takes the record back with the indexing.
+
+**View › Sheets › Index Report** (also in the **⋯ menu**, and on the note when you apply) shows it:
+
+- **When and by whom** it was indexed, how the labels and bookmarks were set, and the count:
+  *6 sheets · 5 numbered · 12 hyperlinks · 1 not in this set · 1 left out*.
+- **Sheets:** every page with its sheet number and name as they are now, what was read on its title
+  block (*A-301 · BUILDING SECTIONS AND WALL TYPES*), how many links go from it and to it, and notes.
+  The notes say what to look at:
+  - *Given its .00 to match the set*;
+  - *No number read on its title block*;
+  - *Number fixed in the review*, *Name fixed in the review*;
+  - *Label changed since it was indexed (was …)*.
+- **Hyperlinks:** each one with the sheet it's on, what's written there, where it goes, and who
+  made it (*Auto Sheets*, *You*, or *In the PDF* for one that was already there).
+- **Not in this set** (sheet numbers no page has, *M-101*), **Left out in the review** (links you
+  unticked), and the **Indexing history**: each run, when and by whom.
+
+Tap a sheet to go to it, or a hyperlink to see its spot on the drawing, lit up. **↩ Back to the
+Index Report** brings you back. **Excel** saves the report as a workbook with four sheets: *Sheet
+Index*, *Hyperlinks*, *Not Linked* and *History*. **PDF / Print…** opens it as a PDF in the print
+preview, to save, share or print and keep with the job's records. Deleting or inserting pages keeps
+the record with its sheets.
 
 **Following links:**
 

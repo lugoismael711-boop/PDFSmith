@@ -916,6 +916,8 @@
     // and the items' details
     if (opts.itemsJson) doc.getInfoDict().set(PDFName.of('IshItems'), txt(opts.itemsJson));
     else if (opts.itemsJson === null) doc.getInfoDict().delete(PDFName.of('IshItems'));
+    // and the record of the sheets Auto Sheets indexed (View › Sheets › Index Report)
+    if (opts.sheetIndexJson) doc.getInfoDict().set(PDFName.of('IshSheetIndex'), txt(opts.sheetIndexJson));
     // page labels and bookmarks, when they were changed in PDFSmith (else the file's own stay as they are)
     if (opts.pageLabels !== undefined) setPageLabels(doc, opts.pageLabels);
     if (opts.bookmarks !== undefined) setOutlines(doc, opts.bookmarks);
@@ -1667,5 +1669,99 @@
     return doc.save();
   }
 
-  PE.pdfio = { punchReport, flatten, unflatten, annotate, extractMarkups, layerUse, extractViewports, rotatePage, deletePage, appendPdf, insertBlank, newDocument, updateEmbeddedFiles, attachmentDescriptions, labelNumber, labelRanges, rangeLabel, setPageLabels, setOutlines };
+  /* ------------------------------------------------------------------
+   * Sheet index report (Auto Sheets' record): a title, what it says, then
+   * each table (the sheets, the hyperlinks, what's not linked, the history)
+   * across landscape pages, the column heads again on each page.
+   * ------------------------------------------------------------------ */
+  async function indexReport(data) {
+    const doc = await PDFDocument.create();
+    const font = await doc.embedFont(StandardFonts.Helvetica);
+    const bold = await doc.embedFont(StandardFonts.HelveticaBold);
+    const W = 792, H = 612, M = 36;
+    const ink = rgb(0.11, 0.14, 0.19), mid = rgb(0.42, 0.46, 0.53), rule = rgb(0.84, 0.86, 0.9), band = rgb(0.955, 0.962, 0.975), head = rgb(0.12, 0.31, 0.47);
+    const T = (t, f) => sanitize(String(t == null ? '' : t), f || font);
+    const fit = (t, f, size, maxW) => {
+      let s = T(t, f);
+      if (f.widthOfTextAtSize(s, size) <= maxW) return s;
+      while (s.length > 1 && f.widthOfTextAtSize(s + '…', size) > maxW) s = s.slice(0, -1);
+      return s + '…';
+    };
+    const pages = [];
+    let page, y;
+    const newPage = () => {
+      page = doc.addPage([W, H]);
+      pages.push(page);
+      page.drawText(T(data.title, bold), { x: M, y: H - M - 14, size: 16, font: bold, color: ink });
+      page.drawText(fit(data.subtitle, font, 9.5, W - 2 * M), { x: M, y: H - M - 30, size: 9.5, font, color: mid });
+      page.drawLine({ start: { x: M, y: H - M - 38 }, end: { x: W - M, y: H - M - 38 }, thickness: 0.8, color: rule });
+      y = H - M - 56;
+    };
+    newPage();
+    page.drawText(T(data.summary, bold), { x: M, y, size: 11, font: bold, color: ink });
+    y -= 26;
+    const rowH = 15, lineH = 10.5;
+    // a cell's text in lines that fit its column (two at most: the record keeps it all)
+    const cellLines = (v, f, w) => {
+      const words = T(v, f).split(/\s+/).filter(Boolean), out = [];
+      let line = '';
+      for (const word of words) {
+        const t2 = line ? `${line} ${word}` : word;
+        if (f.widthOfTextAtSize(t2, 8.5) <= w || !line) line = t2;
+        else {
+          out.push(line);
+          line = word;
+        }
+      }
+      if (line) out.push(line);
+      if (out.length > 2) out.splice(1, out.length - 1, out.slice(1).join(' '));
+      return out.length ? out.map((l) => fit(l, f, 8.5, w)) : [''];
+    };
+    for (const t of data.tables) {
+      const heads = () => {
+        page.drawRectangle({ x: M, y: y - 4, width: W - 2 * M, height: rowH, color: head });
+        let x = M + 4;
+        for (const [h, w] of t.cols) {
+          page.drawText(fit(h, bold, 8.5, w - 6), { x, y, size: 8.5, font: bold, color: rgb(1, 1, 1) });
+          x += w;
+        }
+        y -= rowH;
+      };
+      if (y < M + 60) newPage();
+      page.drawText(T(t.title, bold), { x: M, y, size: 11.5, font: bold, color: ink });
+      y -= 18;
+      heads();
+      t.rows.forEach((r, k) => {
+        const cells = r.map((v, c) => cellLines(v, c === 1 ? bold : font, t.cols[c][1] - 6));
+        const n = Math.max(1, ...cells.map((l) => l.length));
+        const hh = rowH + (n - 1) * lineH;
+        if (y - (n - 1) * lineH < M + 24) {
+          newPage();
+          page.drawText(T(`${t.title} (continued)`, bold), { x: M, y, size: 10, font: bold, color: mid });
+          y -= 16;
+          heads();
+        }
+        if (k % 2) page.drawRectangle({ x: M, y: y - 4 - (n - 1) * lineH, width: W - 2 * M, height: hh, color: band });
+        let x = M + 4;
+        cells.forEach((lines, c) => {
+          lines.forEach((ln, li) => page.drawText(ln, { x, y: y - li * lineH, size: 8.5, font: c === 1 ? bold : font, color: ink }));
+          x += t.cols[c][1];
+        });
+        y -= hh;
+      });
+      if (!t.rows.length) {
+        page.drawText(T('None', font), { x: M + 4, y, size: 8.5, font, color: mid });
+        y -= rowH;
+      }
+      y -= 16;
+    }
+    pages.forEach((pg, i) => {
+      const t = `Page ${i + 1} of ${pages.length}`;
+      pg.drawText(t, { x: W - M - font.widthOfTextAtSize(t, 8), y: M - 18, size: 8, font, color: mid });
+      pg.drawText(T('PDFSmith · Auto Sheets record'), { x: M, y: M - 18, size: 8, font, color: mid });
+    });
+    return doc.save();
+  }
+
+  PE.pdfio = { indexReport, punchReport, flatten, unflatten, annotate, extractMarkups, layerUse, extractViewports, rotatePage, deletePage, appendPdf, insertBlank, newDocument, updateEmbeddedFiles, attachmentDescriptions, labelNumber, labelRanges, rangeLabel, setPageLabels, setOutlines };
 })();

@@ -174,7 +174,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.67';
+  const APP_VERSION = '1.68';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -542,6 +542,15 @@
     } catch (e) {
       fileSpaces = null;
     }
+    // the record of the sheets Auto Sheets indexed (kept in the file itself)
+    let fileIndex = null;
+    try {
+      const meta = await doc.getMetadata();
+      const js = meta && meta.info && meta.info.Custom && meta.info.Custom.IshSheetIndex;
+      if (js) fileIndex = JSON.parse(js);
+    } catch (e) {
+      fileIndex = null;
+    }
     // flattens kept so they can be unflattened (in the file itself)
     try {
       const meta = await doc.getMetadata();
@@ -593,6 +602,11 @@
         state.bookmarks = saved.bookmarks;
         state.bookmarksEdited = true;
       }
+      // the sheet index record: this device's, or the PDF's — whichever is newer
+      const mine = saved && saved.sheetIndex, theirs = fileIndex && fileIndex.last;
+      const useFile = !!theirs && (!mine || String(theirs.when || '') > String(mine.when || ''));
+      state.sheetIndex = (useFile ? theirs : mine) || null;
+      state.sheetRuns = (useFile ? fileIndex.runs : saved && saved.sheetRuns) || [];
       state.spaceTiers = (saved && saved.spaceTiers) || null;
       state.spaceLocFrom = saved && saved.spaceLocFrom != null ? saved.spaceLocFrom : null;
       // item details (specification, submittals, delivery): this device's, else the ones saved in the PDF
@@ -2123,7 +2137,7 @@
 
   /* ---------------- history & persistence ---------------- */
   function snapshot() {
-    return JSON.stringify({ annots: state.annots, scales: state.scales, itemTypes: state.itemTypes || {}, phases: state.phases || null, labels: state.pageLabels || null, labelsEdited: !!state.labelsEdited, bookmarks: state.bookmarks || null, bookmarksEdited: !!state.bookmarksEdited });
+    return JSON.stringify({ annots: state.annots, scales: state.scales, itemTypes: state.itemTypes || {}, phases: state.phases || null, labels: state.pageLabels || null, labelsEdited: !!state.labelsEdited, bookmarks: state.bookmarks || null, bookmarksEdited: !!state.bookmarksEdited, sheetIndex: state.sheetIndex || null, sheetRuns: state.sheetRuns || [] });
   }
   function pushUndo() {
     state.undo.push(snapshot());
@@ -2150,6 +2164,10 @@
       state.bookmarks = o.bookmarks;
       state.bookmarksEdited = !!o.bookmarksEdited;
       renderBookmarks();
+    }
+    if ('sheetIndex' in o) {
+      state.sheetIndex = o.sheetIndex || null; // the record of what Auto Sheets indexed goes back with it
+      state.sheetRuns = o.sheetRuns || [];
     }
     if (!selected()) state.sel = null;
     if (state.multi) {
@@ -2253,7 +2271,7 @@
       if (!state.docKey) return;
       if (state.projectId) projectsDB.patch(state.projectId, state.cloud && state.dirty ? { markups: nMarkups(), unsynced: true } : { markups: nMarkups() });
       const docFiles = { added: state.docFilesAdded || [], removed: state.docFilesRemoved || [], edits: state.docFilesEdits || {} };
-      if (!store.set('pe:doc:' + state.docKey, { annots: state.annots, scales: state.scales, imported: state.importedIds || [], importVersion: IMPORT_VERSION, docFiles, spaceTiers: state.spaceTiers || null, spaceLocFrom: state.spaceLocFrom != null ? state.spaceLocFrom : null, itemTypes: state.itemTypes || {}, phases: normPhases(state.phases), matVis: state.matVis || {}, showIn: state.showIn || {}, layers: state.layers, layersDropped: state.layersDropped, activeLayer: state.activeLayer, labels: state.labelsEdited ? state.pageLabels || false : null, bookmarks: state.bookmarksEdited ? state.bookmarks || [] : null, name: state.fileName, t: Date.now() })) {
+      if (!store.set('pe:doc:' + state.docKey, { annots: state.annots, scales: state.scales, imported: state.importedIds || [], importVersion: IMPORT_VERSION, docFiles, spaceTiers: state.spaceTiers || null, spaceLocFrom: state.spaceLocFrom != null ? state.spaceLocFrom : null, itemTypes: state.itemTypes || {}, phases: normPhases(state.phases), matVis: state.matVis || {}, showIn: state.showIn || {}, layers: state.layers, layersDropped: state.layersDropped, activeLayer: state.activeLayer, labels: state.labelsEdited ? state.pageLabels || false : null, bookmarks: state.bookmarksEdited ? state.bookmarks || [] : null, sheetIndex: state.sheetIndex || null, sheetRuns: state.sheetRuns || [], name: state.fileName, t: Date.now() })) {
         toast('Browser storage is full — export your markups (.json) to keep them');
       }
     }, 400);
@@ -7088,7 +7106,7 @@
     if (kind === 'punch' && !punchItems().length) return toast('No punch items yet — use the Punch tool, or select a markup and tap Add to punch list', 5000);
     pp.kind = kind;
     $('#print-preview').hidden = false;
-    $('#pp-title').textContent = kind === 'punch' ? 'Punch list — print preview' : 'Drawing with markups — print preview';
+    $('#pp-title').textContent = kind === 'punch' ? 'Punch list — print preview' : kind === 'index' ? 'Sheet index — print preview' : 'Drawing with markups — print preview';
     $('#pp-opts').hidden = kind !== 'punch';
     $('#pp-print').textContent = isIOS ? 'Share / Print…' : 'Print…';
     await buildPreview();
@@ -7102,7 +7120,7 @@
     $('#pp-pages').innerHTML = '<div class="pp-wait">Preparing the PDF…</div>';
     let bytes;
     try {
-      bytes = pp.kind === 'punch' ? await punchReportBytes(previewOpts()) : await drawingPrintBytes();
+      bytes = pp.kind === 'punch' ? await punchReportBytes(previewOpts()) : pp.kind === 'index' ? await PE.pdfio.indexReport(sheetIndexPdfData()) : await drawingPrintBytes();
     } catch (e) {
       console.error(e);
       if (seq === pp.seq) $('#pp-pages').innerHTML = `<div class="pp-wait">Couldn't make the PDF: ${esc(e.message || e)}</div>`;
@@ -7110,7 +7128,7 @@
     }
     if (seq !== pp.seq || $('#print-preview').hidden) return;
     const base2 = baseName().replace(/-(markup|flattened)$/i, '');
-    pp.file = new File([bytes], pp.kind === 'punch' ? `${base2}-punch-list.pdf` : `${base2}-print.pdf`, { type: 'application/pdf' });
+    pp.file = new File([bytes], pp.kind === 'punch' ? `${base2}-punch-list.pdf` : pp.kind === 'index' ? `${base2}-sheet-index.pdf` : `${base2}-print.pdf`, { type: 'application/pdf' });
     $('#pp-save').disabled = $('#pp-print').disabled = false;
     if (pp.doc) pp.doc.destroy();
     pp.doc = null;
@@ -10622,7 +10640,7 @@
       // no number read on it: it keeps what its label has (the number and the name)
       const no = s.label || wasNo || (was !== String(s.page + 1) && !wasNo ? was : '');
       const name = s.label ? (tc ? titleCase(s.raw) : s.raw) : wasNo ? was.slice(wasNo.length).replace(/^\s*[-–—:|]\s*/, '').trim() : '';
-      return { page: s.page, no, name, raw: s.raw, read: s.read || '', found: !!s.label, was, numBox: s.numBox, titleBox: s.titleBox, edited: false };
+      return { page: s.page, no, det: s.label, name, raw: s.raw, read: s.read || '', found: !!s.label, was, numBox: s.numBox, titleBox: s.titleBox, edited: false };
     });
     Object.assign(asr, {
       open: true, doc: state.doc, found, rows, tab: 'index', dirty: false, stale: false,
@@ -10876,11 +10894,254 @@
       if (t != null && t !== l.page && state.pages[t]) links.push({ ...l, target: t, mine: true });
     }
     const res = applySheets(sheets, o, links);
+    recordSheetIndex(links); // the record (in the same undo step)
     store.set('pe:autoSheets', { format: o.format, titleCase: o.titleCase, group: o.group }); // the next one names them the same way
     closeReview();
     const pl = (k, w) => `${k} ${w}${k === 1 ? '' : 's'}`;
-    toast(`Auto Sheets applied: ${o.labels ? pl(res.labels, 'page label') : 'labels as they were'} · ${o.bookmarks ? pl(res.bookmarks, 'bookmark') : 'bookmarks as they were'} · ${o.links ? `${pl(res.links, 'link')} to sheets` : 'links as they were'} — Undo puts it all back`, 7000);
+    toastAction(`Auto Sheets applied: ${o.labels ? pl(res.labels, 'page label') : 'labels as they were'} · ${o.bookmarks ? pl(res.bookmarks, 'bookmark') : 'bookmarks as they were'} · ${o.links ? `${pl(res.links, 'link')} to sheets` : 'links as they were'} — Undo puts it all back`, 'Index Report', () => openSheetReport(), 9000);
   }
+  /** What Auto Sheets indexed, as applied: kept with the drawing and in the PDF (View › Sheets › Index Report). */
+  function recordSheetIndex(links) {
+    const o = asr.opts;
+    const same = new Map();
+    for (const r of asr.rows) if (r.no) same.set(baseKey(r.no), (same.get(baseKey(r.no)) || 0) + 1);
+    const sheets = asr.rows.map((r) => {
+      const flags = [];
+      if (!r.found) flags.push('none');
+      if (r.read && r.no !== r.read && r.no.startsWith(r.read)) flags.push('decimals');
+      else if (r.found && r.no !== r.det) flags.push('number');
+      if (r.found && r.edited) flags.push('name');
+      if (r.no && same.get(baseKey(r.no)) > 1) flags.push('same');
+      return {
+        page: r.page, no: r.no, name: r.name, label: o.labels ? sheetLabelOf({ label: r.no, title: r.name }, o.format) || String(r.page + 1) : pageLabel(r.page),
+        read: r.found ? r.read || r.det : '', readName: r.raw || '', flags,
+      };
+    });
+    if (state.sheetIndex) {
+      const p = state.sheetIndex;
+      state.sheetRuns = [...(state.sheetRuns || []), { when: p.when, by: p.by, sheets: p.sheets.length, numbered: p.sheets.filter((x) => x.no).length, links: p.links.length }].slice(-30);
+    }
+    state.sheetIndex = {
+      v: 1, when: new Date().toISOString(), by: state.author || '', file: state.fileName || '',
+      opts: { labels: o.labels, format: o.format, bookmarks: o.bookmarks, group: o.group, titleCase: o.titleCase, links: o.links },
+      sheets,
+      links: o.links ? links.map((l) => ({ page: l.page, text: l.text, to: l.target, by: l.mine ? 'you' : 'auto' })) : [],
+      left: o.links ? asr.links.filter((l) => !linkOn(l)).map((l) => ({ page: l.page, text: l.text, to: l.target })) : [],
+      unlinked: o.links ? asr.missing.filter((l) => linkTo(l) == null).map((l) => ({ page: l.page, text: l.text })) : [],
+    };
+    persist();
+  }
+  /** Pages deleted or inserted: the record's sheets and links still go with their pages. */
+  function shiftSheetIndex(at, delta) {
+    const rec = state.sheetIndex;
+    if (!rec) return;
+    const gone = (p) => delta < 0 && p === at;
+    const mv = (p) => (p >= at ? p + delta : p);
+    rec.sheets = rec.sheets.filter((x) => !gone(x.page)).map((x) => ({ ...x, page: mv(x.page) }));
+    rec.links = rec.links.filter((x) => !gone(x.page) && !gone(x.to)).map((x) => ({ ...x, page: mv(x.page), to: mv(x.to) }));
+    rec.left = (rec.left || []).filter((x) => !gone(x.page) && !gone(x.to)).map((x) => ({ ...x, page: mv(x.page), to: mv(x.to) }));
+    rec.unlinked = (rec.unlinked || []).filter((x) => !gone(x.page)).map((x) => ({ ...x, page: mv(x.page) }));
+  }
+
+  /* ---------------- the Index Report: the sheets and the hyperlinks, as indexed and as they are now ---------------- */
+  const SRP_FLAGS = { none: 'No number read on its title block', decimals: 'Given its .00 to match the set', number: 'Number fixed in the review', name: 'Name fixed in the review', same: 'The same number as another sheet' };
+  const whenText = (iso) => {
+    const d = new Date(iso);
+    return isNaN(d) ? '' : d.toLocaleString(undefined, { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  };
+  /** Everything the report shows (and exports): the sheets and links as they are now, with what the record says. */
+  function sheetReportData() {
+    const rec = state.sheetIndex;
+    const n = state.pages.length;
+    const own = state.annots.filter((a) => a.type === 'link' && a.link && state.pages[a.link.page]);
+    const ext = [];
+    state.pages.forEach((pg, i) => (pg.extLinks || []).forEach((x) => x.page != null && state.pages[x.page] && ext.push({ page: i, to: x.page })));
+    const out = new Array(n).fill(0), into = new Array(n).fill(0);
+    for (const a of own) {
+      out[a.page]++;
+      into[a.link.page]++;
+    }
+    for (const x of ext) {
+      out[x.page]++;
+      into[x.to]++;
+    }
+    const byPage = new Map((rec ? rec.sheets : []).map((x) => [x.page, x]));
+    const sheets = state.pages.map((_, i) => {
+      const lab = pageLabel(i), no = sheetNoOf(lab);
+      const r = byPage.get(i);
+      const notes = r ? r.flags.map((f) => SRP_FLAGS[f]).filter(Boolean) : [];
+      if (r && r.label !== lab) notes.push(`Label changed since it was indexed (was ${r.label})`);
+      return {
+        page: i, no: no || (lab !== String(i + 1) ? lab : ''), name: no ? lab.slice(no.length).replace(/^\s*[-–—:|]\s*/, '').trim() : '', label: lab,
+        read: r ? [r.read, r.readName].filter(Boolean).join(' · ') : '', out: out[i], into: into[i], notes, flagged: !!(r && r.flags.some((f) => f === 'none' || f === 'same')),
+      };
+    });
+    const sheetOf = (i) => (state.pages[i] ? pageLabel(i) : `page ${i + 1}`);
+    const links = [
+      ...own.map((a) => ({ page: a.page, text: a.from || '', to: a.link.page, by: a.auto ? 'Auto Sheets' : 'You', id: a.id })),
+      ...ext.map((x) => ({ page: x.page, text: '', to: x.to, by: 'In the PDF' })),
+    ].sort((a, b) => a.page - b.page || a.to - b.to);
+    const runs = [...(state.sheetRuns || [])];
+    if (rec) runs.push({ when: rec.when, by: rec.by, sheets: rec.sheets.length, numbered: rec.sheets.filter((x) => x.no).length, links: rec.links.length });
+    return {
+      file: state.fileName || 'Drawing', rec, sheets, links, sheetOf,
+      unlinked: rec ? (rec.unlinked || []).filter((x) => state.pages[x.page]) : [],
+      left: rec ? (rec.left || []).filter((x) => state.pages[x.page]) : [],
+      runs: runs.reverse(),
+    };
+  }
+  let srpBack = false;
+  function openSheetReport() {
+    if (!state.doc) return toast('Open a PDF first');
+    if (asr.open) closeReview();
+    $('#toast').hidden = true;
+    Promise.all(state.pages.map((_, i) => extLinksOf(i))).then(() => {
+      renderSheetReport();
+      $('#sheet-report').hidden = false;
+      $('#srp-back').hidden = true;
+    });
+  }
+  function closeSheetReport() {
+    $('#sheet-report').hidden = true;
+    $('#srp-back').hidden = true;
+    $$('.l-flash').forEach((g) => (g.innerHTML = ''));
+  }
+  function renderSheetReport() {
+    const d = sheetReportData(), rec = d.rec;
+    const numbered = d.sheets.filter((x) => x.no).length;
+    $('#srp-sub').textContent = d.file;
+    const td = (v, cls) => `<td${cls ? ` class="${cls}"` : ''}>${v}</td>`;
+    let h = '<div class="srp-head">';
+    h += rec
+      ? `<p><b>Indexed by Auto Sheets</b> on ${esc(whenText(rec.when))}${rec.by ? ` by <b>${esc(rec.by)}</b>` : ''} · labels ${rec.opts.labels ? (rec.opts.format === 'number' ? 'number only' : 'number - name') : 'as they were'} · bookmarks ${rec.opts.bookmarks ? (rec.opts.group ? 'grouped by discipline' : 'one per sheet') : 'as they were'}</p>`
+      : '<p class="srp-none">Not indexed with Auto Sheets yet — this is the index as the page labels and the links are now. <button type="button" class="btn small" data-srp="auto">Auto Sheets…</button></p>';
+    h += `<div class="srp-chips"><span><b>${d.sheets.length}</b> sheets</span><span><b>${numbered}</b> numbered</span><span><b>${d.links.length}</b> hyperlinks</span>${d.unlinked.length ? `<span><b>${d.unlinked.length}</b> not in this set</span>` : ''}${d.left.length ? `<span><b>${d.left.length}</b> left out</span>` : ''}</div></div>`;
+    h += `<h3>Sheets <span class="muted">(${d.sheets.length})</span></h3><div class="srp-scroll"><table class="srp-table" id="srp-sheets"><thead><tr><th>Page</th><th>Sheet no.</th><th>Name</th><th>Read on its title block</th><th title="Links on this sheet that go to other sheets">Links from it</th><th title="Links on other sheets that come here">Links to it</th><th>Notes</th></tr></thead><tbody>`;
+    for (const s of d.sheets) {
+      h += `<tr data-srp-page="${s.page}"${s.flagged ? ' class="flag"' : ''}>${td(s.page + 1, 'num')}${td(esc(s.no) || '<span class="muted">—</span>', 'b')}${td(esc(s.name))}${td(esc(s.read), 'muted')}${td(s.out, 'num')}${td(s.into, 'num')}${td(s.notes.map((x) => `<span class="srp-note">${esc(x)}</span>`).join(' '))}</tr>`;
+    }
+    h += '</tbody></table></div>';
+    h += `<h3>Hyperlinks <span class="muted">(${d.links.length})</span></h3>`;
+    if (d.links.length) {
+      h += '<div class="srp-scroll"><table class="srp-table" id="srp-links"><thead><tr><th>On sheet</th><th>Written there</th><th>Goes to</th><th>Made by</th></tr></thead><tbody>';
+      for (const l of d.links) h += `<tr${l.id ? ` data-srp-link="${esc(l.id)}"` : ` data-srp-page="${l.page}"`}>${td(esc(d.sheetOf(l.page)))}${td(esc(l.text) || '<span class="muted">—</span>', 'b')}${td(esc(d.sheetOf(l.to)))}${td(esc(l.by), 'muted nw')}</tr>`;
+      h += '</tbody></table></div>';
+    } else h += '<p class="muted">No hyperlinks yet.</p>';
+    if (d.unlinked.length) {
+      h += `<h3>Not in this set <span class="muted">(${d.unlinked.length}) — sheet numbers the drawings name that no page has</span></h3><div class="srp-scroll"><table class="srp-table"><thead><tr><th>On sheet</th><th>Written there</th></tr></thead><tbody>`;
+      for (const l of d.unlinked) h += `<tr data-srp-page="${l.page}">${td(esc(d.sheetOf(l.page)))}${td(esc(l.text), 'b')}</tr>`;
+      h += '</tbody></table></div>';
+    }
+    if (d.left.length) {
+      h += `<h3>Left out in the review <span class="muted">(${d.left.length})</span></h3><div class="srp-scroll"><table class="srp-table"><thead><tr><th>On sheet</th><th>Written there</th><th>Would have gone to</th></tr></thead><tbody>`;
+      for (const l of d.left) h += `<tr data-srp-page="${l.page}">${td(esc(d.sheetOf(l.page)))}${td(esc(l.text), 'b')}${td(esc(d.sheetOf(l.to)))}</tr>`;
+      h += '</tbody></table></div>';
+    }
+    if (d.runs.length) {
+      h += `<h3>Indexing history <span class="muted">(${d.runs.length})</span></h3><div class="srp-scroll"><table class="srp-table" id="srp-runs"><thead><tr><th>When</th><th>By</th><th>Sheets</th><th>Numbered</th><th>Hyperlinks</th></tr></thead><tbody>`;
+      for (const r of d.runs) h += `<tr>${td(esc(whenText(r.when)))}${td(esc(r.by || ''))}${td(r.sheets, 'num')}${td(r.numbered, 'num')}${td(r.links, 'num')}</tr>`;
+      h += '</tbody></table></div>';
+    }
+    $('#srp-body').innerHTML = h;
+  }
+  /** The report as an Excel workbook: the sheets, the hyperlinks, what's not linked, the history. */
+  async function exportSheetIndexExcel() {
+    const d = sheetReportData(), rec = d.rec, S = PE.xlsx.ST;
+    const cols = (list) => list.map(([header, width, style]) => ({ header, width, style }));
+    const title = `${d.file} — Sheet index${rec ? ` (indexed ${whenText(rec.when)}${rec.by ? ` by ${rec.by}` : ''})` : ''}`;
+    const sheets = [
+      {
+        name: 'Sheet Index', title,
+        columns: cols([['Page', 7, S.intTop], ['Sheet No.', 14, S.top], ['Name', 40, S.wrap], ['Label', 46, S.wrap], ['Read on Title Block', 36, S.wrap], ['Links From', 11, S.intTop], ['Links To', 10, S.intTop], ['Notes', 44, S.wrap]]),
+        rows: d.sheets.map((s) => [s.page + 1, s.no, s.name, s.label, s.read, s.out, s.into, s.notes.join('; ')]),
+      },
+      {
+        name: 'Hyperlinks', title,
+        columns: cols([['On Sheet', 40, S.wrap], ['On Page', 9, S.intTop], ['Written There', 18, S.top], ['Goes To', 40, S.wrap], ['To Page', 9, S.intTop], ['Made By', 14, S.top]]),
+        rows: d.links.map((l) => [d.sheetOf(l.page), l.page + 1, l.text, d.sheetOf(l.to), l.to + 1, l.by]),
+      },
+    ];
+    if (d.unlinked.length || d.left.length) {
+      sheets.push({
+        name: 'Not Linked', title,
+        columns: cols([['On Sheet', 40, S.wrap], ['On Page', 9, S.intTop], ['Written There', 18, S.top], ['Why', 40, S.wrap]]),
+        rows: [...d.unlinked.map((l) => [d.sheetOf(l.page), l.page + 1, l.text, 'Not in this set']), ...d.left.map((l) => [d.sheetOf(l.page), l.page + 1, l.text, `Left out in the review (to ${d.sheetOf(l.to)})`])],
+      });
+    }
+    if (d.runs.length) {
+      sheets.push({
+        name: 'History', title,
+        columns: cols([['When', 18, S.date], ['By', 18], ['Sheets', 9, S.int], ['Numbered', 11, S.int], ['Hyperlinks', 12, S.int]]),
+        rows: d.runs.map((r) => [new Date(r.when), r.by || '', r.sheets, r.numbered, r.links]),
+      });
+    }
+    const blob = PE.xlsx.workbook(sheets);
+    const name = `${baseName().replace(/-(markup|flattened)$/i, '')}-sheet-index.xlsx`;
+    await deliverFile(blob, name, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Sheet index ready');
+  }
+  /** The report for the PDF: the same tables. */
+  function sheetIndexPdfData() {
+    const d = sheetReportData(), rec = d.rec;
+    return {
+      title: 'Sheet Index',
+      subtitle: `${d.file} · ${rec ? `indexed by Auto Sheets on ${whenText(rec.when)}${rec.by ? ` by ${rec.by}` : ''}` : 'not indexed with Auto Sheets yet'} · printed ${whenText(new Date().toISOString())}`,
+      summary: `${d.sheets.length} sheets · ${d.sheets.filter((x) => x.no).length} numbered · ${d.links.length} hyperlinks${d.unlinked.length ? ` · ${d.unlinked.length} not in this set` : ''}`,
+      tables: [
+        { title: `Sheets (${d.sheets.length})`, cols: [['Page', 34], ['Sheet no.', 74], ['Name', 180], ['Read on its title block', 186], ['Links from', 50], ['Links to', 46], ['Notes', 150]], rows: d.sheets.map((s) => [String(s.page + 1), s.no || '—', s.name, s.read, String(s.out), String(s.into), s.notes.join('; ')]) },
+        { title: `Hyperlinks (${d.links.length})`, cols: [['On sheet', 240], ['Written there', 90], ['Goes to', 240], ['Made by', 150]], rows: d.links.map((l) => [d.sheetOf(l.page), l.text || '—', d.sheetOf(l.to), l.by]) },
+        ...(d.unlinked.length ? [{ title: `Not in this set (${d.unlinked.length})`, cols: [['On sheet', 330], ['Written there', 390]], rows: d.unlinked.map((l) => [d.sheetOf(l.page), l.text]) }] : []),
+        ...(d.left.length ? [{ title: `Left out in the review (${d.left.length})`, cols: [['On sheet', 260], ['Written there', 140], ['Would have gone to', 320]], rows: d.left.map((l) => [d.sheetOf(l.page), l.text, d.sheetOf(l.to)]) }] : []),
+        ...(d.runs.length ? [{ title: `Indexing history (${d.runs.length})`, cols: [['When', 200], ['By', 200], ['Sheets', 100], ['Numbered', 110], ['Hyperlinks', 110]], rows: d.runs.map((r) => [whenText(r.when), r.by || '', String(r.sheets), String(r.numbered), String(r.links)]) }] : []),
+      ],
+    };
+  }
+  // what you do in the report
+  $('#sheet-report').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-srp]');
+    if (b) {
+      const act = b.dataset.srp;
+      if (act === 'close') return closeSheetReport();
+      if (act === 'excel') return exportSheetIndexExcel();
+      if (act === 'pdf') {
+        closeSheetReport();
+        return openPreview('index');
+      }
+      if (act === 'auto') {
+        closeSheetReport();
+        return autoSheets();
+      }
+      return;
+    }
+    const lk = e.target.closest('[data-srp-link]');
+    if (lk) {
+      // the link on the drawing, lit up
+      const a = state.annots.find((x) => x.id === lk.dataset.srpLink);
+      if (!a) return;
+      const r = G.rectFrom(a.points[0], a.points[1]), pg = state.pages[a.page];
+      $('#sheet-report').hidden = true;
+      $('#srp-back').hidden = false;
+      if (state.viewMode === 'single') goToPage(a.page, true);
+      else setCurrent(a.page);
+      setZoom(Math.min(4, Math.max(state.scale, Math.min(viewer.clientWidth / (r.w * 10), viewer.clientHeight / (r.h * 10)))), null, true);
+      viewer.scrollLeft = pg.el.offsetLeft + (r.x + r.w / 2) * state.scale - viewer.clientWidth / 2;
+      viewer.scrollTop = pg.el.offsetTop + (r.y + r.h / 2) * state.scale - viewer.clientHeight / 2;
+      setCurrent(a.page);
+      return flashSpot(a.page, r);
+    }
+    const row = e.target.closest('[data-srp-page]');
+    if (row) {
+      $('#sheet-report').hidden = true;
+      $('#srp-back').hidden = false;
+      showWholePage(+row.dataset.srpPage);
+    }
+  });
+  $('#srp-back').addEventListener('click', (e) => {
+    if (!e.target.closest('[data-srp="back"]')) return;
+    $$('.l-flash').forEach((g) => (g.innerHTML = ''));
+    $('#srp-back').hidden = true;
+    renderSheetReport();
+    $('#sheet-report').hidden = false;
+  });
   // what you do in the review
   $('#as-review').addEventListener('input', (e) => {
     const t = e.target;
@@ -12267,7 +12528,8 @@
     // page labels and bookmarks: only when changed here (otherwise the file's own stay untouched)
     const pageLabels = state.labelsEdited ? state.pageLabels || null : undefined;
     const bookmarks = state.bookmarksEdited ? state.bookmarks || [] : undefined;
-    return { ...pre, media, docFiles: docFilesForSave(media), report: {}, layers: layersForSave(), spacesJson, spaceOf, punchWhere, detailsLineOf: markupDetailsLine, itemsJson, pageLabels, bookmarks, scaleViewports: viewportsForSave(), labelOf: pageLabel };
+    const sheetIndexJson = state.sheetIndex ? JSON.stringify({ v: 1, last: state.sheetIndex, runs: state.sheetRuns || [] }) : undefined;
+    return { ...pre, sheetIndexJson, media, docFiles: docFilesForSave(media), report: {}, layers: layersForSave(), spacesJson, spaceOf, punchWhere, detailsLineOf: markupDetailsLine, itemsJson, pageLabels, bookmarks, scaleViewports: viewportsForSave(), labelOf: pageLabel };
   }
   /** The layers for the file: names (renamed from what), shown or hidden, and the ones deleted here. */
   function layersForSave() {
@@ -13225,6 +13487,7 @@
 
   /** Page labels and bookmarks after a page is deleted (delta -1 at `at`) or inserted (+1 at `at`). */
   function pagesShifted(at, delta) {
+    shiftSheetIndex(at, delta);
     // links go to the same sheets as before (a link to a deleted sheet goes with it)
     state.annots = state.annots.filter((a) => !(a.type === 'link' && a.link && delta < 0 && a.link.page === at));
     for (const a of state.annots) if (a.type === 'link' && a.link && a.link.page >= at) a.link = { ...a.link, page: a.link.page + delta };
@@ -13509,6 +13772,7 @@
     'page-labels': pageLabelsDialog,
     'bookmarks': () => activateTab('bookmarks'),
     'auto-sheets': () => autoSheets(),
+    'sheet-report': () => openSheetReport(),
     'auto-sheets-review': () => reviewSheets(),
     'show-links': () => setShowLinks(state.showLinks === false),
     'link-follow': () => {
@@ -13863,6 +14127,13 @@
       }
       return;
     }
+    if (!$('#sheet-report').hidden && !$('#dlg').open) {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        return closeSheetReport();
+      }
+      return;
+    }
     if (!$('#as-review').hidden && !$('#dlg').open) {
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -14098,5 +14369,5 @@
   };
 
   // expose for debugging / automation
-  PE.app = { state, flushOutbox, showOutbox, openFromCloud, openBytes, openFile, save, saveAs, savePdf, buildPdf, sampleDrawing, setTool, setZoom, goToPage, exportCSV, exportExcel, activatePreset, select, selectMany, multiSel, flattenMarkups, unflattenOps, mediaStore, openCompletion, trackItems, activateTab, autoSheets, findSheets, pageWords, linkAt, followLink, goBack, titleCase, sheetNoOf };
+  PE.app = { state, flushOutbox, showOutbox, openFromCloud, openBytes, openFile, save, saveAs, savePdf, buildPdf, sampleDrawing, setTool, setZoom, goToPage, exportCSV, exportExcel, activatePreset, select, selectMany, multiSel, flattenMarkups, unflattenOps, mediaStore, openCompletion, trackItems, activateTab, autoSheets, findSheets, pageWords, linkAt, followLink, goBack, titleCase, sheetNoOf, openSheetReport, sheetReportData };
 })();
