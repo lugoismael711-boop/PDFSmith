@@ -141,6 +141,7 @@
     updateEmbeddedFiles(doc, [...files, ...(df.add || [])], df.remove || [], df.edits);
     // flattened in the drawing: the markups they were (as Bluebeam drew them) leave its page
     if (opts.drop) dropAnnots(doc, opts.drop.refs, opts.drop.ids);
+    if (opts.layers) layerRefs(doc, opts.layers);
     if (opts.pageLabels !== undefined) setPageLabels(doc, opts.pageLabels);
     if (opts.bookmarks !== undefined) setOutlines(doc, opts.bookmarks);
     doc.setModificationDate(new Date());
@@ -528,6 +529,7 @@
     const doc = await PDFDocument.load(opts.base || bytes, { ignoreEncryption: true });
     const ctx = doc.context;
     if (opts.base) pruneManaged(doc, keep, new Set(patch.values()));
+    const layerMap = opts.layers ? layerRefs(doc, opts.layers) : new Map(); // layer name -> its OCG
     const font = await doc.embedFont(StandardFonts.Helvetica);
     const bold = await doc.embedFont(StandardFonts.HelveticaBold);
     const faces = await embedFaces(doc, annots, font, bold);
@@ -674,6 +676,9 @@
           CA: s.opacity == null ? 1 : +s.opacity,
           AP: ctx.obj({ N: ap }),
         };
+        // on a layer: the PDF's optional content group (Bluebeam's and Acrobat's layers)
+        const lay = a.layer || (a.photo && a.photo.of && a.photo.of.layer);
+        if (lay && layerMap.has(lay)) d.OC = layerMap.get(lay);
         const w = s.width == null ? 1 : +s.width;
         d.BS = ctx.obj(s.dash ? { Type: 'Border', W: w, S: 'D', D: [w * 4 + 2, w * 3 + 2] } : { Type: 'Border', W: w, S: 'S' });
         if (s.fill && ['Square', 'Circle', 'Polygon', 'FreeText'].includes(subtype)) d.IC = rgbArr(s.fill);
@@ -837,6 +842,7 @@
           const f0 = orig.lookup(PDFName.of('F'));
           const fv = f0 instanceof PDFNumber ? f0.asNumber() : 4;
           orig.set(PDFName.of('F'), PDFNumber.of(a.locked ? fv | 128 : fv & ~128));
+          if (!d.OC) orig.delete(PDFName.of('OC')); // taken off its layer
           orig.delete(PDFName.of('AS'));
           if (orig.has(PDFName.of('RC'))) orig.delete(PDFName.of('RC')); // stale rich text would hide the new text
           // a length or dimension put back onto what it measures: no leader lines left over
@@ -1048,6 +1054,128 @@
     }
   }
 
+  /** The PDF's layers (optional content groups) by name — made for the ones it doesn't have yet, renamed where
+   *  renamed here, gone where deleted here — each shown or hidden in the file's default view (/D ON and OFF), the
+   *  way Bluebeam and Acrobat open it. lay: {list: [{name, visible, was}], dropped: [names]}. Returns name -> OCG. */
+  function layerRefs(doc, lay) {
+    const ctx = doc.context, N = (k) => PDFName.of(k), cat = doc.catalog;
+    const list = (lay && lay.list) || [], dropped = (lay && lay.dropped) || [];
+    const byName = new Map();
+    let ocp = cat.lookup(N('OCProperties'));
+    if (!(ocp instanceof PDFDict)) {
+      if (!list.length) return byName;
+      ocp = ctx.obj({});
+      cat.set(N('OCProperties'), ocp);
+    }
+    let ocgs = ocp.lookup(N('OCGs'));
+    if (!(ocgs instanceof PDFArray)) {
+      ocgs = ctx.obj([]);
+      ocp.set(N('OCGs'), ocgs);
+    }
+    let D = ocp.lookup(N('D'));
+    if (!(D instanceof PDFDict)) {
+      D = ctx.obj({});
+      ocp.set(N('D'), D);
+    }
+    const nameOf = (g) => {
+      const v = g.lookup(N('Name'));
+      return v instanceof PDFString || v instanceof PDFHexString ? v.decodeText() : '';
+    };
+    for (const raw of ocgs.asArray()) {
+      const g = ctx.lookup(raw);
+      if (!(g instanceof PDFDict) || !(raw instanceof PDFRef)) continue;
+      const nm = nameOf(g);
+      if (!byName.has(nm)) byName.set(nm, []);
+      byName.get(nm).push(raw);
+    }
+    // deleted here: off the lists (only layers no drawing uses can be deleted)
+    const gone = new Set(dropped.filter((n) => byName.has(n)).flatMap((n) => byName.get(n).map(String)));
+    if (gone.size) {
+      const strip = (arr) => {
+        if (!(arr instanceof PDFArray)) return arr;
+        const out = [];
+        for (const raw of arr.asArray()) {
+          if (gone.has(String(raw))) continue;
+          const v = ctx.lookup(raw);
+          out.push(v instanceof PDFArray && !(raw instanceof PDFRef) ? strip(v) : raw);
+        }
+        return ctx.obj(out);
+      };
+      ocp.set(N('OCGs'), strip(ocgs));
+      ocgs = ocp.lookup(N('OCGs'));
+      for (const k of ['Order', 'ON', 'OFF']) if (D.lookup(N(k)) instanceof PDFArray) D.set(N(k), strip(D.lookup(N(k))));
+      for (const n of dropped) byName.delete(n);
+    }
+    // renamed here
+    for (const l of list) {
+      if (!l.was || l.was === l.name || !byName.has(l.was) || byName.has(l.name)) continue;
+      for (const raw of byName.get(l.was)) ctx.lookup(raw).set(N('Name'), txt(l.name));
+      byName.set(l.name, byName.get(l.was));
+      byName.delete(l.was);
+    }
+    // made here
+    for (const l of list) {
+      if (!l.name || byName.has(l.name)) continue;
+      const ref = ctx.register(ctx.obj({ Type: 'OCG', Name: txt(l.name) }));
+      ocgs.push(ref);
+      let order = D.lookup(N('Order'));
+      if (!(order instanceof PDFArray)) {
+        order = ctx.obj([]);
+        D.set(N('Order'), order);
+      }
+      order.push(ref);
+      byName.set(l.name, [ref]);
+    }
+    // shown or hidden
+    const vis = new Map(list.filter((l) => byName.has(l.name)).map((l) => [l.name, l.visible !== false]));
+    if (vis.size) {
+      const arrOf = (k) => (D.lookup(N(k)) instanceof PDFArray ? D.lookup(N(k)).asArray() : []);
+      const managed = new Set([...vis.keys()].flatMap((n) => byName.get(n).map(String)));
+      const on = arrOf('ON').filter((r) => !managed.has(String(r)));
+      const off = arrOf('OFF').filter((r) => !managed.has(String(r)));
+      for (const [n, v] of vis) (v ? on : off).push(...byName.get(n));
+      D.set(N('ON'), ctx.obj(on));
+      D.set(N('OFF'), ctx.obj(off));
+    }
+    return new Map([...byName].map(([n, refs]) => [n, refs[0]]));
+  }
+
+  /** The names of the layers the drawing itself (its pages' content) has something on. */
+  async function layerUse(bytes) {
+    const doc = await PDFDocument.load(bytes, { ignoreEncryption: true, updateMetadata: false });
+    const ctx = doc.context, N = (k) => PDFName.of(k);
+    const used = new Set();
+    const nameOfOC = (v) => {
+      const g = ctx.lookup(v);
+      if (!(g instanceof PDFDict)) return;
+      const nm = g.lookup(N('Name'));
+      if (nm instanceof PDFString || nm instanceof PDFHexString) used.add(nm.decodeText());
+      const gs = g.lookup(N('OCGs'));
+      if (gs instanceof PDFDict) nameOfOC(gs);
+      else if (gs instanceof PDFArray) gs.asArray().forEach(nameOfOC);
+    };
+    const seen = new Set();
+    const resources = (res, depth) => {
+      if (!(res instanceof PDFDict) || depth > 4) return;
+      const props = res.lookup(N('Properties'));
+      if (props instanceof PDFDict) for (const [, v] of props.entries()) nameOfOC(v);
+      const xo = res.lookup(N('XObject'));
+      if (!(xo instanceof PDFDict)) return;
+      for (const [, v] of xo.entries()) {
+        const key = String(v);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const x = ctx.lookup(v);
+        const dict = x && x.dict;
+        if (!(dict instanceof PDFDict)) continue;
+        if (dict.has(N('OC'))) nameOfOC(dict.get(N('OC')));
+        resources(dict.lookup(N('Resources')), depth + 1);
+      }
+    };
+    for (const page of doc.getPages()) resources(page.node.Resources(), 0);
+    return used;
+  }
+
   /** Take these markups (refs like "12 0 R") off their pages, with their pop-ups and replies, and the photos
    *  PDFSmith attached to them (or to the markups with these ids). Used when they are flattened. */
   function dropAnnots(doc, refs, ids) {
@@ -1162,6 +1290,16 @@
       return null;
     }
 
+    /** The layer an annotation is on: its optional content group's name (or the first of a membership's). */
+    function layerName(oc) {
+      if (!(oc instanceof PDFDict)) return '';
+      if (nameOf(look(oc, 'Type')) === 'OCMD') {
+        const g = look(oc, 'OCGs');
+        const g1 = g instanceof PDFDict ? g : (arrOf(g) || [])[0];
+        return g1 instanceof PDFDict ? strOf(look(g1, 'Name')) : '';
+      }
+      return strOf(look(oc, 'Name'));
+    }
     function read(d, st, page) {
       let json = null;
       const js = strOf(look(d, APP_KEY));
@@ -1208,6 +1346,7 @@
         subj: strOf(look(d, 'Subj')),
         nm: strOf(look(d, 'NM')),
         flags: numOf(look(d, 'F')) || 0,
+        layer: layerName(look(d, 'OC')),
         created: strOf(look(d, 'CreationDate')) || strOf(look(d, 'M')),
         measure,
         ll: numOf(look(d, 'LL')), llo: numOf(look(d, 'LLO')), co: nums(look(d, 'CO')),
@@ -1423,5 +1562,5 @@
     return doc.save();
   }
 
-  PE.pdfio = { punchReport, flatten, annotate, extractMarkups, extractViewports, rotatePage, deletePage, appendPdf, insertBlank, newDocument, updateEmbeddedFiles, attachmentDescriptions, labelNumber, labelRanges, rangeLabel, setPageLabels, setOutlines };
+  PE.pdfio = { punchReport, flatten, annotate, extractMarkups, layerUse, extractViewports, rotatePage, deletePage, appendPdf, insertBlank, newDocument, updateEmbeddedFiles, attachmentDescriptions, labelNumber, labelRanges, rangeLabel, setPageLabels, setOutlines };
 })();

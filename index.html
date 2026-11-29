@@ -82,6 +82,7 @@
           <button class="tab tab-extra" data-tab="attach" title="Attachments: photos and files in this PDF and on its markups" hidden>Files</button>
           <button class="tab tab-extra" data-tab="punch" title="Punch list" hidden>Punch</button>
           <button class="tab tab-extra" data-tab="spaces" title="Spaces: floors, apartments, rooms…" hidden>Spaces</button>
+          <button class="tab tab-extra" data-tab="layers" title="Layers: show or hide them, and put markups on them" hidden>Layers</button>
         </div>
         <div class="tab-body" data-body="pages">
           <div id="pg-thumbs">
@@ -117,6 +118,15 @@
           </form>
           <div id="search-status" class="muted small"></div>
           <div id="search-results"></div>
+        </div>
+        <div class="tab-body layers-body" data-body="layers" hidden>
+          <div class="ly-head">
+            <button class="btn small" data-ly-new title="Make a layer to put markups on">＋ New layer</button>
+            <span class="ly-alls"><button class="linkish small" data-ly-all="on">Show all</button> · <button class="linkish small" data-ly-all="off">Hide all</button></span>
+          </div>
+          <div id="ly-active" class="muted small ly-active"></div>
+          <div id="ly-list" class="ly-list"></div>
+          <p class="muted small ly-foot">The eye shows or hides a layer: its markups, and what the drawing itself has on it (CAD layers). ✎ puts new markups on that layer. Properties › Layer moves markups onto one. Layers are saved in the PDF, where Bluebeam and Acrobat show them in their Layers panels.</p>
         </div>
         <div class="tab-body att-body" data-body="attach" hidden>
           <div class="att-sub">Attached to this PDF</div>
@@ -276,6 +286,7 @@
             </div>
             <label class="block">Subject <input type="text" id="p-subject" /></label>
             <label class="block">Label <input type="text" id="p-label" placeholder="e.g. Level 1 – Carpet" /></label>
+            <label class="block">Layer <select id="p-layer" title="The layer it's on: show or hide a layer in View › Layers"></select></label>
             <label class="block" id="p-text-wrap">Text <textarea id="p-text" rows="3"></textarea></label>
             <label class="block"><span id="p-comment-label">Comment</span> <textarea id="p-comment" rows="3" placeholder="Add a note…"></textarea></label>
             <div id="p-punch" class="punch-box" hidden>
@@ -353,6 +364,7 @@
               <div class="locked-note" id="pm-locked" hidden></div>
               <div class="muted small">Drag any of them to move them all · the settings above change all of them</div>
               <label class="block">Subject <input type="text" id="pm-subject" autocomplete="off" /></label>
+              <label class="block">Layer <select id="pm-layer" title="Put them all on a layer"></select></label>
               <label class="block">Status
                 <select id="pm-status"><option value="__mixed" disabled>Different</option><option value="">None</option><option>Accepted</option><option>Rejected</option><option>Completed</option><option>Cancelled</option></select>
               </label>
@@ -441,6 +453,7 @@
               <th class="has-filt" data-sort="date">Date<button type="button" class="col-filt" data-col="date" title="Filter by date — tick the ones to show or select" aria-label="Filter by date" aria-pressed="false"><i data-icon="funnel"></i></button></th>
               <th class="has-filt" data-sort="status">Status<button type="button" class="col-filt" data-col="status" title="Filter by status — tick the ones to show or select" aria-label="Filter by status" aria-pressed="false"><i data-icon="funnel"></i></button></th>
               <th class="has-filt" data-sort="photos" title="Photos attached to the markup">Photos<button type="button" class="col-filt" data-col="photos" title="Filter by photos — tick the ones to show or select" aria-label="Filter by photos" aria-pressed="false"><i data-icon="funnel"></i></button></th>
+              <th class="has-filt" data-sort="layer">Layer<button type="button" class="col-filt" data-col="layer" title="Filter by layer — tick the ones to show or select" aria-label="Filter by layer" aria-pressed="false"><i data-icon="funnel"></i></button></th>
               <th class="has-filt" data-sort="locked" title="Locked markups can't be moved, changed or deleted — tap a row's lock to lock or unlock it">Lock<button type="button" class="col-filt" data-col="locked" title="Filter by locked — tick the ones to show or select" aria-label="Filter by locked" aria-pressed="false"><i data-icon="funnel"></i></button></th>
               <th data-sort="comment">Comment</th>
             </tr>

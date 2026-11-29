@@ -42,6 +42,7 @@ npm start
 | **Completion matrix** | Before the punch list (like a Studio Session for completion): every room down the side with each level in its own column (*Floor 1 \| Room 303 \| Kitchen*), its floor, wall and base finishes, the things you track across the top (grab bars, cabinets…), and how many of each are done. Each item holds its specification, submittal and approval, RFI, and order and delivery dates, goes in a phase (sort and filter by phase), and takes its quantity (EA, SF, LF) from what you draw for it, room by room. Tap a cell to check items off. It uses Bluebeam's own **Completed** status, so the office sees the same check-offs. **Excel** and **📍 Punch open items** are one tap away; see [Completion matrix](#completion-matrix-before-the-punch-list) |
 | **Punch list** | Tap the spot with the **Punch** tool, add a photo, description and trade, and a numbered pin goes on the drawing. Any markup can join the list too. The **Punch** tab tracks Open, Ready for review and Closed items, and **Export Excel** writes the list with a photo in every row; see [Punch list](#punch-list) |
 | **Photos & attachments** | Put photos on the drawing with the **Photo** tool, attach photos to any markup, and attach photos or files (PDFs, spreadsheets…) to the whole PDF. All of it is saved inside the PDF where Bluebeam can open it; see [Photos and attachments](#photos-and-attachments) |
+| **Layers** | Like Bluebeam's Layers panel (**View › Layers**): show or hide the drawing's own layers (CAD layers in the PDF) and markup layers, make layers and put markups on them. Saved in the PDF, where Bluebeam and Acrobat show them; see [Layers](#layers) |
 | **Pages** | The left panel has three tabs: **Pages** (thumbnails), **Search** and **Bookmarks**. The files, the punch list and the space list open there from the ribbon (**Attachments**, **Punch List**, **Space List**), with a tab while they're open. Rotate, delete, insert a blank page, append another PDF. **Page labels** (sheet numbers such as A-101 instead of 1, 2, 3) and **bookmarks**, like Bluebeam's, saved in the PDF; see [Page labels and bookmarks](#page-labels-and-bookmarks) |
 | **Search** | Find text across the document with highlighted hits |
 | **Saving** | **Ctrl+S** saves back into the PDF you opened, as Bluebeam does (Chrome and Edge; other browsers download a copy). **Ctrl+Shift+S** saves a copy elsewhere. Markups stay editable in Bluebeam Revu and Acrobat, with author, subject, comments, status and measurement scale. A dot next to the file name shows unsaved changes. Recent projects open with one tap from the start screen. **⋯ → Share PDF** sends the file through the system share menu, and **Save flattened copy** saves a copy with every markup burned into the page (to burn some of them into the drawing you're working on, use [Flatten](#flatten)). Work also auto-saves in the browser |
@@ -602,6 +603,28 @@ stamps, notes or clouds that should stay as they are.
 - Spaces and viewports are never flattened. **⋯ → Save flattened copy** still saves a separate copy
   with everything flattened, leaving your drawing as it is.
 - Locked markups aren't flattened. Unlock them first.
+
+## Layers
+
+Like Bluebeam's **Layers** panel. A layer is a group of things you show or hide together. That can
+be the drawing's own layers (walls, furniture, electrical, when the PDF came from CAD with layers)
+or layers you put markups on.
+
+- **Open it:** **View › Layers**. It opens on the left with a *Layers* tab while it's open.
+- **The eye** shows or hides a layer: its markups, and whatever the drawing itself has on it.
+  Hidden layers are struck through. **Show all** and **Hide all** do every layer at once.
+- **＋ New layer** makes one, such as *Electrical* or *Field notes*. Leave *Put new markups on it*
+  ticked and everything you draw next goes on it. **✎** on a row does the same for any layer; tap it
+  again to stop.
+- **Put markups on a layer:** **Properties › Layer** for the selected markup, or for a whole
+  selection. **＋ New layer…** is at the end of that list.
+- **⋯ (or tap the name):** rename the layer, select all its markups, or delete it. Its markups
+  stay, on no layer. A layer the drawing itself draws on can be renamed but not deleted.
+- The **markups list** has a **Layer** column, with a filter like the others.
+- Hidden layers aren't printed, flattened or put in a flattened copy.
+- **In the PDF:** layers are the PDF's *optional content groups*. Markups carry their layer (`/OC`),
+  and the file opens with the layers you hid hidden, in Bluebeam and Acrobat too. Markups on a
+  layer in Bluebeam open on that layer here.
 
 ## Locking markups
 

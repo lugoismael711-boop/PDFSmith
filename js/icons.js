@@ -91,6 +91,8 @@
     bookmark: '<path d="M6 3h12v18l-6-4.5L6 21z"/>',
     checklist: '<path d="M4 6l1.5 1.5L8 5M4 12l1.5 1.5L8 11M4 18l1.5 1.5L8 17"/><path d="M11 6.5h9M11 12.5h9M11 18.5h9"/>',
     selectmulti: '<rect x="3" y="3" width="13" height="12" rx="1" stroke-dasharray="2.4 2"/><path d="M12 10l8.5 4.6-3.8 1-1.9 3.9z"/>',
+    layerset: '<rect x="3" y="9" width="12" height="12" rx="1.5"/><path d="M7 9V6.5A1.5 1.5 0 0 1 8.5 5h11A1.5 1.5 0 0 1 21 6.5v9a1.5 1.5 0 0 1-1.5 1.5H15"/><path d="M11 5V2.8"/>',
+    eyeoff: '<path d="M3 3l18 18"/><path d="M10.6 5.2A10.6 10.6 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.6 6.6C3.7 8.4 2 12 2 12s3.5 7 10 7a9.8 9.8 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>',
     funnel: '<path d="M4 5h16l-6.2 7.4V19l-3.6 1.8v-8.4z"/>',
     flatten: '<path d="M12 3v8.5"/><path d="M8.5 8.5 12 12l3.5-3.5"/><path d="M3 16.5 12 13l9 3.5-9 3.5z"/>',
   };

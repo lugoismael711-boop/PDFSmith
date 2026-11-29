@@ -46,6 +46,7 @@
     'action:print-preview': ['printer', 'Print / PDF', 'Print preview of the drawing with its markups, then print or save as PDF'],
     'action:add-photo': ['cameraplus', 'Attach Photo', 'Attach photos to the selected markup (they open in Bluebeam too)'],
     'action:attachments': ['clip', 'Attachments', 'Photos and files attached to this PDF and its markups'],
+    'action:layers': ['layerset', 'Layers', "Layers: show or hide the drawing's own layers (from CAD) and your markup layers; make layers and put markups on them, like Bluebeam's Layers panel"],
     dimension: ['dimension', 'Dimension', 'Dimension (Shift+D) — draw the line, then type its value or leave it blank'],
     calibrate: ['calibrate', 'Calibrate', 'Calibrate scale (K)'],
     viewport: ['viewport', 'Viewport', 'Viewport (Shift+K) — a box around a detail drawn at its own scale: measurements inside it use that scale'],
@@ -128,7 +129,7 @@
       G('Snap', ['action:snap-markup', 'action:snap-drawing', 'action:repeat-tool']),
     ],
     view: [
-      G('Panels', ['action:toggle-left', 'action:toggle-right', 'action:toggle-markups', 'action:show-materials', 'action:show-spaces']),
+      G('Panels', ['action:toggle-left', 'action:toggle-right', 'action:toggle-markups', 'action:layers', 'action:show-materials', 'action:show-spaces']),
       G('Pages', ['action:view-mode', 'action:prev-page', 'action:next-page', 'action:page-labels', 'action:bookmarks']),
       G('Zoom', ['action:zoom-out', 'zoom', 'action:zoom-in', 'action:fit-width', 'action:fit-page']),
       G('Snap & Tools', ['action:snap-markup', 'action:snap-drawing', 'action:repeat-tool']),

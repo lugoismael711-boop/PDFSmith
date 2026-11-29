@@ -168,7 +168,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.58';
+  const APP_VERSION = '1.59';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -185,6 +185,10 @@
     annots: [],
     sel: null,
     multi: null, // ids of the markups selected together (two or more); then sel is null
+    layers: [], // [{name, visible, inPdf, own, was}]: the PDF's layers (optional content) and ones made here
+    layersDropped: [], // the PDF's layers deleted here (gone from the file when it's saved)
+    activeLayer: '', // new markups go on this layer
+    ocConfig: null, // pdf.js: which of the drawing's layers show
     scales: { all: G.DEFAULT_SCALE, pages: {} },
     undo: [],
     redo: [],
@@ -475,6 +479,12 @@
     const keepPage = opts.keepPage != null ? opts.keepPage : 0;
     if (state.doc) state.doc.destroy();
     state.doc = doc;
+    // the PDF's layers (CAD layers, Bluebeam's markup layers): pdf.js shows what's on the visible ones
+    try {
+      state.ocConfig = await doc.getOptionalContentConfig();
+    } catch (e) {
+      state.ocConfig = null;
+    }
     if (!opts.keepAnnots) mediaStore.dropImported();
     state.bytes = work;
     if (!opts.keepAnnots) state.origBytes = work !== bytes ? bytes : null;
@@ -568,6 +578,11 @@
       // item details (specification, submittals, delivery): this device's, else the ones saved in the PDF
       state.matVis = (saved && saved.matVis) || {};
       state.showIn = (saved && saved.showIn) || {};
+      // layers: the PDF's own (shown or hidden as you left them here) and the ones made here
+      state.layers = mergeLayers(layersFromPdf(state.ocConfig), saved && saved.layers);
+      state.layersDropped = (saved && Array.isArray(saved.layersDropped) && saved.layersDropped) || [];
+      state.layers = state.layers.filter((l) => !state.layersDropped.includes(l.name));
+      state.activeLayer = saved && saved.activeLayer && state.layers.some((l) => l.name === saved.activeLayer) ? saved.activeLayer : '';
       // a new drawing: no room picking left over from the last one
       if (state.pickRoom) {
         state.pickRoom = false;
@@ -673,8 +688,14 @@
     } else {
       state.docKey = hashBytes(bytes);
       persist();
+      // the same drawing, rebuilt (a flatten, a page edit): its layers as they were
+      state.layers = mergeLayers(layersFromPdf(state.ocConfig), state.layers).filter((l) => !state.layersDropped.includes(l.name));
     }
     state.annots = state.annots.filter((a) => a.page < pages.length);
+    // a layer a markup is on is on the list (from Bluebeam: even one the file doesn't list)
+    for (const a of state.annots) if (a.layer && !layerOf(a.layer)) state.layers.push({ name: a.layer, visible: true, inPdf: true });
+    applyLayerVis();
+    if (!$('[data-body="layers"]').hidden) renderLayers();
 
     $('#drop-hint').hidden = true;
 
@@ -950,7 +971,10 @@
         // locked in Bluebeam or Acrobat (the annotation's Locked flag): locked here
         if (it.flags & 128) a.locked = true;
         else delete a.locked;
-        if (!j && it.ref) a.origin = { ref: it.ref, parts: res.length, part: k, sig: originSig(a), det: det ? det.line : '', ...(a.locked ? { locked: true } : {}) };
+        // on a layer in the PDF (Bluebeam's markup layers): on it here
+        if (it.layer) a.layer = it.layer;
+        else delete a.layer;
+        if (!j && it.ref) a.origin = { ref: it.ref, parts: res.length, part: k, sig: originSig(a), det: det ? det.line : '', ...(a.locked ? { locked: true } : {}), ...(a.layer ? { layer: a.layer } : {}) };
         out.push(a);
       });
     }
@@ -1057,7 +1081,7 @@
     const keep = new Set(), patch = new Map();
     for (const [ref, list] of groups) {
       const parts = list[0].origin.parts || 1;
-      if (list.length === parts && list.every((a) => originSig(a) === a.origin.sig && markupDetailsLine(a) === (a.origin.det || '') && !!a.locked === !!a.origin.locked)) keep.add(ref);
+      if (list.length === parts && list.every((a) => originSig(a) === a.origin.sig && markupDetailsLine(a) === (a.origin.det || '') && !!a.locked === !!a.origin.locked && (a.layer || '') === (a.origin.layer || ''))) keep.add(ref);
       else if (list.length === 1 && parts === 1) patch.set(list[0].id, ref);
     }
     return { base: state.origBytes, keep, patch };
@@ -1207,7 +1231,7 @@
     const canvas = document.createElement('canvas');
     canvas.width = Math.floor(vp.width);
     canvas.height = Math.floor(vp.height);
-    const task = pg.pdfPage.render({ canvasContext: canvas.getContext('2d'), viewport: vp });
+    const task = pg.pdfPage.render(renderParams(canvas.getContext('2d'), vp));
     pg.task = task;
     pg.renderingScale = want;
     try {
@@ -1281,7 +1305,7 @@
     canvas.width = Math.floor(vp.width);
     canvas.height = Math.floor(vp.height);
     try {
-      await pg.pdfPage.render({ canvasContext: canvas.getContext('2d'), viewport: vp }).promise;
+      await pg.pdfPage.render(renderParams(canvas.getContext('2d'), vp)).promise;
     } catch (e) { /* page went away */ }
   }
 
@@ -1726,6 +1750,227 @@
   const lockBadge = (x, y, k) => `<g class="lock-badge" transform="translate(${x} ${y}) scale(${k})"><circle r="9" fill="#fff" stroke="#57606a" stroke-width="1.2"/>` +
     '<path d="M-3.4 -1.2v-2a3.4 3.4 0 0 1 6.8 0v2" fill="none" stroke="#57606a" stroke-width="1.6"/><rect x="-4.8" y="-1.4" width="9.6" height="6.8" rx="1.3" fill="#57606a"/></g>';
 
+  /* ---------------- layers (the PDF's optional content, like Bluebeam's Layers panel) ---------------- */
+  const layerOf = (n) => (n && state.layers.find((l) => l.name === n)) || null;
+  const layerHidden = (n) => {
+    const l = layerOf(n);
+    return !!(l && !l.visible);
+  };
+  /** pdf.js render options: with the layers as shown here. */
+  const renderParams = (ctx, vp) => (state.ocConfig ? { canvasContext: ctx, viewport: vp, optionalContentConfigPromise: Promise.resolve(state.ocConfig) } : { canvasContext: ctx, viewport: vp });
+  /** The PDF's layers, by name, shown or hidden as the file has them. */
+  function layersFromPdf(cfg) {
+    const out = [], seen = new Set();
+    const groups = cfg && cfg.getGroups();
+    for (const g of Object.values(groups || {})) {
+      if (!g || !g.name || seen.has(g.name)) continue;
+      seen.add(g.name);
+      out.push({ name: g.name, visible: !!g.visible, inPdf: true });
+    }
+    return out;
+  }
+  /** The file's layers, with what this device remembers (shown or hidden, renamed, made here). */
+  function mergeLayers(fromPdf, saved) {
+    const out = fromPdf.map((l) => ({ ...l }));
+    for (const s of saved || []) {
+      if (!s || !s.name) continue;
+      const l = out.find((x) => x.name === s.name) || (s.was && out.find((x) => x.name === s.was));
+      if (l) Object.assign(l, { name: s.name, visible: s.visible !== false, ...(s.was ? { was: s.was } : {}) });
+      else if (s.own || s.was) out.push({ name: s.name, visible: s.visible !== false, own: !!s.own, ...(s.was ? { was: s.was } : {}) });
+    }
+    return out;
+  }
+  /** Tell pdf.js which of the drawing's layers show. True if that changed anything. */
+  function applyLayerVis() {
+    const cfg = state.ocConfig, groups = cfg && cfg.getGroups();
+    if (!groups) return false;
+    let changedAny = false;
+    for (const [id, g] of Object.entries(groups)) {
+      const l = state.layers.find((x) => x.name === g.name || x.was === g.name);
+      if (l && !!g.visible !== !!l.visible) {
+        cfg.setVisibility(id, !!l.visible);
+        changedAny = true;
+      }
+    }
+    return changedAny;
+  }
+  /** Draw the pages and thumbnails again (a drawing layer was shown or hidden). */
+  function redrawPages() {
+    for (const pg of state.pages) {
+      if (!pg.el) continue;
+      if (pg.task) pg.task.cancel();
+      pg.task = null;
+      pg.renderingScale = null;
+      pg.renderedScale = null;
+    }
+    for (const i of visible) renderPage(i);
+    buildThumbs();
+  }
+  /** Show or hide layers (by name): their markups, and what the drawing has on them. */
+  function setLayerVisible(names, on) {
+    for (const n of names) {
+      const l = layerOf(n);
+      if (l) l.visible = on;
+      if (!on && state.activeLayer === n) state.activeLayer = ''; // new markups don't go where they can't be seen
+    }
+    if (applyLayerVis()) redrawPages();
+    const sa = selected();
+    if (sa && sa.layer && layerHidden(sa.layer)) select(null); // hidden with its layer
+    renderAllAnnots();
+    renderSel();
+    refreshList();
+    renderLayers();
+    persist();
+    schedulePrebuild();
+  }
+  const markupsOn = (n) => state.annots.filter((a) => a.layer === n);
+  /** The Layers panel: every layer with its eye, its markups, and where new markups go. */
+  function renderLayers() {
+    const box = $('#ly-list');
+    if (!box) return;
+    if (!state.doc) {
+      box.innerHTML = '<p class="muted small">Open a PDF first.</p>';
+      return;
+    }
+    if (!state.layers.length) {
+      box.innerHTML = '<p class="muted small ly-empty">This PDF has no layers yet. ＋ New layer makes one: put markups on it (Properties › Layer) and show or hide them together. Drawings exported from CAD with layers list them here too.</p>';
+      return;
+    }
+    box.innerHTML = state.layers.map((l, k) => {
+      const n = markupsOn(l.name).length;
+      return `<div class="ly-row${l.visible ? '' : ' off'}" data-ly-k="${k}">` +
+        `<button type="button" class="ly-eye" data-ly="eye" aria-pressed="${l.visible ? 'true' : 'false'}" title="${l.visible ? 'Hide' : 'Show'} this layer" aria-label="${l.visible ? 'Hide' : 'Show'} ${esc(l.name)}"><i data-icon="${l.visible ? 'eye' : 'eyeoff'}"></i></button>` +
+        `<span class="ly-main" data-ly="menu" title="${esc(l.name)} — rename, select its markups, delete"><span class="ly-name">${esc(l.name)}</span>` +
+        `<span class="ly-n">${n ? `${n} markup${n > 1 ? 's' : ''}` : 'no markups'}${l.inPdf && !l.own ? '<span class="ly-tag" title="A layer of the PDF itself">PDF</span>' : ''}</span></span>` +
+        `<button type="button" class="ly-act${state.activeLayer === l.name ? ' on' : ''}" data-ly="active" aria-pressed="${state.activeLayer === l.name ? 'true' : 'false'}" title="${state.activeLayer === l.name ? 'New markups go on this layer — tap to stop' : 'Put new markups on this layer'}">✎</button>` +
+        `<button type="button" class="mini ly-more" data-ly="menu" title="Rename, select its markups, delete" aria-label="More for ${esc(l.name)}">⋯</button></div>`;
+    }).join('');
+    PE.icons.hydrate(box);
+    $('#ly-active').textContent = state.activeLayer ? `New markups go on ${state.activeLayer}` : 'New markups go on no layer';
+  }
+  /** A new layer (asked for a name); returns its name. */
+  async function newLayer(on) {
+    if (!state.doc) return toast('Open a PDF first');
+    const r = await dialog({ title: 'New layer', fields: [{ name: 'n', label: 'Name (e.g. Electrical, Field notes)', value: '' }, ...(on ? [] : [{ name: 'act', label: 'Put new markups on it', type: 'checkbox', value: true }])], ok: 'Create' });
+    const name = r && r.n.trim();
+    if (!name) return null;
+    if (layerOf(name)) {
+      toast(`There's already a layer called ${name}`);
+      return name;
+    }
+    state.layers.push({ name, visible: true, own: true });
+    state.layersDropped = state.layersDropped.filter((x) => x !== name);
+    if (r.act) state.activeLayer = name;
+    state.dirty = true;
+    updateTitle();
+    persist();
+    renderLayers();
+    return name;
+  }
+  /** Put these markups on layer n ('' = no layer), one undo step; locked ones stay. */
+  function setMarkupLayer(list, n) {
+    const free = list.filter((a) => !a.locked && (a.layer || '') !== n);
+    if (!free.length) return list.some((a) => a.locked) ? lockedNote(list.length) : undefined;
+    pushUndo();
+    for (const a of free) {
+      if (n) a.layer = n;
+      else delete a.layer;
+    }
+    changed([...new Set(free.map((a) => a.page))]);
+    renderLayers();
+    if (n && layerHidden(n)) toast(`${n} is hidden: ${free.length > 1 ? 'they' : 'it'} show${free.length > 1 ? '' : 's'} while selected`, 3000);
+  }
+  /** A layer's ⋯: rename it, select its markups, or delete it (its markups stay, on no layer). */
+  async function layerMenu(l) {
+    const n = markupsOn(l.name).length;
+    const used = l.inPdf && !l.own ? await PE.pdfio.layerUse(state.origBytes || state.bytes).catch(() => new Set()) : new Set();
+    const drawing = used.has(l.was || l.name);
+    const r = await dialog({
+      title: `Layer: ${l.name}`,
+      html: drawing ? '<p class="muted small">The drawing itself has linework on this layer, so it stays (you can rename it, or show and hide it).</p>' : '',
+      fields: [
+        { name: 'n', label: 'Name', value: l.name },
+        { name: 'act', label: 'And', type: 'select', value: '', options: [{ value: '', label: '—' }, ...(n ? [{ value: 'select', label: `Select its ${n} markup${n > 1 ? 's' : ''}` }] : []), ...(drawing ? [] : [{ value: 'delete', label: `Delete the layer${n ? ` (its ${n} markup${n > 1 ? 's stay' : ' stays'}, on no layer)` : ''}` }])] },
+      ],
+      ok: 'OK',
+    });
+    if (!r) return;
+    if (r.act === 'delete') {
+      if (n) {
+        pushUndo();
+        markupsOn(l.name).forEach((a) => delete a.layer);
+      }
+      state.layers = state.layers.filter((x) => x !== l);
+      if (l.inPdf) state.layersDropped = [...state.layersDropped, l.was || l.name];
+      if (state.activeLayer === l.name) state.activeLayer = '';
+      if (n) changed();
+      else {
+        state.dirty = true;
+        updateTitle();
+        persist();
+      }
+      renderLayers();
+      return toast(`Deleted layer ${l.name}`);
+    }
+    const name = r.n.trim();
+    if (name && name !== l.name) {
+      if (layerOf(name)) return toast(`There's already a layer called ${name}`);
+      const old = l.name;
+      if (l.inPdf && !l.was) l.was = old;
+      l.name = name;
+      for (const a of markupsOn(old)) a.layer = name;
+      if (state.activeLayer === old) state.activeLayer = name;
+      state.dirty = true;
+      updateTitle();
+      changed();
+      renderLayers();
+    }
+    if (r.act === 'select') {
+      const ids = markupsOn(l.name).filter(listed).map((a) => a.id);
+      if (!ids.length) return;
+      if (!l.visible) setLayerVisible([l.name], true);
+      if (state.tool !== 'select' && state.tool !== 'selectbox') setTool('select');
+      selectMany(ids);
+      const pages = new Set(markupsOn(l.name).map((a) => a.page));
+      if (!pages.has(state.current)) goToPage(Math.min(...pages));
+    }
+  }
+  $('#ly-list').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-ly]'), row = e.target.closest('[data-ly-k]');
+    const l = row && state.layers[+row.dataset.lyK];
+    if (!b || !l) return;
+    if (b.dataset.ly === 'eye') return setLayerVisible([l.name], !l.visible);
+    if (b.dataset.ly === 'active') {
+      state.activeLayer = state.activeLayer === l.name ? '' : l.name;
+      if (state.activeLayer && !l.visible) return setLayerVisible([l.name], true);
+      persist();
+      return renderLayers();
+    }
+    if (b.dataset.ly === 'menu') layerMenu(l);
+  });
+  $('[data-body="layers"]').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-ly-all]');
+    if (b) setLayerVisible(state.layers.map((l) => l.name), b.dataset.lyAll === 'on');
+    if (e.target.closest('[data-ly-new]')) newLayer();
+  });
+  /** Properties: the layers to choose from (and New layer…). */
+  function layerOptions(sel, value, mixed) {
+    sel.innerHTML = (mixed ? '<option value="__mixed" disabled>Different</option>' : '') + '<option value="">(none)</option>' +
+      state.layers.map((l) => `<option value="${esc(l.name)}">${esc(l.name)}${l.visible ? '' : ' (hidden)'}</option>`).join('') + '<option value="__new">＋ New layer…</option>';
+    sel.value = mixed ? '__mixed' : value || '';
+  }
+  async function pickLayer(sel, list) {
+    let v = sel.value;
+    if (v === '__mixed') return;
+    if (v === '__new') {
+      v = await newLayer(true);
+      if (!v) return refreshProps();
+    }
+    setMarkupLayer(list(), v);
+  }
+  $('#p-layer').addEventListener('change', (e) => pickLayer(e.target, () => (selected() ? [selected()] : [])));
+  $('#pm-layer').addEventListener('change', (e) => pickLayer(e.target, multiSel));
+
   /** Ctrl+A: every markup on the page (that's shown). */
   function selectAllOnPage(i) {
     const ids = state.annots.filter((a) => a.page === i && multiOk(a)).map((a) => a.id);
@@ -1967,7 +2212,7 @@
       if (!state.docKey) return;
       if (state.projectId) projectsDB.patch(state.projectId, state.cloud && state.dirty ? { markups: state.annots.length, unsynced: true } : { markups: state.annots.length });
       const docFiles = { added: state.docFilesAdded || [], removed: state.docFilesRemoved || [], edits: state.docFilesEdits || {} };
-      if (!store.set('pe:doc:' + state.docKey, { annots: state.annots, scales: state.scales, imported: state.importedIds || [], importVersion: IMPORT_VERSION, docFiles, spaceTiers: state.spaceTiers || null, spaceLocFrom: state.spaceLocFrom != null ? state.spaceLocFrom : null, itemTypes: state.itemTypes || {}, phases: normPhases(state.phases), matVis: state.matVis || {}, showIn: state.showIn || {}, labels: state.labelsEdited ? state.pageLabels || false : null, bookmarks: state.bookmarksEdited ? state.bookmarks || [] : null, name: state.fileName, t: Date.now() })) {
+      if (!store.set('pe:doc:' + state.docKey, { annots: state.annots, scales: state.scales, imported: state.importedIds || [], importVersion: IMPORT_VERSION, docFiles, spaceTiers: state.spaceTiers || null, spaceLocFrom: state.spaceLocFrom != null ? state.spaceLocFrom : null, itemTypes: state.itemTypes || {}, phases: normPhases(state.phases), matVis: state.matVis || {}, showIn: state.showIn || {}, layers: state.layers, layersDropped: state.layersDropped, activeLayer: state.activeLayer, labels: state.labelsEdited ? state.pageLabels || false : null, bookmarks: state.bookmarksEdited ? state.bookmarks || [] : null, name: state.fileName, t: Date.now() })) {
         toast('Browser storage is full — export your markups (.json) to keep them');
       }
     }, 400);
@@ -2117,6 +2362,7 @@
   }
 
   function commit(a) {
+    if (!a.layer && state.activeLayer && layerOf(state.activeLayer) && listed(a)) a.layer = state.activeLayer;
     pushUndo();
     state.annots.push(a);
     changed([a.page]);
@@ -3893,6 +4139,7 @@
   function markupShown(a, ignoreSel) {
     if (HW.edit && a === HW.edit && HW.open) return false;
     if (!ignoreSel && (a.id === state.sel || (state.multi && state.multi.includes(a.id)))) return true;
+    if (a.layer && layerHidden(a.layer)) return false;
     if (a.type === 'viewport') return true;
     // spaces show while you draw them, and while you mark up an item (to see which room you're in)
     if (a.type === 'space') return state.showSpaces !== false || state.tool === 'space' || state.tool === 'spacerect' || !!(state.preset && state.preset.item) || !!state.pickRoom;
@@ -6612,7 +6859,7 @@
       g.fillStyle = '#ffffff';
       g.fillRect(0, 0, c.width, c.height);
       try {
-        await pg.pdfPage.render({ canvasContext: g, viewport: vp }).promise;
+        await pg.pdfPage.render(renderParams(g, vp)).promise;
       } catch (e) {
         continue;
       }
@@ -6718,7 +6965,7 @@
     if (state.draft) await finishDraft();
     const o = await saveOpts();
     // print what's shown on the drawing
-    return PE.pdfio.flatten(state.bytes, state.annots.filter((a) => markupShown(a, true)), state.pages.map((x) => x.vp), scaleFor, { media: o.media, docFiles: o.docFiles });
+    return PE.pdfio.flatten(state.bytes, state.annots.filter((a) => markupShown(a, true)), state.pages.map((x) => x.vp), scaleFor, { media: o.media, docFiles: o.docFiles, layers: layersForSave() });
   }
   async function openPreview(kind) {
     if (!state.doc) return toast('Open a PDF first');
@@ -8390,6 +8637,8 @@
     $('#sel-props').hidden = !a;
     if (a) {
       $('#p-locked').hidden = !a.locked;
+      layerOptions($('#p-layer'), a.layer || '');
+      $('#p-layer').disabled = !!a.locked;
       $('#p-lock').textContent = a.locked ? '🔓 Unlock' : '🔒 Lock';
       $('#p-lock').setAttribute('aria-pressed', a.locked ? 'true' : 'false');
       P.subject.disabled = P.label.disabled = P.text.disabled = !!a.locked;
@@ -8745,6 +8994,8 @@
     }
     const sts = new Set(many.map((a) => a.status || ''));
     $('#pm-status').value = sts.size === 1 ? [...sts][0] : '__mixed';
+    const lays = new Set(many.map((a) => a.layer || ''));
+    layerOptions($('#pm-layer'), [...lays][0], lays.size > 1);
     const nLocked = many.filter((a) => a.locked).length;
     $('#pm-lock').textContent = nLocked === many.length ? '🔓 Unlock all' : '🔒 Lock all';
     $('#pm-locked').hidden = !nLocked;
@@ -9513,7 +9764,7 @@
       a, idx: idx + 1, subject: a.subject || G.TYPE_NAMES[a.type], page: a.page + 1, pageLabel: pageLabel(a.page),
       label: a.label || (a.type === 'stamp' ? a.text : (a.text || '').replace(/\s+/g, ' ')),
       measure: m ? m.text : '', m, q: qty(a, m), author: a.author || '', date: a.created || '',
-      status: countStatus(a), comment: a.comment || '', photos: (a.photos || []).length, spacePath: spacePath(a), locked: a.locked ? 1 : 0,
+      status: countStatus(a), comment: a.comment || '', photos: (a.photos || []).length, spacePath: spacePath(a), locked: a.locked ? 1 : 0, layer: a.layer || '',
       photoNames: (a.photos || []).map((ph) => ph.name).concat(a.type === 'image' || a.type === 'attachment' ? [a.fileName || ''] : []).filter(Boolean).join(', '),
       photoDescs: (a.photos || []).filter((ph) => ph.desc).map((ph) => `${ph.name}: ${ph.desc}`).join('; '),
     };
@@ -9539,6 +9790,7 @@
     date: { name: 'Date', key: (r) => ymdOf(r.date), text: (v) => dayOf(v), order: (v) => v, blank: '(no date)' },
     status: { name: 'Status', key: (r) => r.a.status || '', blank: 'None' },
     locked: { name: 'Locked', key: (r) => (r.a.locked ? 'yes' : 'no'), text: (v) => (v === 'yes' ? '🔒 Locked' : 'Not locked') },
+    layer: { name: 'Layer', key: (r) => r.a.layer || '', blank: '(no layer)' },
     photos: { name: 'Photos', key: (r) => (r.photos ? 'yes' : 'no'), text: (v) => (v === 'yes' ? 'With photos' : 'No photos') },
   };
   const colText = (f, v) => (v === '' ? f.blank || '(blank)' : f.text ? f.text(v) : v);
@@ -9591,12 +9843,14 @@
         `<td title="${esc(r.label)}">${esc(r.label)}</td><td>${esc(r.measure)}</td><td><span class="swatch" style="background:${esc(r.a.style.stroke)}"></span></td>` +
         `<td>${esc(r.author)}</td><td>${r.date ? esc(new Date(r.date).toLocaleString()) : ''}</td><td>${esc(r.status)}</td>` +
         `<td class="ph-col">${r.photos ? `<button class="ph-count" data-list-photos="${r.a.id}" title="View photos">📷 ${r.photos}</button>` : ''}</td>` +
+        `<td title="${esc(r.layer)}">${esc(r.layer)}</td>` +
         `<td class="lock-col"><button type="button" class="lock-tog${r.locked ? ' on' : ''}" data-list-lock="${r.a.id}" aria-pressed="${r.locked ? 'true' : 'false'}" title="${r.locked ? 'Locked — tap to unlock' : 'Tap to lock it'}">${r.locked ? '🔒' : '🔓'}</button></td>` +
         `<td title="${esc(r.comment)}">${esc(r.comment)}</td></tr>`)
       .join('');
     if (attachStale || !$('[data-body="attach"]').hidden) renderAttachments();
     if (punchStale || !$('[data-body="punch"]').hidden) renderPunch();
     if (spacesStale || !$('[data-body="spaces"]').hidden) renderSpaces();
+    if (!$('[data-body="layers"]').hidden) renderLayers();
     if (!$('#completion').hidden) renderCompletion();
     $('#markup-count').textContent = state.annots.filter(listed).length;
     const parts = totals(rows).map((t) => `${t.kind}: ${fmtQty(t.kind, t.value, t.unit)}`);
@@ -10632,7 +10886,7 @@
       const ctx = c.getContext('2d');
       ctx.fillStyle = '#fff';
       ctx.fillRect(0, 0, c.width, c.height);
-      await pg.pdfPage.render({ canvasContext: ctx, viewport: vp }).promise;
+      await pg.pdfPage.render(renderParams(ctx, vp)).promise;
       await projectsDB.patch(id, { thumb: c.toDataURL('image/jpeg', 0.72) });
       renderProjects();
     } catch (e) { /* thumbnail is optional */ }
@@ -10806,7 +11060,11 @@
     // page labels and bookmarks: only when changed here (otherwise the file's own stay untouched)
     const pageLabels = state.labelsEdited ? state.pageLabels || null : undefined;
     const bookmarks = state.bookmarksEdited ? state.bookmarks || [] : undefined;
-    return { ...pre, media, docFiles: docFilesForSave(media), report: {}, spacesJson, spaceOf, punchWhere, detailsLineOf: markupDetailsLine, itemsJson, pageLabels, bookmarks, scaleViewports: viewportsForSave() };
+    return { ...pre, media, docFiles: docFilesForSave(media), report: {}, layers: layersForSave(), spacesJson, spaceOf, punchWhere, detailsLineOf: markupDetailsLine, itemsJson, pageLabels, bookmarks, scaleViewports: viewportsForSave() };
+  }
+  /** The layers for the file: names (renamed from what), shown or hidden, and the ones deleted here. */
+  function layersForSave() {
+    return { list: state.layers.map((l) => ({ name: l.name, visible: l.visible !== false, was: l.was || null })), dropped: state.layersDropped || [] };
   }
   /** Each page's viewports in PDF space (and the page scales), for the file's /VP. */
   function viewportsForSave() {
@@ -10838,7 +11096,7 @@
     try {
       const vps = state.pages.map((p) => p.vp);
       const o = await saveOpts();
-      if (flat) return await PE.pdfio.flatten(state.bytes, state.annots, vps, scaleFor, { media: o.media, docFiles: o.docFiles, pageLabels: o.pageLabels, bookmarks: o.bookmarks });
+      if (flat) return await PE.pdfio.flatten(state.bytes, state.annots.filter((a) => !(a.layer && layerHidden(a.layer))), vps, scaleFor, { media: o.media, docFiles: o.docFiles, pageLabels: o.pageLabels, bookmarks: o.bookmarks, layers: o.layers });
       const out = await PE.pdfio.annotate(state.bytes, state.annots, vps, scaleFor, o);
       noteMissing(o.report);
       return out;
@@ -11637,6 +11895,7 @@
     if (name === 'attach') renderAttachments();
     if (name === 'punch') renderPunch();
     if (name === 'spaces') renderSpaces();
+    if (name === 'layers') renderLayers();
   }
   $$('.tab').forEach((t) => t.addEventListener('click', () => activateTab(t.dataset.tab)));
 
@@ -11681,6 +11940,7 @@
     'delete-page': () => pageOp('delete-page'),
     delete: deleteSelected,
     'select-all-page': () => selectAllOnPage(state.current),
+    layers: () => activateTab('layers'),
     'lock-toggle': () => {
       const list = selection();
       if (!list.length) return toast('Select a markup first');
