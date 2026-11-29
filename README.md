@@ -694,8 +694,8 @@ Sheets for the bookmarks and links.
 
 ### Disciplines and floors: the Sheets view and the floor tabs
 
-**View › Sheets › Sheets** (or the **Sheets** tab in the left panel) lists the sheets **by
-discipline**: *General*, *Architectural*, *Plumbing*, *Electrical*… in the order sets put them, each
+**View › Sheets › Sheets** opens the **Sheets** tab in the left panel (a tab while it's open, as
+for Spaces). It lists the sheets **by discipline**: *General*, *Architectural*, *Plumbing*, *Electrical*… in the order sets put them, each
 sheet with its floor. **By floor** lists each floor with every discipline's sheet of it. Tap a
 sheet to go to it. Tap a heading to fold it.
 
