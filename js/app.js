@@ -174,7 +174,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.68';
+  const APP_VERSION = '1.69';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -10640,7 +10640,8 @@
       // no number read on it: it keeps what its label has (the number and the name)
       const no = s.label || wasNo || (was !== String(s.page + 1) && !wasNo ? was : '');
       const name = s.label ? (tc ? titleCase(s.raw) : s.raw) : wasNo ? was.slice(wasNo.length).replace(/^\s*[-–—:|]\s*/, '').trim() : '';
-      return { page: s.page, no, det: s.label, name, raw: s.raw, read: s.read || '', found: !!s.label, was, numBox: s.numBox, titleBox: s.titleBox, edited: false };
+      const noText = !(found.words[s.page] && found.words[s.page].phrases.length); // a scan, or lettering drawn as lines
+      return { page: s.page, no, det: s.label, name, raw: s.raw, read: s.read || '', found: !!s.label, noText, was, numBox: s.numBox, titleBox: s.titleBox, edited: false };
     });
     Object.assign(asr, {
       open: true, doc: state.doc, found, rows, tab: 'index', dirty: false, stale: false,
@@ -10903,18 +10904,22 @@
   /** What Auto Sheets indexed, as applied: kept with the drawing and in the PDF (View › Sheets › Index Report). */
   function recordSheetIndex(links) {
     const o = asr.opts;
-    const same = new Map();
-    for (const r of asr.rows) if (r.no) same.set(baseKey(r.no), (same.get(baseKey(r.no)) || 0) + 1);
+    const same = new Map(); // a number → the pages that have it
+    for (const r of asr.rows) if (r.no) (same.get(baseKey(r.no)) || same.set(baseKey(r.no), []).get(baseKey(r.no))).push(r.page);
     const sheets = asr.rows.map((r) => {
       const flags = [];
       if (!r.found) flags.push('none');
+      if (!r.found && r.noText) flags.push('notext'); // nothing to read: a scan, or lettering drawn as lines
+      if (!r.found && r.no) flags.push('typed'); // numbered by hand in the review
+      if (r.found && !r.raw) flags.push('noname');
       if (r.read && r.no !== r.read && r.no.startsWith(r.read)) flags.push('decimals');
       else if (r.found && r.no !== r.det) flags.push('number');
       if (r.found && r.edited) flags.push('name');
-      if (r.no && same.get(baseKey(r.no)) > 1) flags.push('same');
+      const dup = r.no ? (same.get(baseKey(r.no)) || []).filter((p) => p !== r.page) : [];
+      if (dup.length) flags.push('same');
       return {
         page: r.page, no: r.no, name: r.name, label: o.labels ? sheetLabelOf({ label: r.no, title: r.name }, o.format) || String(r.page + 1) : pageLabel(r.page),
-        read: r.found ? r.read || r.det : '', readName: r.raw || '', flags,
+        read: r.found ? r.read || r.det : '', readName: r.raw || '', flags, ...(dup.length ? { same: dup } : {}),
       };
     });
     if (state.sheetIndex) {
@@ -10937,14 +10942,17 @@
     if (!rec) return;
     const gone = (p) => delta < 0 && p === at;
     const mv = (p) => (p >= at ? p + delta : p);
-    rec.sheets = rec.sheets.filter((x) => !gone(x.page)).map((x) => ({ ...x, page: mv(x.page) }));
+    rec.sheets = rec.sheets.filter((x) => !gone(x.page)).map((x) => ({ ...x, page: mv(x.page), ...(x.same ? { same: x.same.filter((p) => !gone(p)).map(mv) } : {}) }));
     rec.links = rec.links.filter((x) => !gone(x.page) && !gone(x.to)).map((x) => ({ ...x, page: mv(x.page), to: mv(x.to) }));
     rec.left = (rec.left || []).filter((x) => !gone(x.page) && !gone(x.to)).map((x) => ({ ...x, page: mv(x.page), to: mv(x.to) }));
     rec.unlinked = (rec.unlinked || []).filter((x) => !gone(x.page)).map((x) => ({ ...x, page: mv(x.page) }));
   }
 
   /* ---------------- the Index Report: the sheets and the hyperlinks, as indexed and as they are now ---------------- */
-  const SRP_FLAGS = { none: 'No number read on its title block', decimals: 'Given its .00 to match the set', number: 'Number fixed in the review', name: 'Name fixed in the review', same: 'The same number as another sheet' };
+  const SRP_FLAGS = {
+    none: 'No sheet number found on its title block', notext: 'No text on the page to read', typed: 'Numbered by hand in the review', noname: 'No name read on its title block',
+    decimals: 'Given its .00 to match the set', number: 'Number fixed in the review', name: 'Name fixed in the review', same: 'The same number as another sheet',
+  };
   const whenText = (iso) => {
     const d = new Date(iso);
     return isNaN(d) ? '' : d.toLocaleString(undefined, { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
@@ -10969,13 +10977,33 @@
     const sheets = state.pages.map((_, i) => {
       const lab = pageLabel(i), no = sheetNoOf(lab);
       const r = byPage.get(i);
-      const notes = r ? r.flags.map((f) => SRP_FLAGS[f]).filter(Boolean) : [];
+      const notes = r ? r.flags.filter((f) => !(f === 'none' && r.flags.includes('notext'))).map((f) => SRP_FLAGS[f]).filter(Boolean) : [];
       if (r && r.label !== lab) notes.push(`Label changed since it was indexed (was ${r.label})`);
       return {
         page: i, no: no || (lab !== String(i + 1) ? lab : ''), name: no ? lab.slice(no.length).replace(/^\s*[-–—:|]\s*/, '').trim() : '', label: lab,
-        read: r ? [r.read, r.readName].filter(Boolean).join(' · ') : '', out: out[i], into: into[i], notes, flagged: !!(r && r.flags.some((f) => f === 'none' || f === 'same')),
+        read: r ? [r.read, r.readName].filter(Boolean).join(' · ') : '', out: out[i], into: into[i], notes, flagged: !!(r && r.flags.some((f) => f === 'none' || f === 'same' || f === 'noname')) || (!!rec && !r),
       };
     });
+    // the sheets Auto Sheets couldn't index — one row each, with every reason (and the worst of them as its status)
+    const notIndexed = [];
+    const pgs = (list) => list.map((p) => `page ${p + 1}`).join(', ');
+    const RANK = ['Not indexed', 'Indexed by hand', 'Partly indexed', 'Check'];
+    if (rec) {
+      for (let i = 0; i < n; i++) {
+        const r = byPage.get(i), sheet = pageLabel(i), why = [];
+        if (!r) why.push(['Not indexed', 'Added after the set was indexed: run Auto Sheets again to index it']);
+        else {
+          const f = new Set(r.flags), hand = f.has('typed') ? ` — numbered by hand in the review (${r.no})` : '';
+          if (f.has('notext')) why.push([hand ? 'Indexed by hand' : 'Not indexed', `No text on the page to read (a scan, or lettering drawn as lines)${hand}`]);
+          else if (f.has('none')) why.push([hand ? 'Indexed by hand' : 'Not indexed', `No sheet number found on its title block${hand}`]);
+          else if (f.has('noname')) why.push(['Partly indexed', r.name ? `No name read on its title block — named by hand in the review (${r.name})` : 'Its number was read, but no name on its title block']);
+          if (f.has('same') && r.same && r.same.length) why.push(['Check', `The same number as ${pgs(r.same)}: links to ${r.no} go to the first of them`]);
+        }
+        if (!why.length) continue;
+        const status = why.map((w) => w[0]).sort((a, b) => RANK.indexOf(a) - RANK.indexOf(b))[0];
+        notIndexed.push({ page: i, sheet, status, reasons: why.map((w) => w[1]), reason: why.map((w) => w[1]).join('. ') });
+      }
+    }
     const sheetOf = (i) => (state.pages[i] ? pageLabel(i) : `page ${i + 1}`);
     const links = [
       ...own.map((a) => ({ page: a.page, text: a.from || '', to: a.link.page, by: a.auto ? 'Auto Sheets' : 'You', id: a.id })),
@@ -10984,7 +11012,7 @@
     const runs = [...(state.sheetRuns || [])];
     if (rec) runs.push({ when: rec.when, by: rec.by, sheets: rec.sheets.length, numbered: rec.sheets.filter((x) => x.no).length, links: rec.links.length });
     return {
-      file: state.fileName || 'Drawing', rec, sheets, links, sheetOf,
+      file: state.fileName || 'Drawing', rec, sheets, links, sheetOf, notIndexed,
       unlinked: rec ? (rec.unlinked || []).filter((x) => state.pages[x.page]) : [],
       left: rec ? (rec.left || []).filter((x) => state.pages[x.page]) : [],
       runs: runs.reverse(),
@@ -11015,7 +11043,12 @@
     h += rec
       ? `<p><b>Indexed by Auto Sheets</b> on ${esc(whenText(rec.when))}${rec.by ? ` by <b>${esc(rec.by)}</b>` : ''} · labels ${rec.opts.labels ? (rec.opts.format === 'number' ? 'number only' : 'number - name') : 'as they were'} · bookmarks ${rec.opts.bookmarks ? (rec.opts.group ? 'grouped by discipline' : 'one per sheet') : 'as they were'}</p>`
       : '<p class="srp-none">Not indexed with Auto Sheets yet — this is the index as the page labels and the links are now. <button type="button" class="btn small" data-srp="auto">Auto Sheets…</button></p>';
-    h += `<div class="srp-chips"><span><b>${d.sheets.length}</b> sheets</span><span><b>${numbered}</b> numbered</span><span><b>${d.links.length}</b> hyperlinks</span>${d.unlinked.length ? `<span><b>${d.unlinked.length}</b> not in this set</span>` : ''}${d.left.length ? `<span><b>${d.left.length}</b> left out</span>` : ''}</div></div>`;
+    h += `<div class="srp-chips"><span><b>${d.sheets.length}</b> sheets</span><span><b>${numbered}</b> numbered</span><span><b>${d.links.length}</b> hyperlinks</span>${d.notIndexed.length ? `<span class="warn"><b>${d.notIndexed.length}</b> could not be indexed</span>` : ''}${d.unlinked.length ? `<span><b>${d.unlinked.length}</b> not in this set</span>` : ''}${d.left.length ? `<span><b>${d.left.length}</b> left out</span>` : ''}</div></div>`;
+    if (d.notIndexed.length) {
+      h += `<h3 class="srp-warn">Could not be indexed <span class="muted">(${d.notIndexed.length}) — what Auto Sheets couldn't read, and why</span></h3><div class="srp-scroll"><table class="srp-table" id="srp-notidx"><thead><tr><th>Page</th><th>Sheet</th><th>Status</th><th>Why</th></tr></thead><tbody>`;
+      for (const x of d.notIndexed) h += `<tr data-srp-page="${x.page}" class="flag">${td(x.page + 1, 'num')}${td(esc(x.sheet), 'b')}${td(esc(x.status), 'nw')}${td(x.reasons.map(esc).join('<br>'))}</tr>`;
+      h += '</tbody></table></div>';
+    } else if (rec) h += '<p class="srp-ok">✓ Every sheet was indexed: a number and a name read on each title block.</p>';
     h += `<h3>Sheets <span class="muted">(${d.sheets.length})</span></h3><div class="srp-scroll"><table class="srp-table" id="srp-sheets"><thead><tr><th>Page</th><th>Sheet no.</th><th>Name</th><th>Read on its title block</th><th title="Links on this sheet that go to other sheets">Links from it</th><th title="Links on other sheets that come here">Links to it</th><th>Notes</th></tr></thead><tbody>`;
     for (const s of d.sheets) {
       h += `<tr data-srp-page="${s.page}"${s.flagged ? ' class="flag"' : ''}>${td(s.page + 1, 'num')}${td(esc(s.no) || '<span class="muted">—</span>', 'b')}${td(esc(s.name))}${td(esc(s.read), 'muted')}${td(s.out, 'num')}${td(s.into, 'num')}${td(s.notes.map((x) => `<span class="srp-note">${esc(x)}</span>`).join(' '))}</tr>`;
@@ -11055,6 +11088,11 @@
         columns: cols([['Page', 7, S.intTop], ['Sheet No.', 14, S.top], ['Name', 40, S.wrap], ['Label', 46, S.wrap], ['Read on Title Block', 36, S.wrap], ['Links From', 11, S.intTop], ['Links To', 10, S.intTop], ['Notes', 44, S.wrap]]),
         rows: d.sheets.map((s) => [s.page + 1, s.no, s.name, s.label, s.read, s.out, s.into, s.notes.join('; ')]),
       },
+      ...(d.rec ? [{
+        name: 'Not Indexed', title,
+        columns: cols([['Page', 7, S.intTop], ['Sheet', 40, S.wrap], ['Status', 16, S.top], ['Why', 70, S.wrap]]),
+        rows: d.notIndexed.length ? d.notIndexed.map((x) => [x.page + 1, x.sheet, x.status, x.reasons.join('\n')]) : [[null, 'Every sheet was indexed', '', '']],
+      }] : []),
       {
         name: 'Hyperlinks', title,
         columns: cols([['On Sheet', 40, S.wrap], ['On Page', 9, S.intTop], ['Written There', 18, S.top], ['Goes To', 40, S.wrap], ['To Page', 9, S.intTop], ['Made By', 14, S.top]]),
@@ -11085,8 +11123,9 @@
     return {
       title: 'Sheet Index',
       subtitle: `${d.file} · ${rec ? `indexed by Auto Sheets on ${whenText(rec.when)}${rec.by ? ` by ${rec.by}` : ''}` : 'not indexed with Auto Sheets yet'} · printed ${whenText(new Date().toISOString())}`,
-      summary: `${d.sheets.length} sheets · ${d.sheets.filter((x) => x.no).length} numbered · ${d.links.length} hyperlinks${d.unlinked.length ? ` · ${d.unlinked.length} not in this set` : ''}`,
+      summary: `${d.sheets.length} sheets · ${d.sheets.filter((x) => x.no).length} numbered · ${d.links.length} hyperlinks${rec ? ` · ${d.notIndexed.length} could not be indexed` : ''}${d.unlinked.length ? ` · ${d.unlinked.length} not in this set` : ''}`,
       tables: [
+        ...(rec ? [{ title: `Could not be indexed (${d.notIndexed.length})`, cols: [['Page', 40], ['Sheet', 210], ['Status', 100], ['Why', 370]], rows: d.notIndexed.map((x) => [String(x.page + 1), x.sheet, x.status, x.reason]) }] : []),
         { title: `Sheets (${d.sheets.length})`, cols: [['Page', 34], ['Sheet no.', 74], ['Name', 180], ['Read on its title block', 186], ['Links from', 50], ['Links to', 46], ['Notes', 150]], rows: d.sheets.map((s) => [String(s.page + 1), s.no || '—', s.name, s.read, String(s.out), String(s.into), s.notes.join('; ')]) },
         { title: `Hyperlinks (${d.links.length})`, cols: [['On sheet', 240], ['Written there', 90], ['Goes to', 240], ['Made by', 150]], rows: d.links.map((l) => [d.sheetOf(l.page), l.text || '—', d.sheetOf(l.to), l.by]) },
         ...(d.unlinked.length ? [{ title: `Not in this set (${d.unlinked.length})`, cols: [['On sheet', 330], ['Written there', 390]], rows: d.unlinked.map((l) => [d.sheetOf(l.page), l.text]) }] : []),

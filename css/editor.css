@@ -795,6 +795,9 @@ canvas.asr-crop.link { width: 130px; height: 60px; }
 .srp-none { padding: 8px 10px; border-left: 3px solid #f9a825; background: rgba(249, 168, 37, 0.1); border-radius: 4px; }
 .srp-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 6px; }
 .srp-chips span { font-size: 13px; padding: 3px 10px; border-radius: 999px; background: var(--panel); border: 1px solid var(--border); }
+.srp-chips span.warn { border-color: #f9a825; background: rgba(249, 168, 37, 0.14); color: #7a5a00; }
+.srp-body h3.srp-warn { color: #8d6e00; }
+.srp-ok { font-size: 13px; color: #2e7d32; margin: 12px auto 0; }
 .srp-body h3 { font-size: 14px; margin: 18px auto 6px; }
 .srp-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; border: 1px solid var(--border); border-radius: 10px; background: var(--panel); }
 .srp-table { width: 100%; border-collapse: collapse; font-size: 13px; }

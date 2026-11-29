@@ -561,7 +561,18 @@ takes the record back with the indexing.
 **View › Sheets › Index Report** (also in the **⋯ menu**, and on the note when you apply) shows it:
 
 - **When and by whom** it was indexed, how the labels and bookmarks were set, and the count:
-  *6 sheets · 5 numbered · 12 hyperlinks · 1 not in this set · 1 left out*.
+  *6 sheets · 5 numbered · 12 hyperlinks · 1 could not be indexed · 1 not in this set · 1 left
+  out*.
+- **Could not be indexed**, near the top: each sheet Auto Sheets couldn't index, with its status and
+  why:
+  - *No text on the page to read* (a scan, or lettering drawn as lines);
+  - *No sheet number found on its title block*, or *numbered by hand in the review* when you
+    typed it there (status *Indexed by hand*);
+  - *Its number was read, but no name* (*Partly indexed*);
+  - *The same number as page 3*, as links to it go to the first of them (*Check*);
+  - *Added after the set was indexed*, for a page inserted since.
+
+  When nothing's missing it says *Every sheet was indexed*.
 - **Sheets:** every page with its sheet number and name as they are now, what was read on its title
   block (*A-301 · BUILDING SECTIONS AND WALL TYPES*), how many links go from it and to it, and notes.
   The notes say what to look at:
@@ -575,8 +586,8 @@ takes the record back with the indexing.
   unticked), and the **Indexing history**: each run, when and by whom.
 
 Tap a sheet to go to it, or a hyperlink to see its spot on the drawing, lit up. **↩ Back to the
-Index Report** brings you back. **Excel** saves the report as a workbook with four sheets: *Sheet
-Index*, *Hyperlinks*, *Not Linked* and *History*. **PDF / Print…** opens it as a PDF in the print
+Index Report** brings you back. **Excel** saves the report as a workbook: *Sheet Index*, *Not
+Indexed*, *Hyperlinks*, *Not Linked* and *History*. **PDF / Print…** opens it as a PDF in the print
 preview, to save, share or print and keep with the job's records. Deleting or inserting pages keeps
 the record with its sheets.
 
