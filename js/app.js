@@ -174,7 +174,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.75';
+  const APP_VERSION = '1.76';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -11862,6 +11862,17 @@
   }
   const spotAttr = (i, b) => `${i}|${r2(b.x)}|${r2(b.y)}|${r2(b.w)}|${r2(b.h)}`;
   let srpNotLinked = [], srpUnlinked = [];
+  /** The report's tabs: one list at a time (or all of it). */
+  let srpTab = 'all';
+  function applySrpTab() {
+    $$('#srp-body .srp-tab').forEach((b) => {
+      const on = b.dataset.srpTab === srpTab;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    $$('#srp-body .srp-sec').forEach((x) => (x.hidden = srpTab !== 'all' && x.dataset.sec !== srpTab));
+    $$('#srp-body .srp-only').forEach((x) => (x.hidden = srpTab === 'all'));
+  }
   let srpBack = false;
   function openSheetReport() {
     if (!state.doc) return toast('Open a PDF first');
@@ -11887,7 +11898,20 @@
     h += rec
       ? `<p><b>Indexed by Auto Sheets</b> on ${esc(whenText(rec.when))}${rec.by ? ` by <b>${esc(rec.by)}</b>` : ''} · labels ${rec.opts.labels ? (rec.opts.format === 'number' ? 'number only' : 'number - name') : 'as they were'} · bookmarks ${rec.opts.bookmarks ? (rec.opts.group ? 'grouped by discipline' : 'one per sheet') : 'as they were'}</p>`
       : '<p class="srp-none">Not indexed with Auto Sheets yet — this is the index as the page labels and the links are now. <button type="button" class="btn small" data-srp="auto">Auto Sheets…</button></p>';
-    h += `<div class="srp-chips"><span><b>${d.sheets.length}</b> sheets</span><span><b>${numbered}</b> numbered</span><span><b>${d.links.length}</b> hyperlink${d.links.length === 1 ? '' : 's'}</span>${d.notLinked && d.notLinked.length ? `<span class="warn"><b>${d.notLinked.length}</b> not linked</span>` : ''}${d.notIndexed.length ? `<span class="warn"><b>${d.notIndexed.length}</b> could not be indexed</span>` : ''}${d.notIndexed.some((x) => x.toFix) ? `<span class="warn"><b>${d.notIndexed.filter((x) => x.toFix).length}</b> to fix</span>` : ''}${d.unlinked.length ? `<span${d.unlinked.some((l) => !l.checked) ? ' class="warn"' : ''}><b>${d.unlinked.length}</b> not in this set${d.unlinked.some((l) => l.checked) ? ` · ${d.unlinked.filter((l) => l.checked).length} checked` : ''}</span>` : ''}${d.left.length ? `<span${d.left.some((l) => !l.checked) ? ' class="warn"' : ''}><b>${d.left.length}</b> left out${d.left.some((l) => l.checked) ? ` · ${d.left.filter((l) => l.checked).length} checked` : ''}</span>` : ''}</div></div>`;
+    h += `<div class="srp-chips"><span data-srp-tab="sheets"><b>${d.sheets.length}</b> sheets</span><span data-srp-tab="sheets"><b>${numbered}</b> numbered</span><span data-srp-tab="links"><b>${d.links.length}</b> hyperlink${d.links.length === 1 ? '' : 's'}</span>${d.notLinked && d.notLinked.length ? `<span class="warn" data-srp-tab="notlinked"><b>${d.notLinked.length}</b> not linked</span>` : ''}${d.notIndexed.length ? `<span class="warn" data-srp-tab="notidx"><b>${d.notIndexed.length}</b> could not be indexed</span>` : ''}${d.notIndexed.some((x) => x.toFix) ? `<span class="warn" data-srp-tab="notidx"><b>${d.notIndexed.filter((x) => x.toFix).length}</b> to fix</span>` : ''}${d.unlinked.length ? `<span${d.unlinked.some((l) => !l.checked) ? ' class="warn"' : ''} data-srp-tab="unlinked"><b>${d.unlinked.length}</b> not in this set${d.unlinked.some((l) => l.checked) ? ` · ${d.unlinked.filter((l) => l.checked).length} checked` : ''}</span>` : ''}${d.left.length ? `<span${d.left.some((l) => !l.checked) ? ' class="warn"' : ''} data-srp-tab="left"><b>${d.left.length}</b> left out${d.left.some((l) => l.checked) ? ` · ${d.left.filter((l) => l.checked).length} checked` : ''}</span>` : ''}</div></div>`;
+    const tabs = [
+      ['all', 'All', ''],
+      ...(rec ? [['notidx', 'Could not be indexed', d.notIndexed.length]] : []),
+      ['notlinked', 'Not linked', d.notLinked ? d.notLinked.length : '…'],
+      ['unlinked', 'Not in this set', d.scan || rec ? d.unlinked.length : '…'],
+      ...(d.left.length ? [['left', 'Left out', d.left.length]] : []),
+      ['sheets', 'Sheets', d.sheets.length],
+      ['links', 'Hyperlinks', d.links.length],
+      ...(d.runs.length ? [['runs', 'History', d.runs.length]] : []),
+    ];
+    if (!tabs.some((t) => t[0] === srpTab)) srpTab = 'all';
+    h += `<div class="srp-tabs" role="tablist" aria-label="Show">${tabs.map(([k, t, n]) => `<button type="button" class="srp-tab${k === srpTab ? ' on' : ''}" role="tab" aria-selected="${k === srpTab}" data-srp-tab="${k}">${esc(t)}${n !== '' ? ` <span class="badge">${n}</span>` : ''}</button>`).join('')}</div>`;
+    h += '<div class="srp-sec" data-sec="notidx">';
     if (d.notIndexed.length) {
       h += `<h3 class="srp-warn">Could not be indexed <span class="muted">(${d.notIndexed.length}) — what Auto Sheets couldn't read, and why</span></h3><div class="srp-scroll"><table class="srp-table" id="srp-notidx"><thead><tr><th>Page</th><th>Sheet</th><th>Status</th><th>Why</th><th></th></tr></thead><tbody>`;
       for (const x of d.notIndexed) {
@@ -11896,9 +11920,10 @@
       }
       h += '</tbody></table></div>';
     } else if (rec) h += '<p class="srp-ok">✓ Every sheet was indexed: a number and a name read on each title block.</p>';
+    h += '</div>';
     // what isn't linked: every place the drawings name a sheet of this set with no hyperlink on it
     srpNotLinked = d.notLinked || [];
-    h += '<div id="srp-nl">';
+    h += '<div class="srp-sec" data-sec="notlinked" id="srp-nl">';
     if (!d.notLinked) h += `<h3>Not linked <span class="muted">(reading the drawings…)</span></h3><p class="muted small srp-scan" id="srp-scan">Reading the drawings for references with no hyperlink…</p>`;
     else if (!d.scan.numbered) h += '<h3>Not linked</h3><p class="muted small">The pages have no sheet numbers in their labels yet, so the references on the drawings can\'t be matched to sheets. <button type="button" class="btn small" data-srp="auto">Auto Sheets…</button> numbers them.</p>';
     else if (!d.notLinked.length) h += '<h3>Not linked <span class="muted">(0)</span></h3><p class="srp-ok">✓ Every place the drawings name a sheet of this set has a hyperlink on it.</p>';
@@ -11914,6 +11939,7 @@
     }
     h += '</div>';
     srpUnlinked = d.unlinked;
+    h += '<div class="srp-sec" data-sec="unlinked">';
     if (d.unlinked.length) {
       h += `<h3>Not in this set <span class="muted">(${d.unlinked.length}) — sheet numbers the drawings name that no page has${rec ? '' : ': Auto Sheets keeps a record, then each has a Fix…'}</span></h3><div class="srp-scroll"><table class="srp-table" id="srp-unlinked"><thead><tr><th>On sheet</th><th>Written there</th><th>Status</th><th></th></tr></thead><tbody>`;
       for (const l of d.unlinked) {
@@ -11921,7 +11947,8 @@
           `${td(rec ? `<button type="button" class="btn small${l.checked ? '' : ' primary'}" data-srp-ufix="${esc(l.key)}" title="${l.checked ? 'Checked as not in this set: change it' : 'Link it to a sheet, number a page with it, or check it isn\'t in this set'}">${l.checked ? 'Edit…' : 'Fix…'}</button>` : '', 'nw')}</tr>`;
       }
       h += '</tbody></table></div>';
-    }
+    } else h += `<div class="srp-only">${d.scan || rec ? '<h3>Not in this set <span class="muted">(0)</span></h3><p class="srp-ok">✓ Every sheet number the drawings name is a sheet of this set.</p>' : '<p class="muted small">Reading the drawings…</p>'}</div>`;
+    h += '</div><div class="srp-sec" data-sec="left">';
     if (d.left.length) {
       h += `<h3>Left out in the review <span class="muted">(${d.left.length}) — links unticked there, so not made</span></h3><div class="srp-scroll"><table class="srp-table" id="srp-left"><thead><tr><th>On sheet</th><th>Written there</th><th>Would have gone to</th><th>Status</th><th></th></tr></thead><tbody>`;
       for (const l of d.left) {
@@ -11930,26 +11957,31 @@
       }
       h += '</tbody></table></div>';
     }
+    h += '</div><div class="srp-sec" data-sec="sheets">';
     h += `<h3>Sheets <span class="muted">(${d.sheets.length})</span></h3><div class="srp-scroll"><table class="srp-table" id="srp-sheets"><thead><tr><th>Page</th><th>Sheet no.</th><th>Name</th><th>Discipline</th><th>Floor</th><th>Read on its title block</th><th title="Links on this sheet that go to other sheets">Links from it</th><th title="Links on other sheets that come here">Links to it</th><th>Notes</th></tr></thead><tbody>`;
     for (const s of d.sheets) {
       h += `<tr data-srp-page="${s.page}"${s.flagged ? ' class="flag"' : ''}>${td(s.page + 1, 'num')}${td(esc(s.no) || '<span class="muted">—</span>', 'b')}${td(esc(s.name))}${td(esc(s.disc), 'nw')}${td(esc(s.floor), 'nw')}${td(esc(s.read), 'muted')}${td(s.out, 'num')}${td(s.into, 'num')}${td(s.notes.map((x) => `<span class="srp-note">${esc(x)}</span>`).join(' '))}</tr>`;
     }
     h += '</tbody></table></div>';
+    h += '</div><div class="srp-sec" data-sec="links">';
     h += `<h3>Hyperlinks <span class="muted">(${d.links.length})</span></h3>`;
     if (d.links.length) {
       h += '<div class="srp-scroll"><table class="srp-table" id="srp-links"><thead><tr><th>On sheet</th><th>Written there</th><th>Goes to</th><th>Made by</th></tr></thead><tbody>';
       for (const l of d.links) h += `<tr${l.id ? ` data-srp-link="${esc(l.id)}"` : l.box ? ` data-srp-spot="${spotAttr(l.page, l.box)}"` : ` data-srp-page="${l.page}"`}>${td(esc(d.sheetOf(l.page)))}${td(esc(l.text) || '<span class="muted">—</span>', 'b')}${td(esc(d.sheetOf(l.to)))}${td(esc(l.by), 'muted nw')}</tr>`;
       h += '</tbody></table></div>';
     } else h += '<p class="muted">No hyperlinks yet.</p>';
+    h += '</div><div class="srp-sec" data-sec="runs">';
     if (d.runs.length) {
       h += `<h3>Indexing history <span class="muted">(${d.runs.length})</span></h3><div class="srp-scroll"><table class="srp-table" id="srp-runs"><thead><tr><th>When</th><th>By</th><th>Sheets</th><th>Numbered</th><th>Hyperlinks</th></tr></thead><tbody>`;
       for (const r of d.runs) h += `<tr>${td(esc(whenText(r.when)))}${td(esc(r.by || ''))}${td(r.sheets, 'num')}${td(r.numbered, 'num')}${td(r.links, 'num')}</tr>`;
       h += '</tbody></table></div>';
     }
+    h += '</div>';
     // drawn again: you stay on what you were reading when what's above it grew (what isn't linked, once read)
     const body = $('#srp-body'), st = body.scrollTop, nl0 = $('#srp-nl');
     const top0 = nl0 ? nl0.getBoundingClientRect().top - body.getBoundingClientRect().top + st : 0, h0 = nl0 ? nl0.offsetHeight : 0;
     body.innerHTML = h;
+    applySrpTab();
     const nl1 = $('#srp-nl');
     if (nl0 && nl1 && st > top0 + h0) body.scrollTop = st + nl1.offsetHeight - h0;
     if (d.scanning) startUnlinkedScan(); // read again (the words are kept: quick)
@@ -12016,6 +12048,14 @@
   }
   // what you do in the report
   $('#sheet-report').addEventListener('click', (e) => {
+    const tb = e.target.closest('[data-srp-tab]');
+    if (tb) {
+      // a tab (or a count): that list
+      srpTab = tb.dataset.srpTab;
+      applySrpTab();
+      $('#srp-body').scrollTop = 0;
+      return;
+    }
     const fx = e.target.closest('[data-srp-fix]');
     if (fx) return fixSheet(+fx.dataset.srpFix);
     const ux = e.target.closest('[data-srp-ufix]');

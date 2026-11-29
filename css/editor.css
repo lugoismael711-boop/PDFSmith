@@ -857,6 +857,14 @@ canvas.asr-crop.block.sm { height: 150px; margin: 6px 0; }
 .asr-dnote { grid-area: note; }
 .asr-dnote:empty { display: none; }
 @media (max-width: 640px) { .asr-drow { grid-template-columns: 1fr 1fr; grid-template-areas: 'pg pg' 'sheet sheet' 'disc floor' 'note note'; } }
+/* the Index Report's tabs: one list at a time */
+.srp-tabs { position: sticky; top: 0; z-index: 3; display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 0 8px; margin-bottom: 2px; background: var(--bg); }
+.srp-tab { border: 1px solid var(--border); background: var(--panel); color: var(--text); border-radius: 999px; padding: 5px 12px; font-size: 13px; min-height: 34px; cursor: pointer; white-space: nowrap; }
+.srp-tab .badge { margin-left: 2px; }
+.srp-tab.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.srp-tab.on .badge { background: rgba(255, 255, 255, 0.25); color: #fff; }
+.srp-sec[hidden], .srp-only[hidden] { display: none; }
+.srp-chips span[data-srp-tab] { cursor: pointer; }
 /* the Index Report: what isn't linked */
 .srp-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 0 auto 8px; }
 .srp-scan { margin: 4px auto 0; }

@@ -577,7 +577,10 @@ PDF itself. Whoever opens that PDF in PDFSmith next, on another iPad or computer
 takes the record back with the indexing.
 
 **View › Sheets › Index Report** (also in the **⋯ menu**, and on the note when you apply) shows it,
-what needs looking at first:
+what needs looking at first. **Tabs** at the top show one list at a time: **All**, **Could not be
+indexed**, **Not linked**, **Not in this set**, **Left out**, **Sheets**, **Hyperlinks** and
+**History**, each with how many. They stay at the top as you scroll, and a count (*12 not in this
+set*) goes to its tab too. A list with nothing in it says so on its tab.
 
 - **When and by whom** it was indexed, how the labels and bookmarks were set, and the count:
   *6 sheets · 5 numbered · 12 hyperlinks · 1 could not be indexed · 1 not in this set · 1 left
