@@ -174,7 +174,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.69';
+  const APP_VERSION = '1.70';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -10450,14 +10450,21 @@
   /** The labels to link to: sheet number → page — also without its .00, its dashes or its dots, while that's still one sheet. */
   function sheetIndex(labels) {
     const exact = new Map(), base = new Map(), loose = new Map(), looseBase = new Map();
-    const put = (m, k, i) => m.set(k, m.has(k) && m.get(k) !== i ? -1 : i);
+    // two different numbers that read the same without their dashes, dots or .00 (A-101 and A101): neither; the same
+    // number on two sheets: the first, as for the number written in full
+    const put = (m, k, i, ek) => {
+      const cur = m.get(k);
+      if (!cur) m.set(k, { i, ek });
+      else if (cur.i !== i && cur.ek !== ek) m.set(k, { i: -1, ek: cur.ek });
+    };
     (labels || allLabels()).forEach((lab, i) => {
       const l = sheetNoOf(lab); // "A-200.00 - North Elevation" links as A-200.00
       if (!l) return;
-      if (!exact.has(sheetKey(l))) exact.set(sheetKey(l), i);
-      put(base, baseKey(l), i);
-      put(loose, looseKey(l), i);
-      put(looseBase, looseKey(baseKey(l)), i);
+      const ek = sheetKey(l);
+      if (!exact.has(ek)) exact.set(ek, i);
+      put(base, baseKey(l), i, ek);
+      put(loose, looseKey(l), i, ek);
+      put(looseBase, looseKey(baseKey(l)), i, ek);
     });
     return {
       size: exact.size,
@@ -10466,7 +10473,7 @@
         if (exact.has(sheetKey(s))) return exact.get(sheetKey(s));
         for (const [m, k] of [[base, baseKey(s)], [loose, looseKey(s)], [looseBase, looseKey(baseKey(s))]]) {
           const v = m.get(k);
-          if (v != null && v >= 0) return v;
+          if (v && v.i >= 0) return v.i;
         }
         return null;
       },
@@ -10802,12 +10809,12 @@
     const [page, x, y, w, h, kind] = el.dataset.crop.split('|');
     const i = +page, box = { x: +x, y: +y, w: +w, h: +h }, pg = state.pages[i];
     if (!pg) return;
-    const pad = kind === 'link' ? Math.max(10, Math.max(box.w, box.h) * 0.4) : Math.max(3, box.h * 0.2);
+    const pad = kind === 'block' ? 0 : kind === 'link' ? Math.max(10, Math.max(box.w, box.h) * 0.4) : Math.max(3, box.h * 0.2);
     const r = { x: Math.max(0, box.x - pad), y: Math.max(0, box.y - pad) };
     r.w = Math.max(1, Math.min(pg.vp.width, box.x + box.w + pad) - r.x);
     r.h = Math.max(1, Math.min(pg.vp.height, box.y + box.h + pad) - r.y);
     // the same size for each kind (the rows line up); the spot fitted in it
-    const cssW = el.clientWidth || (kind === 'link' ? 130 : kind === 'no' ? 100 : 170), cssH = el.clientHeight || (kind === 'link' ? 60 : 34);
+    const cssW = el.clientWidth || (kind === 'link' ? 130 : kind === 'no' ? 100 : kind === 'block' ? 420 : 170), cssH = el.clientHeight || (kind === 'link' ? 60 : kind === 'block' ? 180 : 34);
     const dpr = Math.min(3, window.devicePixelRatio || 1);
     el.width = Math.round(cssW * dpr);
     el.height = Math.round(cssH * dpr);
@@ -10917,9 +10924,11 @@
       if (r.found && r.edited) flags.push('name');
       const dup = r.no ? (same.get(baseKey(r.no)) || []).filter((p) => p !== r.page) : [];
       if (dup.length) flags.push('same');
+      const rb = (b) => (b ? { x: r2(b.x), y: r2(b.y), w: r2(b.w), h: r2(b.h) } : undefined);
       return {
         page: r.page, no: r.no, name: r.name, label: o.labels ? sheetLabelOf({ label: r.no, title: r.name }, o.format) || String(r.page + 1) : pageLabel(r.page),
         read: r.found ? r.read || r.det : '', readName: r.raw || '', flags, ...(dup.length ? { same: dup } : {}),
+        ...(r.numBox ? { box: rb(r.numBox) } : {}), ...(r.titleBox ? { tbox: rb(r.titleBox) } : {}),
       };
     });
     if (state.sheetIndex) {
@@ -10935,6 +10944,140 @@
       unlinked: o.links ? asr.missing.filter((l) => linkTo(l) == null).map((l) => ({ page: l.page, text: l.text })) : [],
     };
     persist();
+  }
+  /** Where the title block keeps its number and name on this page: where the other sheets have theirs (else bottom right). */
+  function titleBlockArea(page) {
+    const rec = state.sheetIndex, pg = state.pages[page];
+    const W = pg.vp.width, H = pg.vp.height;
+    const rel = [];
+    for (const x of (rec && rec.sheets) || []) {
+      const p2 = state.pages[x.page];
+      if (!x.box || !p2) continue;
+      const b = x.tbox ? unionBox(x.box, x.tbox) : x.box;
+      rel.push([b.x / p2.vp.width, b.y / p2.vp.height, (b.x + b.w) / p2.vp.width, (b.y + b.h) / p2.vp.height]);
+    }
+    if (!rel.length) return { x: W * 0.6, y: H * 0.6, w: W * 0.4, h: H * 0.4 };
+    const m = [0, 1, 2, 3].map((k) => median(rel.map((v) => v[k])));
+    const padX = W * 0.04, padY = H * 0.05;
+    const x0 = Math.max(0, m[0] * W - padX), y0 = Math.max(0, m[1] * H - padY), x1 = Math.min(W, m[2] * W + padX), y1 = Math.min(H, m[3] * H + padY);
+    return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+  }
+  /** Fix a sheet Auto Sheets couldn't index: its number and name → its label, its bookmark, and the links to it. */
+  async function fixSheet(page) {
+    const rec = state.sheetIndex, pg = state.pages[page];
+    if (!rec || !pg) return;
+    const r = rec.sheets.find((x) => x.page === page);
+    const lab = pageLabel(page), curNo = sheetNoOf(lab);
+    const no0 = (r && r.no) || curNo || '';
+    const name0 = (r && r.name) || (curNo ? lab.slice(curNo.length).replace(/^\s*[-–—:|]\s*/, '').trim() : '');
+    const d = sheetReportData(), row = d.notIndexed.find((x) => x.page === page);
+    const area = titleBlockArea(page);
+    const fmt = rec.opts && rec.opts.format === 'number' ? 'number' : 'both';
+    const pr = dialog({
+      title: `Fix page ${page + 1}${lab !== String(page + 1) ? ` — ${lab}` : ''}`,
+      html: `<p class="muted small">${row ? esc(row.reasons.join('. ')) + '. ' : ''}Type its sheet number and name: its label and bookmark are made from them, and the links to it from the other sheets.</p>` +
+        `<canvas class="asr-crop block" id="fx-crop" data-crop="${page}|${area.x}|${area.y}|${area.w}|${area.h}|block" aria-label="Where the title block is on the other sheets"></canvas>` +
+        '<div class="muted small fx-cap">Where the other sheets have their title block</div>' +
+        `<label class="block">Sheet number <input type="text" id="fx-no" value="${esc(no0)}" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="e.g. A-201.00" /></label>` +
+        `<label class="block">Name <input type="text" id="fx-name" value="${esc(name0)}" autocomplete="off" placeholder="e.g. North Elevation" /></label>` +
+        '<div class="fx-eg small" id="fx-eg"></div><div class="asr-flag bad" id="fx-warn" hidden></div>' +
+        '<label class="dlg-field check"><input type="checkbox" id="fx-links" checked /> Link the references to it on the other sheets</label>',
+      ok: 'Save the fix',
+      focus: true,
+    });
+    const body = $('#dlg-body');
+    const upd = () => {
+      const no = $('#fx-no').value.trim(), name = $('#fx-name').value.trim();
+      const lb = sheetLabelOf({ label: no, title: name }, fmt) || String(page + 1), bm = withTitle(no, name) || `Page ${page + 1}`;
+      $('#fx-eg').innerHTML = lb === bm ? `Label and bookmark: <b>${esc(lb)}</b>` : `Label: <b>${esc(lb)}</b> · Bookmark: <b>${esc(bm)}</b>`;
+      const dup = no ? state.pages.map((_, i) => i).filter((i) => i !== page && baseKey(sheetNoOf(pageLabel(i)) || '') === baseKey(no)) : [];
+      $('#fx-warn').hidden = !dup.length;
+      if (dup.length) $('#fx-warn').textContent = `The same number as ${dup.map((i) => `page ${i + 1}`).join(', ')}: links to it would go to the first of them`;
+    };
+    body.addEventListener('input', upd);
+    upd();
+    setTimeout(() => drawCrop($('#fx-crop')).catch(() => {}), 30);
+    const res = await pr;
+    body.removeEventListener('input', upd);
+    if (!res) return;
+    await applySheetFix(page, $('#fx-no').value.trim().slice(0, 60), $('#fx-name').value.trim().slice(0, 120), $('#fx-links').checked);
+  }
+  async function applySheetFix(page, no, name, linkRefs) {
+    const rec = state.sheetIndex;
+    if (!rec) return;
+    const fmt = rec.opts && rec.opts.format === 'number' ? 'number' : 'both';
+    const label = sheetLabelOf({ label: no, title: name }, fmt) || String(page + 1);
+    // the words of every sheet (to find the references to it), read before anything changes
+    const words = [];
+    if (linkRefs && no) for (let i = 0; i < state.pages.length; i++) words.push(await pageWords(i));
+    pushUndo();
+    const labels = allLabels();
+    labels[page] = label;
+    state.pageLabels = labels.every((l, i) => l === String(i + 1)) ? null : labels;
+    state.labelsEdited = true;
+    if (rec.opts.bookmarks) fixBookmark(page, withTitle(no, name) || `Page ${page + 1}`);
+    // the links to it: what the other sheets say that names it now (not over a link that's there, nor one left out)
+    const made = [];
+    if (words.length) {
+      const all = scanRefs(words, allLabels()).links;
+      const rects = (i) => [...state.annots.filter((a) => a.type === 'link' && a.page === i).map((a) => G.rectFrom(a.points[0], a.points[1])), ...((state.pages[i] && state.pages[i].extLinks) || [])];
+      const covered = (l) => {
+        const c = [l.box.x + l.box.w / 2, l.box.y + l.box.h / 2];
+        return rects(l.page).some((q) => c[0] >= q.x && c[0] <= q.x + q.w && c[1] >= q.y && c[1] <= q.y + q.h);
+      };
+      for (const l of all) {
+        if (l.target !== page || l.page === page || covered(l) || (rec.left || []).some((x) => x.page === l.page && x.text === l.text)) continue;
+        state.annots.push(linkMarkup(l.page, l.box, page, l.text));
+        made.push(l);
+      }
+      rec.links = [...rec.links, ...made.map((l) => ({ page: l.page, text: l.text, to: page, by: 'auto' }))];
+      rec.unlinked = (rec.unlinked || []).filter((x) => !made.some((m) => m.page === x.page && m.text === x.text));
+    }
+    // the record: fixed here, and which sheets now share a number
+    let ent = rec.sheets.find((x) => x.page === page);
+    if (!ent) {
+      ent = { page, read: '', readName: '', flags: ['added'] };
+      rec.sheets.push(ent);
+      rec.sheets.sort((a, b) => a.page - b.page);
+    }
+    Object.assign(ent, { no, name, label, fixed: { when: new Date().toISOString(), by: state.author || '' } });
+    ent.flags = [...ent.flags.filter((f) => f !== 'fixed'), 'fixed'];
+    const byNo = new Map();
+    for (const x of rec.sheets) if (x.no) (byNo.get(baseKey(x.no)) || byNo.set(baseKey(x.no), []).get(baseKey(x.no))).push(x.page);
+    for (const x of rec.sheets) {
+      const dup = x.no ? (byNo.get(baseKey(x.no)) || []).filter((p) => p !== x.page) : [];
+      x.flags = x.flags.filter((f) => f !== 'same');
+      if (dup.length) {
+        x.flags.push('same');
+        x.same = dup;
+      } else delete x.same;
+    }
+    docMetaChanged();
+    refreshPageLabels();
+    changed([...new Set(made.map((l) => l.page))]);
+    persist();
+    renderSheetReport();
+    toast(`Page ${page + 1} is ${label} now${made.length ? ` · ${made.length} link${made.length > 1 ? 's' : ''} to it made` : ''} — Undo puts it back`, 5000);
+  }
+  /** A sheet's bookmark named again (or one made, in page order, if it has none). */
+  function fixBookmark(page, title) {
+    const list = state.bookmarks ? clone(state.bookmarks) : [];
+    let done = false;
+    const walk = (items) => items.forEach((b) => {
+      if (b.items && b.items.length) walk(b.items);
+      else if (!done && b.page === page) {
+        b.title = title;
+        done = true;
+      }
+    });
+    walk(list);
+    if (!done) {
+      const at = list.findIndex((b) => b.page != null && b.page > page);
+      list.splice(at < 0 ? list.length : at, 0, { title, page });
+    }
+    state.bookmarks = list;
+    state.bookmarksEdited = true;
+    renderBookmarks();
   }
   /** Pages deleted or inserted: the record's sheets and links still go with their pages. */
   function shiftSheetIndex(at, delta) {
@@ -10984,24 +11127,30 @@
         read: r ? [r.read, r.readName].filter(Boolean).join(' · ') : '', out: out[i], into: into[i], notes, flagged: !!(r && r.flags.some((f) => f === 'none' || f === 'same' || f === 'noname')) || (!!rec && !r),
       };
     });
-    // the sheets Auto Sheets couldn't index — one row each, with every reason (and the worst of them as its status)
+    // the sheets Auto Sheets couldn't index — one row each, with every reason, and as its status the one that most
+    // needs doing (what's still to fix first, then what was numbered by hand or fixed)
     const notIndexed = [];
     const pgs = (list) => list.map((p) => `page ${p + 1}`).join(', ');
-    const RANK = ['Not indexed', 'Indexed by hand', 'Partly indexed', 'Check'];
+    const RANK = ['Not indexed', 'Partly indexed', 'Check', 'Indexed by hand', 'Fixed'];
     if (rec) {
       for (let i = 0; i < n; i++) {
         const r = byPage.get(i), sheet = pageLabel(i), why = [];
-        if (!r) why.push(['Not indexed', 'Added after the set was indexed: run Auto Sheets again to index it']);
+        if (!r) why.push(['Not indexed', 'Added after the set was indexed: Fix it here, or run Auto Sheets again']);
         else {
-          const f = new Set(r.flags), hand = f.has('typed') ? ` — numbered by hand in the review (${r.no})` : '';
-          if (f.has('notext')) why.push([hand ? 'Indexed by hand' : 'Not indexed', `No text on the page to read (a scan, or lettering drawn as lines)${hand}`]);
-          else if (f.has('none')) why.push([hand ? 'Indexed by hand' : 'Not indexed', `No sheet number found on its title block${hand}`]);
-          else if (f.has('noname')) why.push(['Partly indexed', r.name ? `No name read on its title block — named by hand in the review (${r.name})` : 'Its number was read, but no name on its title block']);
+          const f = new Set(r.flags);
+          const fixed = f.has('fixed') ? ` — fixed in the report (${withTitle(r.no, r.name) || 'no number'})` : '';
+          const hand = !fixed && f.has('typed') ? ` — numbered by hand in the review (${r.no})` : '';
+          const done = !!r.no && (fixed || hand) ? (fixed ? 'Fixed' : 'Indexed by hand') : '';
+          if (f.has('added')) why.push([done || 'Not indexed', `Added after the set was indexed${fixed}`]);
+          else if (f.has('notext')) why.push([done || 'Not indexed', `No text on the page to read (a scan, or lettering drawn as lines)${fixed || hand}`]);
+          else if (f.has('none')) why.push([done || 'Not indexed', `No sheet number found on its title block${fixed || hand}`]);
+          else if (f.has('noname')) why.push([r.name ? (fixed ? 'Fixed' : 'Indexed by hand') : 'Partly indexed', !r.name ? 'Its number was read, but no name on its title block' : fixed ? `No name read on its title block${fixed}` : `No name read on its title block — named by hand in the review (${r.name})`]);
+          else if (fixed) why.push(['Fixed', `Fixed in the report (${withTitle(r.no, r.name)})`]);
           if (f.has('same') && r.same && r.same.length) why.push(['Check', `The same number as ${pgs(r.same)}: links to ${r.no} go to the first of them`]);
         }
         if (!why.length) continue;
         const status = why.map((w) => w[0]).sort((a, b) => RANK.indexOf(a) - RANK.indexOf(b))[0];
-        notIndexed.push({ page: i, sheet, status, reasons: why.map((w) => w[1]), reason: why.map((w) => w[1]).join('. ') });
+        notIndexed.push({ page: i, sheet, status, toFix: RANK.indexOf(status) < 3, reasons: why.map((w) => w[1]), reason: why.map((w) => w[1]).join('. ') });
       }
     }
     const sheetOf = (i) => (state.pages[i] ? pageLabel(i) : `page ${i + 1}`);
@@ -11043,10 +11192,13 @@
     h += rec
       ? `<p><b>Indexed by Auto Sheets</b> on ${esc(whenText(rec.when))}${rec.by ? ` by <b>${esc(rec.by)}</b>` : ''} · labels ${rec.opts.labels ? (rec.opts.format === 'number' ? 'number only' : 'number - name') : 'as they were'} · bookmarks ${rec.opts.bookmarks ? (rec.opts.group ? 'grouped by discipline' : 'one per sheet') : 'as they were'}</p>`
       : '<p class="srp-none">Not indexed with Auto Sheets yet — this is the index as the page labels and the links are now. <button type="button" class="btn small" data-srp="auto">Auto Sheets…</button></p>';
-    h += `<div class="srp-chips"><span><b>${d.sheets.length}</b> sheets</span><span><b>${numbered}</b> numbered</span><span><b>${d.links.length}</b> hyperlinks</span>${d.notIndexed.length ? `<span class="warn"><b>${d.notIndexed.length}</b> could not be indexed</span>` : ''}${d.unlinked.length ? `<span><b>${d.unlinked.length}</b> not in this set</span>` : ''}${d.left.length ? `<span><b>${d.left.length}</b> left out</span>` : ''}</div></div>`;
+    h += `<div class="srp-chips"><span><b>${d.sheets.length}</b> sheets</span><span><b>${numbered}</b> numbered</span><span><b>${d.links.length}</b> hyperlinks</span>${d.notIndexed.length ? `<span class="warn"><b>${d.notIndexed.length}</b> could not be indexed</span>` : ''}${d.notIndexed.some((x) => x.toFix) ? `<span class="warn"><b>${d.notIndexed.filter((x) => x.toFix).length}</b> to fix</span>` : ''}${d.unlinked.length ? `<span><b>${d.unlinked.length}</b> not in this set</span>` : ''}${d.left.length ? `<span><b>${d.left.length}</b> left out</span>` : ''}</div></div>`;
     if (d.notIndexed.length) {
-      h += `<h3 class="srp-warn">Could not be indexed <span class="muted">(${d.notIndexed.length}) — what Auto Sheets couldn't read, and why</span></h3><div class="srp-scroll"><table class="srp-table" id="srp-notidx"><thead><tr><th>Page</th><th>Sheet</th><th>Status</th><th>Why</th></tr></thead><tbody>`;
-      for (const x of d.notIndexed) h += `<tr data-srp-page="${x.page}" class="flag">${td(x.page + 1, 'num')}${td(esc(x.sheet), 'b')}${td(esc(x.status), 'nw')}${td(x.reasons.map(esc).join('<br>'))}</tr>`;
+      h += `<h3 class="srp-warn">Could not be indexed <span class="muted">(${d.notIndexed.length}) — what Auto Sheets couldn't read, and why</span></h3><div class="srp-scroll"><table class="srp-table" id="srp-notidx"><thead><tr><th>Page</th><th>Sheet</th><th>Status</th><th>Why</th><th></th></tr></thead><tbody>`;
+      for (const x of d.notIndexed) {
+        h += `<tr data-srp-page="${x.page}" class="${x.toFix ? 'flag' : 'fixed'}">${td(x.page + 1, 'num')}${td(esc(x.sheet), 'b')}${td(esc(x.status), `nw st-${x.toFix ? 'open' : 'done'}`)}${td(x.reasons.map(esc).join('<br>'))}` +
+          `${td(`<button type="button" class="btn small${x.toFix ? ' primary' : ''}" data-srp-fix="${x.page}" title="${x.toFix ? 'Type its sheet number and name: its label, bookmark and the links to it are made' : 'Change its sheet number or name'}">${x.toFix ? 'Fix…' : 'Edit…'}</button>`, 'nw')}</tr>`;
+      }
       h += '</tbody></table></div>';
     } else if (rec) h += '<p class="srp-ok">✓ Every sheet was indexed: a number and a name read on each title block.</p>';
     h += `<h3>Sheets <span class="muted">(${d.sheets.length})</span></h3><div class="srp-scroll"><table class="srp-table" id="srp-sheets"><thead><tr><th>Page</th><th>Sheet no.</th><th>Name</th><th>Read on its title block</th><th title="Links on this sheet that go to other sheets">Links from it</th><th title="Links on other sheets that come here">Links to it</th><th>Notes</th></tr></thead><tbody>`;
@@ -11061,7 +11213,7 @@
       h += '</tbody></table></div>';
     } else h += '<p class="muted">No hyperlinks yet.</p>';
     if (d.unlinked.length) {
-      h += `<h3>Not in this set <span class="muted">(${d.unlinked.length}) — sheet numbers the drawings name that no page has</span></h3><div class="srp-scroll"><table class="srp-table"><thead><tr><th>On sheet</th><th>Written there</th></tr></thead><tbody>`;
+      h += `<h3>Not in this set <span class="muted">(${d.unlinked.length}) — sheet numbers the drawings name that no page has</span></h3><div class="srp-scroll"><table class="srp-table" id="srp-unlinked"><thead><tr><th>On sheet</th><th>Written there</th></tr></thead><tbody>`;
       for (const l of d.unlinked) h += `<tr data-srp-page="${l.page}">${td(esc(d.sheetOf(l.page)))}${td(esc(l.text), 'b')}</tr>`;
       h += '</tbody></table></div>';
     }
@@ -11136,6 +11288,8 @@
   }
   // what you do in the report
   $('#sheet-report').addEventListener('click', (e) => {
+    const fx = e.target.closest('[data-srp-fix]');
+    if (fx) return fixSheet(+fx.dataset.srpFix);
     const b = e.target.closest('[data-srp]');
     if (b) {
       const act = b.dataset.srp;

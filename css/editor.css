@@ -798,6 +798,13 @@ canvas.asr-crop.link { width: 130px; height: 60px; }
 .srp-chips span.warn { border-color: #f9a825; background: rgba(249, 168, 37, 0.14); color: #7a5a00; }
 .srp-body h3.srp-warn { color: #8d6e00; }
 .srp-ok { font-size: 13px; color: #2e7d32; margin: 12px auto 0; }
+.srp-table tr.fixed td:first-child { box-shadow: inset 3px 0 0 #43a047; }
+.srp-table td.st-open { color: #8d6e00; font-weight: 600; }
+.srp-table td.st-done { color: #2e7d32; font-weight: 600; }
+/* the Fix dialog: the title block's place on this page, and what it'll read */
+canvas.asr-crop.block { width: 100%; max-width: 460px; height: 180px; margin: 4px 0 2px; }
+.fx-cap { margin-bottom: 8px; }
+.fx-eg { margin: 6px 0; min-height: 1.4em; }
 .srp-body h3 { font-size: 14px; margin: 18px auto 6px; }
 .srp-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; border: 1px solid var(--border); border-radius: 10px; background: var(--panel); }
 .srp-table { width: 100%; border-collapse: collapse; font-size: 13px; }

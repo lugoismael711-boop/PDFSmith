@@ -573,6 +573,18 @@ takes the record back with the indexing.
   - *Added after the set was indexed*, for a page inserted since.
 
   When nothing's missing it says *Every sheet was indexed*.
+
+  **Fix…** next to each opens that page's fix:
+  - a picture of the page where the other sheets keep their title block, to read its number and
+    name, on a scan too;
+  - its sheet number and name to type, with how its label and bookmark will read, and a warning
+    when another sheet already has that number;
+  - **Link the references to it on the other sheets**: number a page *M-101* and the *DUCTWORK PER
+    M-101* note links to it.
+
+  **Save the fix** sets its label and bookmark and makes those links, in one step (Undo puts it
+  back). The row then says *Fixed*, with **Edit…** to change it again. The count at the top says
+  how many are still *to fix*.
 - **Sheets:** every page with its sheet number and name as they are now, what was read on its title
   block (*A-301 · BUILDING SECTIONS AND WALL TYPES*), how many links go from it and to it, and notes.
   The notes say what to look at:
