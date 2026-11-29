@@ -34,7 +34,7 @@ npm start
 | **Viewing** | Continuous scrolling or **single page view** (one page at a time; turn pages with ‹ ›, arrow keys, Page Up/Down or by scrolling past the end). Hide either side panel with the toolbar buttons at each end or the `[` and `]` keys; the drawing refits to the space. Page thumbnails, fit width/page, Ctrl+wheel zoom around the cursor, pan (Space/H/middle mouse), light and dark themes |
 | **Markups** | Text boxes and callouts in **bold**, *italic*, and Helvetica, Times or Courier (Properties › Font, B, I; Bluebeam keeps them). Pen, **✍ Write** (a pad to write notes big and place them small and neat, or turn handwriting into text; see [Writing notes by hand](#writing-notes-by-hand--write)), highlighter, line, arrow, rectangle, ellipse, revision cloud, Cloud+ (polygon cloud), polyline, polygon, text box, callout, stamps (Approved, Approved as Noted, Revise & Resubmit, Rejected, custom…). **Dimension** (Shift+D) draws a dimension line with arrows: when you lift the pen, a box opens to type its value (such as `8'-6"`) or leave it blank. Tap a selected dimension again to change the value |
 | **Measurement** | Calibrate from a known dimension or pick a preset scale (architectural, engineering, metric), per page or all pages; measuring on a sheet with no scale asks for one, like Bluebeam. **Viewports** give a detail drawn at another scale its own scale (see [Viewports](#viewports-details-at-another-scale)), saved in the PDF for Bluebeam. Length, polylength, perimeter, area (polygon or rectangle), volume (area × depth, in cubic yards for imperial), diameter (with circle area), angle and count. Cutouts subtract openings from areas and volumes. Feet-inches output to 1/16" |
-| **Editing** | Select, move, reshape with vertex handles, nudge with arrow keys, copy/paste/duplicate, undo/redo, color, fill, line width, opacity, dash, font size. **Select several at once** (**Select Multiple**, Shift-click, Ctrl+A) to move, restyle, delete or flatten them together, and **Flatten** markups into the drawing; see [Selecting several markups](#selecting-several-markups) and [Flatten](#flatten) |
+| **Editing** | Select, move, reshape with vertex handles, nudge with arrow keys, copy/paste/duplicate, undo/redo, color, fill, line width, opacity, dash, font size. **Select several at once** (**Select Multiple**, Shift-click, Ctrl+A) to move, restyle, delete or flatten them together, **Lock** markups so they can't be moved or changed by accident, and **Flatten** markups into the drawing; see [Selecting several markups](#selecting-several-markups), [Locking markups](#locking-markups) and [Flatten](#flatten) |
 | **Markups list** | Sortable and filterable table with subject, sheet/page label, label, measurement, author, date, status and comment, plus live totals. **Column filters** like Bluebeam's: tick the subjects, pages, colors, statuses… to show, and **Select all** selects every markup the list shows; see [Picking markups from the list](#picking-markups-from-the-list) |
 | **Excel export** | **Export to Excel** builds a `.xlsx` workbook like Bluebeam's Markups Summary: a *Summary* sheet with quantities grouped by subject and label plus totals, a *By Page* sheet, and a *Markups* sheet with every markup's length, perimeter, area, depth, volume, count, scale, author, date, status and comments. CSV is also available |
 | **Tool Chest** | Tool sets ready for takeoff and review: Markup, Review Stamps, Areas & Volumes (flooring, ceilings, concrete), Linear and Counts. Each tool remembers its color, settings, subject and label, so quantities group correctly in the summary. Save your own tools, then **Export** a set to a tool set file (`.json`) that teammates can **Import** |
@@ -576,8 +576,10 @@ filters.
   same, and Ctrl+A on the drawing selects the page's markups.
 - Selected markups can be on several pages. Properties says so (*3 markups selected — on 2 pages*),
   and if none is on the page you're on, the drawing goes to the first.
-- Tap a column's name to sort by it, as before. The filters only change what the list shows; the
-  Excel and CSV exports still have every markup.
+- Tap a column's name to sort by it, as before.
+- **Export:** with a filter on, **Export to Excel** and **CSV** ask whether to export only the
+  markups the list shows or every markup. A filtered export's file name ends in *-filtered*, and its
+  Summary title says *4 of 12 markups, as filtered*.
 
 ## Flatten
 
@@ -599,6 +601,23 @@ stamps, notes or clouds that should stay as they are.
   *Photo 1 of 2 – Cloud, page 3*.
 - Spaces and viewports are never flattened. **⋯ → Save flattened copy** still saves a separate copy
   with everything flattened, leaving your drawing as it is.
+- Locked markups aren't flattened. Unlock them first.
+
+## Locking markups
+
+Like Bluebeam's **Lock**: a locked markup stays exactly where it is.
+
+- **Lock it:** **🔒 Lock** in Properties (next to Delete), **🔒 Lock all** with several selected, or
+  tap the faint 🔓 in a row of the markups list (its **Lock** column). Tap again to unlock.
+- **What it does:** a locked markup can still be selected, but it can't be moved, reshaped,
+  restyled, renamed (subject, label, text), erased, deleted or flattened. Its **comment** and
+  **status** can still change, so a review goes on. Its selection shows a padlock and no handles.
+- **With others:** dragging a group moves the unlocked ones and says how many locked ones stayed.
+  Delete removes the unlocked ones. **Delete all markups** leaves locked markups too.
+- Copies of a locked markup (Duplicate, copy and paste) start unlocked.
+- The **Lock** column filters like the others: *🔒 Locked* or *Not locked*.
+- **In the PDF:** it's the annotation's *Locked* flag, the one Bluebeam and Acrobat use. A markup
+  locked in Bluebeam opens locked here, and a markup locked here opens locked in Bluebeam.
 
 ## Bold, italic and fonts for text
 

@@ -664,7 +664,7 @@
         const m = PE.geo.measure(a, scale);
         const created = a.created ? new Date(a.created) : new Date();
         const d = {
-          Type: 'Annot', Subtype: subtype, Rect: rect, F: 4, P: page.ref,
+          Type: 'Annot', Subtype: subtype, Rect: rect, F: a.locked ? 4 | 128 : 4, P: page.ref, // 128: Locked (Bluebeam's Lock)
           NM: txt(a.id + (part.n ? '-' + part.n : '')),
           T: txt(a.author || ''),
           Subj: txt(a.subject || PE.geo.TYPE_NAMES[a.type]),
@@ -831,8 +831,12 @@
         if (orig instanceof PDFDict) {
           // edited markup from another program: update it in place, keep everything else it stores
           ref = patchRef;
-          const skip = new Set(['Type', 'P', 'NM', 'CreationDate', 'T']);
+          const skip = new Set(['Type', 'P', 'NM', 'CreationDate', 'T', 'F']);
           for (const [k, v] of Object.entries(d)) if (!skip.has(k) && v !== undefined) orig.set(PDFName.of(k), ctx.obj(v));
+          // its flags as they were, but locked or not as it is now
+          const f0 = orig.lookup(PDFName.of('F'));
+          const fv = f0 instanceof PDFNumber ? f0.asNumber() : 4;
+          orig.set(PDFName.of('F'), PDFNumber.of(a.locked ? fv | 128 : fv & ~128));
           orig.delete(PDFName.of('AS'));
           if (orig.has(PDFName.of('RC'))) orig.delete(PDFName.of('RC')); // stale rich text would hide the new text
           // a length or dimension put back onto what it measures: no leader lines left over
@@ -1203,6 +1207,7 @@
         author: strOf(look(d, 'T')),
         subj: strOf(look(d, 'Subj')),
         nm: strOf(look(d, 'NM')),
+        flags: numOf(look(d, 'F')) || 0,
         created: strOf(look(d, 'CreationDate')) || strOf(look(d, 'M')),
         measure,
         ll: numOf(look(d, 'LL')), llo: numOf(look(d, 'LLO')), co: nums(look(d, 'CO')),

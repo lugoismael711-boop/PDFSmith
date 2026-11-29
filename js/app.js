@@ -168,7 +168,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.57';
+  const APP_VERSION = '1.58';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -947,7 +947,10 @@
           }
           else a.comment = (a.comment ? a.comment + '\n' : '') + det.line; // not an item: the line stays in its comment
         }
-        if (!j && it.ref) a.origin = { ref: it.ref, parts: res.length, part: k, sig: originSig(a), det: det ? det.line : '' };
+        // locked in Bluebeam or Acrobat (the annotation's Locked flag): locked here
+        if (it.flags & 128) a.locked = true;
+        else delete a.locked;
+        if (!j && it.ref) a.origin = { ref: it.ref, parts: res.length, part: k, sig: originSig(a), det: det ? det.line : '', ...(a.locked ? { locked: true } : {}) };
         out.push(a);
       });
     }
@@ -1054,7 +1057,7 @@
     const keep = new Set(), patch = new Map();
     for (const [ref, list] of groups) {
       const parts = list[0].origin.parts || 1;
-      if (list.length === parts && list.every((a) => originSig(a) === a.origin.sig && markupDetailsLine(a) === (a.origin.det || ''))) keep.add(ref);
+      if (list.length === parts && list.every((a) => originSig(a) === a.origin.sig && markupDetailsLine(a) === (a.origin.det || '') && !!a.locked === !!a.origin.locked)) keep.add(ref);
       else if (list.length === 1 && parts === 1) patch.set(list[0].id, ref);
     }
     return { base: state.origBytes, keep, patch };
@@ -1700,6 +1703,29 @@
     else cur.push(id);
     selectMany(cur);
   }
+  /* Locked markups (Bluebeam's Lock, the PDF's Locked flag): they can be selected, but not moved, reshaped,
+   * restyled, erased, deleted or flattened until they're unlocked. Comment and status can still change. */
+  const isLocked = (a) => !!(a && a.locked);
+  function lockedNote(n) {
+    toast(n > 1 ? `${n} of them are locked — unlock them first (🔓 Unlock in Properties)` : 'It\'s locked — unlock it first (🔓 Unlock in Properties)', 3000);
+  }
+  /** Lock or unlock these markups (one undo step). */
+  function setLocked(list, on) {
+    list = list.filter((a) => !!a.locked !== on);
+    if (!list.length) return;
+    pushUndo();
+    for (const a of list) {
+      if (on) a.locked = true;
+      else delete a.locked;
+    }
+    if (on && state.activeVertex && list.some((a) => a.id === state.activeVertex.id)) state.activeVertex = null;
+    changed([...new Set(list.map((a) => a.page))]);
+    toast(`${on ? '🔒 Locked' : '🔓 Unlocked'}${list.length > 1 ? ` ${list.length} markups` : ''}`, 1800);
+  }
+  /** A small padlock, the same size on screen at any zoom: on a locked markup's selection. */
+  const lockBadge = (x, y, k) => `<g class="lock-badge" transform="translate(${x} ${y}) scale(${k})"><circle r="9" fill="#fff" stroke="#57606a" stroke-width="1.2"/>` +
+    '<path d="M-3.4 -1.2v-2a3.4 3.4 0 0 1 6.8 0v2" fill="none" stroke="#57606a" stroke-width="1.6"/><rect x="-4.8" y="-1.4" width="9.6" height="6.8" rx="1.3" fill="#57606a"/></g>';
+
   /** Ctrl+A: every markup on the page (that's shown). */
   function selectAllOnPage(i) {
     const ids = state.annots.filter((a) => a.page === i && multiOk(a)).map((a) => a.id);
@@ -1732,6 +1758,7 @@
       for (const a of many) {
         const b = geo(a).bbox;
         add(a.page, `<rect x="${b.x - pad}" y="${b.y - pad}" width="${b.w + pad * 2}" height="${b.h + pad * 2}" fill="#1f6feb" fill-opacity="0.07" stroke="#1f6feb" stroke-width="${1.25 * k}" stroke-dasharray="${4 * k} ${3 * k}"/>`);
+        if (a.locked) add(a.page, lockBadge(b.x + b.w + pad, b.y - pad, k));
         const u = all.get(a.page);
         all.set(a.page, u ? { x0: Math.min(u.x0, b.x), y0: Math.min(u.y0, b.y), x1: Math.max(u.x1, b.x + b.w), y1: Math.max(u.y1, b.y + b.h), n: u.n + 1 } : { x0: b.x, y0: b.y, x1: b.x + b.w, y1: b.y + b.h, n: 1 });
       }
@@ -1756,7 +1783,8 @@
   function selSVG(a, k) {
     const b = geo(a).bbox;
     const pad = 3 * k;
-    let s = `<rect x="${b.x - pad}" y="${b.y - pad}" width="${b.w + pad * 2}" height="${b.h + pad * 2}" fill="none" stroke="#1f6feb" stroke-width="${k}" stroke-dasharray="${4 * k} ${3 * k}"/>`;
+    let s = `<rect x="${b.x - pad}" y="${b.y - pad}" width="${b.w + pad * 2}" height="${b.h + pad * 2}" fill="none" stroke="${a.locked ? '#57606a' : '#1f6feb'}" stroke-width="${k}" stroke-dasharray="${4 * k} ${3 * k}"/>`;
+    if (a.locked) return s + lockBadge(b.x + b.w + pad, b.y - pad, k); // no handles: it can't be reshaped
     if (a.type === 'image' || a.type === 'viewport') {
       // big square corner handles: drag any corner to resize the photo (or the viewport)
       const h = 7 * k;
@@ -6818,6 +6846,7 @@
   }
 
   function openInlineEditor(a, fresh) {
+    if (a && a.locked) return lockedNote();
     closeInlineEditor(true);
     const pg = state.pages[a.page];
     if (!pg || !a.points[1]) return;
@@ -6945,6 +6974,11 @@
   function eraseAt(i, p, dg, pointerType) {
     const hit = hitAt(i, p, (pointerType === 'pen' ? 7 : 6) / state.scale, { noSpaces: true, noViewports: true });
     if (!hit) return;
+    if (hit.locked) {
+      if (!dg.noted) lockedNote();
+      dg.noted = true;
+      return;
+    }
     if (!dg.undone) {
       pushUndo();
       dg.undone = true;
@@ -7062,9 +7096,10 @@
         return G.hitTest(a, p, tol, g.ctx, g.ops, g.bbox);
       });
       if (onGroup && !addKey) {
+        const list = group.filter((a) => !a.locked); // locked ones stay put
         state.drag = {
-          kind: 'movemany', list: group, tap: onGroup, start: p, undone: false, page: i, pointerId: e.pointerId, pointerType: e.pointerType,
-          orig: new Map(group.map((a) => [a.id, { points: clone(a.points), holes: a.holes ? clone(a.holes) : null }])),
+          kind: 'movemany', list, held: group.length - list.length, tap: onGroup, start: p, undone: false, page: i, pointerId: e.pointerId, pointerType: e.pointerType,
+          orig: new Map(list.map((a) => [a.id, { points: clone(a.points), holes: a.holes ? clone(a.holes) : null }])),
         };
         return;
       }
@@ -7080,7 +7115,7 @@
     }
     if (t === 'select') {
       const a = selected();
-      if (a && a.page === i) {
+      if (a && a.page === i && !a.locked) {
         const hp = handlePoints(a);
         for (let k = 0; k < hp.length; k++) {
           if (G.dist(hp[k], p) <= reach(e, 7) / state.scale) {
@@ -7126,7 +7161,7 @@
         const wasSelected = state.sel === hit.id;
         select(hit.id);
         state.drag = {
-          kind: 'move', wasSelected, a: hit, start: p, orig: clone(hit.points), origHoles: hit.holes ? clone(hit.holes) : null, undone: false, page: i, pointerId: e.pointerId, pointerType: e.pointerType,
+          kind: 'move', wasSelected, locked: !!hit.locked, a: hit, start: p, orig: clone(hit.points), origHoles: hit.holes ? clone(hit.holes) : null, undone: false, page: i, pointerId: e.pointerId, pointerType: e.pointerType,
           // a length or dimension: dragging pulls its line out (its ends stay pinned to what was measured);
           // grabbed by its text, dragging along the line slides the text instead
           pull: PULL_TYPES.has(hit.type) && hit.points.length > 1 ? { off0: +hit.offset || 0, lab0: hit.labelAt, onLabel: onDimLabel(hit, p, reach(e, 3) / state.scale) } : null,
@@ -7242,6 +7277,7 @@
     return best;
   }
   function removeVertex(a, k) {
+    if (a.locked) return lockedNote();
     const min = OPEN_VERTEX_TYPES.has(a.type) ? 2 : 3;
     if (a.points.length <= min) return toast(`${a.type === 'space' ? 'A space' : 'This shape'} needs at least ${min} corners`);
     pushUndo();
@@ -7357,6 +7393,12 @@
       const dx = p[0] - dg.start[0], dy = p[1] - dg.start[1];
       if (!dg.undone) {
         if (Math.hypot(dx, dy) * state.scale < 3) return;
+        if (dg.held && !dg.noted) {
+          dg.noted = true;
+          if (dg.list.length) toast(`${dg.held} locked one${dg.held > 1 ? 's stay' : ' stays'} where ${dg.held > 1 ? 'they are' : 'it is'}`, 2500);
+          else lockedNote(dg.held);
+        }
+        if (!dg.list.length) return;
         pushUndo();
         dg.undone = true;
       }
@@ -7371,6 +7413,14 @@
     }
     if (dg && dg.kind === 'move') {
       const dx = p[0] - dg.start[0], dy = p[1] - dg.start[1];
+      if (dg.locked) {
+        // it stays put; once it's clearly being dragged, say why
+        if (!dg.noted && Math.hypot(dx, dy) * state.scale > 8) {
+          dg.noted = true;
+          lockedNote();
+        }
+        return;
+      }
       if (!dg.undone) {
         // grabbed by its text: which way it goes decides (along the line or across), so a few pixels first
         if (Math.hypot(dx, dy) * state.scale < (dg.pull && dg.pull.onLabel ? 6 : 2)) return;
@@ -8002,7 +8052,7 @@
   /** Is this finger on a handle of the selected markup, or on a selected photo (to move it)? */
   function fingerOnSelection(e) {
     const a = selected();
-    if (!a || state.tool !== 'select' || touches.size > 1) return false;
+    if (!a || a.locked || state.tool !== 'select' || touches.size > 1) return false;
     const i = pageUnder(e);
     if (i == null || i !== a.page) return false;
     const p = pagePoint(e, i);
@@ -8046,6 +8096,7 @@
   }
 
   async function editText(a) {
+    if (a.locked) return lockedNote();
     if (a.type === 'text' || a.type === 'callout') return openPad({ edit: a });
     const r = await dialog({ title: `Edit ${G.TYPE_NAMES[a.type]}`, fields: [{ name: 't', label: 'Text', type: 'textarea', value: a.text || '' }] });
     if (!r) return;
@@ -8104,16 +8155,20 @@
   function deleteSelected() {
     const many = multiSel();
     if (many.length) {
+      const del = many.filter((x) => !x.locked), held = many.length - del.length;
+      if (!del.length) return lockedNote(held);
       pushUndo();
-      const gone = new Set(many.map((x) => x.id));
+      const gone = new Set(del.map((x) => x.id));
       state.annots = state.annots.filter((x) => !gone.has(x.id));
-      state.multi = null;
+      state.multi = held > 1 ? many.filter((x) => x.locked).map((x) => x.id) : null;
+      if (held === 1) state.sel = many.find((x) => x.locked).id;
       setHint(toolHint(state.tool));
       changed([...new Set(many.map((x) => x.page))]);
-      return toastAction(`Deleted ${many.length} markups`, 'Undo', undo, 5000);
+      return toastAction(`Deleted ${del.length} markup${del.length > 1 ? 's' : ''}${held ? ` — ${held} locked one${held > 1 ? 's' : ''} stayed` : ''}`, 'Undo', undo, 5000);
     }
     const a = selected();
     if (!a) return;
+    if (a.locked) return lockedNote();
     pushUndo();
     state.annots = state.annots.filter((x) => x !== a);
     state.sel = null;
@@ -8128,6 +8183,7 @@
     mapGeom(b, (p) => [p[0] + off, p[1] + off]);
     b.created = new Date().toISOString();
     delete b.origin;
+    delete b.locked; // a copy is free to move
     if (!keepAuthor) b.author = state.author;
     renumberPunch(b);
     return b;
@@ -8205,8 +8261,8 @@
   }
 
   function nudge(dx, dy) {
-    const list = selection();
-    if (!list.length) return;
+    const all = selection(), list = all.filter((a) => !a.locked);
+    if (!list.length) return all.length && lockedNote(all.length);
     pushUndo();
     for (const a of list) mapGeom(a, (p) => [p[0] + dx, p[1] + dy]);
     changed([...new Set(list.map((a) => a.page))]);
@@ -8323,8 +8379,20 @@
       $('#p-depth-wrap').hidden = !isVol;
       if (isVol && document.activeElement !== P.depth) P.depth.value = G.fmtLength(+s.depth || 0, depthScale(tgt));
     }
+    // locked: the look and the shape can't change (the controls show it)
+    const lockedAll = !!(a && a.locked) || !!(many && many.every((x) => x.locked));
+    $$('#props input, #props select, #props button').forEach((el) => {
+      if (lockedAll) el.disabled = true;
+      else if (el !== P.fill) el.disabled = false;
+    });
+    if (tgt && !lockedAll) P.fill.disabled = !tgt.style.fill;
+    $('#props').classList.toggle('is-locked', lockedAll);
     $('#sel-props').hidden = !a;
     if (a) {
+      $('#p-locked').hidden = !a.locked;
+      $('#p-lock').textContent = a.locked ? '🔓 Unlock' : '🔒 Lock';
+      $('#p-lock').setAttribute('aria-pressed', a.locked ? 'true' : 'false');
+      P.subject.disabled = P.label.disabled = P.text.disabled = !!a.locked;
       if (document.activeElement !== P.subject) P.subject.value = a.subject || '';
       if (document.activeElement !== P.label) P.label.value = a.label || '';
       $('#cutout-row').hidden = !(a.type === 'area' || a.type === 'volume');
@@ -8371,7 +8439,7 @@
     const av = a && state.activeVertex && state.activeVertex.id === a.id && VERTEX_TYPES.has(a.type) && a.points[state.activeVertex.k] ? state.activeVertex.k : -1;
     $('#p-vertex-row').hidden = av < 0;
     if (av >= 0) $('#p-vertex-info').textContent = `Corner ${av + 1} of ${a.points.length}`;
-    $('#p-reshape').hidden = !(a && VERTEX_TYPES.has(a.type));
+    $('#p-reshape').hidden = !(a && VERTEX_TYPES.has(a.type) && !a.locked);
     const stampOn = state.tool === 'stamp' || (a && a.type === 'stamp');
     $('#stamp-box').hidden = !stampOn;
     if (stampOn) {
@@ -8534,15 +8602,24 @@
     const tgt = propTarget();
     if (!tgt) return;
     if (tgt.many) {
+      const free = tgt.many.filter((x) => !x.locked);
+      if (!free.length) {
+        refreshProps();
+        return lockedNote(tgt.many.length);
+      }
       if (propUndoArmed) {
         pushUndo();
         propUndoArmed = false;
       }
-      for (const x of tgt.many) if (!kind || STYLE_FOR[kind](x.type)) fn(x.style, x);
+      for (const x of free) if (!kind || STYLE_FOR[kind](x.type)) fn(x.style, x);
       changed([...new Set(tgt.many.map((x) => x.page))]);
       return;
     }
     if (tgt.a) {
+      if (tgt.a.locked) {
+        refreshProps();
+        return lockedNote();
+      }
       if (propUndoArmed) {
         pushUndo();
         propUndoArmed = false;
@@ -8607,13 +8684,24 @@
   P.pressure.addEventListener('change', () => applyProp((s) => (s.pressure = P.pressure.checked), 'pressure'));
   P.subject.addEventListener('input', () => applyProp((s, a) => a && (a.subject = P.subject.value)));
   P.label.addEventListener('input', () => applyProp((s, a) => a && (a.label = P.label.value)));
+  /** Comment and status: they change on a locked markup too (the review goes on). */
+  function applyReview(fn) {
+    const a = selected();
+    if (!a) return;
+    if (propUndoArmed) {
+      pushUndo();
+      propUndoArmed = false;
+    }
+    fn(a);
+    changed([a.page]);
+  }
   P.depth.addEventListener('change', () => {
     const sc = depthScale(propTarget());
     const v = G.parseLength(P.depth.value, sc.unit);
     if (!(v >= 0)) return toast(`Enter a depth such as 0'-4" or 0.33 (${sc.unit})`);
     applyProp((st) => (st.depth = v), 'depth');
   });
-  P.comment.addEventListener('input', () => applyProp((s, a) => a && (a.comment = P.comment.value)));
+  P.comment.addEventListener('input', () => applyReview((a) => (a.comment = P.comment.value)));
   /** A markup's status. "Completed" is the completion list's check: it keeps its date (and a count's points with it). */
   function setStatus(a, v) {
     const was = a.status;
@@ -8631,7 +8719,7 @@
       }
     }
   }
-  P.status.addEventListener('change', () => applyProp((s, a) => a && setStatus(a, P.status.value)));
+  P.status.addEventListener('change', () => applyReview((a) => setStatus(a, P.status.value)));
 
   /** Properties with several selected: what they are, their subject and status, and what to do with all of them. */
   function renderMultiProps(many) {
@@ -8657,6 +8745,11 @@
     }
     const sts = new Set(many.map((a) => a.status || ''));
     $('#pm-status').value = sts.size === 1 ? [...sts][0] : '__mixed';
+    const nLocked = many.filter((a) => a.locked).length;
+    $('#pm-lock').textContent = nLocked === many.length ? '🔓 Unlock all' : '🔒 Lock all';
+    $('#pm-locked').hidden = !nLocked;
+    $('#pm-locked').textContent = nLocked === many.length ? '🔒 All locked: they can\'t be moved, changed or deleted' : `🔒 ${nLocked} of them locked: those stay as they are`;
+    $('#pm-subject').disabled = nLocked === many.length;
   }
   /** Change every selected markup (one undo step while you edit a box). */
   function applyMany(fn) {
@@ -8669,7 +8762,7 @@
     many.forEach(fn);
     changed([...new Set(many.map((a) => a.page))]);
   }
-  $('#pm-subject').addEventListener('input', () => applyMany((a) => (a.subject = $('#pm-subject').value)));
+  $('#pm-subject').addEventListener('input', () => applyMany((a) => !a.locked && (a.subject = $('#pm-subject').value)));
   $('#pm-status').addEventListener('change', () => {
     const v = $('#pm-status').value;
     if (v !== '__mixed') applyMany((a) => setStatus(a, v));
@@ -9420,7 +9513,7 @@
       a, idx: idx + 1, subject: a.subject || G.TYPE_NAMES[a.type], page: a.page + 1, pageLabel: pageLabel(a.page),
       label: a.label || (a.type === 'stamp' ? a.text : (a.text || '').replace(/\s+/g, ' ')),
       measure: m ? m.text : '', m, q: qty(a, m), author: a.author || '', date: a.created || '',
-      status: countStatus(a), comment: a.comment || '', photos: (a.photos || []).length, spacePath: spacePath(a),
+      status: countStatus(a), comment: a.comment || '', photos: (a.photos || []).length, spacePath: spacePath(a), locked: a.locked ? 1 : 0,
       photoNames: (a.photos || []).map((ph) => ph.name).concat(a.type === 'image' || a.type === 'attachment' ? [a.fileName || ''] : []).filter(Boolean).join(', '),
       photoDescs: (a.photos || []).filter((ph) => ph.desc).map((ph) => `${ph.name}: ${ph.desc}`).join('; '),
     };
@@ -9445,6 +9538,7 @@
     author: { name: 'Author', key: (r) => r.author || '' },
     date: { name: 'Date', key: (r) => ymdOf(r.date), text: (v) => dayOf(v), order: (v) => v, blank: '(no date)' },
     status: { name: 'Status', key: (r) => r.a.status || '', blank: 'None' },
+    locked: { name: 'Locked', key: (r) => (r.a.locked ? 'yes' : 'no'), text: (v) => (v === 'yes' ? '🔒 Locked' : 'Not locked') },
     photos: { name: 'Photos', key: (r) => (r.photos ? 'yes' : 'no'), text: (v) => (v === 'yes' ? 'With photos' : 'No photos') },
   };
   const colText = (f, v) => (v === '' ? f.blank || '(blank)' : f.text ? f.text(v) : v);
@@ -9496,7 +9590,9 @@
       .map((r) => `<tr data-id="${r.a.id}" class="${r.a.id === state.sel || many.has(r.a.id) ? 'sel' : ''}"><td>${r.idx}</td><td>${esc(r.subject)}</td><td title="Page ${r.page}">${esc(r.pageLabel)}</td><td title="${esc(r.space)}">${esc(r.space)}</td>` +
         `<td title="${esc(r.label)}">${esc(r.label)}</td><td>${esc(r.measure)}</td><td><span class="swatch" style="background:${esc(r.a.style.stroke)}"></span></td>` +
         `<td>${esc(r.author)}</td><td>${r.date ? esc(new Date(r.date).toLocaleString()) : ''}</td><td>${esc(r.status)}</td>` +
-        `<td class="ph-col">${r.photos ? `<button class="ph-count" data-list-photos="${r.a.id}" title="View photos">📷 ${r.photos}</button>` : ''}</td><td title="${esc(r.comment)}">${esc(r.comment)}</td></tr>`)
+        `<td class="ph-col">${r.photos ? `<button class="ph-count" data-list-photos="${r.a.id}" title="View photos">📷 ${r.photos}</button>` : ''}</td>` +
+        `<td class="lock-col"><button type="button" class="lock-tog${r.locked ? ' on' : ''}" data-list-lock="${r.a.id}" aria-pressed="${r.locked ? 'true' : 'false'}" title="${r.locked ? 'Locked — tap to unlock' : 'Tap to lock it'}">${r.locked ? '🔒' : '🔓'}</button></td>` +
+        `<td title="${esc(r.comment)}">${esc(r.comment)}</td></tr>`)
       .join('');
     if (attachStale || !$('[data-body="attach"]').hidden) renderAttachments();
     if (punchStale || !$('[data-body="punch"]').hidden) renderPunch();
@@ -9639,6 +9735,7 @@
     const a = state.annots.find((x) => x.id === tr.dataset.id);
     if (!a) return;
     if (e.target.closest('[data-list-photos]')) return openMarkupPhotos(a, firstPhotoIndex(a));
+    if (e.target.closest('[data-list-lock]')) return setLocked([a], !a.locked);
     // Shift / Ctrl / ⌘-click (or a click with Select Multiple): in or out of the selection
     if ((e.shiftKey || e.ctrlKey || e.metaKey || state.tool === 'selectbox') && listed(a)) {
       if (state.tool !== 'select' && state.tool !== 'selectbox') setTool('select');
@@ -9665,24 +9762,49 @@
     return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   }
 
-  function exportCSV() {
-    if (!state.annots.some(listed)) return toast('No markups to export');
+  /** What to export: every markup — or, while the markups list is filtered, just the ones it shows if you like.
+   *  {list, all, part} in the drawing's order, or null if cancelled. */
+  async function exportWhich() {
+    const all = state.annots.filter(listed);
+    if (!all.length) {
+      toast('No markups to export');
+      return null;
+    }
+    const shown = new Set(listRows().map((r) => r.a));
+    if (shown.size === all.length) return { list: all, all, part: false };
+    const why = [...Object.keys(state.colFilter).filter((k) => state.colFilter[k] && COL_FILTERS[k]).map((k) => COL_FILTERS[k].name),
+      ...($('#markup-filter').value.trim() ? [`"${$('#markup-filter').value.trim()}"`] : []), ...($('#markup-page-only').checked ? ['this page only'] : [])];
+    const r = await dialog({
+      title: 'Export markups',
+      html: `<p class="muted small">The markups list is filtered${why.length ? ` (${esc(why.join(', '))})` : ''}: it shows ${shown.size} of ${all.length}.</p>`,
+      fields: [{ name: 'which', label: 'Export', type: 'select', value: 'shown', options: [{ value: 'shown', label: `Only the ${shown.size} the list shows` }, { value: 'all', label: `Every markup (${all.length})` }] }],
+      ok: 'Export',
+      focus: false,
+    });
+    if (!r) return null;
+    return r.which === 'all' ? { list: all, all, part: false } : { list: all.filter((a) => shown.has(a)), all, part: true };
+  }
+
+  async function exportCSV() {
+    const ex = await exportWhich();
+    if (!ex || !ex.list.length) return;
     const tiers = tierList();
     const head = ['#', 'Subject', 'Label', 'Type', 'Page', 'Page Label', 'Space', ...tiers, 'Location', 'Measurement', 'Quantity', 'Unit', 'Color', 'Author', 'Date', 'Status', 'Comment', 'Photos', 'Photo Files', 'Photo Descriptions'];
     const lines = [head.join(',')];
-    state.annots.filter(listed).forEach((a, i) => {
-      const r = rowData(a, i);
+    ex.list.forEach((a) => {
+      const r = rowData(a, ex.all.indexOf(a)); // numbered as in the markups list
       lines.push([r.idx, r.subject, r.label, G.TYPE_NAMES[a.type], r.page, r.pageLabel, r.space, ...spaceColumns(r.spacePath), a.punch ? punchLoc(a) : spaceLocation(r.spacePath), r.measure, r.q ? +r.q.value.toFixed(4) : '', r.q ? r.q.unit : '',
         a.style.stroke, r.author, r.date, r.status, r.comment, r.photos || '', r.photoNames, r.photoDescs].map(csvCell).join(','));
     });
-    download('﻿' + lines.join('\r\n'), `${baseName()}-markups.csv`, 'text/csv');
+    download('﻿' + lines.join('\r\n'), `${baseName()}-markups${ex.part ? '-filtered' : ''}.csv`, 'text/csv');
   }
 
   /** Bluebeam-style Markups Summary as an Excel workbook: Summary, By Page and Markups sheets. */
-  function exportExcel() {
-    if (!state.annots.some(listed)) return toast('No markups to export');
+  async function exportExcel() {
+    const ex = await exportWhich();
+    if (!ex || !ex.list.length) return;
     const S = PE.xlsx.ST;
-    const rows = state.annots.filter(listed).map(rowData);
+    const rows = ex.list.map((a) => rowData(a, ex.all.indexOf(a))); // numbered as in the markups list
     const hasSpaces = state.annots.some((a) => a.type === 'space');
     const tiers = hasSpaces ? tierList() : [];
     const withDetails = state.annots.some((a) => holdsDetails(a) && hasDetails(detailsOf(a)));
@@ -9745,7 +9867,7 @@
     const pRows = pGroups.map((e) => [e.r.page, e.r.pageLabel, e.r.subject, e.r.a.label || '', e.r.q.kind, e.items, n4(e.value), e.r.q.unit]);
     const pStyles = pGroups.map((e) => [null, null, null, null, null, null, e.r.q.kind === 'Count' ? S.int : S.num]);
 
-    const title = `${state.fileName} — Markup Summary (${new Date().toLocaleDateString()})`;
+    const title = `${state.fileName} — Markup Summary${ex.part ? ` (${rows.length} of ${ex.all.length} markups, as filtered)` : ''} (${new Date().toLocaleDateString()})`;
     const sheets = [
       { name: 'Summary', title, columns: sCols, rows: sRows, styles: sStyles, footer: sFooter },
       { name: 'By Page', title, columns: pCols, rows: pRows, styles: pStyles },
@@ -9770,7 +9892,7 @@
     }
     sheets.push({ name: 'Markups', columns: mCols, rows: mRows });
     const blob = PE.xlsx.workbook(sheets);
-    download(blob, `${baseName().replace(/-(markup|flattened)$/i, '')}-markups.xlsx`);
+    download(blob, `${baseName().replace(/-(markup|flattened)$/i, '')}-markups${ex.part ? '-filtered' : ''}.xlsx`);
     toast('Exported Excel markup summary');
   }
 
@@ -11172,21 +11294,22 @@
   async function flattenDialog() {
     if (!state.doc) return toast('Open a PDF first');
     if (state.draft) await finishDraft();
-    const sel = selection().filter(listed);
-    const shown = (a) => listed(a) && markupShown(a, true);
+    const sel = selection().filter((a) => listed(a) && !a.locked);
+    const nLocked = state.annots.filter((a) => listed(a) && a.locked).length;
+    const shown = (a) => listed(a) && !a.locked && markupShown(a, true);
     const onPage = state.annots.filter((a) => a.page === state.current && shown(a));
     const all = state.annots.filter(shown);
-    if (!sel.length && !all.length) return toast('There are no markups to flatten');
+    if (!sel.length && !all.length) return nLocked ? lockedNote(nLocked) : toast('There are no markups to flatten');
     const n = (k) => `${k} markup${k === 1 ? '' : 's'}`;
     const options = [];
     if (sel.length) options.push({ value: 'sel', label: sel.length > 1 ? `The ${sel.length} selected markups` : 'The selected markup' });
     options.push({ value: 'page', label: `This page (${pageLabel(state.current)}) — ${n(onPage.length)}` });
     if (state.pages.length > 1) options.push({ value: 'all', label: `All ${state.pages.length} pages — ${n(all.length)}` }, { value: 'pages', label: 'These pages…' });
-    const hidden = state.annots.filter((a) => listed(a) && !markupShown(a, true) && !sel.includes(a)).length;
+    const hidden = state.annots.filter((a) => listed(a) && !a.locked && !markupShown(a, true) && !sel.includes(a)).length;
     const asked = dialog({
       title: 'Flatten markups',
       html: '<p class="muted small">Flattening burns markups into the drawing: they become part of the page, like its linework, and can\'t be selected, moved or edited any more — here, in Bluebeam or in Acrobat. Undo brings them back while the drawing is open.' +
-        ` Photos and files on them stay attached to the PDF.${hidden ? ` Hidden markups (${hidden}) stay as they are.` : ''}</p>`,
+        ` Photos and files on them stay attached to the PDF.${hidden ? ` Hidden markups (${hidden}) stay as they are.` : ''}${nLocked ? ` Locked markups (${nLocked}) aren't flattened — unlock them first.` : ''}</p>`,
       fields: [
         { name: 'what', label: 'Flatten', type: 'select', value: sel.length ? 'sel' : 'page', options },
         ...(state.pages.length > 1 ? [{ name: 'pages', label: 'Pages (such as 1-3, 5 or A-101)', value: pageLabel(state.current) }] : []),
@@ -11217,7 +11340,7 @@
    *  kept; their originals go from it. One Undo brings them back. */
   async function flattenMarkups(list) {
     while (docBusy) await new Promise((r) => setTimeout(r, 50)); // an undo still rebuilding the drawing
-    list = (list || []).filter((a) => state.annots.includes(a) && listed(a) && state.pages[a.page]);
+    list = (list || []).filter((a) => state.annots.includes(a) && listed(a) && !a.locked && state.pages[a.page]);
     if (!list.length || !state.doc) return;
     const ids = new Set(list.map((a) => a.id));
     const vps = state.pages.map((p) => p.vp);
@@ -11531,6 +11654,7 @@
     dialog({ title: 'Keyboard shortcuts', cancel: false, html: `<table class="kbd-table">${rows.map(([k, v]) => `<tr><td><kbd>${esc(k)}</kbd></td><td>${esc(v)}</td></tr>`).join('')}</table>` });
   }
 
+  const LOCK_GUARDED = new Set(['to-dimension', 'clear-cutouts', 'add-cutout', 'photo-smaller', 'photo-larger', 'pull-reset', 'label-reset', 'ink-to-text', 'vertex-remove']);
   const ACTIONS = {
     open: pickAndOpen,
     'save-as': () => saveAs(),
@@ -11557,6 +11681,11 @@
     'delete-page': () => pageOp('delete-page'),
     delete: deleteSelected,
     'select-all-page': () => selectAllOnPage(state.current),
+    'lock-toggle': () => {
+      const list = selection();
+      if (!list.length) return toast('Select a markup first');
+      setLocked(list, !list.every(isLocked));
+    },
     'list-select-all': () => selectListed(),
     'clear-col-filters': () => {
       state.colFilter = {};
@@ -11774,11 +11903,12 @@
       }
     },
     'clear-markups': () => {
-      const n = state.annots.filter(listed).length;
-      if (!n) return;
-      if (!confirm(`Delete all ${n} markups?${state.annots.length > n ? ' (Spaces and viewports stay.)' : ''}`)) return;
+      const n = state.annots.filter((a) => listed(a) && !a.locked).length;
+      const held = state.annots.filter((a) => listed(a) && a.locked).length;
+      if (!n) return held ? lockedNote(held) : undefined;
+      if (!confirm(`Delete all ${n} markups?${state.annots.length > n ? ` (${held ? `Locked markups${state.annots.length > n + held ? ', spaces and viewports' : ''}` : 'Spaces and viewports'} stay.)` : ''}`)) return;
       pushUndo();
-      state.annots = state.annots.filter((a) => !listed(a));
+      state.annots = state.annots.filter((a) => !listed(a) || a.locked);
       state.sel = null;
       state.multi = null;
       changed();
@@ -11813,7 +11943,11 @@
     if (po) return openProject(po.dataset.projOpen);
     const pr = e.target.closest('[data-proj-remove]');
     if (pr) return removeProject(pr.dataset.projRemove);
-    if (b && ACTIONS[b.dataset.action]) ACTIONS[b.dataset.action]();
+    if (b && ACTIONS[b.dataset.action]) {
+      // these change the selected markup: not while it's locked
+      if (LOCK_GUARDED.has(b.dataset.action) && isLocked(selected())) return lockedNote();
+      ACTIONS[b.dataset.action]();
+    }
     const tb = e.target.closest('[data-tool], [data-tool-btn]');
     if (tb) setTool(tb.dataset.tool || tb.dataset.toolBtn);
   });

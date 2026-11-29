@@ -230,6 +230,7 @@
           </div>
           <div id="sel-props" hidden>
             <hr />
+            <div id="p-locked" class="locked-note" hidden>🔒 Locked: it can't be moved, reshaped, restyled or deleted. Its comment and status can still change. <button type="button" class="linkish small" data-action="lock-toggle">🔓 Unlock</button></div>
             <div id="p-spaceof" class="spaceof" hidden></div>
             <div id="p-done" class="done-box" hidden>
               <div id="p-done-one">
@@ -338,6 +339,7 @@
               <button class="btn small" data-action="duplicate">Duplicate</button>
               <button class="btn small" data-action="to-chest">Add to Tool Chest</button>
               <button class="btn small" data-action="flatten" title="Burn it into the drawing: it can't be moved or edited after that">Flatten…</button>
+              <button class="btn small" id="p-lock" data-action="lock-toggle" aria-pressed="false" title="Lock it so it can't be moved, changed or deleted by accident (Bluebeam's Lock)">🔒 Lock</button>
               <button class="btn small danger" data-action="delete">Delete</button>
             </div>
           </div>
@@ -348,6 +350,7 @@
             </div>
             <div id="pm-group">
               <div class="pm-kinds" id="pm-kinds"></div>
+              <div class="locked-note" id="pm-locked" hidden></div>
               <div class="muted small">Drag any of them to move them all · the settings above change all of them</div>
               <label class="block">Subject <input type="text" id="pm-subject" autocomplete="off" /></label>
               <label class="block">Status
@@ -360,6 +363,7 @@
               <div class="row gap p-actions">
                 <button class="btn small" data-action="duplicate">Duplicate</button>
                 <button class="btn small" data-action="flatten" title="Burn them into the drawing: they can't be moved or edited after that">Flatten…</button>
+                <button class="btn small" id="pm-lock" data-action="lock-toggle" title="Lock them so they can't be moved, changed or deleted by accident">🔒 Lock all</button>
                 <button class="btn small danger" data-action="delete">Delete</button>
               </div>
             </div>
@@ -437,6 +441,7 @@
               <th class="has-filt" data-sort="date">Date<button type="button" class="col-filt" data-col="date" title="Filter by date — tick the ones to show or select" aria-label="Filter by date" aria-pressed="false"><i data-icon="funnel"></i></button></th>
               <th class="has-filt" data-sort="status">Status<button type="button" class="col-filt" data-col="status" title="Filter by status — tick the ones to show or select" aria-label="Filter by status" aria-pressed="false"><i data-icon="funnel"></i></button></th>
               <th class="has-filt" data-sort="photos" title="Photos attached to the markup">Photos<button type="button" class="col-filt" data-col="photos" title="Filter by photos — tick the ones to show or select" aria-label="Filter by photos" aria-pressed="false"><i data-icon="funnel"></i></button></th>
+              <th class="has-filt" data-sort="locked" title="Locked markups can't be moved, changed or deleted — tap a row's lock to lock or unlock it">Lock<button type="button" class="col-filt" data-col="locked" title="Filter by locked — tick the ones to show or select" aria-label="Filter by locked" aria-pressed="false"><i data-icon="funnel"></i></button></th>
               <th data-sort="comment">Comment</th>
             </tr>
           </thead>
