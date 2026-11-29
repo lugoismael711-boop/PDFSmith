@@ -560,7 +560,8 @@ Every time you apply the review, Auto Sheets keeps a record of it with the drawi
 PDF itself. Whoever opens that PDF in PDFSmith next, on another iPad or computer, has it too. **Undo**
 takes the record back with the indexing.
 
-**View › Sheets › Index Report** (also in the **⋯ menu**, and on the note when you apply) shows it:
+**View › Sheets › Index Report** (also in the **⋯ menu**, and on the note when you apply) shows it,
+what needs looking at first:
 
 - **When and by whom** it was indexed, how the labels and bookmarks were set, and the count:
   *6 sheets · 5 numbered · 12 hyperlinks · 1 could not be indexed · 1 not in this set · 1 left
@@ -587,15 +588,12 @@ takes the record back with the indexing.
   **Save the fix** sets its label and bookmark and makes those links, in one step (Undo puts it
   back). The row then says *Fixed*, with **Edit…** to change it again. The count at the top says
   how many are still *to fix*.
-- **Sheets:** every page with its sheet number and name as they are now, what was read on its title
-  block (*A-301 · BUILDING SECTIONS AND WALL TYPES*), how many links go from it and to it, and notes.
-  The notes say what to look at:
-  - *Given its .00 to match the set*;
-  - *No number read on its title block*;
-  - *Number fixed in the review*, *Name fixed in the review*;
-  - *Label changed since it was indexed (was …)*.
-- **Hyperlinks:** each one with the sheet it's on, what's written there, where it goes, and who
-  made it (*Auto Sheets*, *You*, or *In the PDF* for one that was already there).
+- **Not linked:** every place the drawings name a sheet of this set with no hyperlink on it, read
+  from the drawings when the report opens: the sheet it's on, what's written there (*3/A-501*), and
+  the sheet it would go to. The PDF's own hyperlinks count, such as Bluebeam's, so a set linked in
+  Bluebeam shows only what it missed. Tap one to see it on the drawing, lit up. **Link** makes that
+  one; **Link them all** makes every one, in one step (Undo puts them back). They're yours, so
+  running Auto Sheets again leaves them as they are. When every place has one it says so.
 - **Not in this set:** each sheet number the drawings name that no page has (*M-101*), the sheet
   it's on, and its status: *Not linked*, or *Checked* (by whom, and when).
 
@@ -624,9 +622,20 @@ takes the record back with the indexing.
   **Save the fix** does it in one step (Undo puts it back). A checked row has **Edit…**. What's left
   out stays left out when Auto Sheets runs again: the review shows it unticked, marked *Left out
   last time* (or *✓ Checked: left out*), and you can tick it there to make it.
+- **Sheets:** every page with its sheet number and name as they are now, what was read on its title
+  block (*A-301 · BUILDING SECTIONS AND WALL TYPES*), how many links go from it and to it, and notes.
+  The notes say what to look at:
+  - *Given its .00 to match the set*;
+  - *No number read on its title block*;
+  - *Number fixed in the review*, *Name fixed in the review*;
+  - *Label changed since it was indexed (was …)*.
+- **Hyperlinks:** each one with the sheet it's on, what's written there (read from the drawing for
+  the PDF's own too), where it goes, and who made it (*Auto Sheets*, *You*, or *In the PDF* for one
+  that was already there, such as Bluebeam's).
 - The **Indexing history**: each run, when and by whom.
 
-Tap a sheet to go to it, or a hyperlink to see its spot on the drawing, lit up. **↩ Back to the
+Tap a sheet to go to it, or a hyperlink (or a reference in any of the lists) to see its spot on the
+drawing, lit up. **↩ Back to the
 Index Report** brings you back. **Excel** saves the report as a workbook: *Sheet Index*, *Not
 Indexed*, *Hyperlinks*, *Not Linked* (with each one's status) and *History*. **PDF / Print…**
 opens it as a PDF in the print preview, to save, share or print and keep with the job's records.
