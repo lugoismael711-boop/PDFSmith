@@ -174,7 +174,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.70';
+  const APP_VERSION = '1.71';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -309,6 +309,13 @@
       }, 30);
     });
   }
+  // Enter in a dialog's box saves it, as OK does (the form's first button is Cancel) — the iPad keyboard's return key too
+  $('#dlg-form').addEventListener('keydown', (e) => {
+    const t = e.target;
+    if (e.key !== 'Enter' || e.isComposing || e.shiftKey || t.tagName !== 'INPUT' || /^(checkbox|radio|button|submit|reset|file|color|range)$/i.test(t.type)) return;
+    e.preventDefault();
+    if (!$('#dlg-ok').disabled) $('#dlg-ok').click();
+  });
 
   function download(data, name, type) {
     const blob = data instanceof Blob ? data : new Blob([data], { type });
@@ -10742,7 +10749,7 @@
     const row = (l, miss) => {
       const to = linkTo(l), on = miss ? to != null : linkOn(l);
       return `<div class="asr-link${on ? '' : ' off'}${miss ? ' miss' : ''}" data-asr-link="${esc(l.key)}">` +
-        (miss ? `<span class="asr-pgtag">${esc(rowName(asr.rows[l.page]))}</span>` : `<input type="checkbox" data-asr-keep="${esc(l.key)}"${on ? ' checked' : ''} aria-label="Make this link" />`) +
+        (miss ? `<span class="asr-pgtag">${esc(rowName(asr.rows[l.page]))}${checkOf(state.sheetIndex, l.part) ? '<span class="asr-ck" title="Checked in the Index Report: not in this set">✓ Checked</span>' : ''}</span>` : `<input type="checkbox" data-asr-keep="${esc(l.key)}"${on ? ' checked' : ''} aria-label="Make this link" />`) +
         cropHTML(l.page, l.box, 'link') +
         `<span class="asr-txt">${esc(l.text)}</span><span class="asr-arrow">→</span>` +
         `<select data-asr-to="${esc(l.key)}" aria-label="Goes to">${sheetOpts(to, miss)}</select>` +
@@ -10806,15 +10813,15 @@
   }
   async function drawCrop(el) {
     if (!el.isConnected) return;
-    const [page, x, y, w, h, kind] = el.dataset.crop.split('|');
+    const [page, x, y, w, h, kind, ...mk] = el.dataset.crop.split('|');
     const i = +page, box = { x: +x, y: +y, w: +w, h: +h }, pg = state.pages[i];
     if (!pg) return;
-    const pad = kind === 'block' ? 0 : kind === 'link' ? Math.max(10, Math.max(box.w, box.h) * 0.4) : Math.max(3, box.h * 0.2);
+    const pad = kind === 'block' || kind === 'ref' ? 0 : kind === 'link' ? Math.max(10, Math.max(box.w, box.h) * 0.4) : Math.max(3, box.h * 0.2);
     const r = { x: Math.max(0, box.x - pad), y: Math.max(0, box.y - pad) };
     r.w = Math.max(1, Math.min(pg.vp.width, box.x + box.w + pad) - r.x);
     r.h = Math.max(1, Math.min(pg.vp.height, box.y + box.h + pad) - r.y);
     // the same size for each kind (the rows line up); the spot fitted in it
-    const cssW = el.clientWidth || (kind === 'link' ? 130 : kind === 'no' ? 100 : kind === 'block' ? 420 : 170), cssH = el.clientHeight || (kind === 'link' ? 60 : kind === 'block' ? 180 : 34);
+    const cssW = el.clientWidth || (kind === 'link' ? 130 : kind === 'no' ? 100 : kind === 'block' || kind === 'ref' ? 420 : 170), cssH = el.clientHeight || (kind === 'link' ? 60 : kind === 'block' ? 180 : kind === 'ref' ? 120 : 34);
     const dpr = Math.min(3, window.devicePixelRatio || 1);
     el.width = Math.round(cssW * dpr);
     el.height = Math.round(cssH * dpr);
@@ -10826,10 +10833,12 @@
     g.fillStyle = '#ffffff';
     g.fillRect(0, 0, el.width, el.height);
     g.drawImage(snap.c, r.x * snap.s, r.y * snap.s, r.w * snap.s, r.h * snap.s, dx, dy, dw, dh);
-    if (kind === 'link') {
-      g.strokeStyle = '#1565c0';
-      g.lineWidth = 1.5 * dpr;
-      g.strokeRect(dx + (box.x - r.x) * k, dy + (box.y - r.y) * k, box.w * k, box.h * k);
+    // the spot: the link's box — or, in a wider picture (the note it's in), the reference
+    const mark = kind === 'link' ? box : mk.length === 4 ? { x: +mk[0], y: +mk[1], w: +mk[2], h: +mk[3] } : null;
+    if (mark) {
+      g.strokeStyle = kind === 'ref' ? '#ff6d00' : '#1565c0';
+      g.lineWidth = (kind === 'ref' ? 2 : 1.5) * dpr;
+      g.strokeRect(dx + (mark.x - r.x) * k, dy + (mark.y - r.y) * k, mark.w * k, mark.h * k);
     }
     el.classList.add('done');
   }
@@ -10911,6 +10920,8 @@
   /** What Auto Sheets indexed, as applied: kept with the drawing and in the PDF (View › Sheets › Index Report). */
   function recordSheetIndex(links) {
     const o = asr.opts;
+    const was = state.sheetIndex, idxNow = sheetIndex(allLabels());
+    const rb = (b) => (b ? { x: r2(b.x), y: r2(b.y), w: r2(b.w), h: r2(b.h) } : undefined);
     const same = new Map(); // a number → the pages that have it
     for (const r of asr.rows) if (r.no) (same.get(baseKey(r.no)) || same.set(baseKey(r.no), []).get(baseKey(r.no))).push(r.page);
     const sheets = asr.rows.map((r) => {
@@ -10924,7 +10935,6 @@
       if (r.found && r.edited) flags.push('name');
       const dup = r.no ? (same.get(baseKey(r.no)) || []).filter((p) => p !== r.page) : [];
       if (dup.length) flags.push('same');
-      const rb = (b) => (b ? { x: r2(b.x), y: r2(b.y), w: r2(b.w), h: r2(b.h) } : undefined);
       return {
         page: r.page, no: r.no, name: r.name, label: o.labels ? sheetLabelOf({ label: r.no, title: r.name }, o.format) || String(r.page + 1) : pageLabel(r.page),
         read: r.found ? r.read || r.det : '', readName: r.raw || '', flags, ...(dup.length ? { same: dup } : {}),
@@ -10941,7 +10951,9 @@
       sheets,
       links: o.links ? links.map((l) => ({ page: l.page, text: l.text, to: l.target, by: l.mine ? 'you' : 'auto' })) : [],
       left: o.links ? asr.links.filter((l) => !linkOn(l)).map((l) => ({ page: l.page, text: l.text, to: l.target })) : [],
-      unlinked: o.links ? asr.missing.filter((l) => linkTo(l) == null).map((l) => ({ page: l.page, text: l.text })) : [],
+      unlinked: o.links ? asr.missing.filter((l) => linkTo(l) == null).map((l) => ({ page: l.page, text: l.text, part: l.part, box: rb(l.box) })) : [],
+      // the numbers checked in the report as not in this set stay checked — until a sheet has that number
+      notInSet: ((was && was.notInSet) || []).filter((c) => idxNow.find(c.no) == null),
     };
     persist();
   }
@@ -11079,6 +11091,228 @@
     state.bookmarksEdited = true;
     renderBookmarks();
   }
+  /* a sheet number the drawings name that no page has (M-101): link it to a sheet, number a page with it, or check it */
+  const refNo = (x) => x.part || refPart(x.text) || x.text;
+  const checkOf = (rec, no) => ((rec && rec.notInSet) || []).find((c) => baseKey(c.no) === baseKey(no)) || null;
+  /** The boxes of the links on a page: yours, Auto Sheets' and the PDF's own. */
+  const linkRectsOn = (i) => [...state.annots.filter((a) => a.type === 'link' && a.page === i).map((a) => G.rectFrom(a.points[0], a.points[1])), ...((state.pages[i] && state.pages[i].extLinks) || [])];
+  /** Every place a page names a sheet number, as Auto Sheets reads them — and the ones a link is on already. */
+  async function refSpots(page, key) {
+    const pw = await pageWords(page), rects = linkRectsOn(page);
+    const spots = [], covered = [];
+    for (const ph of pw.phrases) {
+      for (const tk of ph.tokens) {
+        const part = refPart(tk.t);
+        if (!part || baseKey(part) !== key) continue;
+        const box = withBubble(pw, ph, padBox(tk.box, ph.h * 0.18));
+        const c = [box.x + box.w / 2, box.y + box.h / 2];
+        const on = rects.some((q) => c[0] >= q.x && c[0] <= q.x + q.w && c[1] >= q.y && c[1] <= q.y + q.h);
+        (on ? covered : spots).push({ page, box, text: tk.t, part, phrase: ph.text, h: ph.h });
+      }
+    }
+    return { spots, covered };
+  }
+  /** How far apart two short words are: one letter changed, added or dropped, or two swapped, is 1. */
+  function editDist(a, b) {
+    const d = [];
+    for (let i = 0; i <= a.length; i++) d.push([i]);
+    for (let j = 1; j <= b.length; j++) d[0][j] = j;
+    for (let i = 1; i <= a.length; i++) {
+      for (let j = 1; j <= b.length; j++) {
+        d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+        if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+      }
+    }
+    return d[a.length][b.length];
+  }
+  /** The sheet a number that isn't in this set may mean: one that has it now, or the one sheet of its discipline with
+   *  almost the same number (A-102 → A-101.00). */
+  function nearSheet(no, notPage) {
+    const labels = allLabels();
+    const t = sheetIndex(labels).find(no);
+    if (t != null && t !== notPage) return { page: t, why: 'it has this number now' };
+    const sh = numShape(no), want = looseKey(baseKey(no));
+    if (!sh) return null;
+    const hits = [];
+    labels.forEach((l, i) => {
+      const n2 = sheetNoOf(l), s2 = numShape(n2);
+      if (i !== notPage && s2 && s2.pre === sh.pre && editDist(looseKey(baseKey(n2)), want) === 1) hits.push(i);
+    });
+    return hits.length === 1 ? { page: hits[0], why: `almost the same number (${sheetNoOf(labels[hits[0]])})` } : null;
+  }
+  /** A number as this set writes its numbers: M-101 → M-101.00 when the sheets have their .00. */
+  function setForm(no) {
+    const me = { label: no };
+    sameDecimals([...allLabels().map((l) => ({ label: sheetNoOf(l) })).filter((x) => x.label), me]);
+    return me.label;
+  }
+  /** Fix a sheet number the drawings name that no page has: it's a sheet of this set numbered another way (link it), a
+   *  page with no number yet (number it), or not in this set (check it). */
+  let rxBusy = false;
+  async function fixReference(k) {
+    if (rxBusy || $('#dlg').open) return; // one at a time (a quick second tap)
+    rxBusy = true;
+    try {
+      return await askReference(k);
+    } finally {
+      rxBusy = false;
+    }
+  }
+  async function askReference(k) {
+    const rec = state.sheetIndex, row = rec && (rec.unlinked || [])[k];
+    if (!row || !state.pages[row.page]) return;
+    const no = refNo(row), key = baseKey(no), ck = checkOf(rec, no);
+    const d = sheetReportData(), at = d.sheetOf(row.page);
+    const others = d.unlinked.filter((x) => x.k !== k && baseKey(x.part) === key);
+    // where it's written: the picture of the note it's in, the reference marked
+    const { spots, covered } = await refSpots(row.page, key);
+    const far = (q) => (row.box ? Math.hypot(q.box.x - row.box.x, q.box.y - row.box.y) : 0);
+    const spot = [...spots, ...covered].sort((a, b) => (a.text === row.text ? 0 : 1) - (b.text === row.text ? 0 : 1) || far(a) - far(b))[0];
+    let pic = '<span class="asr-crop none ref" title="Not found on the drawing"></span>';
+    if (spot) {
+      const b = spot.box, c = [b.x + b.w / 2, b.y + b.h / 2], half = Math.max(b.w * 1.6, b.h * 1.6, spot.h * 14);
+      pic = `<canvas class="asr-crop ref" id="rx-crop" data-crop="${row.page}|${c[0] - half}|${c[1] - half / 3.4}|${half * 2}|${(half * 2) / 3.4}|ref|${b.x}|${b.y}|${b.w}|${b.h}" aria-label="Where the drawing says ${esc(no)}"></canvas>`;
+    }
+    const nameOf = (i) => (pageLabel(i) === String(i + 1) ? `Page ${i + 1}` : pageLabel(i));
+    // the note it's in, as written (a long one: around it)
+    const quote = (ph, t) => {
+      if (ph.length <= 70) return ph;
+      const at0 = Math.max(0, ph.indexOf(t)), a = Math.max(0, at0 - 30), b = Math.min(ph.length, at0 + t.length + 30);
+      return `${a ? '…' : ''}${ph.slice(a, b).trim()}${b < ph.length ? '…' : ''}`;
+    };
+    // 1. a sheet of this set: the one it may mean first, else one of its discipline
+    const near = nearSheet(no, row.page), msh = numShape(no);
+    const sheetsTo = state.pages.map((_, i) => i).filter((i) => i !== row.page);
+    const disc = sheetsTo.find((i) => { const s2 = numShape(sheetNoOf(pageLabel(i))); return s2 && msh && s2.pre === msh.pre; });
+    const pre = near ? near.page : disc != null ? disc : sheetsTo[0];
+    // 2. a page with no number yet: numbered as the set's are (M-101.00)
+    const bare = state.pages.map((_, i) => i).filter((i) => !sheetNoOf(pageLabel(i)));
+    const no2 = setForm(no), fmt = rec.opts && rec.opts.format === 'number' ? 'number' : 'both';
+    const nameFor = (i) => { const r = rec.sheets.find((x) => x.page === i); return (r && r.name) || (pageLabel(i) !== String(i + 1) ? pageLabel(i) : ''); };
+    const area = bare.length ? titleBlockArea(bare[0]) : null;
+    const opt = (v, html, on, off) => `<label class="rx-opt${on ? ' on' : ''}${off ? ' off' : ''}"><input type="radio" name="rx" value="${v}"${on ? ' checked' : ''}${off ? ' disabled' : ''} /><span>${html}</span></label>`;
+    const pr = dialog({
+      title: `Fix ${no} — on ${at}`,
+      html: `<p class="muted small">No page of this set is numbered ${esc(no)}, so ${spot && spot.phrase.trim() !== spot.text ? `“${esc(quote(spot.phrase.trim(), spot.text))}”` : 'it'} isn't linked. What is ${esc(no)}?</p>` + pic +
+        `<div class="muted small fx-cap">On ${esc(at)}${others.length ? ` — and on ${esc(others.map((x) => d.sheetOf(x.page)).join(', '))}` : ''}</div>` +
+        '<div class="rx-opts">' +
+        opt('link', '<b>A sheet of this set</b>, numbered another way — link it there') +
+        `<div class="rx-sub" data-rx-sub="link" hidden><select id="rx-to" aria-label="The sheet it goes to">${sheetsTo.map((i) => `<option value="${i}"${i === pre ? ' selected' : ''}>${esc(nameOf(i))}</option>`).join('')}</select>` +
+        (near ? `<div class="small rx-hint">Maybe <b>${esc(nameOf(near.page))}</b>: ${esc(near.why)}</div>` : '') +
+        (others.length ? `<label class="dlg-field check"><input type="checkbox" id="rx-all" checked /> Every ${esc(no)} on the drawings (on ${others.length + 1} sheets)</label>` : '') + '</div>' +
+        opt('page', `<b>A page with no number yet</b> — number it ${esc(no2)}${bare.length ? '' : ' <span class="muted">(every page has a number)</span>'}`, false, !bare.length) +
+        (bare.length ? `<div class="rx-sub" data-rx-sub="page" hidden><select id="rx-page" aria-label="The page">${bare.map((i) => `<option value="${i}">${esc(`Page ${i + 1}${pageLabel(i) !== String(i + 1) ? ` — ${pageLabel(i)}` : ''}`)}</option>`).join('')}</select>` +
+          `<canvas class="asr-crop block sm" id="rx-pcrop" data-crop="${bare[0]}|${area.x}|${area.y}|${area.w}|${area.h}|block" aria-label="Where the title block is on the other sheets"></canvas>` +
+          `<label class="block">Its name <input type="text" id="rx-name" value="${esc(nameFor(bare[0]))}" autocomplete="off" placeholder="e.g. Mechanical Plan" /></label><div class="fx-eg small" id="rx-eg"></div></div>` : '') +
+        opt('none', "<b>Not in this set</b> (another set's sheet) — leave it unlinked, as checked", !!ck) +
+        `<div class="rx-sub" data-rx-sub="none"${ck ? '' : ' hidden'}><div class="small muted">${others.length ? `Every ${esc(no)} (on ${others.length + 1} sheets) is` : 'It is'} checked, and stays checked when Auto Sheets runs again.${ck ? ` Checked${ck.by ? ` by ${esc(ck.by)}` : ''} on ${esc(whenText(ck.when))}.` : ''}</div></div>` +
+        (ck ? opt('open', '<b>Not checked yet</b> — back to Not linked') : '') +
+        '</div>',
+      ok: 'Save the fix',
+      focus: false,
+    });
+    const body = $('#dlg-body'), okBtn = $('#dlg-ok');
+    let typed = false;
+    const how = () => (body.querySelector('[name="rx"]:checked') || {}).value || '';
+    const upd = () => {
+      const v = how();
+      body.querySelectorAll('.rx-opt').forEach((o) => o.classList.toggle('on', o.querySelector('input').checked));
+      body.querySelectorAll('[data-rx-sub]').forEach((x) => (x.hidden = x.dataset.rxSub !== v));
+      okBtn.disabled = !v; // what it is, picked first
+      const cv = $('#rx-pcrop');
+      if (cv && v === 'page' && cv.dataset.drawn !== cv.dataset.crop) {
+        cv.dataset.drawn = cv.dataset.crop; // drawn once it shows (its size is known then)
+        drawCrop(cv).catch(() => {});
+      }
+      if ($('#rx-eg')) {
+        const nm = $('#rx-name').value.trim();
+        const lb = sheetLabelOf({ label: no2, title: nm }, fmt), bm = withTitle(no2, nm);
+        $('#rx-eg').innerHTML = lb === bm ? `Label and bookmark: <b>${esc(lb)}</b>` : `Label: <b>${esc(lb)}</b> · Bookmark: <b>${esc(bm)}</b>`;
+      }
+    };
+    const onChange = (e) => {
+      if (e.target.id === 'rx-page') {
+        const i = +e.target.value, a = titleBlockArea(i), cv = $('#rx-pcrop');
+        cv.dataset.crop = `${i}|${a.x}|${a.y}|${a.w}|${a.h}|block`;
+        cv.classList.remove('done');
+        if (!typed) $('#rx-name').value = nameFor(i);
+      }
+      upd();
+    };
+    const onInput = (e) => {
+      if (e.target.id === 'rx-name') typed = true;
+      upd();
+    };
+    body.addEventListener('change', onChange);
+    body.addEventListener('input', onInput);
+    upd();
+    setTimeout(() => $('#rx-crop') && drawCrop($('#rx-crop')).catch(() => {}), 30);
+    const res = await pr;
+    const v = how();
+    body.removeEventListener('change', onChange);
+    body.removeEventListener('input', onInput);
+    okBtn.disabled = false;
+    if (!res || !v || state.sheetIndex !== rec) return;
+    if (v === 'link') return linkReference(row, +$('#rx-to').value, !!($('#rx-all') && $('#rx-all').checked));
+    if (v === 'page') {
+      const pg = +$('#rx-page').value;
+      await applySheetFix(pg, no2, $('#rx-name').value.trim().slice(0, 120), true);
+      // it's in the set now: not checked as not in it, nor "not in this set" on the page itself
+      const r3 = state.sheetIndex;
+      if (r3) {
+        r3.notInSet = (r3.notInSet || []).filter((c) => baseKey(c.no) !== key);
+        r3.unlinked = (r3.unlinked || []).filter((x) => !(x.page === pg && baseKey(refNo(x)) === key));
+        persist();
+        renderSheetReport();
+      }
+      return;
+    }
+    if (v === 'none' && ck) return; // checked already
+    return checkReference(no, v === 'none');
+  }
+  /** Link a number that no page has to a sheet of this set: where this sheet names it, or everywhere the drawings do. */
+  async function linkReference(row, target, all) {
+    const rec = state.sheetIndex;
+    if (!rec || !(rec.unlinked || []).includes(row) || !state.pages[target]) return;
+    const no = refNo(row), key = baseKey(no);
+    const rows = rec.unlinked.filter((x) => (x === row || (all && baseKey(refNo(x)) === key)) && state.pages[x.page] && x.page !== target);
+    const found = [];
+    for (const r of rows) found.push({ r, ...(await refSpots(r.page, key)) });
+    if (state.sheetIndex !== rec) return;
+    if (!found.some((f) => f.spots.length || f.covered.length)) return toast(`${no} isn't on the drawing any more: nothing to link`, 4000);
+    pushUndo();
+    const made = [];
+    for (const f of found) {
+      for (const q of f.spots) {
+        const a = linkMarkup(q.page, q.box, target, q.text);
+        delete a.auto; // yours: Auto Sheets leaves it as it is
+        state.annots.push(a);
+        made.push(q);
+      }
+    }
+    const done = found.filter((f) => f.spots.length || f.covered.length).map((f) => f.r);
+    rec.links = [...rec.links, ...made.map((q) => ({ page: q.page, text: q.text, to: target, by: 'you' }))];
+    rec.unlinked = rec.unlinked.filter((x) => !done.includes(x));
+    if (!rec.unlinked.some((x) => baseKey(refNo(x)) === key)) rec.notInSet = (rec.notInSet || []).filter((c) => baseKey(c.no) !== key);
+    docMetaChanged();
+    changed([...new Set(made.map((q) => q.page))]);
+    renderSheetReport();
+    const nS = new Set(made.map((q) => q.page)).size, lost = found.length - done.length;
+    toast(made.length ? `${no} links to ${pageLabel(target)} now — ${made.length} link${made.length === 1 ? '' : 's'}${nS > 1 ? ` on ${nS} sheets` : ''}${lost ? ` · not found on ${lost} sheet${lost > 1 ? 's' : ''}` : ''} · Undo puts it back` : `${no}: a link is on it already — Undo puts it back`, 5000);
+  }
+  /** Check a number as not in this set, every place the drawings name it (or take the check back). */
+  function checkReference(no, on) {
+    const rec = state.sheetIndex;
+    if (!rec) return;
+    const key = baseKey(no);
+    pushUndo();
+    rec.notInSet = (rec.notInSet || []).filter((c) => baseKey(c.no) !== key);
+    if (on) rec.notInSet.push({ no, when: new Date().toISOString(), by: state.author || '' });
+    docMetaChanged();
+    renderSheetReport();
+    const n = new Set((rec.unlinked || []).filter((x) => baseKey(refNo(x)) === key).map((x) => x.page)).size;
+    toast(on ? `${no}: checked — not in this set${n > 1 ? ` (on ${n} sheets)` : ''} · Undo puts it back` : `${no}: not checked — back to Not linked`, 4500);
+  }
   /** Pages deleted or inserted: the record's sheets and links still go with their pages. */
   function shiftSheetIndex(at, delta) {
     const rec = state.sheetIndex;
@@ -11162,7 +11396,11 @@
     if (rec) runs.push({ when: rec.when, by: rec.by, sheets: rec.sheets.length, numbered: rec.sheets.filter((x) => x.no).length, links: rec.links.length });
     return {
       file: state.fileName || 'Drawing', rec, sheets, links, sheetOf, notIndexed,
-      unlinked: rec ? (rec.unlinked || []).filter((x) => state.pages[x.page]) : [],
+      unlinked: rec ? (rec.unlinked || []).map((x, k) => ({ ...x, k })).filter((x) => state.pages[x.page]).map((x) => {
+        const part = refNo(x), ck = checkOf(rec, part);
+        const by = ck ? [ck.by, whenText(ck.when)].filter(Boolean).join(' · ') : '';
+        return { ...x, part, checked: ck, by, status: ck ? 'Checked' : 'Not linked', statusLong: ck ? `Checked: not in this set${by ? ` (${by})` : ''}` : 'Not linked' };
+      }) : [],
       left: rec ? (rec.left || []).filter((x) => state.pages[x.page]) : [],
       runs: runs.reverse(),
     };
@@ -11192,7 +11430,7 @@
     h += rec
       ? `<p><b>Indexed by Auto Sheets</b> on ${esc(whenText(rec.when))}${rec.by ? ` by <b>${esc(rec.by)}</b>` : ''} · labels ${rec.opts.labels ? (rec.opts.format === 'number' ? 'number only' : 'number - name') : 'as they were'} · bookmarks ${rec.opts.bookmarks ? (rec.opts.group ? 'grouped by discipline' : 'one per sheet') : 'as they were'}</p>`
       : '<p class="srp-none">Not indexed with Auto Sheets yet — this is the index as the page labels and the links are now. <button type="button" class="btn small" data-srp="auto">Auto Sheets…</button></p>';
-    h += `<div class="srp-chips"><span><b>${d.sheets.length}</b> sheets</span><span><b>${numbered}</b> numbered</span><span><b>${d.links.length}</b> hyperlinks</span>${d.notIndexed.length ? `<span class="warn"><b>${d.notIndexed.length}</b> could not be indexed</span>` : ''}${d.notIndexed.some((x) => x.toFix) ? `<span class="warn"><b>${d.notIndexed.filter((x) => x.toFix).length}</b> to fix</span>` : ''}${d.unlinked.length ? `<span><b>${d.unlinked.length}</b> not in this set</span>` : ''}${d.left.length ? `<span><b>${d.left.length}</b> left out</span>` : ''}</div></div>`;
+    h += `<div class="srp-chips"><span><b>${d.sheets.length}</b> sheets</span><span><b>${numbered}</b> numbered</span><span><b>${d.links.length}</b> hyperlinks</span>${d.notIndexed.length ? `<span class="warn"><b>${d.notIndexed.length}</b> could not be indexed</span>` : ''}${d.notIndexed.some((x) => x.toFix) ? `<span class="warn"><b>${d.notIndexed.filter((x) => x.toFix).length}</b> to fix</span>` : ''}${d.unlinked.length ? `<span${d.unlinked.some((l) => !l.checked) ? ' class="warn"' : ''}><b>${d.unlinked.length}</b> not in this set${d.unlinked.some((l) => l.checked) ? ` · ${d.unlinked.filter((l) => l.checked).length} checked` : ''}</span>` : ''}${d.left.length ? `<span><b>${d.left.length}</b> left out</span>` : ''}</div></div>`;
     if (d.notIndexed.length) {
       h += `<h3 class="srp-warn">Could not be indexed <span class="muted">(${d.notIndexed.length}) — what Auto Sheets couldn't read, and why</span></h3><div class="srp-scroll"><table class="srp-table" id="srp-notidx"><thead><tr><th>Page</th><th>Sheet</th><th>Status</th><th>Why</th><th></th></tr></thead><tbody>`;
       for (const x of d.notIndexed) {
@@ -11213,8 +11451,11 @@
       h += '</tbody></table></div>';
     } else h += '<p class="muted">No hyperlinks yet.</p>';
     if (d.unlinked.length) {
-      h += `<h3>Not in this set <span class="muted">(${d.unlinked.length}) — sheet numbers the drawings name that no page has</span></h3><div class="srp-scroll"><table class="srp-table" id="srp-unlinked"><thead><tr><th>On sheet</th><th>Written there</th></tr></thead><tbody>`;
-      for (const l of d.unlinked) h += `<tr data-srp-page="${l.page}">${td(esc(d.sheetOf(l.page)))}${td(esc(l.text), 'b')}</tr>`;
+      h += `<h3>Not in this set <span class="muted">(${d.unlinked.length}) — sheet numbers the drawings name that no page has</span></h3><div class="srp-scroll"><table class="srp-table" id="srp-unlinked"><thead><tr><th>On sheet</th><th>Written there</th><th>Status</th><th></th></tr></thead><tbody>`;
+      for (const l of d.unlinked) {
+        h += `<tr data-srp-page="${l.page}" class="${l.checked ? 'fixed' : 'flag'}">${td(esc(d.sheetOf(l.page)))}${td(esc(l.text), 'b')}${td(`${esc(l.status)}${l.by ? `<div class="srp-by">${esc(l.by)}</div>` : ''}`, `nw st-${l.checked ? 'done' : 'open'}`)}` +
+          `${td(`<button type="button" class="btn small${l.checked ? '' : ' primary'}" data-srp-ufix="${l.k}" title="${l.checked ? 'Checked as not in this set: change it' : 'Link it to a sheet, number a page with it, or check it isn\'t in this set'}">${l.checked ? 'Edit…' : 'Fix…'}</button>`, 'nw')}</tr>`;
+      }
       h += '</tbody></table></div>';
     }
     if (d.left.length) {
@@ -11254,8 +11495,8 @@
     if (d.unlinked.length || d.left.length) {
       sheets.push({
         name: 'Not Linked', title,
-        columns: cols([['On Sheet', 40, S.wrap], ['On Page', 9, S.intTop], ['Written There', 18, S.top], ['Why', 40, S.wrap]]),
-        rows: [...d.unlinked.map((l) => [d.sheetOf(l.page), l.page + 1, l.text, 'Not in this set']), ...d.left.map((l) => [d.sheetOf(l.page), l.page + 1, l.text, `Left out in the review (to ${d.sheetOf(l.to)})`])],
+        columns: cols([['On Sheet', 40, S.wrap], ['On Page', 9, S.intTop], ['Written There', 18, S.top], ['Why', 40, S.wrap], ['Status', 40, S.wrap]]),
+        rows: [...d.unlinked.map((l) => [d.sheetOf(l.page), l.page + 1, l.text, 'Not in this set', l.statusLong]), ...d.left.map((l) => [d.sheetOf(l.page), l.page + 1, l.text, `Left out in the review (to ${d.sheetOf(l.to)})`, ''])],
       });
     }
     if (d.runs.length) {
@@ -11275,12 +11516,12 @@
     return {
       title: 'Sheet Index',
       subtitle: `${d.file} · ${rec ? `indexed by Auto Sheets on ${whenText(rec.when)}${rec.by ? ` by ${rec.by}` : ''}` : 'not indexed with Auto Sheets yet'} · printed ${whenText(new Date().toISOString())}`,
-      summary: `${d.sheets.length} sheets · ${d.sheets.filter((x) => x.no).length} numbered · ${d.links.length} hyperlinks${rec ? ` · ${d.notIndexed.length} could not be indexed` : ''}${d.unlinked.length ? ` · ${d.unlinked.length} not in this set` : ''}`,
+      summary: `${d.sheets.length} sheets · ${d.sheets.filter((x) => x.no).length} numbered · ${d.links.length} hyperlinks${rec ? ` · ${d.notIndexed.length} could not be indexed` : ''}${d.unlinked.length ? ` · ${d.unlinked.length} not in this set${d.unlinked.some((l) => l.checked) ? ` (${d.unlinked.filter((l) => l.checked).length} checked)` : ''}` : ''}`,
       tables: [
         ...(rec ? [{ title: `Could not be indexed (${d.notIndexed.length})`, cols: [['Page', 40], ['Sheet', 210], ['Status', 100], ['Why', 370]], rows: d.notIndexed.map((x) => [String(x.page + 1), x.sheet, x.status, x.reason]) }] : []),
         { title: `Sheets (${d.sheets.length})`, cols: [['Page', 34], ['Sheet no.', 74], ['Name', 180], ['Read on its title block', 186], ['Links from', 50], ['Links to', 46], ['Notes', 150]], rows: d.sheets.map((s) => [String(s.page + 1), s.no || '—', s.name, s.read, String(s.out), String(s.into), s.notes.join('; ')]) },
         { title: `Hyperlinks (${d.links.length})`, cols: [['On sheet', 240], ['Written there', 90], ['Goes to', 240], ['Made by', 150]], rows: d.links.map((l) => [d.sheetOf(l.page), l.text || '—', d.sheetOf(l.to), l.by]) },
-        ...(d.unlinked.length ? [{ title: `Not in this set (${d.unlinked.length})`, cols: [['On sheet', 330], ['Written there', 390]], rows: d.unlinked.map((l) => [d.sheetOf(l.page), l.text]) }] : []),
+        ...(d.unlinked.length ? [{ title: `Not in this set (${d.unlinked.length})`, cols: [['On sheet', 270], ['Written there', 130], ['Status', 320]], rows: d.unlinked.map((l) => [d.sheetOf(l.page), l.text, l.statusLong]) }] : []),
         ...(d.left.length ? [{ title: `Left out in the review (${d.left.length})`, cols: [['On sheet', 260], ['Written there', 140], ['Would have gone to', 320]], rows: d.left.map((l) => [d.sheetOf(l.page), l.text, d.sheetOf(l.to)]) }] : []),
         ...(d.runs.length ? [{ title: `Indexing history (${d.runs.length})`, cols: [['When', 200], ['By', 200], ['Sheets', 100], ['Numbered', 110], ['Hyperlinks', 110]], rows: d.runs.map((r) => [whenText(r.when), r.by || '', String(r.sheets), String(r.numbered), String(r.links)]) }] : []),
       ],
@@ -11290,6 +11531,8 @@
   $('#sheet-report').addEventListener('click', (e) => {
     const fx = e.target.closest('[data-srp-fix]');
     if (fx) return fixSheet(+fx.dataset.srpFix);
+    const ux = e.target.closest('[data-srp-ufix]');
+    if (ux) return fixReference(+ux.dataset.srpUfix);
     const b = e.target.closest('[data-srp]');
     if (b) {
       const act = b.dataset.srp;

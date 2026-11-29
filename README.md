@@ -537,7 +537,8 @@ When Auto Sheets has read the set, the review opens over the drawing with two ta
 - **Tick all** and **Untick all** do every row. **👁 Show** takes you to the spot on the drawing,
   zoomed in and lit up. **↩ Back to the Auto Sheets review** brings you back, as you left it.
 - **Not in this set** lists the sheet numbers the drawings name that no page has (*M-101*). Pick a
-  sheet to link one anyway.
+  sheet to link one anyway. One you checked in the Index Report as not in this set says
+  *✓ Checked*.
 - The links go by the sheet numbers on the Index tab. Fix a number there, and the links to it
   follow; what you unticked or re-aimed stays as you left it.
 
@@ -594,14 +595,31 @@ takes the record back with the indexing.
   - *Label changed since it was indexed (was …)*.
 - **Hyperlinks:** each one with the sheet it's on, what's written there, where it goes, and who
   made it (*Auto Sheets*, *You*, or *In the PDF* for one that was already there).
-- **Not in this set** (sheet numbers no page has, *M-101*), **Left out in the review** (links you
-  unticked), and the **Indexing history**: each run, when and by whom.
+- **Not in this set:** each sheet number the drawings name that no page has (*M-101*), the sheet
+  it's on, and its status: *Not linked*, or *Checked* (by whom, and when).
+
+  **Fix…** next to each shows a picture of the note it's in, with the number marked, and asks what
+  it is:
+  - **A sheet of this set**, numbered another way: link it to the sheet you pick. When one sheet has
+    almost the same number (*A-102* for *A-101.00*), it's picked for you. **Every M-101 on the
+    drawings** links them all at once. The links are yours, so running Auto Sheets again leaves them
+    as they are.
+  - **A page with no number yet**: give that page this number, written the way the set writes its
+    numbers (*M-101.00*), and a name. Its label and bookmark are made, and the references link to
+    it.
+  - **Not in this set** (another set's sheet): leave it unlinked, as checked. Every place that names
+    it is checked. It stays checked when Auto Sheets runs again, and the review shows *✓ Checked*.
+
+  **Save the fix** does it in one step (Undo puts it back). A checked row has **Edit…**, to change
+  it or take the check back (**Not checked yet**). The count at the top says how many are checked.
+- **Left out in the review** (links you unticked), and the **Indexing history**: each run, when and
+  by whom.
 
 Tap a sheet to go to it, or a hyperlink to see its spot on the drawing, lit up. **↩ Back to the
 Index Report** brings you back. **Excel** saves the report as a workbook: *Sheet Index*, *Not
-Indexed*, *Hyperlinks*, *Not Linked* and *History*. **PDF / Print…** opens it as a PDF in the print
-preview, to save, share or print and keep with the job's records. Deleting or inserting pages keeps
-the record with its sheets.
+Indexed*, *Hyperlinks*, *Not Linked* (with each one's status) and *History*. **PDF / Print…**
+opens it as a PDF in the print preview, to save, share or print and keep with the job's records.
+Deleting or inserting pages keeps the record with its sheets.
 
 **Following links:**
 
