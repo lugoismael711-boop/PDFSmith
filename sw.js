@@ -1,12 +1,12 @@
 // Offline support: the app keeps working without internet once it has been opened.
 // Libraries in vendor/ never change for a given version, so they are served from cache first;
 // everything else is fetched fresh when online and falls back to the cached copy offline.
-const CACHE = 'pdfsmith-v76';
+const CACHE = 'pdfsmith-v77';
 const SHELL = [
   './', './index.html', './manifest.webmanifest', './css/editor.css',
   './js/icons.js', './js/config.js', './js/cloud.js', './js/ribbon.js', './js/geometry.js', './js/export.js', './js/xlsx.js', './js/app.js',
   './vendor/pdf.min.js', './vendor/pdf.worker.min.js', './vendor/pdf-lib.min.js',
-  './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png',
+  './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png', './icons/apple-touch-icon.png',
 ];
 
 self.addEventListener('install', (e) => {
