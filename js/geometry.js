@@ -685,6 +685,12 @@
         }
         break;
       }
+      case 'link': {
+        // a link to another sheet (Auto Sheets, or drawn with the Link tool): a faint box over the callout
+        const r = rectFrom(p[0], p[1] || p[0]);
+        paths.push({ stroke: s.stroke || '#1565c0', width: s.width == null ? 0.6 : +s.width, opacity: s.opacity == null ? 0.85 : opacity, fill: s.fill || '#2196f3', fillOpacity: s.fillOpacity == null ? 0.12 : fillOpacity, dash: null, cap: 'butt', cmds: rectCmds(r) });
+        break;
+      }
       case 'viewport': {
         // a detail drawn at its own scale (Bluebeam's viewport): a dashed frame, its name and scale on a tab
         const r = rectFrom(p[0], p[1] || p[0]);
@@ -842,7 +848,7 @@
     return { x: b.x - pad, y: b.y - pad, w: b.w + pad * 2, h: b.h + pad * 2 };
   }
 
-  const BOX_TYPES = new Set(['text', 'callout', 'stamp', 'count', 'image', 'attachment', 'punch', 'legend']);
+  const BOX_TYPES = new Set(['text', 'callout', 'stamp', 'count', 'image', 'attachment', 'punch', 'legend', 'link']);
   /** Punch item status colours (pins, list, Excel). */
   const PUNCH_COLORS = { Open: '#d32f2f', 'Ready for review': '#ef6c00', Closed: '#2e7d32' };
 
@@ -892,7 +898,7 @@
     cloud: 'Cloud', polycloud: 'Cloud+', polyline: 'Polyline', polygon: 'Polygon', text: 'Text Box',
     callout: 'Callout', stamp: 'Stamp', length: 'Length', polylength: 'Polylength', perimeter: 'Perimeter',
     area: 'Area', count: 'Count', volume: 'Volume', diameter: 'Diameter', angle: 'Angle', dimension: 'Dimension',
-    image: 'Photo', attachment: 'Attachment', punch: 'Punch', space: 'Space', viewport: 'Viewport', legend: 'Legend',
+    image: 'Photo', attachment: 'Attachment', punch: 'Punch', space: 'Space', viewport: 'Viewport', legend: 'Legend', link: 'Link',
   };
 
   PE.geo = {

@@ -68,16 +68,19 @@
     spacerect: { stroke: '#1565c0', width: 1.5, opacity: 0.9, fill: '#1565c0', fillOpacity: 0.07, dash: true, fontSize: 11 },
     viewport: { stroke: '#00838f', width: 1.25, opacity: 0.95, dash: true, fontSize: 10 },
     legend: { stroke: '#37474f', width: 1, opacity: 1, fill: null, fillOpacity: 0.94, fontSize: 10 },
+    link: { stroke: '#1565c0', width: 0.6, opacity: 0.85, fill: '#2196f3', fillOpacity: 0.12 },
   };
   const TOOL_LABELS = { select: 'Select', selectbox: 'Select Multiple', pan: 'Pan', calibrate: 'Calibrate', region: 'Page region', ...G.TYPE_NAMES, arearect: 'Area (rectangle)', cutout: 'Cutout', eraser: 'Eraser', spacerect: 'Space (rectangle)', write: 'Write' };
-  const DRAG_TOOLS = new Set(['pen', 'highlight', 'line', 'arrow', 'rect', 'ellipse', 'cloud', 'text', 'callout', 'length', 'calibrate', 'arearect', 'diameter', 'dimension', 'spacerect', 'region', 'viewport']);
+  const DRAG_TOOLS = new Set(['pen', 'highlight', 'line', 'arrow', 'rect', 'ellipse', 'cloud', 'text', 'callout', 'length', 'calibrate', 'arearect', 'diameter', 'dimension', 'spacerect', 'region', 'viewport', 'link']);
   const MULTI_TOOLS = new Set(['polycloud', 'polyline', 'polygon', 'polylength', 'perimeter', 'area', 'count', 'volume', 'angle', 'cutout', 'space']);
   const LINE_TOOLS = new Set(['line', 'arrow', 'length', 'calibrate', 'diameter', 'dimension']);
-  const BOX_TOOLS = new Set(['rect', 'ellipse', 'cloud', 'text', 'arearect', 'spacerect', 'viewport']);
+  const BOX_TOOLS = new Set(['rect', 'ellipse', 'cloud', 'text', 'arearect', 'spacerect', 'viewport', 'link']);
   const FILL_TYPES = new Set(['rect', 'ellipse', 'cloud', 'polycloud', 'polygon', 'text', 'callout', 'stamp', 'area', 'count', 'arearect', 'volume', 'diameter', 'space', 'spacerect', 'legend']);
   const FONT_TYPES = new Set(['dimension', 'text', 'callout', 'stamp', 'length', 'polylength', 'perimeter', 'area', 'count', 'arearect', 'volume', 'diameter', 'angle', 'punch', 'space', 'spacerect', 'viewport', 'legend']);
-  /** Not markups in the lists and exports: spaces (rooms…) and viewports (a detail's scale). */
-  const listed = (a) => a.type !== 'space' && a.type !== 'viewport';
+  /** Not markups in the lists and exports: spaces (rooms…), viewports (a detail's scale) and links to other sheets. */
+  const listed = (a) => a.type !== 'space' && a.type !== 'viewport' && a.type !== 'link';
+  /** How many markups a project has, for its card (links to sheets aren't counted). */
+  const nMarkups = () => state.annots.filter((a) => a.type !== 'link').length;
   /** Measuring tools that need the sheet's scale (Count and Angle don't). */
   const SCALE_TOOLS = new Set(['length', 'polylength', 'perimeter', 'area', 'arearect', 'volume', 'diameter']);
   // tools that create a markup of a different type
@@ -104,6 +107,7 @@
     spacerect: 'Space: drag a rectangle over the room or area',
     viewport: 'Viewport: drag a box around a detail drawn at its own scale — measurements you start inside it use that scale',
     legend: 'Legend: tap where it goes — it lists the markups on this sheet (or every sheet) with their symbol, count and quantity, and keeps up',
+    link: 'Link: drag a box over a callout or a note, then pick the sheet it goes to · tap a link to select it: drag it to move it, a corner to resize it · with Select or Pan, a tap on a link goes to its sheet',
   };
 
   const T = (name, tool, style, extra) => ({ name, tool, style: { ...DEFAULT_STYLES[tool], ...style }, ...(extra || {}) });
@@ -170,7 +174,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.63';
+  const APP_VERSION = '1.64';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -217,6 +221,7 @@
 
   const viewer = $('#viewer');
   const pagesEl = $('#pages');
+  const viewHistory = []; // where you were before following a link (← Back)
 
   /* ---------------- small UI helpers ---------------- */
   let toastTimer = null;
@@ -420,7 +425,8 @@
   async function hasMarkups(doc) {
     for (let i = 1; i <= doc.numPages; i++) {
       const anns = await (await doc.getPage(i)).getAnnotations();
-      if (anns.some((a) => IMPORT_SUBTYPES.has(a.subtype))) return true;
+      // PDFSmith's own links ("Link to A-501") come back as links to edit; other programs' links stay theirs
+      if (anns.some((a) => IMPORT_SUBTYPES.has(a.subtype) || (a.subtype === 'Link' && /^Link to /.test((a.contentsObj && a.contentsObj.str) || '')))) return true;
     }
     return false;
   }
@@ -487,7 +493,10 @@
     } catch (e) {
       state.ocConfig = null;
     }
-    if (!opts.keepAnnots) mediaStore.dropImported();
+    if (!opts.keepAnnots) {
+      mediaStore.dropImported();
+      viewHistory.length = 0; // another drawing: nothing to go back to
+    }
     state.bytes = work;
     if (!opts.keepAnnots) state.origBytes = work !== bytes ? bytes : null;
     state.fileName = name || state.fileName;
@@ -917,7 +926,14 @@
         continue;
       }
       let res;
-      if (j && it.sigOk) res = [{ ...j.markup }];
+      if (it.st === 'Link') {
+        // a link made here: its box and the sheet it goes to, as the PDF has them now (moved or aimed elsewhere too)
+        const m = j && j.markup;
+        const tp = it.linkPage != null ? it.linkPage : m && m.link ? m.link.page : null;
+        if (!m || tp == null || !state.pages[tp]) continue;
+        const c0 = pg.vp.convertToViewportPoint(it.rect[0], it.rect[1]), c1 = pg.vp.convertToViewportPoint(it.rect[2], it.rect[3]);
+        res = [{ ...m, type: 'link', points: [[Math.min(c0[0], c1[0]), Math.min(c0[1], c1[1])], [Math.max(c0[0], c1[0]), Math.max(c0[1], c1[1])]].map((q) => q.map(r2)), link: { ...(m.link || {}), page: tp } }];
+      } else if (j && it.sigOk) res = [{ ...j.markup }];
       else {
         res = convertAnnot(it, pg.vp);
         if (j && j.markup && res.length) {
@@ -1256,6 +1272,7 @@
     if (pg.task !== task) return;
     pg.task = null;
     pg.renderingScale = null;
+    if (!pg.extLinksP) extLinksOf(i).then((l) => l.length && pg === state.pages[i] && renderAnnots(i));
     pg.canvas.replaceWith(canvas);
     pg.canvas = canvas;
     pg.renderedScale = want;
@@ -1518,10 +1535,14 @@
   function renderAnnots(i) {
     const pg = state.pages[i];
     if (!pg || !pg.layers) return;
-    let main = '', hl = '', spaces = '';
+    let main = '', hl = '', spaces = '', links = '';
     const withPhotos = [];
     for (const a of state.annots) {
       if (a.page !== i || !markupShown(a)) continue;
+      if (a.type === 'link') {
+        links += linkSVG(a);
+        continue;
+      }
       if (a.type === 'space') {
         spaces += opsToSVG(geo(a).ops, a.id);
         continue;
@@ -1540,7 +1561,9 @@
         spaces += `<path class="room-focus" d="M${a.points.map((q) => `${q[0]} ${q[1]}`).join(' L')} Z" fill="#ffb300" fill-opacity="0.1" stroke="#ff8f00" stroke-width="4" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`;
       }
     }
-    pg.layers.annots.innerHTML = main;
+    // the links already in the PDF (Bluebeam's hyperlinks): they work here too
+    if (linksShown()) for (const x of pg.extLinks || []) links += extLinkSVG(x);
+    pg.layers.annots.innerHTML = links + main;
     pg.layers.hl.innerHTML = hl;
     pg.layers.spaces.innerHTML = spaces;
     pg.layers.badges.innerHTML = withPhotos.length ? badgesSVG(withPhotos) : '';
@@ -1998,7 +2021,7 @@
 
   function handlePoints(a) {
     if (a.type === 'pen' || a.type === 'highlight' || a.type === 'legend') return [];
-    if (a.type === 'image' || a.type === 'viewport') return photoCorners(a);
+    if (a.type === 'image' || a.type === 'viewport' || a.type === 'link') return photoCorners(a);
     if (a.type === 'punch') return [];
     return a.points;
   }
@@ -2047,8 +2070,8 @@
     const pad = 3 * k;
     let s = `<rect x="${b.x - pad}" y="${b.y - pad}" width="${b.w + pad * 2}" height="${b.h + pad * 2}" fill="none" stroke="${a.locked ? '#57606a' : '#1f6feb'}" stroke-width="${k}" stroke-dasharray="${4 * k} ${3 * k}"/>`;
     if (a.locked) return s + lockBadge(b.x + b.w + pad, b.y - pad, k); // no handles: it can't be reshaped
-    if (a.type === 'image' || a.type === 'viewport') {
-      // big square corner handles: drag any corner to resize the photo (or the viewport)
+    if (a.type === 'image' || a.type === 'viewport' || a.type === 'link') {
+      // big square corner handles: drag any corner to resize the photo (or the viewport, or the link)
       const h = 7 * k;
       for (const p of handlePoints(a)) s += `<rect x="${p[0] - h}" y="${p[1] - h}" width="${h * 2}" height="${h * 2}" rx="${2 * k}" fill="#fff" stroke="#1f6feb" stroke-width="${2 * k}"/>`;
     } else {
@@ -2209,6 +2232,7 @@
       'repeat-tool': state.repeatTool !== false,
       'show-spaces': state.showSpaces !== false,
       'show-materials': !!state.showMaterials,
+      'show-links': state.showLinks !== false,
       'show-here': state.pickRoom === 'show' || Object.values(state.showIn || {}).some(Boolean),
       labels: !!(PE.ribbon && PE.ribbon.labels),
       theme: root.dataset.theme === 'dark' || (!root.dataset.theme && matchMedia('(prefers-color-scheme: dark)').matches),
@@ -2227,7 +2251,7 @@
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => {
       if (!state.docKey) return;
-      if (state.projectId) projectsDB.patch(state.projectId, state.cloud && state.dirty ? { markups: state.annots.length, unsynced: true } : { markups: state.annots.length });
+      if (state.projectId) projectsDB.patch(state.projectId, state.cloud && state.dirty ? { markups: nMarkups(), unsynced: true } : { markups: nMarkups() });
       const docFiles = { added: state.docFilesAdded || [], removed: state.docFilesRemoved || [], edits: state.docFilesEdits || {} };
       if (!store.set('pe:doc:' + state.docKey, { annots: state.annots, scales: state.scales, imported: state.importedIds || [], importVersion: IMPORT_VERSION, docFiles, spaceTiers: state.spaceTiers || null, spaceLocFrom: state.spaceLocFrom != null ? state.spaceLocFrom : null, itemTypes: state.itemTypes || {}, phases: normPhases(state.phases), matVis: state.matVis || {}, showIn: state.showIn || {}, layers: state.layers, layersDropped: state.layersDropped, activeLayer: state.activeLayer, labels: state.labelsEdited ? state.pageLabels || false : null, bookmarks: state.bookmarksEdited ? state.bookmarks || [] : null, name: state.fileName, t: Date.now() })) {
         toast('Browser storage is full — export your markups (.json) to keep them');
@@ -2275,6 +2299,7 @@
     if (MULTI_TOOLS.has(t)) return HINTS.multi;
     if (t === 'pen' || t === 'highlight') return HINTS.pen;
     if (t === 'viewport') return HINTS.viewport;
+    if (t === 'link') return HINTS.link;
     if (DRAG_TOOLS.has(t)) return t === 'calibrate' ? HINTS.calibrate : HINTS.drag;
     return HINTS[t] || '';
   }
@@ -2317,7 +2342,8 @@
     if (SCALE_TOOLS.has(t) && t !== wasTool && state.pages.length) Promise.resolve().then(() => state.tool === t && needsScaleAt(state.current, null) && askMeasureScale(state.current, t));
     Promise.resolve().then(updateItemBar); // leaving an item's mark-up ends its bar
     const spaceTool = (x) => x === 'space' || x === 'spacerect';
-    if (wasItem || spaceTool(wasTool) !== spaceTool(t)) renderAllAnnots();
+    // the Link tool shows the links even while they're hidden
+    if (wasItem || spaceTool(wasTool) !== spaceTool(t) || (state.showLinks === false && (wasTool === 'link') !== (t === 'link'))) renderAllAnnots();
   }
 
   function keepAspect(o, p, ar) {
@@ -2398,7 +2424,7 @@
   let spaceNoteTimer = 0;
   /** "Cloud — in 4th floor › 401 › Bedroom 2" in the status bar for a moment. */
   function noteSpace(a) {
-    if (!a || a.type === 'space' || a.type === 'viewport') return;
+    if (!a || a.type === 'space' || a.type === 'viewport' || a.type === 'link') return;
     const sp = spaceOf(a);
     if (!sp) return;
     setHint(`${a.subject || G.TYPE_NAMES[a.type]} — in ${sp}`);
@@ -2490,6 +2516,7 @@
     if (d.type === 'region') return regionDone(d);
     if (d.type === 'spacerect') return createSpace(expandDraft(d));
     if (d.type === 'viewport') return createViewport(d);
+    if (d.type === 'link') return createLink(d);
     const a = newMarkup(d);
     commit(a);
     if (a.type === 'dimension') openInlineEditor(a, true);
@@ -3198,7 +3225,7 @@
    * (floor, wall, base, ceiling) and one column per subject of the markups in it. The same space on several sheets
    * is one row. Done = Bluebeam's own "Completed" review status; a count is one item per point (a point
    * per grab bar…); finishes are checked off on the space itself. */
-  const CM_SKIP_TYPES = new Set(['space', 'calibrate', 'punch', 'image', 'attachment', 'viewport', 'legend']);
+  const CM_SKIP_TYPES = new Set(['space', 'calibrate', 'punch', 'image', 'attachment', 'viewport', 'legend', 'link']);
   // markups still named after their tool (Pen, Text Box, Length…) are notes and measurements: their columns start hidden
   const CM_QUIET_TYPES = ['pen', 'highlight', 'text', 'callout', 'dimension', 'length', 'polylength', 'perimeter', 'area', 'volume', 'diameter', 'angle', 'line', 'arrow', 'polyline'];
   /** What every room (a space with no spaces inside it) is expected to have. */
@@ -4229,6 +4256,7 @@
     if (!ignoreSel && (a.id === state.sel || (state.multi && state.multi.includes(a.id)))) return true;
     if (a.layer && layerHidden(a.layer)) return false;
     if (a.type === 'viewport') return true;
+    if (a.type === 'link') return linksShown();
     // spaces show while you draw them, and while you mark up an item (to see which room you're in)
     if (a.type === 'space') return state.showSpaces !== false || state.tool === 'space' || state.tool === 'spacerect' || !!(state.preset && state.preset.item) || !!state.pickRoom;
     if (a.hidden) return false;
@@ -6954,7 +6982,7 @@
       g.save();
       g.scale(sc, sc);
       for (const a of state.annots) {
-        if (a.page !== pi) continue;
+        if (a.page !== pi || a.type === 'link') continue;
         if (a.type === 'image') {
           const r = mediaStore.rec(a.media) || (await mediaStore.load(a.media));
           if (r) {
@@ -7053,7 +7081,7 @@
     if (state.draft) await finishDraft();
     const o = await saveOpts();
     // print what's shown on the drawing
-    return PE.pdfio.flatten(state.bytes, state.annots.filter((a) => markupShown(a, true)), state.pages.map((x) => x.vp), scaleFor, { media: o.media, docFiles: o.docFiles, layers: layersForSave() });
+    return PE.pdfio.flatten(state.bytes, state.annots.filter((a) => markupShown(a, true)), state.pages.map((x) => x.vp), scaleFor, { media: o.media, docFiles: o.docFiles, layers: layersForSave(), labelOf: pageLabel });
   }
   async function openPreview(kind) {
     if (!state.doc) return toast('Open a PDF first');
@@ -7336,6 +7364,13 @@
     if (i == null) return;
     const p = pagePoint(e, i);
     if (state.pickRoom) return pickRoomAt(i, p);
+    if (state.tool === 'link') {
+      // the Link tool: a tap picks a link (or lets go of one)
+      const lk = linkAt(i, p, reach(e, 4) / state.scale, true);
+      if (lk) return select(lk.id);
+      if (state.sel) select(null);
+      return;
+    }
     if (state.tool === 'image') return pickPhotos({ kind: 'place', page: i, p });
     if (state.tool === 'punch') return newPunchAt(i, p);
     if (state.tool === 'write') return writeTap(i, p, reach(e, 5) / state.scale);
@@ -7352,6 +7387,8 @@
     if (bh) return openMarkupPhotos(bh, firstPhotoIndex(bh));
     const hit = hitAt(i, p, reach(e, 5) / state.scale);
     if (!hit) {
+      // a link there (a detail callout, a sheet in the drawing index): go to its sheet
+      if (followLink(linkAt(i, p, reach(e, 3) / state.scale))) return;
       if (state.sel || state.multi) select(null);
       return;
     }
@@ -7371,7 +7408,7 @@
     for (const photos of [false, true]) { // photos are drawn underneath the other markups
       for (let k = state.annots.length - 1; k >= 0; k--) {
         const a = state.annots[k];
-        if (a.page !== i || a.type === 'space' || (a.type === 'image') !== photos || (opts && opts.noViewports && a.type === 'viewport') || !markupShown(a)) continue;
+        if (a.page !== i || a.type === 'space' || a.type === 'link' || (a.type === 'image') !== photos || (opts && opts.noViewports && a.type === 'viewport') || !markupShown(a)) continue;
         const g = geo(a);
         if (G.hitTest(a, p, tol, g.ctx, g.ops, g.bbox)) return a;
       }
@@ -7398,6 +7435,8 @@
     if (e.button === 1 || barrel || state.spaceDown || state.tool === 'pan') {
       e.preventDefault();
       startPan(e);
+      // a tap on a link (not a drag) goes to its sheet
+      if (state.tool === 'pan' && e.button === 0 && !state.spaceDown) state.drag.link = linkAt(i, pagePoint(e, i), reach(e, 2) / state.scale);
       capture(svg, e.pointerId);
       return;
     }
@@ -7421,6 +7460,26 @@
     const snapped = !!sp;
     if (sp) p = sp;
 
+    if (t === 'link') {
+      // the Link tool: a tap on a link picks it (drag it to move it, a corner to resize it); elsewhere, drag a new one
+      const a = selected();
+      if (a && a.type === 'link' && a.page === i && !a.locked) {
+        const hp = handlePoints(a);
+        for (let k = 0; k < hp.length; k++) {
+          if (G.dist(hp[k], p) > reach(e, 7) / state.scale) continue;
+          state.drag = { kind: 'handle', a, k, undone: false, page: i, pointerId: e.pointerId, pointerType: e.pointerType, orig: clone(a.points), aspect: null, anchor: hp[(k + 2) % 4] };
+          return;
+        }
+      }
+      const lk = linkAt(i, p, reach(e, 3) / state.scale, true);
+      if (lk) {
+        const wasSelected = state.sel === lk.id;
+        select(lk.id);
+        state.drag = { kind: 'move', wasSelected, locked: !!lk.locked, a: lk, start: p, orig: clone(lk.points), origHoles: null, undone: false, page: i, pointerId: e.pointerId, pointerType: e.pointerType, pull: null };
+        return;
+      }
+      if (state.sel) select(null);
+    }
     if (t === 'select' || t === 'selectbox') {
       // several selected (or one, with Select Multiple): drag any of them to move them all
       const addKey = e.shiftKey || e.ctrlKey || e.metaKey;
@@ -7504,6 +7563,7 @@
       } else {
         select(null);
         startPan(e);
+        state.drag.link = linkAt(i, p, reach(e, 2) / state.scale); // a tap on a link goes to its sheet
       }
       return;
     }
@@ -7540,6 +7600,7 @@
         else if (d.type === 'region') regionDone(d);
         else if (d.type === 'spacerect' && G.dist(d.points[0], d.points[1]) > 1 / state.scale) createSpace(expandDraft(d));
         else if (d.type === 'viewport') createViewport(d);
+        else if (d.type === 'link') createLink(d);
         else if (G.dist(d.points[0], d.points[1]) > 1 / state.scale) {
           const a = newMarkup(d);
           commit(a);
@@ -7788,7 +7849,7 @@
         dg.undone = true;
       }
       const a = dg.a;
-      if ((a.type === 'image' || a.type === 'viewport') && dg.anchor) {
+      if ((a.type === 'image' || a.type === 'viewport' || a.type === 'link') && dg.anchor) {
         const o = dg.anchor;
         let q = dg.aspect && !e.shiftKey ? keepAspect(o, p, dg.aspect) : p;
         const min = 12 / state.scale; // never smaller than a fingertip
@@ -7883,6 +7944,11 @@
     if (dg.kind === 'pan' && dg.pointerType === 'touch' && e.type === 'pointerup' && Math.hypot(e.clientX - dg.x, e.clientY - dg.y) < 10 && performance.now() - dg.t0 < 600) {
       return fingerTap(e);
     }
+    // a quick tap on a link with Select or Pan (a mouse, a pen): go to its sheet
+    if (dg.kind === 'pan' && dg.link && e.type === 'pointerup' && Math.hypot(e.clientX - dg.x, e.clientY - dg.y) < reach(e, 6) && performance.now() - dg.t0 < 700) {
+      followLink(dg.link);
+      return;
+    }
     if (dg.kind === 'pickroom') {
       if (e.type === 'pointerup' && Math.hypot(e.clientX - dg.x, e.clientY - dg.y) <= reach(e, 10)) pickRoomAt(dg.page, dg.p);
       return;
@@ -7942,6 +8008,7 @@
     if (dg.kind === 'move' || dg.kind === 'handle') {
       if (dg.undone) {
         dg.a.points = dg.a.points.map((p) => [Math.round(p[0] * 100) / 100, Math.round(p[1] * 100) / 100, ...p.slice(2)]);
+        if (dg.a.type === 'link') delete dg.a.auto; // put where you want it: Auto Sheets leaves it there
         changed([dg.a.page]);
       }
       return;
@@ -8147,7 +8214,7 @@
     };
     if (state.snap.markup) {
       for (const a of state.annots) {
-        if (a.page !== i || a.id === excludeId || a.type === 'viewport' || !markupShown(a)) continue; // not to what you can't see, nor a viewport's frame
+        if (a.page !== i || a.id === excludeId || a.type === 'viewport' || a.type === 'link' || !markupShown(a)) continue; // not to what you can't see, nor a viewport's frame or a link
         const b = geo(a).bbox;
         if (p[0] < b.x - tol || p[0] > b.x + b.w + tol || p[1] < b.y - tol || p[1] > b.y + b.h + tol) continue;
         for (const sg of markupSnapSegs(a)) test(sg[0], sg[1], sg[2], sg[3], 'markup');
@@ -8391,13 +8458,13 @@
   /** Is this finger on a handle of the selected markup, or on a selected photo (to move it)? */
   function fingerOnSelection(e) {
     const a = selected();
-    if (!a || a.locked || state.tool !== 'select' || touches.size > 1) return false;
+    if (!a || a.locked || (state.tool !== 'select' && !(state.tool === 'link' && a.type === 'link')) || touches.size > 1) return false;
     const i = pageUnder(e);
     if (i == null || i !== a.page) return false;
     const p = pagePoint(e, i);
     if (handlePoints(a).some((h) => G.dist(h, p) <= reach(e, 7) / state.scale)) return true;
     if (midpointHit(a, p, e) >= 0) return true;
-    if (a.type !== 'image' && a.type !== 'attachment') return false;
+    if (a.type !== 'image' && a.type !== 'attachment' && a.type !== 'link') return false;
     const g = geo(a);
     return G.hitTest(a, p, reach(e, 3) / state.scale, g.ctx, g.ops, g.bbox);
   }
@@ -8676,10 +8743,10 @@
   function refreshProps() {
     const tgt = propTarget();
     const grid = $('#props');
-    grid.hidden = !tgt;
+    grid.hidden = !tgt || tgt.type === 'link'; // a link has nothing to style
     const a = tgt && tgt.a;
     const many = (tgt && tgt.many) || null;
-    $('#props-title').textContent = many ? `${many.length} markups selected` : a && a.type === 'viewport' ? `${(a.vp && a.vp.name) || 'Viewport'} — viewport` : a ? `${a.subject || G.TYPE_NAMES[a.type]} — selected` : tgt && tgt.item ? `${tgt.item.subject} — ${TOOL_LABELS[tgt.type]}` : tgt ? `${TOOL_LABELS[tgt.type]} tool` : state.tool === 'select' ? 'Nothing selected' : TOOL_LABELS[state.tool];
+    $('#props-title').textContent = many ? `${many.length} markups selected` : a && a.type === 'viewport' ? `${(a.vp && a.vp.name) || 'Viewport'} — viewport` : a && a.type === 'link' ? `Link to ${a.link && state.pages[a.link.page] ? pageLabel(a.link.page) : '?'}` : a ? `${a.subject || G.TYPE_NAMES[a.type]} — selected` : tgt && tgt.item ? `${tgt.item.subject} — ${TOOL_LABELS[tgt.type]}` : tgt ? `${TOOL_LABELS[tgt.type]} tool` : state.tool === 'select' ? 'Nothing selected' : TOOL_LABELS[state.tool];
     renderMultiProps(many);
     if (tgt) {
       const s = tgt.style;
@@ -8780,7 +8847,9 @@
     const isSpace = !!(a && a.type === 'space');
     $('#sel-props').classList.toggle('is-space', isSpace);
     $('#sel-props').classList.toggle('is-viewport', !!(a && a.type === 'viewport'));
+    $('#sel-props').classList.toggle('is-link', !!(a && a.type === 'link'));
     renderVpProps(a);
+    renderLinkProps(a);
     renderPhotoStrip(isSpace ? null : a);
     $('#photo-size-row').hidden = !(a && a.type === 'image');
     renderPunchProps(isSpace ? null : a);
@@ -8804,6 +8873,28 @@
       sel.value = v;
     }
   }
+
+  /** Properties: the sheet a link goes to. */
+  function renderLinkProps(a) {
+    const box = $('#p-link');
+    box.hidden = !(a && a.type === 'link');
+    if (box.hidden) return;
+    const sel = $('#p-link-to'), t = a.link ? a.link.page : null;
+    const opts = state.pages.map((_, i) => `<option value="${i}">${esc(sheetName(i))}${pageLabel(i) !== String(i + 1) ? ` (page ${i + 1})` : ''}</option>`).join('');
+    if (sel.dataset.opts !== opts) {
+      sel.innerHTML = opts;
+      sel.dataset.opts = opts;
+    }
+    sel.value = t != null && state.pages[t] ? String(t) : '';
+    sel.disabled = !!a.locked;
+    $('#p-link-info').textContent = (a.auto ? `Made by Auto Sheets${a.from ? ` from "${a.from}"` : ''}. ` : '') +
+      'With Select or Pan, a tap on it goes to that sheet (← Back comes back). Drag it to move it, a corner to resize it.';
+  }
+  $('#p-link-to').addEventListener('change', (e) => applyProp((s, a) => {
+    if (!a || a.type !== 'link') return;
+    a.link = { ...a.link, page: +e.target.value };
+    delete a.auto; // aimed by you: Auto Sheets leaves it as it is
+  }));
 
   /** Properties: a viewport's name, and what measures in its scale. */
   function renderVpProps(a) {
@@ -9848,6 +9939,594 @@
     const row = e.target.closest('[data-bm]');
     if (row && !e.target.closest('[data-bm-tw]')) editBookmark(row.dataset.bm);
   });
+
+  /* ---------------- links to other sheets: tap to go there, ← Back to come back ---------------- */
+  state.showLinks = store.get('pe:showLinks', true);
+  const linksShown = () => state.showLinks !== false || state.tool === 'link';
+  /** "A-501 Details" — a page's label, with its title from the bookmarks when there's one. */
+  function sheetName(i) {
+    const lab = pageLabel(i) !== String(i + 1) ? pageLabel(i) : `Page ${i + 1}`;
+    let own = '', leaf = '';
+    const walk = (items) => (items || []).forEach((b) => {
+      if (b.page === i && b.title) {
+        if (!own && bmNameHasLabel(b.title, lab)) own = b.title;
+        if (!leaf && !(b.items && b.items.length)) leaf = b.title;
+      }
+      walk(b.items);
+    });
+    walk(state.bookmarks);
+    const t = own || leaf;
+    return !t ? lab : bmNameHasLabel(t, lab) ? t : `${lab} ${t}`;
+  }
+  function linkSVG(a) {
+    const r = G.rectFrom(a.points[0], a.points[1] || a.points[0]), s = a.style || {};
+    const to = a.link && state.pages[a.link.page] ? pageLabel(a.link.page) : '?';
+    return `<g data-id="${a.id}" class="sheet-link"><title>${esc(`Go to ${to}`)}</title><rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" fill="${s.fill || '#2196f3'}" fill-opacity="${s.fillOpacity == null ? 0.12 : s.fillOpacity}" stroke="${s.stroke || '#1565c0'}" stroke-width="${s.width == null ? 0.6 : s.width}" stroke-opacity="${s.opacity == null ? 0.85 : s.opacity}"/></g>`;
+  }
+  function extLinkSVG(x) {
+    const to = x.page != null && state.pages[x.page] ? `Go to ${pageLabel(x.page)}` : x.url || 'Link';
+    return `<g class="sheet-link ext"><title>${esc(to)}</title><rect x="${x.x}" y="${x.y}" width="${x.w}" height="${x.h}" fill="#2196f3" fill-opacity="0.08" stroke="#1565c0" stroke-width="0.6" stroke-opacity="0.6" stroke-dasharray="2 1.5"/></g>`;
+  }
+  /** The links already in the PDF on a page (Bluebeam's hyperlinks, a set's index): where they are and where they go. */
+  function extLinksOf(i) {
+    const pg = state.pages[i];
+    if (!pg) return Promise.resolve([]);
+    if (!pg.extLinksP) {
+      pg.extLinksP = (async () => {
+        const out = [];
+        let anns = [];
+        try {
+          anns = await pg.pdfPage.getAnnotations();
+        } catch (e) {
+          anns = [];
+        }
+        for (const an of anns) {
+          if (an.subtype !== 'Link' || !an.rect) continue;
+          let page = null;
+          try {
+            let dest = an.dest;
+            if (typeof dest === 'string') dest = await state.doc.getDestination(dest);
+            if (Array.isArray(dest) && dest[0] != null) page = typeof dest[0] === 'number' ? dest[0] : await state.doc.getPageIndex(dest[0]);
+          } catch (e) {
+            page = null;
+          }
+          const url = an.url || '';
+          if (page == null && !url) continue;
+          const c0 = pg.vp.convertToViewportPoint(an.rect[0], an.rect[1]), c1 = pg.vp.convertToViewportPoint(an.rect[2], an.rect[3]);
+          out.push({ x: Math.min(c0[0], c1[0]), y: Math.min(c0[1], c1[1]), w: Math.abs(c1[0] - c0[0]), h: Math.abs(c1[1] - c0[1]), page, url });
+        }
+        pg.extLinks = out;
+        return out;
+      })();
+    }
+    return pg.extLinksP;
+  }
+  /** The link at a point: PDFSmith's own (Auto Sheets, the Link tool) — or one already in the PDF. The smallest wins. */
+  function linkAt(i, p, tol, ownOnly) {
+    tol = tol || 0;
+    const inBox = (r) => p[0] >= r.x - tol && p[0] <= r.x + r.w + tol && p[1] >= r.y - tol && p[1] <= r.y + r.h + tol;
+    let best = null, area = Infinity;
+    for (const a of state.annots) {
+      if (a.page !== i || a.type !== 'link' || !a.points || a.points.length < 2) continue;
+      const r = G.rectFrom(a.points[0], a.points[1]);
+      if (inBox(r) && r.w * r.h < area) {
+        best = a;
+        area = r.w * r.h;
+      }
+    }
+    if (best || ownOnly) return best;
+    const pg = state.pages[i];
+    for (const x of (pg && pg.extLinks) || []) {
+      if (inBox(x) && x.w * x.h < area) {
+        best = { ext: true, link: { page: x.page }, url: x.url };
+        area = x.w * x.h;
+      }
+    }
+    return best;
+  }
+  /** Go where a link goes: its sheet, whole (as Bluebeam's links do) — ← Back comes back here. */
+  function followLink(a) {
+    if (!a || !a.link) return false;
+    const t = a.link.page;
+    if (t == null) {
+      if (!a.url) return false;
+      toastAction(`A web link: ${a.url}`, 'Open', () => window.open(a.url, '_blank', 'noopener'), 7000);
+      return true;
+    }
+    if (!state.pages[t]) {
+      toast("The sheet it goes to isn't in this file");
+      return true;
+    }
+    viewHistory.push({ page: state.current, scale: state.scale, zoomMode: state.zoomMode, sl: viewer.scrollLeft, st: viewer.scrollTop });
+    if (viewHistory.length > 50) viewHistory.shift();
+    showWholePage(t);
+    updateLinkBack();
+    return true;
+  }
+  /** A sheet, the whole of it on screen. */
+  function showWholePage(t) {
+    if (state.viewMode === 'single') goToPage(t, true);
+    else setCurrent(t);
+    setZoom('fit-page', null, true);
+    const pg = state.pages[t];
+    viewer.scrollLeft = Math.max(0, pg.el.offsetLeft - Math.max(0, (viewer.clientWidth - pg.el.offsetWidth) / 2));
+    viewer.scrollTop = Math.max(0, pg.el.offsetTop - Math.max(0, (viewer.clientHeight - pg.el.offsetHeight) / 2));
+    setCurrent(t);
+  }
+  /** Back to where you were before following the link (the sheet, the zoom, the spot). */
+  function goBack() {
+    const v = viewHistory.pop();
+    if (v && state.pages[v.page]) {
+      if (state.viewMode === 'single') goToPage(v.page, true);
+      else setCurrent(v.page);
+      setZoom(v.zoomMode || v.scale, null, true);
+      viewer.scrollLeft = v.sl;
+      viewer.scrollTop = v.st;
+      setCurrent(v.page);
+    }
+    updateLinkBack();
+  }
+  function updateLinkBack() {
+    const v = viewHistory[viewHistory.length - 1];
+    const el = $('#link-back');
+    el.hidden = !v || !state.pages[v.page];
+    if (!el.hidden) $('#link-back-to').textContent = pageLabel(v.page) !== String(v.page + 1) ? pageLabel(v.page) : `page ${v.page + 1}`;
+  }
+  function setShowLinks(on) {
+    state.showLinks = !!on;
+    store.set('pe:showLinks', state.showLinks);
+    renderAllAnnots();
+    updateToggleButtons();
+    const n = state.annots.filter((a) => a.type === 'link').length + state.pages.reduce((k, pg) => k + ((pg.extLinks && pg.extLinks.length) || 0), 0);
+    toast(on ? `Links shown${n ? '' : ' (there are none yet: Auto Sheets makes them)'} — a tap on one goes to its sheet` : 'Links hidden — they still work: a tap on a callout goes to its sheet', 4000);
+  }
+  /** Pick a sheet (for a link drawn with the Link tool). */
+  async function pickSheet(title, value, note) {
+    const r = await dialog({
+      title,
+      html: note ? `<p class="muted small">${note}</p>` : '',
+      fields: [{ name: 'to', label: 'Goes to', type: 'select', value: String(value), options: state.pages.map((_, i) => ({ value: String(i), label: `${sheetName(i)}${pageLabel(i) !== String(i + 1) ? ` (page ${i + 1})` : ''}` })) }],
+      ok: 'Make the link',
+    });
+    return r ? +r.to : null;
+  }
+  /** A link drawn with the Link tool: the sheet it goes to (the one its text names, when it names one). */
+  async function createLink(d) {
+    const r = G.rectFrom(d.points[0], d.points[1]);
+    if (r.w * state.scale < 4 || r.h * state.scale < 4) return;
+    const words = await pageWords(d.page);
+    const inside = words.phrases.flatMap((ph) => ph.tokens).filter((tk) => {
+      const c = [tk.box.x + tk.box.w / 2, tk.box.y + tk.box.h / 2];
+      return c[0] >= r.x && c[0] <= r.x + r.w && c[1] >= r.y && c[1] <= r.y + r.h;
+    });
+    const idx = sheetIndex();
+    const named = inside.map((tk) => targetOf(tk.t, ...idx)).find((t) => t != null && t !== d.page);
+    const guess = named != null ? named : Math.min(state.pages.length - 1, d.page + 1);
+    const t = await pickSheet('Link to which sheet?', guess, named != null ? `It names ${esc(pageLabel(named))}.` : 'With Select or Pan, a tap on it will go to that sheet.');
+    if (t == null) return;
+    const a = linkMarkup(d.page, r, t, inside.map((tk) => tk.t).join(' ').slice(0, 40));
+    delete a.auto; // yours: Auto Sheets leaves it as it is
+    commit(a);
+    select(a.id);
+    toast(`Link to ${pageLabel(t)} — with Select or Pan, a tap on it goes there`, 3500);
+  }
+  function linkMarkup(page, box, target, text) {
+    return {
+      id: uid(), type: 'link', page, points: [[r2(box.x), r2(box.y)], [r2(box.x + box.w), r2(box.y + box.h)]],
+      style: { ...DEFAULT_STYLES.link, ...(state.toolStyles.link || {}) }, subject: 'Link', label: '', author: state.author, created: new Date().toISOString(),
+      comment: '', status: '', link: { page: target }, auto: true, ...(text ? { from: text } : {}),
+    };
+  }
+
+  /* ---------------- Auto Sheets: page labels, bookmarks and links from the drawings' own text, in one click ---------------- */
+  // a sheet number as drawings write it: A-101, A101, A1.01, A-501A, FP-101, S2.1, G-001…
+  const SHEET_NO_RE = /^[A-Z]{1,3}[-.]?\d{1,4}(?:[.-]\d{1,3})?[A-Z]{0,2}$/;
+  const isSheetNo = (s) => SHEET_NO_RE.test(String(s || '').toUpperCase());
+  const sheetKey = (s) => String(s || '').toUpperCase().replace(/[‐-―−]/g, '-').replace(/\s+/g, '');
+  const looseKey = (s) => sheetKey(s).replace(/[-._]/g, '');
+  /** A word without what's around it: "(A-501)," → "A-501". */
+  const bareWord = (s) => String(s || '').replace(/[‐-―−]/g, '-').replace(/^[\s([{"'“‘<]+|[\s)\]}"'”’>,;:.!?]+$/g, '');
+  const normText = (s) => String(s || '').toUpperCase().replace(/\s+/g, ' ').trim();
+  const median = (v) => {
+    const s = v.slice().sort((a, b) => a - b);
+    return s.length ? s[Math.floor(s.length / 2)] : 0;
+  };
+  const boxGap = (a, b) => Math.hypot(Math.max(0, a.x - (b.x + b.w), b.x - (a.x + a.w)), Math.max(0, a.y - (b.y + b.h), b.y - (a.y + a.h)));
+  const padBox = (b, d) => ({ x: b.x - d, y: b.y - d, w: b.w + d * 2, h: b.h + d * 2 });
+  const unionBox = (a, b) => {
+    const x = Math.min(a.x, b.x), y = Math.min(a.y, b.y);
+    return { x, y, w: Math.max(a.x + a.w, b.x + b.w) - x, h: Math.max(a.y + a.h, b.y + b.h) - y };
+  };
+  const overlapOf = (a, b) => {
+    const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x), h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+    return w > 0 && h > 0 ? (w * h) / Math.max(1e-6, Math.min(a.w * a.h, b.w * b.h)) : 0;
+  };
+  /** The page box of a stretch of a line of text (along it from a0 to a1), upright or turned. */
+  function spanBox(ph, a0, a1) {
+    const [dx, dy] = ph.dir, [nx, ny] = ph.n;
+    const pt = (al, off) => [dx * al + nx * (ph.base + off), dy * al + ny * (ph.base + off)];
+    const cs = [pt(a0, ph.h * 0.22), pt(a1, ph.h * 0.22), pt(a0, -ph.h * 0.82), pt(a1, -ph.h * 0.82)];
+    const xs = cs.map((c) => c[0]), ys = cs.map((c) => c[1]);
+    const x = Math.min(...xs), y = Math.min(...ys);
+    return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
+  }
+  /** Where along its line a character of a phrase is. */
+  function charAlong(ph, k) {
+    let seg = ph.segs[0];
+    for (const sg of ph.segs) {
+      if (sg.k <= k) seg = sg;
+      else break;
+    }
+    const off = Math.max(0, k - seg.k);
+    if (off >= seg.s.length) return seg.a + seg.w;
+    const full = G.textWidth(seg.s, 10) || 1;
+    return seg.a + seg.w * (G.textWidth(seg.s.slice(0, off), 10) / full);
+  }
+  /** A page's words in lines ("phrases"), each word with its box (page points, as markups) — turned text too. */
+  async function pageWords(i) {
+    const pg = state.pages[i];
+    if (!pg) return { W: 1, H: 1, phrases: [] };
+    if (pg.words) return pg.words;
+    let tc;
+    try {
+      tc = await pageText(i);
+    } catch (e) {
+      tc = { items: [] };
+    }
+    const vp = pg.vp, buckets = new Map();
+    for (const it of tc.items) {
+      if (!it.str || !it.str.trim() || !it.transform) continue;
+      const [a, b, c, d, e, f] = it.transform;
+      const la = Math.hypot(a, b) || 1;
+      const p0 = vp.convertToViewportPoint(e, f);
+      const q = vp.convertToViewportPoint(e + a / la, f + b / la);
+      const up = vp.convertToViewportPoint(e + c, f + d);
+      const dl = Math.hypot(q[0] - p0[0], q[1] - p0[1]) || 1;
+      const dir = [(q[0] - p0[0]) / dl, (q[1] - p0[1]) / dl];
+      const h = Math.hypot(up[0] - p0[0], up[1] - p0[1]) || 1;
+      const n = [-dir[1], dir[0]]; // across the text, towards the foot of its letters
+      const ang = Math.round(Math.atan2(dir[1], dir[0]) * 36 / Math.PI); // in 5° steps
+      if (!buckets.has(ang)) buckets.set(ang, []);
+      buckets.get(ang).push({ s: it.str, along: p0[0] * dir[0] + p0[1] * dir[1], base: p0[0] * n[0] + p0[1] * n[1], w: Math.max(0, it.width || 0), h, dir, n });
+    }
+    const phrases = [];
+    for (const list of buckets.values()) {
+      list.sort((x, y) => x.base - y.base || x.along - y.along);
+      const lines = [];
+      for (const t of list) {
+        const L = lines[lines.length - 1];
+        if (L && Math.abs(t.base - L.base) < Math.max(t.h, L.h) * 0.3) L.items.push(t);
+        else lines.push({ base: t.base, items: [t] });
+      }
+      for (const L of lines) {
+        L.items.sort((x, y) => x.along - y.along);
+        let ph = null, end = null;
+        for (const t of L.items) {
+          const hh = Math.max(t.h, ph ? ph.h : 0), gap = end == null ? 0 : t.along - end;
+          // a gap wider than a letter or two (or text drawn twice over itself) starts another phrase
+          if (!ph || gap > hh * 1.1 || gap < -hh * 0.5) {
+            ph = { text: '', segs: [], base: t.base, h: t.h, dir: t.dir, n: t.n, a0: t.along, a1: t.along + t.w };
+            phrases.push(ph);
+            end = null;
+          } else if (gap > hh * 0.12 && !/\s$/.test(ph.text) && !/^\s/.test(t.s)) ph.text += ' ';
+          ph.segs.push({ k: ph.text.length, s: t.s, a: t.along, w: t.w });
+          ph.text += t.s;
+          ph.h = Math.max(ph.h, t.h);
+          ph.a1 = Math.max(ph.a1, t.along + t.w);
+          end = Math.max(end == null ? -Infinity : end, t.along + t.w);
+        }
+      }
+    }
+    for (const ph of phrases) {
+      ph.text = ph.text.replace(/\s+$/, '');
+      ph.box = spanBox(ph, ph.a0, ph.a1);
+      ph.tokens = [];
+      const re = /\S+/g;
+      let m;
+      while ((m = re.exec(ph.text))) {
+        const a0 = charAlong(ph, m.index), a1 = charAlong(ph, m.index + m[0].length);
+        ph.tokens.push({ t: m[0], box: spanBox(ph, a0, Math.max(a1, a0 + ph.h * 0.3)), ph });
+      }
+    }
+    return (pg.words = { W: vp.width, H: vp.height, phrases });
+  }
+  /** The words on a page that could be its sheet number, best first: big, alone, in the title block corner, by "SHEET NO.". */
+  function numberCandidates(pw) {
+    const medH = median(pw.phrases.map((ph) => ph.h)) || 10;
+    const labels = pw.phrases.filter((ph) => /\b(SHEET|SHT|DRAWING|DWG)\.?\s*(NO\b|NUMBER|NUM\b|#)|^SHEET\s*:?$/i.test(ph.text.trim()));
+    const out = [];
+    for (const ph of pw.phrases) {
+      for (const tk of ph.tokens) {
+        const t = bareWord(tk.t).toUpperCase();
+        if (t.length > 10 || !isSheetNo(t)) continue;
+        const b = tk.box, cx = (b.x + b.w / 2) / pw.W, cy = (b.y + b.h / 2) / pw.H;
+        const alone = ph.tokens.length === 1;
+        const kw = labels.some((L) => boxGap(L.box, b) < Math.max(ph.h, L.h) * 6);
+        const score = ph.h * (0.35 + 0.65 * (0.55 * cx + 0.45 * cy)) * (alone ? 1.25 : 0.8) * (kw ? 1.8 : 1);
+        out.push({ t, tk, ph, cx, cy, h: ph.h, score, strong: kw || ph.h >= medH * 1.6 });
+      }
+    }
+    return out.sort((a, b) => b.score - a.score).slice(0, 8);
+  }
+  // words that name a field in a title block, not a sheet's title
+  const FIELD_WORDS = new Set('PROJECT PROJ JOB CLIENT OWNER ARCHITECT ENGINEER CONSULTANT CONSULTANTS DRAWN CHECKED APPROVED DESIGNED REVIEWED DATE DATES SCALE ISSUE ISSUED REV REVISION REVISIONS SEAL STAMP SHEET SHT DRAWING DWG TITLE NAME NO NUMBER NUM BY DESCRIPTION MARK COPYRIGHT KEY PLAN NORTH FOR OF'.split(' '));
+  const TITLE_LABEL = /^(SHEET|DRAWING|DWG\.?)\s*(TITLE|NAME)\s*:?\s*/i;
+  function titleOk(s, pick, common) {
+    if ((s.match(/[A-Za-z]/g) || []).length < 3) return false;
+    const words = s.toUpperCase().replace(/[.:#()]/g, ' ').split(/\s+/).filter(Boolean);
+    if (words.every((w) => FIELD_WORDS.has(w))) return false; // a field's name: SHEET TITLE, DRAWN BY, DATE…
+    if (common(s)) return false; // on most sheets: the firm, the project, the address
+    if (sheetKey(s) === sheetKey(pick.t) || isSheetNo(bareWord(s))) return false;
+    if (/\d{1,2}\s*[/.-]\s*\d{1,2}\s*[/.-]\s*\d{2,4}/.test(s) || /\b(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)[A-Z]*\.?\s+\d{1,2},?\s+\d{4}\b/i.test(s)) return false; // a date
+    if (/=\s*1'|\bN\.?T\.?S\b|\bAS NOTED\b/i.test(s)) return false; // a scale
+    if (/@|www\.|https?:|\(\d{3}\)|\d{3}[-.\s]\d{3}[-.\s]\d{4}/i.test(s)) return false; // contact details
+    if (/\bSHEET\s+\d+\s+OF\s+\d+/i.test(s)) return false;
+    return (s.match(/\d/g) || []).length <= (s.match(/[A-Za-z]/g) || []).length;
+  }
+  /** A sheet's title: the biggest text close to its number in the title block (on two or three lines too). */
+  function sheetTitle(pw, pick, common) {
+    const B = pick.tk.box, hN = pick.h;
+    const reach = Math.max(hN * 12, Math.min(pw.W, pw.H) * 0.12);
+    const named = pw.phrases.filter((ph) => /^(SHEET|DRAWING|DWG\.?)?\s*TITLE\s*:?$/i.test(ph.text.trim()) && boxGap(ph.box, B) < reach);
+    const list = [];
+    for (const ph of pw.phrases) {
+      if (ph === pick.ph) continue;
+      const text = ph.text.replace(TITLE_LABEL, '').trim();
+      if (!text || !titleOk(text, pick, common)) continue;
+      const d = boxGap(ph.box, B);
+      if (d > reach) continue;
+      let score = ph.h / (1 + d / (hN * 3));
+      if (ph.h > hN * 1.15) score *= 0.5; // bigger than the sheet number: more likely the project's name
+      if (named.some((L) => L !== ph && boxGap(L.box, ph.box) < L.h * 4)) score *= 2; // next to "SHEET TITLE"
+      if (text !== ph.text.trim()) score *= 2; // "SHEET TITLE: …"
+      list.push({ ph, text, score });
+    }
+    if (!list.length) return '';
+    list.sort((a, b) => b.score - a.score);
+    const top = list[0], lines = [top];
+    const same = (x, cur) => Math.abs(x.ph.dir[0] - cur.ph.dir[0]) < 0.05 && Math.abs(x.ph.dir[1] - cur.ph.dir[1]) < 0.05 && Math.abs(x.ph.h - cur.ph.h) <= cur.ph.h * 0.2;
+    for (const way of [-1, 1]) {
+      let cur = top;
+      for (let k = 0; k < 2; k++) {
+        const nx = list.find((x) => !lines.includes(x) && same(x, cur) && (x.ph.base - cur.ph.base) * way > 0 && Math.abs(x.ph.base - cur.ph.base) <= cur.ph.h * 1.9 &&
+          Math.min(x.ph.a1, cur.ph.a1) - Math.max(x.ph.a0, cur.ph.a0) > -cur.ph.h);
+        if (!nx) break;
+        lines.push(nx);
+        cur = nx;
+      }
+    }
+    lines.sort((a, b) => a.ph.base - b.ph.base);
+    return lines.map((x) => x.text).join(' ').replace(/\s+/g, ' ').trim().slice(0, 120);
+  }
+  /** Every page's sheet number and title, read where the title block keeps them (the same place on every sheet). */
+  async function findSheets(progress) {
+    const n = state.pages.length, words = [];
+    for (let i = 0; i < n; i++) {
+      if (progress && n > 6 && i % 4 === 0) progress(i, n);
+      words.push(await pageWords(i));
+      if (i % 8 === 7) await new Promise((r) => setTimeout(r, 0)); // let the screen keep up
+    }
+    // text on most sheets (the firm, the project, the field names): not one sheet's title
+    const seen = new Map();
+    for (const pw of words) new Set(pw.phrases.map((ph) => normText(ph.text))).forEach((k) => seen.set(k, (seen.get(k) || 0) + 1));
+    const common = (t) => n >= 3 && (seen.get(normText(t)) || 0) >= Math.max(3, n * 0.6);
+    let cands = words.map(numberCandidates);
+    // a sheet's number is on that sheet only: one in the same place on most sheets (the project's, a revision's) isn't
+    if (n >= 3) {
+      const at = new Map();
+      for (const list of cands) for (const c of list) (at.get(sheetKey(c.t)) || at.set(sheetKey(c.t), []).get(sheetKey(c.t))).push(c);
+      const repeated = (c) => at.get(sheetKey(c.t)).filter((o) => Math.abs(o.cx - c.cx) < 0.03 && Math.abs(o.cy - c.cy) < 0.03).length >= Math.max(3, n * 0.5);
+      cands = cands.map((list) => list.filter((c) => !repeated(c)));
+    }
+    const best = cands.map((c) => c[0]).filter(Boolean);
+    // where most sheets have their number: that's the title block's
+    const slot = best.length >= 3 ? [median(best.map((c) => c.cx)), median(best.map((c) => c.cy))] : null;
+    const inSlot = (c) => slot && Math.abs(c.cx - slot[0]) < 0.07 && Math.abs(c.cy - slot[1]) < 0.07;
+    const picks = cands.map((list) => {
+      const c = slot && list.find(inSlot);
+      if (c) return { ...c, slot: true };
+      // no title block's place to go by (one or two sheets): big, or alone in the bottom right
+      const c0 = list[0];
+      return c0 && (c0.strong || (n < 3 && c0.ph.tokens.length === 1 && c0.cx > 0.5 && c0.cy > 0.5)) ? { ...c0, slot: false } : null;
+    });
+    // the same number on two sheets: the one away from the title block's place (a drawing list, a note) isn't one
+    const inPlace = new Set(picks.filter((p) => p && p.slot).map((p) => sheetKey(p.t)));
+    picks.forEach((p, i) => {
+      if (p && !p.slot && inPlace.has(sheetKey(p.t))) picks[i] = null;
+    });
+    const sheets = picks.map((p, i) => ({ page: i, label: p ? p.t : '', title: p ? sheetTitle(words[i], p, common) : '' }));
+    return { sheets, words, numbered: sheets.filter((s) => s.label).length };
+  }
+  /** The labels to link to: sheet number → page (and without dashes and dots, when that's still one sheet). */
+  function sheetIndex() {
+    const exact = new Map(), loose = new Map();
+    allLabels().forEach((l, i) => {
+      if (!isSheetNo(l)) return;
+      if (!exact.has(sheetKey(l))) exact.set(sheetKey(l), i);
+      const lk = looseKey(l);
+      loose.set(lk, loose.has(lk) && loose.get(lk) !== i ? -1 : i);
+    });
+    return [exact, loose];
+  }
+  /** The sheet a word names: "A-501", "3/A-501", "A501", "(A-501)". */
+  function targetOf(word, exact, loose) {
+    const w = bareWord(word);
+    for (const s of [w, ...w.split(/[/\\]/)].map(bareWord)) {
+      if (!s || !isSheetNo(s)) continue;
+      if (exact.has(sheetKey(s))) return exact.get(sheetKey(s));
+      const v = loose.get(looseKey(s));
+      if (v != null && v >= 0) return v;
+    }
+    return null;
+  }
+  /** A callout bubble: the detail number written just above the sheet number goes in the link too. */
+  function withBubble(pw, ph, box) {
+    if (Math.abs(ph.dir[1]) > 0.1) return box;
+    const cx = box.x + box.w / 2;
+    for (const q of pw.phrases) {
+      if (q === ph || q.tokens.length !== 1 || !/^[A-Z0-9]{1,3}$/i.test(q.text.trim())) continue;
+      const b = q.box;
+      if (Math.abs(b.x + b.w / 2 - cx) > Math.max(box.w / 2, ph.h)) continue;
+      const gap = box.y - (b.y + b.h);
+      if (gap < -ph.h * 0.3 || gap > ph.h * 1.2) continue;
+      return unionBox(box, padBox(b, ph.h * 0.15));
+    }
+    return box;
+  }
+  /** Every reference to another sheet on the drawings — details, sections, callouts, notes, the drawing index — as links. */
+  function findLinks(words) {
+    const [exact, loose] = sheetIndex();
+    if (!exact.size) return [];
+    const kept = state.annots.filter((a) => a.type === 'link');
+    const out = [];
+    words.forEach((pw, i) => {
+      const taken = [...kept.filter((a) => a.page === i).map((a) => G.rectFrom(a.points[0], a.points[1])), ...((state.pages[i] && state.pages[i].extLinks) || [])];
+      const mine = [];
+      for (const ph of pw.phrases) {
+        for (const tk of ph.tokens) {
+          const t = targetOf(tk.t, exact, loose);
+          if (t == null || t === i) continue;
+          const box = withBubble(pw, ph, padBox(tk.box, ph.h * 0.18));
+          const c = [box.x + box.w / 2, box.y + box.h / 2];
+          if (taken.some((r) => c[0] >= r.x && c[0] <= r.x + r.w && c[1] >= r.y && c[1] <= r.y + r.h)) continue; // a link's already there
+          if (mine.some((m) => m.target === t && overlapOf(m.box, box) > 0.5)) continue;
+          mine.push({ page: i, box, target: t, text: tk.t });
+        }
+      }
+      out.push(...mine);
+    });
+    return out;
+  }
+  // the disciplines' letters (US National CAD Standard), to group bookmarks
+  const DISCIPLINES = {
+    G: 'General', H: 'Hazardous Materials', V: 'Survey', B: 'Geotechnical', C: 'Civil', L: 'Landscape', S: 'Structural', A: 'Architectural', I: 'Interiors',
+    Q: 'Equipment', F: 'Fire Protection', P: 'Plumbing', D: 'Process', M: 'Mechanical', E: 'Electrical', T: 'Telecommunications', R: 'Resource', X: 'Other Disciplines',
+    Z: 'Contractor / Shop Drawings', O: 'Operations', W: 'Distributed Energy', CS: 'General', FP: 'Fire Protection', FA: 'Fire Alarm', AD: 'Architectural Demolition', ID: 'Interiors', LS: 'Life Safety',
+  };
+  /** One bookmark per sheet ("A-101 First Floor Plan"), or grouped by discipline. */
+  function sheetBookmarks(sheets, group) {
+    const mark = (s) => {
+      const lab = pageLabel(s.page) !== String(s.page + 1) ? pageLabel(s.page) : `Page ${s.page + 1}`;
+      return { title: s.title ? `${lab} ${s.title}` : lab, page: s.page };
+    };
+    if (!group) return sheets.map(mark);
+    const out = [], groups = new Map();
+    for (const s of sheets) {
+      const lab = pageLabel(s.page);
+      const pre = isSheetNo(lab) ? (/^[A-Z]+/i.exec(lab) || [''])[0].toUpperCase() : '';
+      if (!pre) {
+        out.push(mark(s));
+        continue;
+      }
+      const name = DISCIPLINES[pre] || DISCIPLINES[pre[0]] || pre;
+      let g = groups.get(name);
+      if (!g) {
+        g = { title: name, page: s.page, items: [] };
+        groups.set(name, g);
+        out.push(g);
+      }
+      g.items.push(mark(s));
+    }
+    return out;
+  }
+  let autoBusy = false, lastAuto = null;
+  /** Labels, bookmarks and links from what Auto Sheets read — one undo step. `base`: as it was before Auto Sheets. */
+  function applySheets(found, opts, base) {
+    pushUndo();
+    if (base) {
+      state.pageLabels = base.labels ? [...base.labels] : null;
+      state.labelsEdited = base.labelsEdited;
+      state.bookmarks = base.bookmarks ? clone(base.bookmarks) : null;
+      state.bookmarksEdited = base.bookmarksEdited;
+    }
+    const res = { labels: 0, bookmarks: 0, links: 0 };
+    if (opts.labels) {
+      const labels = allLabels();
+      for (const s of found.sheets) {
+        if (!s.label && !found.reviewed) continue;
+        labels[s.page] = s.label || String(s.page + 1);
+        if (s.label) res.labels++;
+      }
+      state.pageLabels = labels.every((l, i) => l === String(i + 1)) ? null : labels;
+      state.labelsEdited = true;
+    }
+    if (opts.bookmarks) {
+      state.bookmarks = sheetBookmarks(found.sheets, opts.group);
+      state.bookmarksEdited = true;
+      state.bmSel = null;
+      res.bookmarks = found.sheets.length;
+    }
+    // links: made again from the labels as they are now (the ones you drew, moved or aimed stay)
+    const pages = new Set();
+    for (const a of state.annots) if (a.type === 'link' && a.auto) pages.add(a.page);
+    state.annots = state.annots.filter((a) => !(a.type === 'link' && a.auto));
+    if (opts.links) {
+      for (const l of findLinks(found.words)) {
+        state.annots.push(linkMarkup(l.page, l.box, l.target, l.text));
+        pages.add(l.page);
+        res.links++;
+      }
+    }
+    if (state.sel && !selected()) state.sel = null;
+    docMetaChanged();
+    refreshPageLabels();
+    changed([...pages]);
+    updateLinkBack();
+    return res;
+  }
+  /** One click: every sheet's number and title from its title block → page labels, a bookmark per sheet, and links. */
+  async function autoSheets() {
+    if (!state.doc) return toast('Open a PDF first');
+    if (autoBusy) return;
+    autoBusy = true;
+    try {
+      toast('Auto Sheets: reading the title blocks…', 8000);
+      const found = await findSheets((k, n) => toast(`Auto Sheets: reading sheet ${k + 1} of ${n}…`, 8000));
+      if (!found.numbered) {
+        toast('Auto Sheets found no sheet numbers. Scanned sheets have no text to read — set the labels in Labels… › Page by page, then run it again for the bookmarks and links', 9000);
+        return;
+      }
+      await Promise.all(state.pages.map((_, i) => extLinksOf(i))); // links already in the PDF stay: none made on top of them
+      const before = { labels: state.pageLabels ? [...state.pageLabels] : null, labelsEdited: !!state.labelsEdited, bookmarks: state.bookmarks ? clone(state.bookmarks) : null, bookmarksEdited: !!state.bookmarksEdited };
+      const had = (before.bookmarks || []).length;
+      const res = applySheets(found, { labels: true, bookmarks: true, group: false, links: true });
+      lastAuto = { found, before, doc: state.doc, opts: { labels: true, bookmarks: true, group: false, links: true } };
+      const pl = (k, w) => `${k} ${w}${k === 1 ? '' : 's'}`;
+      toastAction(`Auto Sheets: ${pl(res.labels, 'page label')} · ${pl(res.bookmarks, 'bookmark')}${had ? ' (in place of the ones there were)' : ''} · ${pl(res.links, 'link')} to sheets — Undo puts it all back`, 'Review…', () => reviewSheets(), 12000);
+    } finally {
+      autoBusy = false;
+    }
+  }
+  /** What Auto Sheets read, page by page: fix a label or a title and Apply — the bookmarks and links follow. */
+  async function reviewSheets() {
+    if (!lastAuto || lastAuto.doc !== state.doc || lastAuto.found.sheets.length !== state.pages.length) return autoSheets(); // another drawing (or pages changed): read it again
+    const { found, before, opts } = lastAuto;
+    const nLinks = state.annots.filter((a) => a.type === 'link' && a.auto).length;
+    const row = (s) => `<div class="as-row${s.label ? '' : ' none'}"><span class="pl-no">${s.page + 1}</span>` +
+      `<input type="text" data-as-l="${s.page}" value="${esc(s.label || pageLabel(s.page))}" placeholder="${s.page + 1}" autocomplete="off" autocapitalize="characters" aria-label="Page ${s.page + 1}: label" />` +
+      `<input type="text" data-as-t="${s.page}" value="${esc(s.title)}" placeholder="Title" autocomplete="off" aria-label="Page ${s.page + 1}: title" /></div>`;
+    const chk = (k, on, text) => `<label class="dlg-field check"><input type="checkbox" data-as-o="${k}"${on ? ' checked' : ''} />${text}</label>`;
+    const r = await dialog({
+      title: 'Auto Sheets',
+      html: `<p class="muted small">Read from each sheet's title block: ${found.numbered} of ${found.sheets.length} sheet${found.sheets.length > 1 ? 's' : ''} had a number (the others keep theirs). Fix any label or title, then Apply — the bookmarks and links follow.</p>` +
+        `<div class="as-opts">${chk('labels', opts.labels, 'Page labels (A-101, A-102…)')}${chk('bookmarks', opts.bookmarks, 'Bookmarks: one per sheet, in place of the ones there were')}` +
+        `${chk('group', opts.group, 'Group the bookmarks by discipline (Architectural, Structural…)')}${chk('links', opts.links, `Links: details, sections and callouts to their sheets (${nLinks} now)`)}</div>` +
+        `<div class="as-head"><span>Page</span><span>Label</span><span>Title</span></div><div class="as-list">${found.sheets.map(row).join('')}</div>`,
+      ok: 'Apply',
+      focus: false,
+    });
+    if (!r) return;
+    const val = (sel) => $(`#dlg-body ${sel}`);
+    const o = Object.fromEntries(['labels', 'bookmarks', 'group', 'links'].map((k) => [k, !!val(`[data-as-o="${k}"]`).checked]));
+    for (const s of found.sheets) {
+      s.label = val(`[data-as-l="${s.page}"]`).value.trim().slice(0, 60);
+      s.title = val(`[data-as-t="${s.page}"]`).value.trim().slice(0, 120);
+    }
+    found.reviewed = true;
+    const res = applySheets(found, o, before);
+    lastAuto.opts = o;
+    toast(`Auto Sheets: ${o.labels ? `${res.labels} page labels` : 'page labels as they were'} · ${o.bookmarks ? `${res.bookmarks} bookmarks` : 'bookmarks as they were'} · ${o.links ? `${res.links} links` : 'no links'}`, 5000);
+  }
 
   function pageLabel(i) {
     const l = state.pageLabels && state.pageLabels[i];
@@ -10939,7 +11618,7 @@
     const old = await projectsDB.list();
     const prev = old.find((p) => p.id === id);
     const meta = {
-      id, name: state.fileName, size: bytes.length, pages: state.pages.length, markups: state.annots.length,
+      id, name: state.fileName, size: bytes.length, pages: state.pages.length, markups: nMarkups(),
       opened: Date.now(), thumb: (prev && prev.thumb) || null, handle: handle || null, cloud: state.cloud || null,
     };
     const blob = new Blob([bytes], { type: 'application/pdf' });
@@ -11052,7 +11731,7 @@
     state.savedInPlace = false;
     state.projectId = state.docKey;
     state.cloud = meta.cloud || null;
-    await projectsDB.patch(state.projectId, { opened: Date.now(), pages: state.pages.length, markups: state.annots.length });
+    await projectsDB.patch(state.projectId, { opened: Date.now(), pages: state.pages.length, markups: nMarkups() });
     updateTitle();
     renderProjects();
     if (state.cloud) checkCloudNewer(meta);
@@ -11162,7 +11841,7 @@
     // page labels and bookmarks: only when changed here (otherwise the file's own stay untouched)
     const pageLabels = state.labelsEdited ? state.pageLabels || null : undefined;
     const bookmarks = state.bookmarksEdited ? state.bookmarks || [] : undefined;
-    return { ...pre, media, docFiles: docFilesForSave(media), report: {}, layers: layersForSave(), spacesJson, spaceOf, punchWhere, detailsLineOf: markupDetailsLine, itemsJson, pageLabels, bookmarks, scaleViewports: viewportsForSave() };
+    return { ...pre, media, docFiles: docFilesForSave(media), report: {}, layers: layersForSave(), spacesJson, spaceOf, punchWhere, detailsLineOf: markupDetailsLine, itemsJson, pageLabels, bookmarks, scaleViewports: viewportsForSave(), labelOf: pageLabel };
   }
   /** The layers for the file: names (renamed from what), shown or hidden, and the ones deleted here. */
   function layersForSave() {
@@ -11198,7 +11877,7 @@
     try {
       const vps = state.pages.map((p) => p.vp);
       const o = await saveOpts();
-      if (flat) return await PE.pdfio.flatten(state.bytes, state.annots.filter((a) => !(a.layer && layerHidden(a.layer))), vps, scaleFor, { media: o.media, docFiles: o.docFiles, pageLabels: o.pageLabels, bookmarks: o.bookmarks, layers: o.layers });
+      if (flat) return await PE.pdfio.flatten(state.bytes, state.annots.filter((a) => !(a.layer && layerHidden(a.layer))), vps, scaleFor, { media: o.media, docFiles: o.docFiles, pageLabels: o.pageLabels, bookmarks: o.bookmarks, layers: o.layers, labelOf: pageLabel });
       const out = await PE.pdfio.annotate(state.bytes, state.annots, vps, scaleFor, o);
       noteMissing(o.report);
       return out;
@@ -11638,7 +12317,7 @@
       const o = JSON.parse(await file.text());
       if (!Array.isArray(o.annots)) throw new Error('No markups in file');
       const n = state.pages.length;
-      const incoming = o.annots.filter((a) => a && Array.isArray(a.points) && a.page < n && G.TYPE_NAMES[a.type]).map((a) => ({ ...a, id: uid() }));
+      const incoming = o.annots.filter((a) => a && Array.isArray(a.points) && a.page < n && G.TYPE_NAMES[a.type] && (a.type !== 'link' || (a.link && a.link.page >= 0 && a.link.page < n))).map((a) => ({ ...a, id: uid() }));
       pushUndo();
       state.annots.push(...incoming);
       if (o.scales && o.scales.all) state.scales = o.scales;
@@ -12120,6 +12799,9 @@
 
   /** Page labels and bookmarks after a page is deleted (delta -1 at `at`) or inserted (+1 at `at`). */
   function pagesShifted(at, delta) {
+    // links go to the same sheets as before (a link to a deleted sheet goes with it)
+    state.annots = state.annots.filter((a) => !(a.type === 'link' && a.link && delta < 0 && a.link.page === at));
+    for (const a of state.annots) if (a.type === 'link' && a.link && a.link.page >= at) a.link = { ...a.link, page: a.link.page + delta };
     if (state.pageLabels) {
       const labels = allLabels();
       if (delta < 0) labels.splice(at, 1);
@@ -12400,6 +13082,18 @@
     'item-pick-room': startPickRoom,
     'page-labels': pageLabelsDialog,
     'bookmarks': () => activateTab('bookmarks'),
+    'auto-sheets': () => autoSheets(),
+    'auto-sheets-review': () => reviewSheets(),
+    'show-links': () => setShowLinks(state.showLinks === false),
+    'link-follow': () => {
+      const a = selected();
+      if (a && a.type === 'link') followLink(a);
+    },
+    'view-back': () => goBack(),
+    'view-back-close': () => {
+      viewHistory.length = 0;
+      updateLinkBack();
+    },
     'item-show-here': () => {
       const p = state.preset;
       if (p && p.room) toggleShowIn(p.room, roomLabel(p.roomPath));
@@ -12790,6 +13484,11 @@
     if (mod && key === 'o') { e.preventDefault(); return pickAndOpen(); }
     if (mod && key === 's') { e.preventDefault(); return e.shiftKey ? saveAs() : save(); }
     if (inField) return;
+    // back to where you were before following a link (Alt+←, or Cmd+[ on a Mac)
+    if (((e.altKey && e.key === 'ArrowLeft') || (mod && e.key === '[')) && viewHistory.length) {
+      e.preventDefault();
+      return goBack();
+    }
     if (mod) {
       if (key === 'z' && !e.shiftKey) { e.preventDefault(); return undo(); }
       if (key === 'y' || (key === 'z' && e.shiftKey)) { e.preventDefault(); return redo(); }
@@ -12966,5 +13665,5 @@
   };
 
   // expose for debugging / automation
-  PE.app = { state, flushOutbox, showOutbox, openFromCloud, openBytes, openFile, save, saveAs, savePdf, buildPdf, sampleDrawing, setTool, setZoom, goToPage, exportCSV, exportExcel, activatePreset, select, selectMany, multiSel, flattenMarkups, unflattenOps, mediaStore, openCompletion, trackItems, activateTab };
+  PE.app = { state, flushOutbox, showOutbox, openFromCloud, openBytes, openFile, save, saveAs, savePdf, buildPdf, sampleDrawing, setTool, setZoom, goToPage, exportCSV, exportExcel, activatePreset, select, selectMany, multiSel, flattenMarkups, unflattenOps, mediaStore, openCompletion, trackItems, activateTab, autoSheets, findSheets, pageWords, linkAt, followLink, goBack };
 })();

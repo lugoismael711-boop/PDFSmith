@@ -39,6 +39,9 @@
     'action:show-materials': ['layers', 'Materials', 'Show or hide the markups drawn for materials (counts, areas, lengths named after an item) — one tap; single materials in the Completion matrix'],
     'action:page-labels': ['tag', 'Page Labels', 'Page labels: sheet numbers (A-101, A-102…) instead of 1, 2, 3 — by range, from the title block, or page by page. Saved in the PDF for Bluebeam'],
     'action:bookmarks': ['bookmark', 'Bookmarks', 'Bookmarks: add, rename, nest and reorder them, or create one per sheet. Saved in the PDF for Bluebeam'],
+    'action:auto-sheets': ['autosheets', 'Auto Sheets', 'Auto Sheets (one click): every sheet\'s number and title read from its title block → page labels, a bookmark per sheet, and links from the details, sections and callouts to their sheets. Undo puts it all back'],
+    link: ['link', 'Link', 'Link: drag a box over a callout or a note and pick the sheet it goes to — or tap a link to move, resize or re-aim it. Saved as a PDF link Bluebeam follows'],
+    'action:show-links': ['showlinks', 'Show Links', 'Show or hide the links on the drawing (a faint blue box) — hidden, a tap on a callout still goes to its sheet'],
     'action:completion': ['matrix', 'Completion', "Completion matrix: every space and what's in it (grab bars, cabinets…) — check things off as they're done"],
     'action:export-completion': ['excel', 'Matrix Excel', "The completion matrix as an Excel workbook: every space, what's in it, how much and what's done"],
     'action:punch-list': ['checklist', 'Punch List', 'The punch list: every item with its photo, status and trade'],
@@ -136,7 +139,8 @@
     ],
     view: [
       G('Panels', ['action:toggle-left', 'action:toggle-right', 'action:toggle-markups', 'action:layers']),
-      G('Pages', ['action:view-mode', 'action:prev-page', 'action:next-page', 'action:page-labels', 'action:bookmarks']),
+      G('Pages', ['action:view-mode', 'action:prev-page', 'action:next-page']),
+      G('Sheets', ['action:auto-sheets', 'action:page-labels', 'action:bookmarks', 'link', 'action:show-links']),
       G('Zoom', ['action:zoom-out', 'zoom', 'action:zoom-in', 'action:fit-width', 'action:fit-page']),
       G('Snap & Tools', ['action:snap-markup', 'action:snap-drawing', 'action:repeat-tool']),
       G('Compare', ['action:compare']),
@@ -149,10 +153,10 @@
   // compact (icons only) bar: every tool once, like the classic toolbar
   const COMPACT = [
     G('', ['select', 'selectbox', 'pan']),
-    G('', ['pen', 'write', 'highlight', 'eraser', 'line', 'arrow', 'rect', 'ellipse', 'cloud', 'polycloud', 'polyline', 'polygon', 'text', 'callout', 'stamp', 'legend', 'image', 'action:add-photo', 'punch', 'space', 'action:flatten']),
+    G('', ['pen', 'write', 'highlight', 'eraser', 'line', 'arrow', 'rect', 'ellipse', 'cloud', 'polycloud', 'polyline', 'polygon', 'text', 'callout', 'stamp', 'legend', 'image', 'action:add-photo', 'punch', 'space', 'link', 'action:flatten']),
     G('', ['dimension', 'calibrate', 'viewport', 'length', 'polylength', 'perimeter', 'area', 'arearect', 'volume', 'diameter', 'angle', 'count']),
     G('', ['action:snap-markup', 'action:snap-drawing', 'action:repeat-tool']),
-    G('', ['action:view-mode', 'action:zoom-out', 'zoom', 'action:zoom-in']),
+    G('', ['action:auto-sheets', 'action:view-mode', 'action:zoom-out', 'zoom', 'action:zoom-in']),
   ];
 
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);

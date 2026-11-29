@@ -97,6 +97,9 @@
     compare: '<rect x="3" y="3" width="12" height="14" rx="1.5"/><rect x="9" y="7" width="12" height="14" rx="1.5" stroke-dasharray="2.5 2"/>',
     unflatten: '<path d="M12 12.5V4"/><path d="M8.5 7.5 12 4l3.5 3.5"/><path d="M3 16.5 12 13l9 3.5-9 3.5z"/>',
     funnel: '<path d="M4 5h16l-6.2 7.4V19l-3.6 1.8v-8.4z"/>',
+    autosheets: '<rect x="3" y="5" width="12" height="16" rx="1.5"/><path d="M6 3h11a2 2 0 012 2v9"/><path d="M6 10h6M6 13.5h6M6 17h3.5"/><path d="M19.5 15.5l-2.5 3.5h3l-2.5 3.5" stroke-width="1.8"/>',
+    link: '<path d="M10 14a4 4 0 005.7.3l3-3a4 4 0 00-5.7-5.6l-1.6 1.6"/><path d="M14 10a4 4 0 00-5.7-.3l-3 3a4 4 0 005.7 5.6l1.6-1.6"/>',
+    showlinks: '<rect x="3" y="7" width="18" height="10" rx="1.5" stroke-dasharray="3 2"/><path d="M9.5 13.2a2.4 2.4 0 003.4.2l1.8-1.8a2.4 2.4 0 00-3.4-3.4l-.9.9"/><path d="M14.5 10.8a2.4 2.4 0 00-3.4-.2l-1.8 1.8a2.4 2.4 0 003.4 3.4l.9-.9"/>',
     flatten: '<path d="M12 3v8.5"/><path d="M8.5 8.5 12 12l3.5-3.5"/><path d="M3 16.5 12 13l9 3.5-9 3.5z"/>',
   };
   function hydrate(root) {

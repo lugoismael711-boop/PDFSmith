@@ -58,7 +58,7 @@
     const pages = doc.getPages();
     const touched = new Set();
     // photos lie underneath the other markups, as on screen
-    const ordered = [...annots.filter((a) => a.type === 'image'), ...annots.filter((a) => a.type !== 'image' && a.type !== 'space' && a.type !== 'viewport')];
+    const ordered = [...annots.filter((a) => a.type === 'image'), ...annots.filter((a) => a.type !== 'image' && a.type !== 'space' && a.type !== 'viewport' && a.type !== 'link')];
 
     const drawnFrom = new Map(); // page -> where this flatten's drawing starts in its content
     for (const a of ordered) {
@@ -139,6 +139,8 @@
         if (m && m.bytes) files.push({ bytes: m.bytes, type: a.mime || m.type, name: a.fileName || m.name, desc: a.comment || `Page ${a.page + 1}` });
       }
     }
+    // links to other sheets aren't drawn: they stay links, to follow in Bluebeam or Acrobat
+    for (const a of annots) if (a.type === 'link') addLink(doc, a, viewports, opts);
     const df = opts.docFiles || {};
     updateEmbeddedFiles(doc, [...files, ...(df.add || [])], df.remove || [], df.edits);
     // flattened in the drawing: the markups they were (as Bluebeam drew them) leave its page
@@ -569,6 +571,10 @@
     for (const a of list) {
       // another program's markup that wasn't touched: its original object stays in the file as is
       if (opts.base && a.origin && keep.has(a.origin.ref)) continue;
+      if (a.type === 'link') {
+        addLink(doc, a, viewports, opts);
+        continue;
+      }
       const page = pages[a.page];
       const vp = viewports[a.page];
       if (!page || !vp) continue;
@@ -919,6 +925,30 @@
     return doc.save();
   }
 
+  /* ---------------- links to other sheets: Link annotations that go to the page (Bluebeam's hyperlinks) ---------------- */
+  /** A link markup as the PDF's own Link annotation: a box with no border that goes to its sheet, fitted. */
+  function addLink(doc, a, viewports, opts) {
+    const pages = doc.getPages(), ctx = doc.context;
+    const page = pages[a.page], vp = viewports[a.page];
+    const t = a.link && a.link.page;
+    if (!page || !vp || t == null || !pages[t] || !a.points || a.points.length < 2) return null;
+    const c0 = vp.convertToPdfPoint(a.points[0][0], a.points[0][1]), c1 = vp.convertToPdfPoint(a.points[1][0], a.points[1][1]);
+    const rect = [Math.min(c0[0], c1[0]), Math.min(c0[1], c1[1]), Math.max(c0[0], c1[0]), Math.max(c0[1], c1[1])].map((v) => Math.round(v * 100) / 100);
+    const label = (opts && opts.labelOf ? opts.labelOf(t) : '') || (a.link && a.link.label) || `page ${t + 1}`;
+    // "Link to A-501": also how PDFSmith knows its own links when the file comes back
+    const contents = `Link to ${label}`;
+    const markup = { ...a, link: { ...a.link, label } };
+    const d = {
+      Type: 'Annot', Subtype: 'Link', Rect: rect, F: 4, P: page.ref, NM: txt(a.id),
+      Border: [0, 0, 0], H: 'I', Dest: [pages[t].ref, PDFName.of('Fit')],
+      Contents: txt(contents),
+      [APP_KEY]: txt(JSON.stringify({ v: 1, sig: sigOf(rect, contents, null, '', '', 1), markup })),
+    };
+    const ref = ctx.register(ctx.obj(d));
+    page.node.addAnnot(ref);
+    return ref;
+  }
+
   /* ---------------- viewports (/VP): a detail on a sheet with its own scale, as Bluebeam and Acrobat keep it ---------------- */
   const vpArea = (b) => Math.abs((b[2] - b[0]) * (b[3] - b[1]));
   /** A viewport's box, lower-left and upper-right. */
@@ -1052,7 +1082,7 @@
       for (const e of entries) {
         if (!e.d || e.d.has(N('IRT'))) continue;
         const st = subtypeOf(e.d);
-        if (!IMPORTABLE.has(st) || (st === 'Stamp' && !e.d.has(N(APP_KEY)))) continue;
+        if (!IMPORTABLE.has(st) || ((st === 'Stamp' || st === 'Link') && !e.d.has(N(APP_KEY)))) continue;
         if (e.key && keep.has(e.key)) continue;
         if (e.key && patched.has(e.key)) {
           repliesGone.add(e.key);
@@ -1297,9 +1327,9 @@
    * out of a PDF so they become editable here. Returns the raw annotation
    * data in PDF coordinates plus the PDF bytes with those annotations
    * (and their popups / replies) removed, so they are not drawn twice.
-   * Links, form fields and unsupported markups are left untouched.
+   * Other programs' links, form fields and unsupported markups are left untouched (PDFSmith's own links come back).
    * ------------------------------------------------------------------ */
-  const IMPORTABLE = new Set(['Square', 'Circle', 'Line', 'PolyLine', 'Polygon', 'Ink', 'FreeText', 'Stamp', 'FileAttachment']);
+  const IMPORTABLE = new Set(['Square', 'Circle', 'Line', 'PolyLine', 'Polygon', 'Ink', 'FreeText', 'Stamp', 'FileAttachment', 'Link']);
 
   async function extractMarkups(bytes) {
     const doc = await PDFDocument.load(bytes, { ignoreEncryption: true, updateMetadata: false });
@@ -1308,6 +1338,17 @@
     const ctx = doc.context;
     const N = (k) => PDFName.of(k);
     const look = (d, k) => (d ? d.lookup(N(k)) : undefined);
+    const pageOfRef = new Map(doc.getPages().map((p, i) => [p.ref.toString(), i]));
+    /** The page a link goes to: its /Dest, or its GoTo action's /D (an explicit [page /Fit…]). */
+    const linkPage = (d) => {
+      let dest = look(d, 'Dest');
+      const act = look(d, 'A');
+      if (!(dest instanceof PDFArray) && act instanceof PDFDict && nameOf(look(act, 'S')) === 'GoTo') dest = look(act, 'D');
+      if (!(dest instanceof PDFArray) || !dest.size()) return null;
+      const p0 = dest.get(0);
+      if (p0 instanceof PDFRef) return pageOfRef.has(p0.toString()) ? pageOfRef.get(p0.toString()) : null;
+      return p0 instanceof PDFNumber ? p0.asNumber() : null;
+    };
     const numOf = (v) => (v instanceof PDFNumber ? v.asNumber() : undefined);
     const strOf = (v) => (v instanceof PDFString || v instanceof PDFHexString ? v.decodeText() : '');
     const nameOf = (v) => (v instanceof PDFName ? v.decodeText() : '');
@@ -1367,6 +1408,7 @@
       const js = strOf(look(d, APP_KEY));
       if (js) { try { json = JSON.parse(js); } catch (e) { json = null; } }
       if (st === 'Stamp' && !json) return null; // keep other programs' image stamps as they are
+      if (st === 'Link' && !(json && json.markup && json.markup.type === 'link')) return null; // and their links
       const bs = look(d, 'BS');
       const border = nums(look(d, 'Border'));
       let width = bs instanceof PDFDict ? numOf(look(bs, 'W')) : border ? border[2] : undefined;
@@ -1416,6 +1458,7 @@
         replies: [],
       };
       item.sigOk = !!(json && json.sig === sigOf(item.rect, item.contents, item.color, item.subj, item.author, item.ca));
+      if (st === 'Link') item.linkPage = linkPage(d);
       if (st === 'FileAttachment') item.file = attachedFile(d);
       else if (st === 'Stamp' && json && json.markup && json.markup.type === 'image') item.file = stampPicture(d);
       return item;

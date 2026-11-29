@@ -45,10 +45,11 @@ npm start
 | **Legends** | Like Bluebeam's Legend (**Markup › Legend** or **Measure › Legend**, Shift+L): a table of the markups on the sheet (or every sheet), each kind with its symbol, how many and how much, that keeps up as you mark up; see [Legends](#legends) |
 | **Compare** | Like Bluebeam's Overlay and Compare (**View › Compare**): lay this sheet over an older revision (another PDF, or another page). What changed shows red and blue, and **☁ Cloud the changes** puts revision clouds round it; see [Comparing revisions](#comparing-revisions) |
 | **Layers** | Like Bluebeam's Layers panel (**View › Layers**): show or hide the drawing's own layers (CAD layers in the PDF) and markup layers, make layers and put markups on them. Saved in the PDF, where Bluebeam and Acrobat show them; see [Layers](#layers) |
+| **Auto Sheets** | One click (**View › Sheets › Auto Sheets**) reads every sheet's number and title from its title block and makes the **page labels**, a **bookmark per sheet** (*A-101 FIRST FLOOR PLAN*) and **links** from the details, sections, callouts, notes and the drawing index to their sheets. Tap a link to go there, **← Back** to come back. The links are the PDF's own, so Bluebeam follows them too; see [Auto Sheets](#auto-sheets-labels-bookmarks-and-links-in-one-click) |
 | **Pages** | The left panel has three tabs: **Pages** (thumbnails), **Search** and **Bookmarks**. The files, the punch list and the space list open there from the ribbon (**Attachments**, **Punch List**, **Space List**), with a tab while they're open. Rotate, delete, insert a blank page, append another PDF. **Page labels** (sheet numbers such as A-101 instead of 1, 2, 3) and **bookmarks**, like Bluebeam's, saved in the PDF; see [Page labels and bookmarks](#page-labels-and-bookmarks) |
 | **Search** | Find text across the document with highlighted hits |
 | **Saving** | **Ctrl+S** saves back into the PDF you opened, as Bluebeam does (Chrome and Edge; other browsers download a copy). **Ctrl+Shift+S** saves a copy elsewhere. Markups stay editable in Bluebeam Revu and Acrobat, with author, subject, comments, status and measurement scale. A dot next to the file name shows unsaved changes. Recent projects open with one tap from the start screen. **⋯ → Share PDF** sends the file through the system share menu, and **Save flattened copy** saves a copy with every markup burned into the page (to burn some of them into the drawing you're working on, use [Flatten](#flatten)). Work also auto-saves in the browser |
-| **Bluebeam round trip** | Opening a PDF turns the markups already in it into editable markups, whether they came from this app, Bluebeam Revu or Acrobat. That covers clouds, shapes, lines and arrows, pen strokes, text boxes, callouts, and length, polylength, area and perimeter measurements. Replies become part of the comment, review status (Accepted, Rejected…) carries over, and the measurement scale is picked up. Markups saved from this app come back exactly as they were unless someone changed them elsewhere, in which case the changes are kept. Links, form fields and markup types the app doesn't have stay in the PDF untouched |
+| **Bluebeam round trip** | Opening a PDF turns the markups already in it into editable markups, whether they came from this app, Bluebeam Revu or Acrobat. That covers clouds, shapes, lines and arrows, pen strokes, text boxes, callouts, and length, polylength, area and perimeter measurements. Replies become part of the comment, review status (Accepted, Rejected…) carries over, and the measurement scale is picked up. Markups saved from this app come back exactly as they were unless someone changed them elsewhere, in which case the changes are kept. Other programs' links (they work here too: tap one), form fields and markup types the app doesn't have stay in the PDF untouched |
 
 ## Working offline
 
@@ -471,6 +472,64 @@ it. The buttons along the top:
 Labels and bookmarks you change are kept with the drawing in the browser until you save, then
 written into the PDF. If you don't change them, the PDF's own stay exactly as they were.
 
+## Auto Sheets: labels, bookmarks and links in one click
+
+**View › Sheets › Auto Sheets** (also **Auto** in the Pages and Bookmarks tabs, and the **⋯ menu**)
+does what Bluebeam takes three steps for (page labels from the title block, Create Bookmarks, and
+Batch Link), all at once:
+
+- **Page labels.** It finds each sheet's number in its title block. That's the big *A-101* where the
+  title block keeps it, in the same place on every sheet (beside *SHEET NO.* if there's one), so a
+  sheet number in the drawing index or in a note isn't taken for the sheet's own. A page with no
+  number (a notes page, a scan) keeps the label it had.
+- **Bookmarks.** One per sheet, with its number and title: *A-101 FIRST FLOOR PLAN*. The title is
+  the sheet title next to the number in the title block, on two or three lines too. Text that's on
+  every sheet (the firm, the project, the date) isn't taken for it. They replace the bookmarks there
+  were.
+- **Links.** Every place a drawing names another sheet of the set becomes a link to it:
+  - a detail or section bubble (*3* over *A-501*; the link takes in the whole bubble);
+  - a reference like *1/A-301*, *SIM. 2/A-501*, *DETAIL 3/A-501* or *SEE A-201*;
+  - each sheet in the drawing index on the cover.
+
+  A sheet that isn't in the set (*M-101*) gets no link, and neither does a sheet's own number.
+  Neither does a spot that already has a link in the PDF.
+
+When it's done it says what it made (*5 page labels · 6 bookmarks · 12 links to sheets*). **Undo**
+puts all of it back in one step. **Review…** on that note lists each page's label and title to fix.
+There you can also turn any of the three off, and **group the bookmarks by discipline**
+(*General, Architectural, Structural…*, from the sheet numbers' letters). Apply, and the bookmarks
+and links follow your fixes. Running it again (after adding sheets, say) makes the links again from
+the labels as they are now.
+
+**Following links:**
+
+- With **Select** or **Pan**, a tap (or click) on a link goes to its sheet and shows the whole
+  sheet. **← Back to A-101** at the bottom left goes back to where you were, at the same zoom and
+  spot. **Alt+←** (⌘[ on a Mac) does the same, and it remembers several steps.
+- On iPad, a finger tap does the same. Once you've used the Pencil (fingers scroll then), a finger
+  tap follows a link even with the Pen or a shape tool picked. A drag that starts on a link just
+  scrolls.
+- Links show as a faint blue box. **View › Sheets › Show Links** hides the boxes; the links still
+  work. Links already in the PDF, such as Bluebeam's hyperlinks, work the same way (shown dashed).
+
+**The Link tool** (**View › Sheets › Link**):
+
+- Drag a box over a callout or a note, then pick the sheet it goes to. When the box covers a sheet
+  number, that sheet is picked for you.
+- With the tool, tap a link to select it. Drag it to move it, drag a corner to resize it, and change
+  where it goes in Properties (**Goes to**, **→ Go there**, **Delete**).
+- A link you drew, moved or re-aimed stays as it is when Auto Sheets runs again.
+
+Links aren't markups: they aren't in the markups list, the exports, flatten or the legends. They're
+saved as the PDF's own **Link** annotations (no border, *Link to A-501*), going to the whole sheet,
+so Bluebeam and Acrobat follow them. A flattened copy keeps them as links. They come back as links
+when the file is opened here again. Deleting or inserting pages keeps every link going to its sheet,
+and a link to a deleted sheet goes with it.
+
+Auto Sheets needs the text in the PDF. Scanned sheets, and CAD exports whose lettering is drawn as
+lines (SHX fonts), have none to read. Type those labels in **Labels… › Page by page**, then run Auto
+Sheets for the bookmarks and links.
+
 ## Keeping Bluebeam's markups intact
 
 When you save, Bluebeam markups you didn't change in PDFSmith are written back exactly as Bluebeam
@@ -855,7 +914,8 @@ On iPad, **tap with two fingers to undo** and with three fingers to redo, on the
 marking up a photo. Open the **⋯ menu → Keyboard shortcuts** for the full list. The common ones are V select,
 P pen, W write (the handwriting pad), C cloud, T text, Q callout, S stamp, M length, Shift+R area,
 O count, Ctrl+Z undo and Ctrl+S save. Shift-click adds a markup to the selection, and Ctrl+A selects
-every markup on the page. Shift+L places a legend.
+every markup on the page. Shift+L places a legend. **Alt+←** goes back after following a link to
+another sheet.
 
 ## Limitations
 
@@ -867,7 +927,7 @@ every markup on the page. Shift+L places a legend.
   Images placed with Bluebeam's own tools are view-only here (see above).
 - Replies made in Bluebeam are merged into the markup's comment, so they go back to Bluebeam as
   part of the comment rather than as separate replies.
-- Text search needs a text layer, so scanned drawings must go through OCR first.
+- Text search and **Auto Sheets** need a text layer, so scanned drawings must go through OCR first.
 - Markup text uses Helvetica in the saved PDF, which supports Latin characters only.
 
 ## Libraries
