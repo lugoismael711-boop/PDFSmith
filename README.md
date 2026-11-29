@@ -611,7 +611,9 @@ what needs looking at first:
   one; **Link them all** makes every one, in one step (Undo puts them back). They're yours, so
   running Auto Sheets again leaves them as they are. When every place has one it says so.
 - **Not in this set:** each sheet number the drawings name that no page has (*M-101*), the sheet
-  it's on, and its status: *Not linked*, or *Checked* (by whom, and when).
+  it's on, and its status: *Not linked*, or *Checked* (by whom, and when). It's read from the
+  drawings when the report opens, as for **Not linked**, so it lists them all even when the review
+  made no links.
 
   **Fix…** next to each shows a picture of the note it's in, with the number marked, and asks what
   it is:
