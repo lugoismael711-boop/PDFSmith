@@ -42,7 +42,7 @@ npm start
 | **Completion matrix** | Before the punch list (like a Studio Session for completion): every room down the side with each level in its own column (*Floor 1 \| Room 303 \| Kitchen*), its floor, wall and base finishes, the things you track across the top (grab bars, cabinets…), and how many of each are done. Each item holds its specification, submittal and approval, RFI, and order and delivery dates, goes in a phase (sort and filter by phase), and takes its quantity (EA, SF, LF) from what you draw for it, room by room. Tap a cell to check items off. It uses Bluebeam's own **Completed** status, so the office sees the same check-offs. **Excel** and **📍 Punch open items** are one tap away; see [Completion matrix](#completion-matrix-before-the-punch-list) |
 | **Punch list** | Tap the spot with the **Punch** tool, add a photo, description and trade, and a numbered pin goes on the drawing. Any markup can join the list too. The **Punch** tab tracks Open, Ready for review and Closed items, and **Export Excel** writes the list with a photo in every row; see [Punch list](#punch-list) |
 | **Photos & attachments** | Put photos on the drawing with the **Photo** tool, attach photos to any markup, and attach photos or files (PDFs, spreadsheets…) to the whole PDF. All of it is saved inside the PDF where Bluebeam can open it; see [Photos and attachments](#photos-and-attachments) |
-| **Pages** | Rotate, delete, insert a blank page, append another PDF. **Page labels** (sheet numbers such as A-101 instead of 1, 2, 3) and **bookmarks**, like Bluebeam's, saved in the PDF; see [Page labels and bookmarks](#page-labels-and-bookmarks) |
+| **Pages** | The left panel has three tabs: **Pages** (thumbnails), **Search** and **Bookmarks**. The files, the punch list and the space list open there from the ribbon (**Attachments**, **Punch List**, **Space List**), with a tab while they're open. Rotate, delete, insert a blank page, append another PDF. **Page labels** (sheet numbers such as A-101 instead of 1, 2, 3) and **bookmarks**, like Bluebeam's, saved in the PDF; see [Page labels and bookmarks](#page-labels-and-bookmarks) |
 | **Search** | Find text across the document with highlighted hits |
 | **Saving** | **Ctrl+S** saves back into the PDF you opened, as Bluebeam does (Chrome and Edge; other browsers download a copy). **Ctrl+Shift+S** saves a copy elsewhere. Markups stay editable in Bluebeam Revu and Acrobat, with author, subject, comments, status and measurement scale. A dot next to the file name shows unsaved changes. Recent projects open with one tap from the start screen. **⋯ → Share PDF** sends the file through the system share menu, and **Save flattened copy** burns markups into the page. Work also auto-saves in the browser |
 | **Bluebeam round trip** | Opening a PDF turns the markups already in it into editable markups, whether they came from this app, Bluebeam Revu or Acrobat. That covers clouds, shapes, lines and arrows, pen strokes, text boxes, callouts, and length, polylength, area and perimeter measurements. Replies become part of the comment, review status (Accepted, Rejected…) carries over, and the measurement scale is picked up. Markups saved from this app come back exactly as they were unless someone changed them elsewhere, in which case the changes are kept. Links, form fields and markup types the app doesn't have stay in the PDF untouched |
@@ -118,12 +118,12 @@ from markups as attachments of the PDF.
 - **The Spaces tab of the ribbon** (between Measure and View) has every space tool in one place:
   - **Draw:** **Space** (tap the corners), **Space Rect**, **Sheet Space** (the whole sheet) and
     **From Markup** (select a shape first).
-  - **Organize:** **Space List** (the Spaces tab on the left) and **Levels**.
+  - **Organize:** **Space List** (the list of spaces, on the left) and **Levels**.
   - **Show:** **Spaces**, **Materials** and **What's Here** (see
     [Marking up room by room](#marking-up-room-by-room)).
   - **Completion:** the **Completion** matrix and **Matrix Excel**, its workbook straight away.
   - **Snap:** **Snap Markup**, **Snap Drawing** and **Repeat Tool**, to trace walls.
-- **Levels:** in the **Spaces** tab on the left, tap **Edit** next to *Levels* (or **Levels** in the
+- **Levels:** in the space list on the left (**Space List**), tap **Edit** next to *Levels* (or **Levels** in the
   ribbon) and type one level per
   line, top first. The default is Floor, Apartment, Room, Area; you could use, say, Floor, Unit,
   Room, Closet. Use as many levels as you need.
@@ -161,11 +161,11 @@ from markups as attachments of the PDF.
   Punch items also carry it into Bluebeam, in the line starting *Punch #…*.
 - **Photos too:** a photo placed on the drawing takes the space it's in. A photo attached to a
   markup takes that markup's space. The space shows when you're asked to describe the photo,
-  under the photo in the full-screen view, and in the Files tab. In Bluebeam it's in the photo's
+  under the photo in the full-screen view, and in the files list (**Attachments**). In Bluebeam it's in the photo's
   comment (*Space: 4th floor › 401*) and in its camera icon's comment and file description.
 - **While drawing:** the status bar shows the space under your pen or finger. After you place
   a markup, it says which space the markup went into.
-- **The tree:** the Spaces tab shows the floors, the apartments in them, the rooms in those, and so
+- **The tree:** the space list (**Space List**) shows the floors, the apartments in them, the rooms in those, and so
   on, with how many markups and punch items are in each. Tap one to go to it. Select a space (tap
   its outline or name) to rename it, change its level or color, or move its corners.
 - **Changing a space's shape:** select it (tap its outline or name). Drag any corner to move it.
@@ -188,7 +188,7 @@ the kitchens. When the work is nearly done, what's left becomes the punch list.
   point on each grab bar, or a cloud or stamp with the subject *Cabinets* in each kitchen. Every
   point of a count is checked off on its own. Saving these as tools in the **Tool Chest** keeps the
   subjects the same everywhere.
-- **Open it:** **▦ Completion matrix** at the top of the Spaces tab on the left, **Completion** in
+- **Open it:** **▦ Completion matrix** at the top of the space list on the left, **Completion** in
   the ribbon (Home and Spaces tabs), or **⋯ → Completion matrix**. **Matrix Excel** in the ribbon's
   Spaces tab saves the workbook without opening the matrix.
 - **Reading it:** one row per room, with each of its levels in its own column, for example
@@ -395,7 +395,7 @@ saved inside the PDF with the spaces, for PDFSmith; Bluebeam doesn't show them.
 - **Updating:** tap an item, on the drawing or in the **Punch** tab, and change its **Status**,
   **Trade** or **Location** in Properties. The description is the Description box. Closing an item
   records the date. To add photos later, tap **Add photo**.
-- **Punch tab** (left panel): every item with its photo, number, status and trade, filtered by
+- **Punch list** (**Punch List** in the ribbon; it opens on the left): every item with its photo, number, status and trade, filtered by
   All, Open, Ready or Closed. Tap a row to go to the item, or its photo to view it.
 - **While viewing a photo:** the panel under it shows the item's number, **Open / Ready for
   review / Closed**, trade, location and description. Change them right there, or tap **📍 Add
@@ -447,13 +447,13 @@ in the View tab:
 - Deleting or inserting pages keeps each label with its sheet, and an appended PDF brings its own
   labels (and bookmarks). Undo works on labels.
 
-**Bookmarks** are in the Pages tab: tap **Bookmarks** at the top (or **Bookmarks** in the View tab).
+**Bookmarks** have their own tab on the left, next to Pages and Search (or **Bookmarks** in the View tab).
 Tap one to go to its page (and the spot it was made at). Each shows its whole name, on as many lines
 as it takes. Its page shows beside it (*A-101*), or under it when that's long
 (*G-002.00 - ACCESSIBILITY NOTES & DIAGRAMS*), and isn't repeated when the name already starts with
 it. The buttons along the top:
 
-- **＋** adds a bookmark for the page you're on, at the spot you're looking at, after the selected
+- **＋ Add bookmark** adds a bookmark for the page you're on, at the spot you're looking at, after the selected
   one. **✎** renames it or changes where it goes (another page, or the spot you're looking at now);
   double-clicking a bookmark does the same. **🗑** deletes it, and asks first if there are
   bookmarks inside it.

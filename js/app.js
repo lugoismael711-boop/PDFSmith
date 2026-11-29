@@ -167,7 +167,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.54';
+  const APP_VERSION = '1.55';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -8986,18 +8986,6 @@
       setBookmarks(list, '0', `${list.length} bookmark${list.length > 1 ? 's' : ''} from the title block`);
     });
   }
-  function setPagesView(v) {
-    state.pagesView = v === 'bookmarks' ? 'bookmarks' : 'thumbs';
-    store.set('pe:pagesView', state.pagesView);
-    $$('#pg-seg [data-pgview]').forEach((b) => b.classList.toggle('active', b.dataset.pgview === state.pagesView));
-    $('#pg-thumbs').hidden = state.pagesView !== 'thumbs';
-    $('#pg-bookmarks').hidden = state.pagesView !== 'bookmarks';
-    if (state.pagesView === 'bookmarks') renderBookmarks();
-  }
-  $('#pg-seg').addEventListener('click', (e) => {
-    const b = e.target.closest('[data-pgview]');
-    if (b) setPagesView(b.dataset.pgview);
-  });
   $('#pg-bookmarks').addEventListener('click', (e) => {
     const act = e.target.closest('[data-bm-act]');
     if (act) return bookmarkAction(act.dataset.bmAct);
@@ -9023,7 +9011,6 @@
     const row = e.target.closest('[data-bm]');
     if (row && !e.target.closest('[data-bm-tw]')) editBookmark(row.dataset.bm);
   });
-  setPagesView(store.get('pe:pagesView', 'thumbs'));
 
   function pageLabel(i) {
     const l = state.pageLabels && state.pageLabels[i];
@@ -10861,7 +10848,10 @@
     const side = panel.classList.contains('left') ? 'left' : 'right';
     if (!panelOpen(side)) setPanel(side, true, true);
     $$('.tab', panel).forEach((t) => t.classList.toggle('active', t === btn));
+    // Files, Punch and Spaces (opened from the ribbon) have a tab only while they're open
+    $$('.tab.tab-extra', panel).forEach((t) => (t.hidden = t !== btn));
     $$('.tab-body', panel).forEach((b) => (b.hidden = b.dataset.body !== name));
+    if (name === 'bookmarks') renderBookmarks();
     if (name === 'search') setTimeout(() => $('#search-input').focus(), 0);
     if (name === 'attach') renderAttachments();
     if (name === 'punch') renderPunch();
@@ -10943,10 +10933,7 @@
     'export-completion': () => exportCompletionExcel(),
     'item-pick-room': startPickRoom,
     'page-labels': pageLabelsDialog,
-    'bookmarks': () => {
-      activateTab('pages');
-      setPagesView('bookmarks');
-    },
+    'bookmarks': () => activateTab('bookmarks'),
     'item-show-here': () => {
       const p = state.preset;
       if (p && p.room) toggleShowIn(p.room, roomLabel(p.roomPath));
@@ -11497,5 +11484,5 @@
   };
 
   // expose for debugging / automation
-  PE.app = { state, flushOutbox, showOutbox, openFromCloud, openBytes, openFile, save, saveAs, savePdf, buildPdf, sampleDrawing, setTool, setZoom, goToPage, exportCSV, exportExcel, activatePreset, select, mediaStore, openCompletion, trackItems };
+  PE.app = { state, flushOutbox, showOutbox, openFromCloud, openBytes, openFile, save, saveAs, savePdf, buildPdf, sampleDrawing, setTool, setZoom, goToPage, exportCSV, exportExcel, activatePreset, select, mediaStore, openCompletion, trackItems, activateTab };
 })();
