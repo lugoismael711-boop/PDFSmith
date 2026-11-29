@@ -174,7 +174,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.65';
+  const APP_VERSION = '1.66';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -10100,7 +10100,7 @@
       return c[0] >= r.x && c[0] <= r.x + r.w && c[1] >= r.y && c[1] <= r.y + r.h;
     });
     const idx = sheetIndex();
-    const named = inside.map((tk) => targetOf(tk.t, ...idx)).find((t) => t != null && t !== d.page);
+    const named = inside.map((tk) => targetOf(tk.t, idx)).find((t) => t != null && t !== d.page);
     const guess = named != null ? named : Math.min(state.pages.length - 1, d.page + 1);
     const t = await pickSheet('Link to which sheet?', guess, named != null ? `It names ${esc(pageLabel(named))}.` : 'With Select or Pan, a tap on it will go to that sheet.');
     if (t == null) return;
@@ -10124,6 +10124,8 @@
   const isSheetNo = (s) => SHEET_NO_RE.test(String(s || '').toUpperCase());
   const sheetKey = (s) => String(s || '').toUpperCase().replace(/[‐-―−]/g, '-').replace(/\s+/g, '');
   const looseKey = (s) => sheetKey(s).replace(/[-._]/g, '');
+  /** Without a .00 at the end: A-200.00 and A-200 are the same sheet. */
+  const baseKey = (s) => sheetKey(s).replace(/\.0+$/, '');
   /** A word without what's around it: "(A-501)," → "A-501". */
   const bareWord = (s) => String(s || '').replace(/[‐-―−]/g, '-').replace(/^[\s([{"'“‘<]+|[\s)\]}"'”’>,;:.!?]+$/g, '');
   const normText = (s) => String(s || '').toUpperCase().replace(/\s+/g, ' ').trim();
@@ -10378,36 +10380,79 @@
       return c0 && (c0.strong || (n < 3 && c0.ph.tokens.length === 1 && c0.cx > 0.5 && c0.cy > 0.5)) ? { ...c0, slot: false } : null;
     });
     // the same number on two sheets: the one away from the title block's place (a drawing list, a note) isn't one
-    const inPlace = new Set(picks.filter((p) => p && p.slot).map((p) => sheetKey(p.t)));
+    const inPlace = new Set(picks.filter((p) => p && p.slot).map((p) => baseKey(p.t)));
     picks.forEach((p, i) => {
-      if (p && !p.slot && inPlace.has(sheetKey(p.t))) picks[i] = null;
+      if (p && !p.slot && inPlace.has(baseKey(p.t))) picks[i] = null;
     });
     const sheets = picks.map((p, i) => {
       const raw = p ? sheetTitle(words[i], p, common) : '';
       return { page: i, label: p ? p.t : '', raw, title: raw };
     });
-    return { sheets, words, numbered: sheets.filter((s) => s.label).length };
+    const completed = sameDecimals(sheets);
+    return { sheets, words, numbered: sheets.filter((s) => s.label).length, completed };
   }
-  /** The labels to link to: sheet number → page (and without dashes and dots, when that's still one sheet). */
+  /** A set's own way of numbering: when most sheets end in .00 (A-200.00), one whose title block says A-200 gets its
+   *  .00 too (A-200.00) — the same for .0 or .000. Returns the sheets it completed (`read`: as written on the drawing). */
+  function sameDecimals(sheets) {
+    const shapeOf = (no) => {
+      const m = /^([A-Z]{1,3})([-.]?)(\d{1,4})(?:\.(\d{1,3}))?([A-Z]{0,2})$/i.exec(no || '');
+      return m && { sep: m[2], digits: m[3].length, dec: m[4] ? m[4].length : 0, tail: m[5] };
+    };
+    const groups = new Map(); // the numbers of the same kind (A-200, S-101, G-001…: a dash and three digits)
+    for (const s of sheets) {
+      const sh = s.label && shapeOf(s.label);
+      if (!sh) continue;
+      const k = `${sh.sep}|${sh.digits}`;
+      (groups.get(k) || groups.set(k, []).get(k)).push({ s, sh });
+    }
+    const done = [];
+    for (const list of groups.values()) {
+      const withDec = list.filter((x) => x.sh.dec > 0);
+      if (withDec.length < 2 || withDec.length * 2 < list.length) continue; // most of them don't have one
+      const widths = new Map();
+      withDec.forEach((x) => widths.set(x.sh.dec, (widths.get(x.sh.dec) || 0) + 1));
+      const w = [...widths.entries()].sort((a, b) => b[1] - a[1])[0][0];
+      for (const x of list) {
+        if (x.sh.dec || x.sh.tail || x.sh.sep === '.') continue;
+        x.s.read = x.s.label;
+        x.s.label = `${x.s.label}.${'0'.repeat(w)}`;
+        done.push(x.s);
+      }
+    }
+    return done;
+  }
+  /** The labels to link to: sheet number → page — also without its .00, its dashes or its dots, while that's still one sheet. */
   function sheetIndex() {
-    const exact = new Map(), loose = new Map();
+    const exact = new Map(), base = new Map(), loose = new Map(), looseBase = new Map();
+    const put = (m, k, i) => m.set(k, m.has(k) && m.get(k) !== i ? -1 : i);
     allLabels().forEach((lab, i) => {
       const l = sheetNoOf(lab); // "A-200.00 - North Elevation" links as A-200.00
       if (!l) return;
       if (!exact.has(sheetKey(l))) exact.set(sheetKey(l), i);
-      const lk = looseKey(l);
-      loose.set(lk, loose.has(lk) && loose.get(lk) !== i ? -1 : i);
+      put(base, baseKey(l), i);
+      put(loose, looseKey(l), i);
+      put(looseBase, looseKey(baseKey(l)), i);
     });
-    return [exact, loose];
+    return {
+      size: exact.size,
+      // "A-200.00" for A-200.00; "A-200" too (a callout without its .00); "A200", "A200.00"…
+      find: (s) => {
+        if (exact.has(sheetKey(s))) return exact.get(sheetKey(s));
+        for (const [m, k] of [[base, baseKey(s)], [loose, looseKey(s)], [looseBase, looseKey(baseKey(s))]]) {
+          const v = m.get(k);
+          if (v != null && v >= 0) return v;
+        }
+        return null;
+      },
+    };
   }
-  /** The sheet a word names: "A-501", "3/A-501", "A501", "(A-501)". */
-  function targetOf(word, exact, loose) {
+  /** The sheet a word names: "A-501", "3/A-501", "A501", "(A-501)" — "A-501" for A-501.00 too. */
+  function targetOf(word, idx) {
     const w = bareWord(word);
     for (const s of [w, ...w.split(/[/\\]/)].map(bareWord)) {
       if (!s || !isSheetNo(s)) continue;
-      if (exact.has(sheetKey(s))) return exact.get(sheetKey(s));
-      const v = loose.get(looseKey(s));
-      if (v != null && v >= 0) return v;
+      const t = idx.find(s);
+      if (t != null) return t;
     }
     return null;
   }
@@ -10427,8 +10472,8 @@
   }
   /** Every reference to another sheet on the drawings — details, sections, callouts, notes, the drawing index — as links. */
   function findLinks(words) {
-    const [exact, loose] = sheetIndex();
-    if (!exact.size) return [];
+    const idx = sheetIndex();
+    if (!idx.size) return [];
     const kept = state.annots.filter((a) => a.type === 'link');
     const out = [];
     words.forEach((pw, i) => {
@@ -10436,7 +10481,7 @@
       const mine = [];
       for (const ph of pw.phrases) {
         for (const tk of ph.tokens) {
-          const t = targetOf(tk.t, exact, loose);
+          const t = targetOf(tk.t, idx);
           if (t == null || t === i) continue;
           const box = withBubble(pw, ph, padBox(tk.box, ph.h * 0.18));
           const c = [box.x + box.w / 2, box.y + box.h / 2];
@@ -10547,7 +10592,9 @@
       const pl = (k, w) => `${k} ${w}${k === 1 ? '' : 's'}`;
       const ex = found.sheets.find((s) => s.label && s.title) || found.sheets.find((s) => s.label);
       const like = ex ? ` — like "${sheetLabelOf(ex, opts.format)}"` : '';
-      toastAction(`Auto Sheets: ${pl(res.labels, 'page label')} · ${pl(res.bookmarks, 'bookmark')}${had ? ' (in place of the ones there were)' : ''} · ${pl(res.links, 'link')} to sheets${like}. Undo puts it all back`, 'Review…', () => reviewSheets(), 12000);
+      const fx = found.completed || [];
+      const fixed = !fx.length ? '' : fx.length === 1 ? ` · ${fx[0].read} made ${fx[0].label} to match the others` : ` · ${fx.length} numbers given their ${fx[0].label.slice(fx[0].read.length)} to match the others`;
+      toastAction(`Auto Sheets: ${pl(res.labels, 'page label')} · ${pl(res.bookmarks, 'bookmark')}${had ? ' (in place of the ones there were)' : ''} · ${pl(res.links, 'link')} to sheets${fixed}${like}. Undo puts it all back`, 'Review…', () => reviewSheets(), 12000);
     } finally {
       autoBusy = false;
     }
@@ -10558,12 +10605,13 @@
     const { found, before, opts } = lastAuto;
     const nLinks = state.annots.filter((a) => a.type === 'link' && a.auto).length;
     const row = (s) => `<div class="as-row${s.label ? '' : ' none'}"><span class="pl-no">${s.page + 1}</span>` +
-      `<input type="text" data-as-l="${s.page}" value="${esc(s.label || sheetNoOf(pageLabel(s.page)) || (pageLabel(s.page) !== String(s.page + 1) ? pageLabel(s.page) : ''))}" placeholder="${s.page + 1}" autocomplete="off" autocapitalize="characters" aria-label="Page ${s.page + 1}: sheet number" />` +
+      `<input type="text" data-as-l="${s.page}"${s.read && s.label.startsWith(s.read) ? ` class="fixed" title="${esc(`${s.read} on the drawing: ${s.label.slice(s.read.length)} added to match the other sheets`)}"` : ''} value="${esc(s.label || sheetNoOf(pageLabel(s.page)) || (pageLabel(s.page) !== String(s.page + 1) ? pageLabel(s.page) : ''))}" placeholder="${s.page + 1}" autocomplete="off" autocapitalize="characters" aria-label="Page ${s.page + 1}: sheet number" />` +
       `<input type="text" data-as-t="${s.page}" value="${esc(s.title)}" placeholder="Name" autocomplete="off" aria-label="Page ${s.page + 1}: name" /></div>`;
     const chk = (k, on, text) => `<label class="dlg-field check"><input type="checkbox" data-as-o="${k}"${on ? ' checked' : ''} />${text}</label>`;
     const pr = dialog({
       title: 'Auto Sheets',
       html: `<p class="muted small">Read from each sheet's title block: ${found.numbered} of ${found.sheets.length} sheet${found.sheets.length > 1 ? 's' : ''} had a number (the others keep theirs). Fix any number or name, then Apply — the labels, bookmarks and links follow.</p>` +
+        ((found.completed || []).length ? `<p class="small as-fixed">${found.completed.map((s) => `<b>${esc(s.read)}</b> → <b>${esc(s.label)}</b>`).join(', ')}: written without ${esc(found.completed[0].label.slice(found.completed[0].read.length))} on the drawing, given it to match the other sheets.</p>` : '') +
         `<div class="as-opts"><div class="as-optrow">${chk('labels', opts.labels, 'Page labels:')}<select data-as-o="format" aria-label="How the page labels read"><option value="both"${opts.format !== 'number' ? ' selected' : ''}>number - name</option><option value="number"${opts.format === 'number' ? ' selected' : ''}>number only</option></select></div>` +
         `${chk('bookmarks', opts.bookmarks, 'Bookmarks: one per sheet, number - name, in place of the ones there were')}${chk('group', opts.group, 'Group the bookmarks by discipline (General, Architectural…)')}` +
         `${chk('tc', opts.titleCase !== false, 'Names in Title Case (North Elevation, not NORTH ELEVATION)')}${chk('links', opts.links, `Links: details, sections and callouts to their sheets (${nLinks} now)`)}</div>` +

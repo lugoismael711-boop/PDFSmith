@@ -488,6 +488,9 @@ Batch Link), all at once:
   - Names written in capitals on the drawing (*NORTH ELEVATION*) come out in Title Case (*North
     Elevation*). Short words stay small (*Sections and Wall Types*), and acronyms, numbers and
     letters stay as they are (*MEP*, *RCP*, *1st*, *Stair A*, *Phase II*).
+  - When most sheets are numbered with a *.00* (*A-200.00*) and one title block leaves it off
+    (*A-200*), that sheet gets it too (*A-200.00*), so the whole set reads the same. The note when
+    it's done and **Review…** say which (*A-200 → A-200.00*). The same goes for *.0* or *.000*.
   - A page with no number (a notes page, a scan) keeps the label it had.
 - **Bookmarks.** One per sheet, named exactly like its label: *A-200.00 - North Elevation*. They
   replace the bookmarks there were.
@@ -496,8 +499,9 @@ Batch Link), all at once:
   - a reference like *1/A-301*, *SIM. 2/A-501*, *DETAIL 3/A-501* or *SEE A-201*;
   - each sheet in the drawing index on the cover.
 
-  A sheet that isn't in the set (*M-101*) gets no link, and neither does a sheet's own number.
-  Neither does a spot that already has a link in the PDF.
+  A callout that leaves off the *.00* (*3/A-501*) still links to *A-501.00*, and *A501* to
+  *A-501*. A sheet that isn't in the set (*M-101*) gets no link, and neither does a sheet's own
+  number. Neither does a spot that already has a link in the PDF.
 
 When it's done it says what it made (*5 page labels · 6 bookmarks · 12 links to sheets — like
 "A-101 - First Floor Plan"*). **Undo** puts all of it back in one step. **Review…** on that note

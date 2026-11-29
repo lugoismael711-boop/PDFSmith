@@ -158,7 +158,7 @@ i[data-icon] { display: inline-grid; place-items: center; font-style: normal; }
 .pl-was { flex: none; color: var(--muted); font-size: 11px; max-width: 30%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pl-row.new input { border-color: var(--accent); }
 #thumbs { display: flex; flex-direction: column; align-items: center; gap: 10px; padding-bottom: 20px; }
-.thumb { cursor: pointer; text-align: center; font-size: 11px; color: var(--muted); }
+.thumb { cursor: pointer; text-align: center; font-size: 11px; color: var(--muted); max-width: 154px; }
 .thumb canvas { display: block; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3); border: 2px solid transparent; }
 .thumb.active canvas { border-color: var(--accent); }
 .thumb.active { color: var(--accent); font-weight: 600; }
@@ -742,6 +742,9 @@ dialog ol.steps li { margin: 4px 0; }
 .as-list { max-height: min(46vh, 420px); overflow: auto; display: flex; flex-direction: column; gap: 4px; padding: 2px; }
 .as-row input { width: 100%; min-width: 0; }
 .as-row.none input[data-as-l] { color: var(--muted); }
+/* a number given its .00 to match the set */
+.as-row input.fixed { border-color: #f9a825; box-shadow: inset 3px 0 0 #f9a825; }
+.as-fixed { margin: 0 0 6px; padding: 4px 8px; border-left: 3px solid #f9a825; background: rgba(249, 168, 37, 0.1); border-radius: 4px; }
 #sel-props.is-viewport [data-action='to-chest'] { display: none; }
 /* iPad: a text box with the cursor but no on-screen keyboard — ⌨ Keyboard asks for it */
 .kbd-chip { position: fixed; right: 16px; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); z-index: 300; display: inline-flex; align-items: center; gap: 6px; padding: 10px 16px; border: 0; border-radius: 22px; background: var(--accent); color: #fff; font: inherit; font-size: 15px; font-weight: 600; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3); cursor: pointer; -webkit-user-select: none; user-select: none; }
