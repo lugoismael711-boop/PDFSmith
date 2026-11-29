@@ -19,6 +19,5 @@
     <path d="M-25 -48L0 0L25 -48Z" fill="#f3cf9f"/><path d="M-9 -17L0 0L9 -17Z" fill="#2a2f3a"/>
     <path d="M-25 -208H25V-48Q16.7 -38 8.3 -48Q0 -38 -8.3 -48Q-16.7 -38 -25 -48Z" fill="#ffc914"/>
     <rect x="-25" y="-208" width="16.7" height="154" fill="#ffe15c"/>
-    <rect x="8.3" y="-208" width="16.7" height="154" fill="#e9a800"/>
-    <text x="-128" y="7" transform="rotate(90)" text-anchor="middle" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-weight="800" font-size="21" letter-spacing="1" fill="#3a2c06">No. 2</text></g></g></g>
+    <rect x="8.3" y="-208" width="16.7" height="154" fill="#e9a800"/></g></g></g>
 </svg>
