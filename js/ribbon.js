@@ -6,7 +6,9 @@
 
   // id -> [icon, label, tooltip]; ids are tool names, or "action:<name>" for commands
   const T = {
-    select: ['select', 'Select', 'Select (V)'],
+    select: ['select', 'Select', 'Select (V) — Shift-click adds more, Ctrl+A selects the whole page'],
+    selectbox: ['selectmulti', 'Select Multiple', 'Select multiple markups: drag a box around them or tap each one — then move, restyle, delete or flatten them together'],
+    'action:flatten': ['flatten', 'Flatten', 'Flatten: burn markups into the drawing so they can\'t be moved or edited — the selected ones, this page or all pages (Undo brings them back)'],
     pan: ['hand', 'Pan', 'Pan (H, or hold Space)'],
     pen: ['pen', 'Pen', 'Pen (P) — pressure-sensitive with a smart pen'],
     write: ['write', 'Write', 'Write (W) — tap where the note goes: write big on a pad and it\'s placed small and neat, or turned into text'],
@@ -90,7 +92,7 @@
   const TABS = {
     home: [
       G('File', ['action:home', 'action:open', 'action:cloud-open', 'action:save']),
-      G('Select', ['select', 'pan']),
+      G('Select', ['select', 'selectbox', 'pan', 'action:flatten']),
       G('Markup', ['pen', 'write', 'highlight', 'eraser', 'text', 'callout', 'cloud', 'stamp']),
       G('Photos & Punch', ['image', 'action:add-photo', 'punch', 'action:punch-list', 'action:completion']),
       G('Measure', ['dimension', 'length', 'area', 'count']),
@@ -98,17 +100,18 @@
       G('Snap', ['action:snap-markup', 'action:snap-drawing', 'action:repeat-tool']),
     ],
     markup: [
-      G('Select', ['select', 'pan']),
+      G('Select', ['select', 'selectbox', 'pan']),
       G('Draw', ['pen', 'write', 'highlight', 'eraser']),
       G('Shapes', ['line', 'arrow', 'rect', 'ellipse', 'polyline', 'polygon']),
       G('Clouds', ['cloud', 'polycloud']),
       G('Text', ['text', 'callout', 'stamp', 'dimension']),
       G('Photos', ['image', 'action:add-photo', 'action:attachments']),
       G('Punch', ['punch', 'action:punch-list', 'action:export-punch', 'action:punch-pdf']),
+      G('Flatten', ['action:flatten']),
       G('Snap', ['action:snap-markup', 'action:snap-drawing', 'action:repeat-tool']),
     ],
     measure: [
-      G('Select', ['select', 'pan']),
+      G('Select', ['select', 'selectbox', 'pan']),
       G('Scale', ['calibrate', 'viewport']),
       G('Linear', ['dimension', 'length', 'polylength', 'perimeter']),
       G('Area & Volume', ['area', 'arearect', 'volume']),
@@ -118,7 +121,7 @@
     ],
     // floors, apartments, rooms… and what's marked up in them
     spaces: [
-      G('Select', ['select', 'pan']),
+      G('Select', ['select', 'selectbox', 'pan']),
       G('Draw', ['space', 'spacerect', 'action:space-sheet', 'action:space-from']),
       G('Organize', ['action:spaces', 'action:space-levels']),
       G('Show', ['action:show-spaces', 'action:show-materials', 'action:show-here']),
@@ -138,8 +141,8 @@
 
   // compact (icons only) bar: every tool once, like the classic toolbar
   const COMPACT = [
-    G('', ['select', 'pan']),
-    G('', ['pen', 'write', 'highlight', 'eraser', 'line', 'arrow', 'rect', 'ellipse', 'cloud', 'polycloud', 'polyline', 'polygon', 'text', 'callout', 'stamp', 'image', 'action:add-photo', 'punch', 'space']),
+    G('', ['select', 'selectbox', 'pan']),
+    G('', ['pen', 'write', 'highlight', 'eraser', 'line', 'arrow', 'rect', 'ellipse', 'cloud', 'polycloud', 'polyline', 'polygon', 'text', 'callout', 'stamp', 'image', 'action:add-photo', 'punch', 'space', 'action:flatten']),
     G('', ['dimension', 'calibrate', 'viewport', 'length', 'polylength', 'perimeter', 'area', 'arearect', 'volume', 'diameter', 'angle', 'count']),
     G('', ['action:snap-markup', 'action:snap-drawing', 'action:repeat-tool']),
     G('', ['action:view-mode', 'action:zoom-out', 'zoom', 'action:zoom-in']),

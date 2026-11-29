@@ -657,6 +657,12 @@ dialog ol.steps li { margin: 4px 0; }
 .kbd-chip svg { width: 20px; height: 20px; }
 /* a length or dimension: pull its line out (its ends stay pinned) */
 .pull-box { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin: 2px 0 6px; }
+/* several markups selected (Select Multiple) */
+.multi-box { display: flex; flex-direction: column; gap: 6px; }
+.multi-box #pm-group { display: flex; flex-direction: column; gap: 6px; }
+.multi-box #pm-group[hidden], .multi-box #pm-empty[hidden] { display: none; }
+.pm-kinds { font-size: 13px; line-height: 1.35; }
+.pm-acts { margin-top: 8px; }
 .vp-props { display: flex; flex-direction: column; gap: 6px; margin: 4px 0 8px; }
 .vp-props .btn { align-self: flex-start; }
 .vp-box { margin-top: 8px; }

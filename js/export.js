@@ -139,6 +139,8 @@
     }
     const df = opts.docFiles || {};
     updateEmbeddedFiles(doc, [...files, ...(df.add || [])], df.remove || [], df.edits);
+    // flattened in the drawing: the markups they were (as Bluebeam drew them) leave its page
+    if (opts.drop) dropAnnots(doc, opts.drop.refs, opts.drop.ids);
     if (opts.pageLabels !== undefined) setPageLabels(doc, opts.pageLabels);
     if (opts.bookmarks !== undefined) setOutlines(doc, opts.bookmarks);
     doc.setModificationDate(new Date());
@@ -1033,6 +1035,60 @@
           const parent = e.d.get(N('Parent'));
           const reply = irt && subtypeOf(e.d) === 'Text'; // other annotations linked to a markup (grouped ones) stay
           if ((reply && (gone.has(String(irt)) || repliesGone.has(String(irt)))) || (subtypeOf(e.d) === 'Popup' && parent && gone.has(String(parent)))) {
+            remove.add(e);
+            if (e.key) gone.add(e.key);
+          }
+        }
+      }
+      if (remove.size) page.node.set(N('Annots'), ctx.obj(entries.filter((e) => !remove.has(e)).map((e) => e.raw)));
+    }
+  }
+
+  /** Take these markups (refs like "12 0 R") off their pages, with their pop-ups and replies, and the photos
+   *  PDFSmith attached to them (or to the markups with these ids). Used when they are flattened. */
+  function dropAnnots(doc, refs, ids) {
+    const gone = new Set(refs || []), of = new Set(ids || []);
+    if (!gone.size && !of.size) return;
+    const ctx = doc.context;
+    const N = (k) => PDFName.of(k);
+    const subtypeOf = (d) => {
+      const v = d.lookup(N('Subtype'));
+      return v instanceof PDFName ? v.decodeText() : '';
+    };
+    const dataOf = (d) => {
+      const v = d.lookup(N(APP_KEY));
+      if (!(v instanceof PDFString || v instanceof PDFHexString)) return null;
+      try {
+        return JSON.parse(v.decodeText());
+      } catch (e) {
+        return null;
+      }
+    };
+    for (const page of doc.getPages()) {
+      const arr = page.node.Annots();
+      if (!arr) continue;
+      const entries = arr.asArray().map((raw) => {
+        const d = ctx.lookup(raw);
+        return { raw, d: d instanceof PDFDict ? d : null, key: raw instanceof PDFRef ? raw.toString() : null };
+      });
+      const remove = new Set();
+      for (const e of entries) {
+        if (!e.d) continue;
+        let out = !!(e.key && gone.has(e.key));
+        if (!out && subtypeOf(e.d) === 'FileAttachment') {
+          const j = dataOf(e.d);
+          out = !!(j && ((j.photoOf && of.has(j.photoOf)) || (j.ofRef && gone.has(j.ofRef))));
+        }
+        if (!out) continue;
+        remove.add(e);
+        if (e.key) gone.add(e.key);
+      }
+      // their pop-ups and replies (other annotations grouped with them stay)
+      for (let pass = 0; pass < 2; pass++) {
+        for (const e of entries) {
+          if (!e.d || remove.has(e)) continue;
+          const st = subtypeOf(e.d), irt = e.d.get(N('IRT')), parent = e.d.get(N('Parent'));
+          if ((st === 'Text' && irt && gone.has(String(irt))) || (st === 'Popup' && parent && gone.has(String(parent)))) {
             remove.add(e);
             if (e.key) gone.add(e.key);
           }

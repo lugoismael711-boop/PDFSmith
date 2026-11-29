@@ -34,7 +34,7 @@ npm start
 | **Viewing** | Continuous scrolling or **single page view** (one page at a time; turn pages with ‹ ›, arrow keys, Page Up/Down or by scrolling past the end). Hide either side panel with the toolbar buttons at each end or the `[` and `]` keys; the drawing refits to the space. Page thumbnails, fit width/page, Ctrl+wheel zoom around the cursor, pan (Space/H/middle mouse), light and dark themes |
 | **Markups** | Text boxes and callouts in **bold**, *italic*, and Helvetica, Times or Courier (Properties › Font, B, I; Bluebeam keeps them). Pen, **✍ Write** (a pad to write notes big and place them small and neat, or turn handwriting into text; see [Writing notes by hand](#writing-notes-by-hand--write)), highlighter, line, arrow, rectangle, ellipse, revision cloud, Cloud+ (polygon cloud), polyline, polygon, text box, callout, stamps (Approved, Approved as Noted, Revise & Resubmit, Rejected, custom…). **Dimension** (Shift+D) draws a dimension line with arrows: when you lift the pen, a box opens to type its value (such as `8'-6"`) or leave it blank. Tap a selected dimension again to change the value |
 | **Measurement** | Calibrate from a known dimension or pick a preset scale (architectural, engineering, metric), per page or all pages; measuring on a sheet with no scale asks for one, like Bluebeam. **Viewports** give a detail drawn at another scale its own scale (see [Viewports](#viewports-details-at-another-scale)), saved in the PDF for Bluebeam. Length, polylength, perimeter, area (polygon or rectangle), volume (area × depth, in cubic yards for imperial), diameter (with circle area), angle and count. Cutouts subtract openings from areas and volumes. Feet-inches output to 1/16" |
-| **Editing** | Select, move, reshape with vertex handles, nudge with arrow keys, copy/paste/duplicate, undo/redo, color, fill, line width, opacity, dash, font size |
+| **Editing** | Select, move, reshape with vertex handles, nudge with arrow keys, copy/paste/duplicate, undo/redo, color, fill, line width, opacity, dash, font size. **Select several at once** (**Select Multiple**, Shift-click, Ctrl+A) to move, restyle, delete or flatten them together, and **Flatten** markups into the drawing; see [Selecting several markups](#selecting-several-markups) and [Flatten](#flatten) |
 | **Markups list** | Sortable and filterable table with subject, sheet/page label, label, measurement, author, date, status and comment, plus live totals |
 | **Excel export** | **Export to Excel** builds a `.xlsx` workbook like Bluebeam's Markups Summary: a *Summary* sheet with quantities grouped by subject and label plus totals, a *By Page* sheet, and a *Markups* sheet with every markup's length, perimeter, area, depth, volume, count, scale, author, date, status and comments. CSV is also available |
 | **Tool Chest** | Tool sets ready for takeoff and review: Markup, Review Stamps, Areas & Volumes (flooring, ceilings, concrete), Linear and Counts. Each tool remembers its color, settings, subject and label, so quantities group correctly in the summary. Save your own tools, then **Export** a set to a tool set file (`.json`) that teammates can **Import** |
@@ -44,7 +44,7 @@ npm start
 | **Photos & attachments** | Put photos on the drawing with the **Photo** tool, attach photos to any markup, and attach photos or files (PDFs, spreadsheets…) to the whole PDF. All of it is saved inside the PDF where Bluebeam can open it; see [Photos and attachments](#photos-and-attachments) |
 | **Pages** | The left panel has three tabs: **Pages** (thumbnails), **Search** and **Bookmarks**. The files, the punch list and the space list open there from the ribbon (**Attachments**, **Punch List**, **Space List**), with a tab while they're open. Rotate, delete, insert a blank page, append another PDF. **Page labels** (sheet numbers such as A-101 instead of 1, 2, 3) and **bookmarks**, like Bluebeam's, saved in the PDF; see [Page labels and bookmarks](#page-labels-and-bookmarks) |
 | **Search** | Find text across the document with highlighted hits |
-| **Saving** | **Ctrl+S** saves back into the PDF you opened, as Bluebeam does (Chrome and Edge; other browsers download a copy). **Ctrl+Shift+S** saves a copy elsewhere. Markups stay editable in Bluebeam Revu and Acrobat, with author, subject, comments, status and measurement scale. A dot next to the file name shows unsaved changes. Recent projects open with one tap from the start screen. **⋯ → Share PDF** sends the file through the system share menu, and **Save flattened copy** burns markups into the page. Work also auto-saves in the browser |
+| **Saving** | **Ctrl+S** saves back into the PDF you opened, as Bluebeam does (Chrome and Edge; other browsers download a copy). **Ctrl+Shift+S** saves a copy elsewhere. Markups stay editable in Bluebeam Revu and Acrobat, with author, subject, comments, status and measurement scale. A dot next to the file name shows unsaved changes. Recent projects open with one tap from the start screen. **⋯ → Share PDF** sends the file through the system share menu, and **Save flattened copy** saves a copy with every markup burned into the page (to burn some of them into the drawing you're working on, use [Flatten](#flatten)). Work also auto-saves in the browser |
 | **Bluebeam round trip** | Opening a PDF turns the markups already in it into editable markups, whether they came from this app, Bluebeam Revu or Acrobat. That covers clouds, shapes, lines and arrows, pen strokes, text boxes, callouts, and length, polylength, area and perimeter measurements. Replies become part of the comment, review status (Accepted, Rejected…) carries over, and the measurement scale is picked up. Markups saved from this app come back exactly as they were unless someone changed them elsewhere, in which case the changes are kept. Links, form fields and markup types the app doesn't have stay in the PDF untouched |
 
 ## Working offline
@@ -534,6 +534,49 @@ the oldest first.
 - **Repeat Tool:** on (the default), a tool stays active so you can place the same markup again and
   again. Off, the app goes back to Select after each markup and selects it, as in Bluebeam.
 
+## Selecting several markups
+
+- **Select Multiple** (next to **Select** on the Home, Markup, Measure and Spaces tabs): drag a box
+  around the markups you want, with the Pencil, a finger or the mouse. Markups wholly inside the box
+  are selected. Tap a markup to add it, and tap it again to take it out. Each box adds to what's
+  already selected. A tap on empty paper starts over. With fingers set to scroll, a finger still
+  taps markups in and out, and the Pencil draws the box.
+- **With Select:** Shift-click (or Ctrl/⌘-click) adds a markup or takes it out. Shift-drag on empty
+  paper draws a box. **Ctrl+A** selects every markup on the page. In the markups list, Ctrl-click or
+  Shift-click rows.
+- **On the drawing:** a dashed box round each selected markup and a line round all of them.
+- **Move them:** drag any one of them and they all move. The arrow keys nudge them all (Shift for 10).
+  It's one Undo step.
+- **Change them all:** Properties shows *N markups selected*. Color, fill, line width, opacity,
+  dashed line, font size and font change each markup they apply to (a fill colour goes to the
+  shapes that can be filled). Below that are the **Subject** and **Status** for all of them;
+  *Completed* records the date on each.
+- **Do things with them:** **Duplicate**, **Flatten…** and **Delete** are in the panel. Copy and
+  paste (Ctrl+C, Ctrl+V) and Delete work too. The Delete message has **Undo**. Esc clears the
+  selection.
+- Spaces and viewports aren't picked with the others. Select them one at a time.
+
+## Flatten
+
+Flattening burns markups into the drawing. They become part of the page like its linework, and
+can't be selected, moved or edited any more, here, in Bluebeam or in Acrobat. Flatten a set of
+stamps, notes or clouds that should stay as they are.
+
+- **Flatten** is on the Home and Markup tabs, in the ⋯ menu (**Flatten markups into the drawing…**),
+  and in Properties next to Delete (for the selected markup or markups).
+- **What to flatten:** the selected markups, this page, all pages, or **These pages…** (such as
+  `1-3, 5` or a sheet number such as `A-101`). Hidden markups (materials you've hidden) aren't
+  flattened unless you selected them.
+- **Undo** brings them back as markups, and the drawing as it was, while the drawing is open. The
+  message after flattening has **Undo** too.
+- **Bluebeam's markups:** a markup that came from Bluebeam is drawn into the page and removed from the
+  PDF's markups, so Bluebeam shows it as part of the drawing and not twice.
+- **Photos and files** on a flattened markup can't be opened from the page any more. They stay
+  attached to the PDF (the **Attachments** list here, *File Attachments* in Bluebeam), described as
+  *Photo 1 of 2 – Cloud, page 3*.
+- Spaces and viewports are never flattened. **⋯ → Save flattened copy** still saves a separate copy
+  with everything flattened, leaving your drawing as it is.
+
 ## Bold, italic and fonts for text
 
 Select a text box or callout, and **Properties** has **Font** (Helvetica, Times or Courier), **B** for
@@ -699,7 +742,8 @@ like Bluebeam's.
 On iPad, **tap with two fingers to undo** and with three fingers to redo, on the drawing and when
 marking up a photo. Open the **⋯ menu → Keyboard shortcuts** for the full list. The common ones are V select,
 P pen, W write (the handwriting pad), C cloud, T text, Q callout, S stamp, M length, Shift+R area,
-O count, Ctrl+Z undo and Ctrl+S save.
+O count, Ctrl+Z undo and Ctrl+S save. Shift-click adds a markup to the selection, and Ctrl+A selects
+every markup on the page.
 
 ## Limitations
 

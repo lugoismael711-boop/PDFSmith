@@ -32,6 +32,7 @@
               <button data-action="cloud-open">Open from OneDrive / SharePoint…</button>
               <button data-action="save-as">Save As… <kbd>Ctrl+Shift+S</kbd></button>
               <button data-action="save-flat">Save flattened copy (markups burned in)</button>
+              <button data-action="flatten">Flatten markups into the drawing…</button>
               <button data-action="share">Share PDF… (email, Teams, AirDrop)</button>
               <button data-action="copy-link">Copy link to this app</button>
               <hr />
@@ -336,7 +337,31 @@
             <div class="row gap p-actions">
               <button class="btn small" data-action="duplicate">Duplicate</button>
               <button class="btn small" data-action="to-chest">Add to Tool Chest</button>
+              <button class="btn small" data-action="flatten" title="Burn it into the drawing: it can't be moved or edited after that">Flatten…</button>
               <button class="btn small danger" data-action="delete">Delete</button>
+            </div>
+          </div>
+          <div id="p-multi" class="multi-box" hidden>
+            <hr />
+            <div id="pm-empty" class="muted small">Drag a box around the markups you want, or tap them one by one (tap one again to take it out). Then drag any of them to move them all, change their style here, or delete or flatten them.
+              <div class="row gap pm-acts"><button class="btn small" data-action="select-all-page">Select all on this page</button></div>
+            </div>
+            <div id="pm-group">
+              <div class="pm-kinds" id="pm-kinds"></div>
+              <div class="muted small">Drag any of them to move them all · the settings above change all of them</div>
+              <label class="block">Subject <input type="text" id="pm-subject" autocomplete="off" /></label>
+              <label class="block">Status
+                <select id="pm-status"><option value="__mixed" disabled>Different</option><option value="">None</option><option>Accepted</option><option>Rejected</option><option>Completed</option><option>Cancelled</option></select>
+              </label>
+              <div class="row gap p-actions">
+                <button class="btn small" data-action="select-all-page">Select all on page</button>
+                <button class="btn small" data-action="select-none">Clear selection</button>
+              </div>
+              <div class="row gap p-actions">
+                <button class="btn small" data-action="duplicate">Duplicate</button>
+                <button class="btn small" data-action="flatten" title="Burn them into the drawing: they can't be moved or edited after that">Flatten…</button>
+                <button class="btn small danger" data-action="delete">Delete</button>
+              </div>
             </div>
           </div>
           <div id="scale-box" class="scale-box">

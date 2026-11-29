@@ -68,7 +68,7 @@
     spacerect: { stroke: '#1565c0', width: 1.5, opacity: 0.9, fill: '#1565c0', fillOpacity: 0.07, dash: true, fontSize: 11 },
     viewport: { stroke: '#00838f', width: 1.25, opacity: 0.95, dash: true, fontSize: 10 },
   };
-  const TOOL_LABELS = { select: 'Select', pan: 'Pan', calibrate: 'Calibrate', region: 'Page region', ...G.TYPE_NAMES, arearect: 'Area (rectangle)', cutout: 'Cutout', eraser: 'Eraser', spacerect: 'Space (rectangle)', write: 'Write' };
+  const TOOL_LABELS = { select: 'Select', selectbox: 'Select Multiple', pan: 'Pan', calibrate: 'Calibrate', region: 'Page region', ...G.TYPE_NAMES, arearect: 'Area (rectangle)', cutout: 'Cutout', eraser: 'Eraser', spacerect: 'Space (rectangle)', write: 'Write' };
   const DRAG_TOOLS = new Set(['pen', 'highlight', 'line', 'arrow', 'rect', 'ellipse', 'cloud', 'text', 'callout', 'length', 'calibrate', 'arearect', 'diameter', 'dimension', 'spacerect', 'region', 'viewport']);
   const MULTI_TOOLS = new Set(['polycloud', 'polyline', 'polygon', 'polylength', 'perimeter', 'area', 'count', 'volume', 'angle', 'cutout', 'space']);
   const LINE_TOOLS = new Set(['line', 'arrow', 'length', 'calibrate', 'diameter', 'dimension']);
@@ -85,7 +85,8 @@
   const TEXT_TYPES = new Set(['text', 'callout', 'stamp']);
   const MIN_POINTS = { polycloud: 3, polyline: 2, polygon: 3, polylength: 2, perimeter: 3, area: 3, count: 1, volume: 3, angle: 3, cutout: 3, space: 3 };
   const HINTS = {
-    select: 'Click a markup to select · drag to move · drag handles to reshape · drag empty space to pan',
+    select: 'Click a markup to select · Shift-click adds more · drag to move · drag handles to reshape · drag empty space to pan',
+    selectbox: 'Select Multiple: drag a box around markups, or tap each one (again to take it out) · drag one of them to move them all · tap empty paper to start over',
     pan: 'Drag to pan · Ctrl+wheel to zoom',
     calibrate: 'Drag (or click two points) along a known dimension',
     multi: 'Tap to add points · double-tap, ✓ Done or Enter to finish · Backspace removes the last · Esc cancels',
@@ -167,7 +168,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.55';
+  const APP_VERSION = '1.56';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -183,6 +184,7 @@
     toolStyles: Object.fromEntries(Object.keys(DEFAULT_STYLES).map((k) => [k, { ...DEFAULT_STYLES[k], ...(savedStyles[k] || {}) }])),
     annots: [],
     sel: null,
+    multi: null, // ids of the markups selected together (two or more); then sel is null
     scales: { all: G.DEFAULT_SCALE, pages: {} },
     undo: [],
     redo: [],
@@ -587,6 +589,7 @@
       state.undo = [];
       state.redo = [];
       state.sel = null;
+      state.multi = null;
       state.dirty = false;
       let restored = state.annots.length;
       let added = 0, reread = 0;
@@ -1150,8 +1153,9 @@
       el.append(canvas, hl, svg, lab);
       pagesEl.append(el);
       Object.assign(pg, { el, canvas, svg, layers, renderedScale: null, imgEls: new Map() });
-      svg.addEventListener('pointerdown', (e) => onPointerDown(e, i));
-      svg.addEventListener('dblclick', (e) => onDblClick(e, i));
+      // (a page of a drawing being rebuilt — a flatten, a page edit — takes no input)
+      svg.addEventListener('pointerdown', (e) => state.pages[i] && state.pages[i].svg === svg && onPointerDown(e, i));
+      svg.addEventListener('dblclick', (e) => state.pages[i] && state.pages[i].svg === svg && onDblClick(e, i));
       svg.addEventListener('contextmenu', (e) => e.preventDefault());
       pageObserver.observe(el);
       renderAnnots(i);
@@ -1643,6 +1647,64 @@
   }
 
   const selected = () => state.annots.find((a) => a.id === state.sel) || null;
+  /** Several markups selected together (Select Multiple, Shift-click, a box, Ctrl+A) — [] unless two or more. */
+  function multiSel() {
+    if (!state.multi || state.multi.length < 2) return [];
+    const ids = new Set(state.multi);
+    const list = state.annots.filter((a) => ids.has(a.id));
+    return list.length > 1 ? list : [];
+  }
+  const hasMulti = () => multiSel().length > 1;
+  /** Can be picked with others: markups on the drawing (not spaces or viewports) that are shown. */
+  const multiOk = (a) => !!a && listed(a) && markupShown(a);
+  /** What's selected: the group, or the one markup. */
+  function selection() {
+    const many = multiSel();
+    if (many.length) return many;
+    const a = selected();
+    return a ? [a] : [];
+  }
+  /** Hidden markups show while they're selected: draw again the pages where that changes. */
+  function revealChanged(ids) {
+    const pages = new Set();
+    for (const id of ids || []) {
+      const a = state.annots.find((m) => m.id === id);
+      if (a && !markupShown(a, true)) pages.add(a.page);
+    }
+    pages.forEach(renderAnnots);
+  }
+  /** Select these markups together (just one of them: an ordinary selection; none: nothing). */
+  function selectMany(ids) {
+    const ok = new Set(state.annots.filter(listed).map((a) => a.id));
+    const list = [...new Set(ids || [])].filter((id) => ok.has(id));
+    if (list.length < 2) return select(list[0] || null);
+    const before = [...(state.multi || []), state.sel].filter(Boolean);
+    state.multi = list;
+    state.sel = null;
+    state.activeVertex = null;
+    showProperties();
+    revealChanged([...before, ...list]);
+    setHint(state.tool === 'selectbox' ? HINTS.selectbox : `${list.length} selected: drag one of them to move them all · Shift-click adds or takes one out · Delete removes them · Esc clears`);
+    renderSel();
+    refreshProps();
+    refreshScaleUI();
+    refreshList();
+  }
+  /** Add a markup to the selection, or take it out (Shift-click, Select Multiple). */
+  function toggleSel(id) {
+    const cur = selection().map((a) => a.id);
+    const k = cur.indexOf(id);
+    if (k >= 0) cur.splice(k, 1);
+    else cur.push(id);
+    selectMany(cur);
+  }
+  /** Ctrl+A: every markup on the page (that's shown). */
+  function selectAllOnPage(i) {
+    const ids = state.annots.filter((a) => a.page === i && multiOk(a)).map((a) => a.id);
+    if (!ids.length) return toast('There are no markups on this page');
+    if (state.tool !== 'select' && state.tool !== 'selectbox') setTool('select');
+    selectMany(ids);
+  }
 
   function handlePoints(a) {
     if (a.type === 'pen' || a.type === 'highlight') return [];
@@ -1658,11 +1720,38 @@
 
   function renderSel() {
     for (const pg of state.pages) if (pg.layers && pg.layers.sel.firstChild) pg.layers.sel.innerHTML = '';
-    const a = selected();
-    if (!a) return;
-    const pg = state.pages[a.page];
-    if (!pg) return;
     const k = 1 / state.scale;
+    const out = new Map(); // page -> what's drawn on it
+    const add = (i, s) => out.set(i, (out.get(i) || '') + s);
+    const many = multiSel();
+    if (many.length) {
+      // several selected: a box round each, and a line round all of them
+      const pad = 3 * k, all = new Map();
+      for (const a of many) {
+        const b = geo(a).bbox;
+        add(a.page, `<rect x="${b.x - pad}" y="${b.y - pad}" width="${b.w + pad * 2}" height="${b.h + pad * 2}" fill="#1f6feb" fill-opacity="0.07" stroke="#1f6feb" stroke-width="${1.25 * k}" stroke-dasharray="${4 * k} ${3 * k}"/>`);
+        const u = all.get(a.page);
+        all.set(a.page, u ? { x0: Math.min(u.x0, b.x), y0: Math.min(u.y0, b.y), x1: Math.max(u.x1, b.x + b.w), y1: Math.max(u.y1, b.y + b.h), n: u.n + 1 } : { x0: b.x, y0: b.y, x1: b.x + b.w, y1: b.y + b.h, n: 1 });
+      }
+      const g = 8 * k;
+      for (const [i, u] of all) if (u.n > 1) add(i, `<rect x="${u.x0 - g}" y="${u.y0 - g}" width="${u.x1 - u.x0 + g * 2}" height="${u.y1 - u.y0 + g * 2}" fill="none" stroke="#1f6feb" stroke-opacity="0.55" stroke-width="${k}"/>`);
+    } else {
+      const a = selected();
+      if (a && state.pages[a.page]) add(a.page, selSVG(a, k));
+    }
+    // the box being drawn round markups to select them
+    const mq = state.drag && state.drag.kind === 'marquee' && state.drag.end ? state.drag : null;
+    if (mq) {
+      const r = G.rectFrom(mq.start, mq.end);
+      add(mq.page, `<rect class="marquee" x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" fill="#1f6feb" fill-opacity="0.1" stroke="#1f6feb" stroke-width="${1.25 * k}" stroke-dasharray="${5 * k} ${3 * k}"/>`);
+    }
+    for (const [i, s] of out) {
+      const pg = state.pages[i];
+      if (pg && pg.layers) pg.layers.sel.innerHTML = s;
+    }
+  }
+  /** The selected markup's box and its handles. */
+  function selSVG(a, k) {
     const b = geo(a).bbox;
     const pad = 3 * k;
     let s = `<rect x="${b.x - pad}" y="${b.y - pad}" width="${b.w + pad * 2}" height="${b.h + pad * 2}" fill="none" stroke="#1f6feb" stroke-width="${k}" stroke-dasharray="${4 * k} ${3 * k}"/>`;
@@ -1682,7 +1771,7 @@
           `<path d="M${x - r * 0.5} ${y}H${x + r * 0.5}M${x} ${y - r * 0.5}V${y + r * 0.5}" stroke="#1f6feb" stroke-width="${1.4 * k}"/></g>`;
       }
     }
-    pg.layers.sel.innerHTML = s;
+    return s;
   }
 
   function renderDraft() {
@@ -1727,7 +1816,7 @@
     state.redo = [];
     updateUndoButtons();
   }
-  function restore(snap) {
+  function restore(snap, quiet) {
     const o = JSON.parse(snap);
     state.annots = o.annots;
     state.scales = o.scales;
@@ -1748,18 +1837,68 @@
       renderBookmarks();
     }
     if (!selected()) state.sel = null;
-    changed();
+    if (state.multi) {
+      const have = new Set(state.annots.map((a) => a.id));
+      state.multi = state.multi.filter((id) => have.has(id));
+      if (state.multi.length < 2) state.multi = null;
+    }
+    if (!quiet) changed();
   }
+  let docBusy = false; // a flatten (or its undo) is rebuilding the drawing
   function undo() {
     if (state.draft) return cancelDraft();
-    if (!state.undo.length) return;
+    if (!state.undo.length || docBusy) return;
+    if (typeof state.undo[state.undo.length - 1] !== 'string') return swapDoc(state.undo, state.redo);
     state.redo.push(snapshot());
     restore(state.undo.pop());
   }
   function redo() {
-    if (!state.redo.length) return;
+    if (!state.redo.length || docBusy) return;
+    if (typeof state.redo[state.redo.length - 1] !== 'string') return swapDoc(state.redo, state.undo);
     state.undo.push(snapshot());
     restore(state.redo.pop());
+  }
+  /** An undo step for a change to the PDF itself (Flatten): the file as it was, and its markups. */
+  const docState = () => ({ doc: { bytes: state.bytes, orig: state.origBytes || null }, snap: snapshot() });
+  function pushDocUndo() {
+    state.undo.push(docState());
+    // each keeps a copy of the PDF: only the last few (what came before the oldest goes with it)
+    const docs = state.undo.filter((u) => typeof u !== 'string');
+    if (docs.length > 5) state.undo.splice(0, state.undo.indexOf(docs[0]) + 1);
+    if (state.undo.length > 300) state.undo.shift();
+    state.redo = [];
+    updateUndoButtons();
+  }
+  /** Undo (or redo) a flatten: back to that file, with its markups, where you were looking. */
+  async function swapDoc(from, to) {
+    docBusy = true;
+    state.editVersion = (state.editVersion || 0) + 1; // a PDF built before this is out of date
+    const u = from.pop();
+    to.push(docState());
+    const sl = viewer.scrollLeft, st = viewer.scrollTop;
+    try {
+      // the file and its markups change together (a save meanwhile waits for the drawing)
+      restore(u.snap, true);
+      state.sel = null;
+      state.multi = null;
+      state.dirty = true;
+      state.bytes = u.doc.bytes;
+      state.origBytes = u.doc.orig;
+      await openBytes(u.doc.bytes, state.fileName, { keepAnnots: true, keepPage: state.current });
+      viewer.scrollLeft = sl;
+      viewer.scrollTop = st;
+      state.docKey = hashBytes(u.doc.orig || u.doc.bytes);
+      persist();
+      rememberProject(state.origBytes || state.bytes, state.fileHandle);
+    } catch (e) {
+      console.error(e);
+      toast('Undo failed: ' + (e.message || e));
+    } finally {
+      docBusy = false;
+      state.editVersion = (state.editVersion || 0) + 1;
+      updateUndoButtons();
+      schedulePrebuild();
+    }
   }
   function updateUndoButtons() {
     $$('[data-action=undo]').forEach((b) => (b.disabled = !state.undo.length));
@@ -1863,8 +2002,12 @@
     viewer.classList.toggle('tool-draw', t !== 'pan' && t !== 'select' && t !== 'eraser');
     viewer.classList.toggle('tool-eraser', t === 'eraser');
     if (t !== 'cutout') state.cutoutTarget = null;
-    if (t !== 'select' && t !== 'cutout' && state.sel) {
+    // Select and Select Multiple keep what's selected (one markup, or the group)
+    if (t !== 'select' && t !== 'selectbox' && t !== 'cutout' && (state.sel || state.multi)) {
+      const was = state.multi;
       state.sel = null;
+      state.multi = null;
+      if (was) revealChanged(was);
       renderSel();
       refreshList();
     }
@@ -3719,7 +3862,7 @@
   /** On the drawing? Spaces and materials hide until shown — and show while you draw them or have one selected. */
   function markupShown(a, ignoreSel) {
     if (HW.edit && a === HW.edit && HW.open) return false;
-    if (!ignoreSel && a.id === state.sel) return true;
+    if (!ignoreSel && (a.id === state.sel || (state.multi && state.multi.includes(a.id)))) return true;
     if (a.type === 'viewport') return true;
     // spaces show while you draw them, and while you mark up an item (to see which room you're in)
     if (a.type === 'space') return state.showSpaces !== false || state.tool === 'space' || state.tool === 'spacerect' || !!(state.preset && state.preset.item) || !!state.pickRoom;
@@ -6829,13 +6972,19 @@
       const sp = snapAt(i, p, e);
       return multiPointTap(i, sp || p, e, !!sp);
     }
+    if (state.tool === 'selectbox') {
+      // Select Multiple: a tap adds the markup there or takes it out; a tap on empty paper starts over
+      const h = hitAt(i, p, reach(e, 5) / state.scale, { noSpaces: true, noViewports: true });
+      return h ? toggleSel(h.id) : selectMany([]);
+    }
     const bh = badgeHit(i, p, e);
     if (bh) return openMarkupPhotos(bh, firstPhotoIndex(bh));
     const hit = hitAt(i, p, reach(e, 5) / state.scale);
     if (!hit) {
-      if (state.sel) select(null);
+      if (state.sel || state.multi) select(null);
       return;
     }
+    if (e.shiftKey && multiOk(hit)) return toggleSel(hit.id);
     if (state.sel === hit.id) {
       // tap a selected markup again to edit its text (or see its photo)
       if (hit.type === 'dimension') return openInlineEditor(hit, false);
@@ -6901,6 +7050,32 @@
     const snapped = !!sp;
     if (sp) p = sp;
 
+    if (t === 'select' || t === 'selectbox') {
+      // several selected (or one, with Select Multiple): drag any of them to move them all
+      const addKey = e.shiftKey || e.ctrlKey || e.metaKey;
+      const tol = reach(e, 5) / state.scale;
+      const group = (t === 'selectbox' ? selection().filter(multiOk) : multiSel()).filter((a) => a.page === i);
+      const onGroup = group.slice().reverse().find((a) => {
+        const g = geo(a);
+        return G.hitTest(a, p, tol, g.ctx, g.ops, g.bbox);
+      });
+      if (onGroup && !addKey) {
+        state.drag = {
+          kind: 'movemany', list: group, tap: onGroup, start: p, undone: false, page: i, pointerId: e.pointerId, pointerType: e.pointerType,
+          orig: new Map(group.map((a) => [a.id, { points: clone(a.points), holes: a.holes ? clone(a.holes) : null }])),
+        };
+        return;
+      }
+      // Select Multiple (or Shift with Select on empty paper): drag a box round the markups to pick;
+      // a tap picks the one there, or takes it out
+      const hit = hitAt(i, p, tol, { noSpaces: true, noViewports: true });
+      const pick = hit && multiOk(hit) ? hit : null;
+      if (t === 'selectbox' || (addKey && !pick)) {
+        state.drag = { kind: 'marquee', start: p, end: null, tap: pick, add: addKey, page: i, pointerId: e.pointerId, pointerType: e.pointerType, x: e.clientX, y: e.clientY };
+        return;
+      }
+      if (addKey) return toggleSel(pick.id);
+    }
     if (t === 'select') {
       const a = selected();
       if (a && a.page === i) {
@@ -7170,6 +7345,28 @@
       for (const ev of coalesced(e)) eraseAt(dg.page, pagePoint(ev, dg.page), dg, dg.pointerType);
       return;
     }
+    if (dg && dg.kind === 'marquee') {
+      if (!dg.end && Math.hypot(e.clientX - dg.x, e.clientY - dg.y) < reach(e, 4)) return;
+      dg.end = p;
+      renderSel();
+      return;
+    }
+    if (dg && dg.kind === 'movemany') {
+      const dx = p[0] - dg.start[0], dy = p[1] - dg.start[1];
+      if (!dg.undone) {
+        if (Math.hypot(dx, dy) * state.scale < 3) return;
+        pushUndo();
+        dg.undone = true;
+      }
+      for (const a of dg.list) {
+        const o = dg.orig.get(a.id);
+        a.points = o.points.map((q) => [q[0] + dx, q[1] + dy, ...q.slice(2)]);
+        if (o.holes) a.holes = o.holes.map((h) => h.map((q) => [q[0] + dx, q[1] + dy]));
+      }
+      renderAnnots(dg.page);
+      renderSel();
+      return;
+    }
     if (dg && dg.kind === 'move') {
       const dx = p[0] - dg.start[0], dy = p[1] - dg.start[1];
       if (!dg.undone) {
@@ -7255,6 +7452,14 @@
       const hit = corner < 0 && !onMid && !onVertex && hitAt(pgI, p);
       state.pages[pgI].svg.style.cursor = corner >= 0 ? (corner % 2 ? 'nesw-resize' : 'nwse-resize') : onMid ? 'copy' : onVertex ? 'grab' : hit ? 'move' : '';
     }
+    if (state.tool === 'selectbox' && !dg) {
+      const on = selection().some((a) => {
+        if (a.page !== pgI) return false;
+        const g = geo(a);
+        return G.hitTest(a, p, 5 / state.scale, g.ctx, g.ops, g.bbox);
+      });
+      state.pages[pgI].svg.style.cursor = on ? 'move' : '';
+    }
   }
 
   function onPointerUp(e) {
@@ -7300,6 +7505,35 @@
       if (dg.undone) changed([dg.page]);
       return;
     }
+    if (dg.kind === 'marquee') {
+      renderSel(); // the box goes
+      if (e.type !== 'pointerup') return;
+      if (!dg.end) {
+        // a tap: the markup there in or out; on empty paper, Select Multiple starts over
+        if (dg.tap) return toggleSel(dg.tap.id);
+        if (!dg.add) selectMany([]);
+        return;
+      }
+      const r = G.rectFrom(dg.start, dg.end), m = 0.5;
+      const inside = state.annots.filter((a) => {
+        if (a.page !== dg.page || !multiOk(a)) return false;
+        const b = geo(a).bbox;
+        return b.x >= r.x - m && b.y >= r.y - m && b.x + b.w <= r.x + r.w + m && b.y + b.h <= r.y + r.h + m;
+      });
+      if (!inside.length) return toast('Nothing is wholly inside that box — draw it all the way round the markups', 3000);
+      return selectMany([...selection().map((a) => a.id), ...inside.map((a) => a.id)]);
+    }
+    if (dg.kind === 'movemany') {
+      if (dg.undone) {
+        for (const a of dg.list) a.points = a.points.map((q) => [Math.round(q[0] * 100) / 100, Math.round(q[1] * 100) / 100, ...q.slice(2)]);
+        changed([dg.page]);
+      } else if (e.type === 'pointerup') {
+        // a tap on one of them: Select Multiple takes it out, Select picks just that one
+        if (state.tool === 'selectbox') toggleSel(dg.tap.id);
+        else select(dg.tap.id);
+      }
+      return;
+    }
     if (dg.kind === 'move' && !dg.undone && dg.wasSelected && e.type === 'pointerup') {
       // tap a selected markup again to edit its text (or see its photo)
       if (dg.a.type === 'dimension') return openInlineEditor(dg.a, false);
@@ -7335,7 +7569,7 @@
   state.snap = store.get('pe:snap', { markup: true, drawing: true });
   state.repeatTool = store.get('pe:repeat', true);
   const SNAP_PX = 10;
-  const NO_SNAP_TOOLS = new Set(['pen', 'highlight', 'eraser', 'count', 'stamp', 'text', 'select', 'pan', 'image', 'punch']);
+  const NO_SNAP_TOOLS = new Set(['pen', 'highlight', 'eraser', 'count', 'stamp', 'text', 'select', 'selectbox', 'pan', 'image', 'punch']);
   const CELL = 16;
   const cellKey = (gx, gy) => (gx + 4096) * 8192 + (gy + 4096);
   const contentIndex = new Map(); // page -> line segments of the PDF drawing, bucketed in a grid
@@ -7612,7 +7846,10 @@
     // the first finger may already have started something: take that back first
     state.drag = null;
     viewer.classList.remove('panning');
-    while (state.undo.length > t.undoLen) restore(state.undo.pop());
+    while (state.undo.length > t.undoLen) {
+      const u = state.undo.pop();
+      if (typeof u === 'string') restore(u);
+    }
     state.draft = t.draft;
     renderDraft();
     if (Math.abs(state.scale - t.scale) > 1e-6) {
@@ -7694,11 +7931,22 @@
       renderAnnots(dg.a.page);
       renderSel();
       updateUndoButtons();
+    } else if (dg.kind === 'movemany' && dg.undone) {
+      state.undo.pop();
+      for (const a of dg.list) {
+        const o = dg.orig.get(a.id);
+        a.points = o.points;
+        if (o.holes) a.holes = o.holes;
+      }
+      renderAnnots(dg.page);
+      renderSel();
+      updateUndoButtons();
     } else if (dg.kind === 'erase' && dg.undone) {
       changed([dg.page]);
     }
     state.drag = null;
     viewer.classList.remove('panning');
+    if (dg.kind === 'marquee') renderSel();
   }
 
   // Runs before the page handlers: palm rejection, finger scrolling and two-finger pinch zoom.
@@ -7765,7 +8013,9 @@
 
   function pageUnder(e) {
     for (const i of visible) {
-      const r = state.pages[i].el.getBoundingClientRect();
+      const pg = state.pages[i];
+      if (!pg || !pg.el) continue; // the drawing is being rebuilt (a flatten, a page edit)
+      const r = pg.el.getBoundingClientRect();
       if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) return i;
     }
     return null;
@@ -7825,10 +8075,13 @@
   /* ---------------- selection & editing ---------------- */
   function select(id) {
     if (id) showProperties();
-    if (state.sel === id) return;
+    const prevMulti = state.multi;
+    state.multi = null;
+    if (state.sel === id && !prevMulti) return;
     const prevSel = state.sel;
     state.sel = id;
     revealOnSelect(prevSel, id);
+    if (prevMulti) revealChanged(prevMulti);
     state.activeVertex = null;
     const sa = selected();
     setHint(sa && sa.type === 'image' ? 'Photo: drag a corner to resize (Shift stretches it), drag it to move, tap it again to view it full size'
@@ -7847,6 +8100,16 @@
   }
 
   function deleteSelected() {
+    const many = multiSel();
+    if (many.length) {
+      pushUndo();
+      const gone = new Set(many.map((x) => x.id));
+      state.annots = state.annots.filter((x) => !gone.has(x.id));
+      state.multi = null;
+      setHint(toolHint(state.tool));
+      changed([...new Set(many.map((x) => x.page))]);
+      return toastAction(`Deleted ${many.length} markups`, 'Undo', undo, 5000);
+    }
     const a = selected();
     if (!a) return;
     pushUndo();
@@ -7855,19 +8118,57 @@
     changed([a.page]);
   }
 
-  function duplicateSelected(offset) {
-    const a = selected();
-    if (!a) return;
-    const off = offset == null ? 12 : offset;
+  /** A copy of a markup, off by `off` (on `page` if given): a new markup, the current author's unless keepAuthor. */
+  function copyOf(a, off, page, keepAuthor) {
     const b = clone(a);
     b.id = uid();
+    if (page != null) b.page = page;
     mapGeom(b, (p) => [p[0] + off, p[1] + off]);
     b.created = new Date().toISOString();
     delete b.origin;
-    b.author = state.author;
+    if (!keepAuthor) b.author = state.author;
     renumberPunch(b);
+    return b;
+  }
+  function duplicateSelected(offset) {
+    const off = offset == null ? 12 : offset;
+    const many = multiSel();
+    if (many.length) {
+      pushUndo();
+      const copies = [];
+      for (const a of many) {
+        const b = copyOf(a, off);
+        state.annots.push(b); // one at a time: each punch item gets its own number
+        copies.push(b);
+      }
+      changed([...new Set(copies.map((b) => b.page))]);
+      return selectMany(copies.map((b) => b.id));
+    }
+    const a = selected();
+    if (!a) return;
+    const b = copyOf(a, off);
     commit(b);
     select(b.id);
+  }
+  /** Paste copied markups on the page you're on (a little off, when they're from this page). */
+  function pasteMarkups(items) {
+    if (!items.length || !state.pages.length) return;
+    const off = items.every((b) => b.page === state.current) ? 16 : 0;
+    if (state.tool !== 'select' && state.tool !== 'selectbox') setTool('select');
+    if (items.length === 1) {
+      const b = copyOf(items[0], off, state.current, true);
+      commit(b);
+      return select(b.id);
+    }
+    pushUndo();
+    const copies = [];
+    for (const src of items) {
+      const b = copyOf(src, off, state.current, true);
+      state.annots.push(b);
+      copies.push(b);
+    }
+    changed([state.current]);
+    selectMany(copies.map((b) => b.id));
   }
 
   function mapGeom(a, fn) {
@@ -7902,11 +8203,11 @@
   }
 
   function nudge(dx, dy) {
-    const a = selected();
-    if (!a) return;
+    const list = selection();
+    if (!list.length) return;
     pushUndo();
-    mapGeom(a, (p) => [p[0] + dx, p[1] + dy]);
-    changed([a.page]);
+    for (const a of list) mapGeom(a, (p) => [p[0] + dx, p[1] + dy]);
+    changed([...new Set(list.map((a) => a.page))]);
   }
 
   function zoomToMarkup(a) {
@@ -7927,7 +8228,39 @@
     label: $('#p-label'), depth: $('#p-depth'), pressure: $('#p-pressure'),
   };
 
+  // which markups each style setting is for (with several selected, it changes the ones it's for)
+  const STYLE_FOR = {
+    stroke: (t) => t !== 'punch', // a pin's colour is its status
+    fill: (t) => FILL_TYPES.has(t),
+    width: (t) => t !== 'calibrate' && t !== 'punch',
+    font: (t) => FONT_TYPES.has(t),
+    face: (t) => t === 'text' || t === 'callout',
+    dash: (t) => !['text', 'stamp', 'count', 'highlight', 'punch'].includes(t),
+    pressure: (t) => t === 'pen',
+    depth: (t) => t === 'volume',
+  };
+  const SETTING_KEYS = { stroke: ['stroke'], fill: ['fill', 'fillOpacity'], width: ['width'], font: ['fontSize'], face: ['font', 'bold', 'italic'], dash: ['dash'], pressure: ['pressure'], depth: ['depth'] };
+  /** What the style controls show with several selected: each setting from the first markup it's for. */
+  function groupStyle(many) {
+    const s = { ...many[0].style };
+    for (const [k, keys] of Object.entries(SETTING_KEYS)) {
+      const src = (many.find((a) => STYLE_FOR[k](a.type)) || many[0]).style;
+      for (const key of keys) {
+        if (key in src) s[key] = src[key];
+        else delete s[key];
+      }
+    }
+    return s;
+  }
+  /** The scale a volume's depth is typed in: the selected one's (with several, the first volume's), else the page's. */
+  function depthScale(tgt) {
+    const v = tgt && (tgt.a || (tgt.many && tgt.many.find((x) => x.type === 'volume')));
+    return v ? scaleFor(v.page, v) : scaleFor(state.current);
+  }
+
   function propTarget() {
+    const many = multiSel();
+    if (many.length) return { type: many[0].type, style: groupStyle(many), a: null, many };
     const a = selected();
     if (a) return { type: a.type, style: a.style, a };
     const t = state.tool;
@@ -7948,9 +8281,14 @@
     const grid = $('#props');
     grid.hidden = !tgt;
     const a = tgt && tgt.a;
-    $('#props-title').textContent = a && a.type === 'viewport' ? `${(a.vp && a.vp.name) || 'Viewport'} — viewport` : a ? `${a.subject || G.TYPE_NAMES[a.type]} — selected` : tgt && tgt.item ? `${tgt.item.subject} — ${TOOL_LABELS[tgt.type]}` : tgt ? `${TOOL_LABELS[tgt.type]} tool` : state.tool === 'select' ? 'Nothing selected' : TOOL_LABELS[state.tool];
+    const many = (tgt && tgt.many) || null;
+    $('#props-title').textContent = many ? `${many.length} markups selected` : a && a.type === 'viewport' ? `${(a.vp && a.vp.name) || 'Viewport'} — viewport` : a ? `${a.subject || G.TYPE_NAMES[a.type]} — selected` : tgt && tgt.item ? `${tgt.item.subject} — ${TOOL_LABELS[tgt.type]}` : tgt ? `${TOOL_LABELS[tgt.type]} tool` : state.tool === 'select' ? 'Nothing selected' : TOOL_LABELS[state.tool];
+    renderMultiProps(many);
     if (tgt) {
       const s = tgt.style;
+      // the settings these markups have (with several selected: any of them)
+      const types = many ? [...new Set(many.map((x) => x.type))] : [tgt.type];
+      const any = (k) => types.some(STYLE_FOR[k]);
       P.stroke.value = s.stroke || '#000000';
       P.fillOn.checked = !!s.fill;
       P.fill.value = s.fill || '#ffffff';
@@ -7963,28 +8301,25 @@
       $('#p-fill-opacity-out').textContent = Math.round(P.fillOpacity.value * 100) + '%';
       P.font.value = s.fontSize || 12;
       P.dash.checked = !!s.dash;
-      const faceOn = tgt.type === 'text' || tgt.type === 'callout';
+      const faceOn = any('face');
       $('#p-face-wrap').hidden = !faceOn;
       if (faceOn) {
         $('#p-face').value = s.font === 'times' || s.font === 'cour' ? s.font : 'helv';
         setPressed($('#p-bold'), !!s.bold);
         setPressed($('#p-italic'), !!s.italic);
       }
-      const hasFill = FILL_TYPES.has(tgt.type);
+      const hasFill = any('fill');
       showField(P.fill, hasFill);
       showField(P.fillOpacity, hasFill && !!s.fill);
-      showField(P.font, FONT_TYPES.has(tgt.type));
-      showField(P.dash, !['text', 'stamp', 'count', 'highlight', 'punch'].includes(tgt.type));
-      showField(P.width, tgt.type !== 'calibrate' && tgt.type !== 'punch');
-      showField(P.stroke, tgt.type !== 'punch'); // a pin's colour is its status
-      $('#p-pressure-wrap').hidden = tgt.type !== 'pen';
+      showField(P.font, any('font'));
+      showField(P.dash, any('dash'));
+      showField(P.width, any('width'));
+      showField(P.stroke, any('stroke'));
+      $('#p-pressure-wrap').hidden = !any('pressure');
       P.pressure.checked = s.pressure !== false;
-      const isVol = tgt.type === 'volume';
+      const isVol = any('depth');
       $('#p-depth-wrap').hidden = !isVol;
-      if (isVol && document.activeElement !== P.depth) {
-        const sc = tgt.a ? scaleFor(tgt.a.page, tgt.a) : scaleFor(state.current);
-        P.depth.value = G.fmtLength(+s.depth || 0, sc);
-      }
+      if (isVol && document.activeElement !== P.depth) P.depth.value = G.fmtLength(+s.depth || 0, depthScale(tgt));
     }
     $('#sel-props').hidden = !a;
     if (a) {
@@ -8192,9 +8527,19 @@
   });
 
   let propUndoArmed = true;
-  function applyProp(fn) {
+  /** Change a style setting (kind: which markups it's for, with several selected). */
+  function applyProp(fn, kind) {
     const tgt = propTarget();
     if (!tgt) return;
+    if (tgt.many) {
+      if (propUndoArmed) {
+        pushUndo();
+        propUndoArmed = false;
+      }
+      for (const x of tgt.many) if (!kind || STYLE_FOR[kind](x.type)) fn(x.style, x);
+      changed([...new Set(tgt.many.map((x) => x.page))]);
+      return;
+    }
     if (tgt.a) {
       if (propUndoArmed) {
         pushUndo();
@@ -8223,17 +8568,17 @@
   $('#right-panel').addEventListener('pointerdown', () => (propUndoArmed = true));
   $('#right-panel').addEventListener('focusin', () => (propUndoArmed = true));
 
-  P.stroke.addEventListener('input', () => applyProp((s) => (s.stroke = P.stroke.value)));
-  P.fillOn.addEventListener('change', () => applyProp((s) => (s.fill = P.fillOn.checked ? P.fill.value : null)));
-  P.fill.addEventListener('input', () => applyProp((s) => (s.fill = P.fill.value)));
-  P.width.addEventListener('input', () => applyProp((s) => (s.width = +P.width.value)));
+  P.stroke.addEventListener('input', () => applyProp((s) => (s.stroke = P.stroke.value), 'stroke'));
+  P.fillOn.addEventListener('change', () => applyProp((s) => (s.fill = P.fillOn.checked ? P.fill.value : null), 'fill'));
+  P.fill.addEventListener('input', () => applyProp((s) => (s.fill = P.fill.value), 'fill'));
+  P.width.addEventListener('input', () => applyProp((s) => (s.width = +P.width.value), 'width'));
   P.opacity.addEventListener('input', () => applyProp((s) => (s.opacity = +P.opacity.value)));
-  P.fillOpacity.addEventListener('input', () => applyProp((s) => (s.fillOpacity = +P.fillOpacity.value)));
+  P.fillOpacity.addEventListener('input', () => applyProp((s) => (s.fillOpacity = +P.fillOpacity.value), 'fill'));
   P.font.addEventListener('input', () => applyProp((s, a) => {
     s.fontSize = Math.max(4, +P.font.value || 12);
     if (a && (a.type === 'text' || a.type === 'callout')) fitTextBox(a);
-  }));
-  P.dash.addEventListener('change', () => applyProp((s) => (s.dash = P.dash.checked)));
+  }, 'font'));
+  P.dash.addEventListener('change', () => applyProp((s) => (s.dash = P.dash.checked), 'dash'));
   /** A toggle button's look (B, I). */
   function setPressed(b, on) {
     b.classList.toggle('active', !!on);
@@ -8246,30 +8591,31 @@
     if (v === 'times' || v === 'cour') s.font = v;
     else delete s.font;
     refit(a);
-  }));
+  }, 'face'));
   for (const [id, key] of [['#p-bold', 'bold'], ['#p-italic', 'italic']]) {
-    $(id).addEventListener('click', () => applyProp((s, a) => {
-      if (s[key]) delete s[key];
-      else s[key] = true;
-      refit(a);
-    }));
+    $(id).addEventListener('click', () => {
+      const on = !$(id).classList.contains('active'); // with several selected: the same for all of them
+      applyProp((s, a) => {
+        if (on) s[key] = true;
+        else delete s[key];
+        refit(a);
+      }, 'face');
+    });
   }
-  P.pressure.addEventListener('change', () => applyProp((s) => (s.pressure = P.pressure.checked)));
+  P.pressure.addEventListener('change', () => applyProp((s) => (s.pressure = P.pressure.checked), 'pressure'));
   P.subject.addEventListener('input', () => applyProp((s, a) => a && (a.subject = P.subject.value)));
   P.label.addEventListener('input', () => applyProp((s, a) => a && (a.label = P.label.value)));
   P.depth.addEventListener('change', () => {
-    const tgt = propTarget();
-    const sc = tgt && tgt.a ? scaleFor(tgt.a.page, tgt.a) : scaleFor(state.current);
+    const sc = depthScale(propTarget());
     const v = G.parseLength(P.depth.value, sc.unit);
     if (!(v >= 0)) return toast(`Enter a depth such as 0'-4" or 0.33 (${sc.unit})`);
-    applyProp((st) => (st.depth = v));
+    applyProp((st) => (st.depth = v), 'depth');
   });
   P.comment.addEventListener('input', () => applyProp((s, a) => a && (a.comment = P.comment.value)));
-  P.status.addEventListener('change', () => applyProp((s, a) => {
-    if (!a) return;
+  /** A markup's status. "Completed" is the completion list's check: it keeps its date (and a count's points with it). */
+  function setStatus(a, v) {
     const was = a.status;
-    a.status = P.status.value;
-    // "Completed" is the completion list's check: keep its date, and a count's points with it
+    a.status = v;
     if (a.status === 'Completed' && was !== 'Completed') {
       a.doneAt = new Date().toISOString();
       a.doneBy = state.author || '';
@@ -8282,7 +8628,50 @@
         delete a.donePtsBy;
       }
     }
-  }));
+  }
+  P.status.addEventListener('change', () => applyProp((s, a) => a && setStatus(a, P.status.value)));
+
+  /** Properties with several selected: what they are, their subject and status, and what to do with all of them. */
+  function renderMultiProps(many) {
+    const box = $('#p-multi');
+    const empty = !many && state.tool === 'selectbox' && !selected();
+    box.hidden = !many && !empty;
+    if (box.hidden) return;
+    $('#pm-group').hidden = !many;
+    $('#pm-empty').hidden = !empty;
+    if (!many) return;
+    const kinds = new Map();
+    for (const a of many) {
+      const n = a.subject || G.TYPE_NAMES[a.type] || a.type;
+      kinds.set(n, (kinds.get(n) || 0) + 1);
+    }
+    const pages = new Set(many.map((a) => a.page));
+    $('#pm-kinds').textContent = [...kinds].map(([n, c]) => (c > 1 ? `${n} ×${c}` : n)).join(' · ') + (pages.size > 1 ? ` — on ${pages.size} pages` : '');
+    const subs = new Set(many.map((a) => a.subject || ''));
+    const sub = $('#pm-subject');
+    if (document.activeElement !== sub) {
+      sub.value = subs.size === 1 ? [...subs][0] : '';
+      sub.placeholder = subs.size === 1 ? '' : 'Different — type one for all';
+    }
+    const sts = new Set(many.map((a) => a.status || ''));
+    $('#pm-status').value = sts.size === 1 ? [...sts][0] : '__mixed';
+  }
+  /** Change every selected markup (one undo step while you edit a box). */
+  function applyMany(fn) {
+    const many = multiSel();
+    if (!many.length) return;
+    if (propUndoArmed) {
+      pushUndo();
+      propUndoArmed = false;
+    }
+    many.forEach(fn);
+    changed([...new Set(many.map((a) => a.page))]);
+  }
+  $('#pm-subject').addEventListener('input', () => applyMany((a) => (a.subject = $('#pm-subject').value)));
+  $('#pm-status').addEventListener('change', () => {
+    const v = $('#pm-status').value;
+    if (v !== '__mixed') applyMany((a) => setStatus(a, v));
+  });
   P.text.addEventListener('input', () => applyProp((s, a) => {
     if (!a) return;
     a.text = P.text.value;
@@ -9069,8 +9458,9 @@
   function refreshList() {
     const rows = listRows();
     const tb = $('#markup-table tbody');
+    const many = new Set(multiSel().map((a) => a.id));
     tb.innerHTML = rows
-      .map((r) => `<tr data-id="${r.a.id}" class="${r.a.id === state.sel ? 'sel' : ''}"><td>${r.idx}</td><td>${esc(r.subject)}</td><td title="Page ${r.page}">${esc(r.pageLabel)}</td><td title="${esc(r.space)}">${esc(r.space)}</td>` +
+      .map((r) => `<tr data-id="${r.a.id}" class="${r.a.id === state.sel || many.has(r.a.id) ? 'sel' : ''}"><td>${r.idx}</td><td>${esc(r.subject)}</td><td title="Page ${r.page}">${esc(r.pageLabel)}</td><td title="${esc(r.space)}">${esc(r.space)}</td>` +
         `<td title="${esc(r.label)}">${esc(r.label)}</td><td>${esc(r.measure)}</td><td><span class="swatch" style="background:${esc(r.a.style.stroke)}"></span></td>` +
         `<td>${esc(r.author)}</td><td>${r.date ? esc(new Date(r.date).toLocaleString()) : ''}</td><td>${esc(r.status)}</td>` +
         `<td class="ph-col">${r.photos ? `<button class="ph-count" data-list-photos="${r.a.id}" title="View photos">📷 ${r.photos}</button>` : ''}</td><td title="${esc(r.comment)}">${esc(r.comment)}</td></tr>`)
@@ -9090,6 +9480,11 @@
     const a = state.annots.find((x) => x.id === tr.dataset.id);
     if (!a) return;
     if (e.target.closest('[data-list-photos]')) return openMarkupPhotos(a, firstPhotoIndex(a));
+    // Shift / Ctrl / ⌘-click (or a click with Select Multiple): in or out of the selection
+    if ((e.shiftKey || e.ctrlKey || e.metaKey || state.tool === 'selectbox') && listed(a)) {
+      if (state.tool !== 'select' && state.tool !== 'selectbox') setTool('select');
+      return toggleSel(a.id);
+    }
     if (state.tool !== 'select') setTool('select');
     select(a.id);
     zoomToMarkup(a);
@@ -9701,7 +10096,7 @@
     }
     note({ annots: state.annots, docFiles: { added: state.docFilesAdded } });
     for (const u of [...state.undo, ...state.redo]) {
-      try { note(JSON.parse(u)); } catch (e) { /* ignore */ }
+      try { note(JSON.parse(typeof u === 'string' ? u : u.snap)); } catch (e) { /* ignore */ }
     }
     const stale = keys.filter((k) => !used.has(k));
     if (!stale.length) return;
@@ -10083,20 +10478,25 @@
   }
 
   /** The photos and files the PDF needs (bytes), read from this device. */
-  async function mediaForSave(keep) {
-    const ids = new Set();
-    for (const a of state.annots) {
+  /** The photos and files of these markups (and these other media ids), ready to write into a PDF;
+   *  .missing counts the ones that couldn't be found on this device. */
+  async function mediaFor(list, keep, extra) {
+    const ids = new Set(extra || []);
+    for (const a of list) {
       const untouched = keep && a.origin && keep.has(a.origin.ref); // an original attachment keeps its own file
       if ((a.type === 'image' || a.type === 'attachment') && a.media && !untouched) ids.add(a.media);
       for (const ph of a.photos || []) ids.add(ph.id);
     }
-    for (const f of state.docFilesAdded || []) ids.add(f.media);
     const out = new Map();
     for (const id of ids) {
       const b = await mediaStore.bytes(id);
       if (b) out.set(id, b);
     }
+    out.missing = ids.size - out.size;
     return out;
+  }
+  function mediaForSave(keep) {
+    return mediaFor(state.annots, keep, (state.docFilesAdded || []).map((f) => f.media));
   }
   function docFilesForSave(media) {
     return {
@@ -10145,6 +10545,7 @@
   }
 
   async function buildPdf(flat) {
+    while (docBusy) await new Promise((r) => setTimeout(r, 50)); // a flatten (or its undo) is still changing the file
     if (!state.doc) {
       toast('Open a PDF first');
       return null;
@@ -10263,7 +10664,7 @@
     prebuildTimer = setTimeout(prebuild, 1200);
   }
   async function prebuild() {
-    if (prebuilding || state.draft || state.drag) return schedulePrebuild();
+    if (prebuilding || state.draft || state.drag || docBusy) return schedulePrebuild();
     const version = state.editVersion || 0, key = state.docKey;
     prebuilding = true;
     try {
@@ -10605,6 +11006,100 @@
     }
   }
 
+  /* ---------------- flatten: markups burned into the drawing ---------------- */
+  /** Flatten: the selected markups, this page's, every page's or some pages'. */
+  async function flattenDialog() {
+    if (!state.doc) return toast('Open a PDF first');
+    if (state.draft) await finishDraft();
+    const sel = selection().filter(listed);
+    const shown = (a) => listed(a) && markupShown(a, true);
+    const onPage = state.annots.filter((a) => a.page === state.current && shown(a));
+    const all = state.annots.filter(shown);
+    if (!sel.length && !all.length) return toast('There are no markups to flatten');
+    const n = (k) => `${k} markup${k === 1 ? '' : 's'}`;
+    const options = [];
+    if (sel.length) options.push({ value: 'sel', label: sel.length > 1 ? `The ${sel.length} selected markups` : 'The selected markup' });
+    options.push({ value: 'page', label: `This page (${pageLabel(state.current)}) — ${n(onPage.length)}` });
+    if (state.pages.length > 1) options.push({ value: 'all', label: `All ${state.pages.length} pages — ${n(all.length)}` }, { value: 'pages', label: 'These pages…' });
+    const hidden = state.annots.filter((a) => listed(a) && !markupShown(a, true) && !sel.includes(a)).length;
+    const asked = dialog({
+      title: 'Flatten markups',
+      html: '<p class="muted small">Flattening burns markups into the drawing: they become part of the page, like its linework, and can\'t be selected, moved or edited any more — here, in Bluebeam or in Acrobat. Undo brings them back while the drawing is open.' +
+        ` Photos and files on them stay attached to the PDF.${hidden ? ` Hidden markups (${hidden}) stay as they are.` : ''}</p>`,
+      fields: [
+        { name: 'what', label: 'Flatten', type: 'select', value: sel.length ? 'sel' : 'page', options },
+        ...(state.pages.length > 1 ? [{ name: 'pages', label: 'Pages (such as 1-3, 5 or A-101)', value: pageLabel(state.current) }] : []),
+      ],
+      ok: 'Flatten',
+      focus: false,
+    });
+    // the pages box only for "These pages…"
+    const what = $('#dlg-body [name=what]'), pagesBox = $('#dlg-body [name=pages]');
+    if (what && pagesBox) {
+      const sync = () => (pagesBox.closest('label').hidden = what.value !== 'pages');
+      what.addEventListener('change', sync);
+      sync();
+    }
+    const r = await asked;
+    if (!r) return;
+    let list = r.what === 'sel' ? sel : r.what === 'page' ? onPage : all;
+    if (r.what === 'pages') {
+      const pg = new Set(parsePages(r.pages));
+      if (!pg.size) return toast('Type the pages to flatten, such as 1-3, 5 or A-101');
+      list = all.filter((a) => pg.has(a.page));
+    }
+    if (!list.length) return toast('There are no markups to flatten there');
+    return flattenMarkups(list);
+  }
+
+  /** Burn these markups into the drawing — and into the file it was opened from, where Bluebeam's markups are
+   *  kept; their originals go from it. One Undo brings them back. */
+  async function flattenMarkups(list) {
+    while (docBusy) await new Promise((r) => setTimeout(r, 50)); // an undo still rebuilding the drawing
+    list = (list || []).filter((a) => state.annots.includes(a) && listed(a) && state.pages[a.page]);
+    if (!list.length || !state.doc) return;
+    const ids = new Set(list.map((a) => a.id));
+    const vps = state.pages.map((p) => p.vp);
+    const media = await mediaFor(list);
+    if (media.missing && !confirm(`${media.missing} photo${media.missing > 1 ? 's or files' : ' or file'} on these markups can't be found on this device and would be lost. Flatten anyway?`)) return;
+    toast(`Flattening ${list.length} markup${list.length > 1 ? 's' : ''}…`, 20000);
+    let bytes, orig = null;
+    try {
+      bytes = await PE.pdfio.flatten(state.bytes, list, vps, scaleFor, { media });
+      if (state.origBytes) {
+        const refs = [...new Set(list.filter((a) => a.origin && a.origin.ref).map((a) => a.origin.ref))];
+        orig = await PE.pdfio.flatten(state.origBytes, list, vps, scaleFor, { media, drop: { refs, ids: [...ids] } });
+      }
+    } catch (e) {
+      console.error(e);
+      return toast('Flatten failed: ' + (e.message || e), 6000);
+    }
+    docBusy = true;
+    state.editVersion = (state.editVersion || 0) + 1; // a PDF built before this is out of date
+    const sl = viewer.scrollLeft, st = viewer.scrollTop;
+    try {
+      pushDocUndo();
+      // the file and its markups change together (a save meanwhile waits for the drawing)
+      state.annots = state.annots.filter((a) => !ids.has(a.id));
+      state.sel = null;
+      state.multi = null;
+      state.dirty = true;
+      state.bytes = bytes;
+      if (orig) state.origBytes = orig;
+      await openBytes(bytes, state.fileName, { keepAnnots: true, keepPage: state.current });
+      viewer.scrollLeft = sl;
+      viewer.scrollTop = st;
+      afterPageEdit(orig);
+    } finally {
+      docBusy = false;
+      state.editVersion = (state.editVersion || 0) + 1;
+      updateUndoButtons();
+      schedulePrebuild();
+    }
+    const n = list.length;
+    toastAction(`Flattened ${n} markup${n > 1 ? 's' : ''} into the drawing`, 'Undo', undo, 6000);
+  }
+
   async function pageOp(kind) {
     if (!state.doc) return toast('Open a PDF first');
     const i = state.current;
@@ -10656,6 +11151,7 @@
     state.undo = [];
     state.redo = [];
     state.sel = null;
+    state.multi = null;
     state.dirty = true;
     await openBytes(bytes, state.fileName, { keepAnnots: true, keepPage: kind === 'insert-blank' ? i + 1 : i });
     afterPageEdit(orig);
@@ -10866,6 +11362,7 @@
       ['T', 'Text box'], ['Q', 'Callout'], ['S', 'Stamp'], ['Shift+P', 'Photo (take or choose one for the drawing)'], ['Shift+O', 'Punch item'], ['Shift+S', 'Space'], ['K', 'Calibrate'], ['Shift+K', 'Viewport (a detail at its own scale)'], ['M / Shift+M', 'Length / Polylength'],
       ['Shift+A', 'Perimeter'], ['Shift+R / Shift+E', 'Area (polygon / rectangle)'], ['Shift+V', 'Volume'], ['D', 'Diameter'], ['U', 'Angle'], ['O', 'Count'], ['Enter / double-click', 'Finish polyline, area, count'],
       ['Shift+D', 'Dimension (type your own value)'], ['X', 'Eraser (or flip the pen to its eraser end)'], ['Two fingers', 'Pinch to zoom, drag to scroll'], ['Esc', 'Cancel / deselect'], ['Delete', 'Delete selected'], ['Arrows (+Shift)', 'Nudge selected'],
+      ['Shift-click / Ctrl-click', 'Add a markup to the selection (or take it out)'], ['Shift + drag on empty paper', 'Select the markups inside a box'], ['Ctrl+A', 'Select every markup on the page'],
       ['Ctrl+Z / Ctrl+Y', 'Undo / Redo'], ['Two-finger tap / three-finger tap', 'Undo / Redo (iPad)'], ['Ctrl+C / Ctrl+V / Ctrl+D', 'Copy / Paste / Duplicate'], ['Ctrl+S', 'Save'], ['Ctrl+Shift+S', 'Save As'],
       ['Ctrl+O', 'Open'], ['[ / ]', 'Hide or show the left / right panel'], ['← / → (single page view)', 'Previous / next page'], ['Home / End', 'First / last page'], ['Ctrl + wheel, Ctrl +/-', 'Zoom'], ['Ctrl+0', 'Fit width'], ['PgUp / PgDn', 'Previous / next page'],
     ];
@@ -10897,6 +11394,9 @@
     'rotate-ccw': () => pageOp('rotate-ccw'),
     'delete-page': () => pageOp('delete-page'),
     delete: deleteSelected,
+    'select-all-page': () => selectAllOnPage(state.current),
+    'select-none': () => select(null),
+    flatten: () => flattenDialog(),
     'add-cutout': startCutout,
     'add-photo': () => {
       const a = selected();
@@ -11113,6 +11613,7 @@
       pushUndo();
       state.annots = state.annots.filter((a) => !listed(a));
       state.sel = null;
+      state.multi = null;
       changed();
     },
   };
@@ -11311,20 +11812,15 @@
       if (key === 'z' && !e.shiftKey) { e.preventDefault(); return undo(); }
       if (key === 'y' || (key === 'z' && e.shiftKey)) { e.preventDefault(); return redo(); }
       if (key === 'd') { e.preventDefault(); return duplicateSelected(); }
-      if (key === 'c' && selected()) { state.clipboard = clone(selected()); return toast('Markup copied'); }
+      if (key === 'a' && state.pages.length) { e.preventDefault(); return selectAllOnPage(state.current); }
+      if (key === 'c' && selection().length) {
+        const list = selection();
+        state.clipboard = clone(list);
+        return toast(list.length > 1 ? `${list.length} markups copied` : 'Markup copied');
+      }
       if (key === 'v' && state.clipboard) {
         e.preventDefault();
-        const b = clone(state.clipboard);
-        const off = b.page === state.current ? 16 : 0;
-        b.id = uid();
-        b.page = state.current;
-        mapGeom(b, (p) => [p[0] + off, p[1] + off]);
-        b.created = new Date().toISOString();
-        delete b.origin;
-        renumberPunch(b);
-        commit(b);
-        if (state.tool !== 'select') setTool('select');
-        return select(b.id);
+        return pasteMarkups(Array.isArray(state.clipboard) ? state.clipboard : [state.clipboard]);
       }
       if (key === '=' || key === '+') { e.preventDefault(); return zoomBy(1.25); }
       if (key === '-') { e.preventDefault(); return zoomBy(0.8); }
@@ -11341,7 +11837,7 @@
     if (e.key === 'Escape') {
       if (state.pickRoom) return cancelPickRoom();
       if (state.draft) return cancelDraft();
-      if (state.sel) return select(null);
+      if (state.sel || hasMulti()) return select(null);
       return setTool('select');
     }
     if (e.key === 'Enter' && state.draft) { e.preventDefault(); return finishDraft(); }
@@ -11349,14 +11845,14 @@
       e.preventDefault();
       return undoDraftPoint();
     }
-    if ((e.key === 'Delete' || e.key === 'Backspace') && state.sel) {
+    if ((e.key === 'Delete' || e.key === 'Backspace') && (state.sel || hasMulti())) {
       e.preventDefault();
       const a = selected();
       // with a corner picked: remove that corner, not the whole markup
       if (a && state.activeVertex && state.activeVertex.id === a.id && VERTEX_TYPES.has(a.type)) return removeVertex(a, state.activeVertex.k);
       return deleteSelected();
     }
-    if (e.key.startsWith('Arrow') && state.sel) {
+    if (e.key.startsWith('Arrow') && (state.sel || hasMulti())) {
       e.preventDefault();
       const s = e.shiftKey ? 10 : 1;
       const v = { ArrowLeft: [-s, 0], ArrowRight: [s, 0], ArrowUp: [0, -s], ArrowDown: [0, s] }[e.key];
@@ -11484,5 +11980,5 @@
   };
 
   // expose for debugging / automation
-  PE.app = { state, flushOutbox, showOutbox, openFromCloud, openBytes, openFile, save, saveAs, savePdf, buildPdf, sampleDrawing, setTool, setZoom, goToPage, exportCSV, exportExcel, activatePreset, select, mediaStore, openCompletion, trackItems, activateTab };
+  PE.app = { state, flushOutbox, showOutbox, openFromCloud, openBytes, openFile, save, saveAs, savePdf, buildPdf, sampleDrawing, setTool, setZoom, goToPage, exportCSV, exportExcel, activatePreset, select, selectMany, multiSel, flattenMarkups, mediaStore, openCompletion, trackItems, activateTab };
 })();
