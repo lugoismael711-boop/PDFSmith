@@ -520,6 +520,26 @@
     return out.filter((x) => x.length);
   }
 
+  /** A markup's look, small, in the box x, y, w, h: a legend's symbol for it. */
+  function symbolOps(sm, x, y, w, h, paths, opacity) {
+    const st = (sm && sm.style) || {}, t = sm && sm.type;
+    const stroke = st.stroke || '#e53935', wid = Math.min(3, Math.max(0.75, +st.width || 1));
+    const o = (st.opacity == null ? 1 : +st.opacity) * opacity;
+    const fill = st.fill || null, fo = fill ? (st.fillOpacity == null ? 0.3 : +st.fillOpacity) : 1;
+    const base = { stroke, width: wid, opacity: o, fill: null, fillOpacity: 1, dash: st.dash ? [wid * 3 + 1, wid * 2 + 1] : null, cap: 'round' };
+    const r = { x, y, w, h }, mid = y + h / 2;
+    const LINES = new Set(['line', 'arrow', 'length', 'polylength', 'polyline', 'dimension', 'pen', 'angle', 'perimeter', 'calibrate']);
+    if (t === 'highlight') paths.push({ ...base, width: h * 0.7, opacity: Math.min(o, 0.5), dash: null, cap: 'butt', cmds: [['M', x, mid], ['L', x + w, mid]], blend: 'multiply' });
+    else if (LINES.has(t)) {
+      paths.push({ ...base, cmds: [['M', x, mid], ['L', x + w, mid]] });
+      if (t === 'arrow' || t === 'dimension') paths.push({ ...base, dash: null, fill: stroke, fillOpacity: o, cmds: arrowCmds([x + w, mid], [x, mid], Math.max(3, h * 0.5)) });
+    } else if (t === 'count' || t === 'punch') {
+      paths.push({ ...base, dash: null, fill: fill || (t === 'punch' ? stroke : null), fillOpacity: fill ? fo : o, cmds: circleCmds([x + w / 2, mid], Math.min(w, h) / 2) });
+    } else if (t === 'ellipse' || t === 'diameter') paths.push({ ...base, fill, fillOpacity: fo, cmds: ellipseCmds(r) });
+    else if (t === 'cloud' || t === 'polycloud') paths.push({ ...base, fill, fillOpacity: fo, cmds: cloudCmds(rectPts(r), Math.max(2, h / 3)) });
+    else paths.push({ ...base, fill, fillOpacity: fo, cmds: rectCmds(r) });
+  }
+
   function shapeOps(a, ctx) {
     ctx = ctx || {};
     const s = a.style || {};
@@ -612,6 +632,43 @@
         const mainY = sub ? r.y + r.h * 0.55 : r.y + r.h / 2 + fs * 0.35;
         texts.push({ x: r.x + r.w / 2, y: mainY, text: main, size: fs, color: stroke, bold: true, align: 'center', opacity });
         if (sub) texts.push({ x: r.x + r.w / 2, y: r.y + r.h * 0.55 + fs * 0.6, text: sub, size: Math.max(6, fs * 0.42), color: stroke, align: 'center', opacity });
+        break;
+      }
+      case 'legend': {
+        // Bluebeam's legend: the markups on the sheet (or in the set) by kind — each with its symbol, how many
+        // and how much — in a box whose top-left corner is the markup's point
+        const lg = a.legend || {}, rows = lg.rows || [];
+        const showN = lg.count !== false, showQ = lg.qty !== false && rows.some((r) => r.q);
+        const title = lg.title == null ? 'Legend' : String(lg.title);
+        const ink = '#212121', fsH = fs * 0.85;
+        const pad = fs * 0.7, rowH = fs * 1.75, symW = fs * 1.8, symH = fs * 1.05, gap = fs * 0.9;
+        const nameW = Math.max(fs * 6, textWidth(title, fs * 1.2, true), ...rows.map((r) => textWidth(r.name, fs)));
+        const nW = showN ? Math.max(textWidth('Count', fsH, true), ...rows.map((r) => textWidth(String(r.n), fs))) : 0;
+        const qW = showQ ? Math.max(textWidth('Quantity', fsH, true), ...rows.map((r) => (r.q ? textWidth(r.q, fs) : 0))) : 0;
+        const x0 = p[0][0], y0 = p[0][1];
+        const w = pad + symW + gap + nameW + (nW ? gap + nW : 0) + (qW ? gap * 1.5 + qW : 0) + pad;
+        const headH = fs * 2.2, colH = nW || qW ? fs * 1.45 : 0;
+        const h = headH + colH + Math.max(1, rows.length) * rowH + pad * 0.5;
+        paths.push({ ...base, dash: null, cap: 'butt', fill: fill || '#ffffff', fillOpacity: fill ? fillOpacity : 0.94, cmds: rectCmds({ x: x0, y: y0, w, h }) });
+        texts.push({ x: x0 + pad, y: y0 + fs * 1.5, text: title, size: fs * 1.2, color: stroke, bold: true, opacity });
+        paths.push({ ...base, dash: null, fill: null, width: Math.max(0.5, width * 0.75), cmds: [['M', x0, y0 + headH], ['L', x0 + w, y0 + headH]] });
+        const xN = x0 + pad + symW + gap + nameW + gap, xQ = xN + (nW ? nW : -gap) + gap * 1.5;
+        const right = (str, size, x1, y, bold) => texts.push({ x: x1 - textWidth(str, size, bold), y, text: str, size, color: ink, bold, opacity });
+        let y = y0 + headH;
+        if (colH) {
+          if (nW) right('Count', fsH, xN + nW, y + fs * 1.05, true);
+          if (qW) right('Quantity', fsH, xQ + qW, y + fs * 1.05, true);
+          y += colH;
+        }
+        if (!rows.length) texts.push({ x: x0 + pad, y: y + rowH * 0.62, text: 'No markups yet', size: fs, color: ink, italic: true, opacity: opacity * 0.6 });
+        for (const r of rows) {
+          symbolOps(r.sample, x0 + pad, y + (rowH - symH) / 2, symW, symH, paths, opacity);
+          const ty = y + rowH / 2 + fs * 0.35;
+          texts.push({ x: x0 + pad + symW + gap, y: ty, text: r.name, size: fs, color: ink, opacity });
+          if (nW) right(String(r.n), fs, xN + nW, ty);
+          if (qW && r.q) right(r.q, fs, xQ + qW, ty);
+          y += rowH;
+        }
         break;
       }
       case 'space': {
@@ -785,7 +842,7 @@
     return { x: b.x - pad, y: b.y - pad, w: b.w + pad * 2, h: b.h + pad * 2 };
   }
 
-  const BOX_TYPES = new Set(['text', 'callout', 'stamp', 'count', 'image', 'attachment', 'punch']);
+  const BOX_TYPES = new Set(['text', 'callout', 'stamp', 'count', 'image', 'attachment', 'punch', 'legend']);
   /** Punch item status colours (pins, list, Excel). */
   const PUNCH_COLORS = { Open: '#d32f2f', 'Ready for review': '#ef6c00', Closed: '#2e7d32' };
 
@@ -835,7 +892,7 @@
     cloud: 'Cloud', polycloud: 'Cloud+', polyline: 'Polyline', polygon: 'Polygon', text: 'Text Box',
     callout: 'Callout', stamp: 'Stamp', length: 'Length', polylength: 'Polylength', perimeter: 'Perimeter',
     area: 'Area', count: 'Count', volume: 'Volume', diameter: 'Diameter', angle: 'Angle', dimension: 'Dimension',
-    image: 'Photo', attachment: 'Attachment', punch: 'Punch', space: 'Space', viewport: 'Viewport',
+    image: 'Photo', attachment: 'Attachment', punch: 'Punch', space: 'Space', viewport: 'Viewport', legend: 'Legend',
   };
 
   PE.geo = {

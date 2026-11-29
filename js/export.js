@@ -373,6 +373,7 @@
     polylength: 'PolyLine', perimeter: 'PolyLine', text: 'FreeText', callout: 'FreeText', stamp: 'Stamp', count: 'Circle',
     volume: 'Polygon', diameter: 'Circle', angle: 'PolyLine', dimension: 'Line', image: 'Stamp', attachment: 'FileAttachment',
     punch: 'Stamp', // a stamp keeps the numbered pin exactly as drawn in Bluebeam
+    legend: 'Stamp', // the table as drawn; it comes back here as a legend that keeps up
   };
   /** First line of a punch item's comment in Bluebeam: "Punch #12 · Open · Trade: Drywall · Location: Room 401 Bedroom Closet · Floor: 4th floor". */
   function punchLine(p, where) {
@@ -786,6 +787,13 @@
               d.LE = 'ClosedArrow';
               d.RD = [bx0 - rect[0], by0 - rect[1], rect[2] - bx1, rect[3] - by1].map((v) => Math.max(0, v));
             }
+            break;
+          }
+          case 'legend': {
+            // what it lists, as text too (Bluebeam's markups list, Acrobat's comments)
+            d.Name = 'Legend';
+            const lg = a.legend || {};
+            contents = [lg.title == null ? 'Legend' : lg.title, ...(lg.rows || []).map((r) => `${r.name}: ${r.n}${r.q ? `, ${r.q}` : ''}`)].join('\n');
             break;
           }
           case 'stamp':

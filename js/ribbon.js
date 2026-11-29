@@ -46,9 +46,11 @@
     'action:print-preview': ['printer', 'Print / PDF', 'Print preview of the drawing with its markups, then print or save as PDF'],
     'action:add-photo': ['cameraplus', 'Attach Photo', 'Attach photos to the selected markup (they open in Bluebeam too)'],
     'action:attachments': ['clip', 'Attachments', 'Photos and files attached to this PDF and its markups'],
+    'action:compare': ['compare', 'Compare', 'Compare revisions: lay this page over another (an older revision): what changed shows red and blue — then cloud the changes'],
     'action:layers': ['layerset', 'Layers', "Layers: show or hide the drawing's own layers (from CAD) and your markup layers; make layers and put markups on them, like Bluebeam's Layers panel"],
     dimension: ['dimension', 'Dimension', 'Dimension (Shift+D) — draw the line, then type its value or leave it blank'],
     calibrate: ['calibrate', 'Calibrate', 'Calibrate scale (K)'],
+    legend: ['legend', 'Legend', 'Legend (Shift+L) — a table of the markups on this sheet (or every sheet): each kind with its symbol, how many and how much, kept up to date'],
     viewport: ['viewport', 'Viewport', 'Viewport (Shift+K) — a box around a detail drawn at its own scale: measurements inside it use that scale'],
     length: ['length', 'Length', 'Length (M)'],
     polylength: ['polylength', 'Polylength', 'Polylength (Shift+M)'],
@@ -105,7 +107,7 @@
       G('Draw', ['pen', 'write', 'highlight', 'eraser']),
       G('Shapes', ['line', 'arrow', 'rect', 'ellipse', 'polyline', 'polygon']),
       G('Clouds', ['cloud', 'polycloud']),
-      G('Text', ['text', 'callout', 'stamp', 'dimension']),
+      G('Text', ['text', 'callout', 'stamp', 'dimension', 'legend']),
       G('Photos', ['image', 'action:add-photo', 'action:attachments']),
       G('Punch', ['punch', 'action:punch-list', 'action:export-punch', 'action:punch-pdf']),
       G('Snap', ['action:snap-markup', 'action:snap-drawing', 'action:repeat-tool']),
@@ -117,7 +119,7 @@
       G('Area & Volume', ['area', 'arearect', 'volume']),
       G('Other', ['diameter', 'angle', 'count']),
       G('Snap', ['action:snap-markup', 'action:snap-drawing', 'action:repeat-tool']),
-      G('Report', ['action:export-excel', 'action:export-csv']),
+      G('Report', ['legend', 'action:export-excel', 'action:export-csv']),
     ],
     // floors, apartments, rooms… and what's marked up in them
     spaces: [
@@ -133,6 +135,7 @@
       G('Pages', ['action:view-mode', 'action:prev-page', 'action:next-page', 'action:page-labels', 'action:bookmarks']),
       G('Zoom', ['action:zoom-out', 'zoom', 'action:zoom-in', 'action:fit-width', 'action:fit-page']),
       G('Snap & Tools', ['action:snap-markup', 'action:snap-drawing', 'action:repeat-tool']),
+      G('Compare', ['action:compare']),
       G('Print', ['action:print-preview', 'action:punch-pdf']),
       G('Display', ['action:labels', 'action:theme']),
     ],
@@ -142,7 +145,7 @@
   // compact (icons only) bar: every tool once, like the classic toolbar
   const COMPACT = [
     G('', ['select', 'selectbox', 'pan']),
-    G('', ['pen', 'write', 'highlight', 'eraser', 'line', 'arrow', 'rect', 'ellipse', 'cloud', 'polycloud', 'polyline', 'polygon', 'text', 'callout', 'stamp', 'image', 'action:add-photo', 'punch', 'space', 'action:flatten']),
+    G('', ['pen', 'write', 'highlight', 'eraser', 'line', 'arrow', 'rect', 'ellipse', 'cloud', 'polycloud', 'polyline', 'polygon', 'text', 'callout', 'stamp', 'legend', 'image', 'action:add-photo', 'punch', 'space', 'action:flatten']),
     G('', ['dimension', 'calibrate', 'viewport', 'length', 'polylength', 'perimeter', 'area', 'arearect', 'volume', 'diameter', 'angle', 'count']),
     G('', ['action:snap-markup', 'action:snap-drawing', 'action:repeat-tool']),
     G('', ['action:view-mode', 'action:zoom-out', 'zoom', 'action:zoom-in']),

@@ -250,6 +250,24 @@ label.block input, label.block select, label.block textarea { display: block; wi
 #markup-table tbody tr { cursor: pointer; }
 #markup-table tbody tr:hover td { background: var(--tool-hover); }
 .markups-table-wrap:focus { outline: none; }
+/* compare revisions */
+.cmp-key { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; flex-wrap: wrap; }
+.cmp-sw { width: 14px; height: 10px; border-radius: 2px; display: inline-block; margin-left: 6px; }
+.cmp-new { background: #1565c0; }
+.cmp-old { background: #d32f2f; }
+.cmp-key.swapped .cmp-new { background: #d32f2f; }
+.cmp-key.swapped .cmp-old { background: #1565c0; }
+.cmp-both { background: #111; }
+.cmp-seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.cmp-seg button { border: 0; background: var(--panel); color: var(--text); padding: 6px 10px; font-size: 13px; cursor: pointer; min-height: 34px; }
+.cmp-seg button.on { background: var(--accent); color: #fff; }
+.cmp-nudge { display: inline-flex; align-items: center; gap: 3px; font-size: 13px; }
+.cmp-nudge button { min-width: 34px; min-height: 34px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); color: var(--text); cursor: pointer; }
+.cmp-zoom { display: inline-flex; gap: 3px; }
+.cmp-stage { align-items: flex-start; }
+#cmp-canvas { background: #fff; box-shadow: 0 2px 14px rgba(0, 0, 0, 0.35); flex: none; }
+/* legends */
+.legend-props { display: flex; flex-direction: column; gap: 6px; margin: 4px 0 8px; }
 /* layers (Bluebeam's Layers panel) */
 .layers-body { padding: 8px; display: flex; flex-direction: column; gap: 6px; }
 .ly-head { display: flex; align-items: center; gap: 4px 10px; flex-wrap: wrap; }

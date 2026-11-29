@@ -67,14 +67,15 @@
     space: { stroke: '#1565c0', width: 1.5, opacity: 0.9, fill: '#1565c0', fillOpacity: 0.07, dash: true, fontSize: 11 },
     spacerect: { stroke: '#1565c0', width: 1.5, opacity: 0.9, fill: '#1565c0', fillOpacity: 0.07, dash: true, fontSize: 11 },
     viewport: { stroke: '#00838f', width: 1.25, opacity: 0.95, dash: true, fontSize: 10 },
+    legend: { stroke: '#37474f', width: 1, opacity: 1, fill: null, fillOpacity: 0.94, fontSize: 10 },
   };
   const TOOL_LABELS = { select: 'Select', selectbox: 'Select Multiple', pan: 'Pan', calibrate: 'Calibrate', region: 'Page region', ...G.TYPE_NAMES, arearect: 'Area (rectangle)', cutout: 'Cutout', eraser: 'Eraser', spacerect: 'Space (rectangle)', write: 'Write' };
   const DRAG_TOOLS = new Set(['pen', 'highlight', 'line', 'arrow', 'rect', 'ellipse', 'cloud', 'text', 'callout', 'length', 'calibrate', 'arearect', 'diameter', 'dimension', 'spacerect', 'region', 'viewport']);
   const MULTI_TOOLS = new Set(['polycloud', 'polyline', 'polygon', 'polylength', 'perimeter', 'area', 'count', 'volume', 'angle', 'cutout', 'space']);
   const LINE_TOOLS = new Set(['line', 'arrow', 'length', 'calibrate', 'diameter', 'dimension']);
   const BOX_TOOLS = new Set(['rect', 'ellipse', 'cloud', 'text', 'arearect', 'spacerect', 'viewport']);
-  const FILL_TYPES = new Set(['rect', 'ellipse', 'cloud', 'polycloud', 'polygon', 'text', 'callout', 'stamp', 'area', 'count', 'arearect', 'volume', 'diameter', 'space', 'spacerect']);
-  const FONT_TYPES = new Set(['dimension', 'text', 'callout', 'stamp', 'length', 'polylength', 'perimeter', 'area', 'count', 'arearect', 'volume', 'diameter', 'angle', 'punch', 'space', 'spacerect', 'viewport']);
+  const FILL_TYPES = new Set(['rect', 'ellipse', 'cloud', 'polycloud', 'polygon', 'text', 'callout', 'stamp', 'area', 'count', 'arearect', 'volume', 'diameter', 'space', 'spacerect', 'legend']);
+  const FONT_TYPES = new Set(['dimension', 'text', 'callout', 'stamp', 'length', 'polylength', 'perimeter', 'area', 'count', 'arearect', 'volume', 'diameter', 'angle', 'punch', 'space', 'spacerect', 'viewport', 'legend']);
   /** Not markups in the lists and exports: spaces (rooms…) and viewports (a detail's scale). */
   const listed = (a) => a.type !== 'space' && a.type !== 'viewport';
   /** Measuring tools that need the sheet's scale (Count and Angle don't). */
@@ -102,6 +103,7 @@
     space: 'Space: tap each corner like a polyline · tap the first corner, double-tap or ✓ Done to finish · it snaps to the walls',
     spacerect: 'Space: drag a rectangle over the room or area',
     viewport: 'Viewport: drag a box around a detail drawn at its own scale — measurements you start inside it use that scale',
+    legend: 'Legend: tap where it goes — it lists the markups on this sheet (or every sheet) with their symbol, count and quantity, and keeps up',
   };
 
   const T = (name, tool, style, extra) => ({ name, tool, style: { ...DEFAULT_STYLES[tool], ...style }, ...(extra || {}) });
@@ -168,7 +170,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.59';
+  const APP_VERSION = '1.60';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -390,7 +392,7 @@
   function geo(a) {
     const sc = scaleFor(a.page, a);
     // everything the drawing depends on (a pin's colour and number come from its punch status)
-    const sig = JSON.stringify([a.type, a.points, a.breaks || 0, a.holes, a.style, a.text, a.subtext, a.importedText, sc.unitsPerPt, sc.unit, a.type === 'punch' && a.punch ? [a.punch.no, a.punch.status] : 0, a.mime || 0, a.space ? [a.space.name, a.space.tier] : 0, a.vp ? [a.vp.name, sc.name] : 0, a.offset || 0, a.labelAt == null ? 0 : a.labelAt]);
+    const sig = JSON.stringify([a.type, a.points, a.breaks || 0, a.holes, a.style, a.text, a.subtext, a.importedText, sc.unitsPerPt, sc.unit, a.type === 'punch' && a.punch ? [a.punch.no, a.punch.status] : 0, a.mime || 0, a.space ? [a.space.name, a.space.tier] : 0, a.vp ? [a.vp.name, sc.name] : 0, a.offset || 0, a.labelAt == null ? 0 : a.labelAt, a.legend || 0]);
     let c = geoCache.get(a);
     if (!c || c.sig !== sig) {
       const ctx = { scale: sc };
@@ -925,6 +927,7 @@
             ? m.holes.map((h) => h.map((q) => [q[0] + points[0][0] - m.points[0][0], q[1] + points[0][1] - m.points[0][1]]))
             : m.holes;
           if (m.type === 'punch') points = (() => { const r = it.rect; const c = pg.vp.convertToViewportPoint((r[0] + r[2]) / 2, (r[1] + r[3]) / 2); return [c.map(r2)]; })();
+          if (m.type === 'legend') points = (() => { const r = it.rect; const a = pg.vp.convertToViewportPoint(r[0], r[1]), b = pg.vp.convertToViewportPoint(r[2], r[3]); return [[Math.min(a[0], b[0]), Math.min(a[1], b[1])].map(r2)]; })();
           if (m.type === 'stamp' || m.type === 'image' || m.type === 'attachment') points = (() => { const r = it.rect; const a = pg.vp.convertToViewportPoint(r[0], r[1]), b = pg.vp.convertToViewportPoint(r[2], r[3]); return [[Math.min(a[0], b[0]), Math.min(a[1], b[1])], [Math.max(a[0], b[0]), Math.max(a[1], b[1])]].map((p) => p.map(r2)); })();
           const comment = MEASURE_SET.has(m.type) ? (it.contents || '').split('\n').slice(1).join('\n') : m.type === 'text' || m.type === 'callout' || m.type === 'stamp' ? m.comment
             : m.type === 'image' ? String(it.contents || '').replace(/\r\n?/g, '\n').replace(/\n?Space: [^\n]*$/, '') : it.contents;
@@ -1672,6 +1675,7 @@
   }
 
   function renderAllAnnots() {
+    refreshLegends();
     state.pages.forEach((_, i) => renderAnnots(i));
   }
 
@@ -1968,6 +1972,10 @@
     }
     setMarkupLayer(list(), v);
   }
+  $('#p-lg-title').addEventListener('input', (e) => applyLegend((lg) => (lg.title = e.target.value)));
+  $('#p-lg-scope').addEventListener('change', (e) => applyLegend((lg) => (lg.scope = e.target.value)));
+  $('#p-lg-count').addEventListener('change', (e) => applyLegend((lg) => (lg.count = e.target.checked)));
+  $('#p-lg-qty').addEventListener('change', (e) => applyLegend((lg) => (lg.qty = e.target.checked)));
   $('#p-layer').addEventListener('change', (e) => pickLayer(e.target, () => (selected() ? [selected()] : [])));
   $('#pm-layer').addEventListener('change', (e) => pickLayer(e.target, multiSel));
 
@@ -1980,7 +1988,7 @@
   }
 
   function handlePoints(a) {
-    if (a.type === 'pen' || a.type === 'highlight') return [];
+    if (a.type === 'pen' || a.type === 'highlight' || a.type === 'legend') return [];
     if (a.type === 'image' || a.type === 'viewport') return photoCorners(a);
     if (a.type === 'punch') return [];
     return a.points;
@@ -2220,6 +2228,9 @@
 
   /** Call after any markup/scale mutation. */
   function changed(pages) {
+    // legends keep up: the pages of any whose list changed are drawn again too
+    const lp = refreshLegends();
+    if (pages && lp.size) pages = [...new Set([...pages, ...lp])];
     state.dirty = true;
     state.editVersion = (state.editVersion || 0) + 1;
     schedulePrebuild();
@@ -2491,6 +2502,74 @@
     if (d.type === 'callout') r.h = needH;
     d.points[i0] = [r.x, r.y];
     d.points[i0 + 1] = [r.x + r.w, r.y + r.h];
+  }
+
+  /* ---------------- legends (Bluebeam's Legend): a table of the markups, kept up to date ---------------- */
+  /** A legend's rows: the markups it covers (on its page, or every page; the ones shown), by subject, label and look —
+   *  each with a sample of its look, how many, and the total measured. */
+  function legendRows(a) {
+    const lg = a.legend || {};
+    const groups = new Map();
+    for (const m of state.annots) {
+      if (m === a || m.type === 'legend' || !listed(m) || (lg.scope !== 'all' && m.page !== a.page) || !markupShown(m, true)) continue;
+      const name = [m.subject || G.TYPE_NAMES[m.type] || m.type, m.label].filter(Boolean).join(' – ');
+      const st = m.style || {};
+      const key = `${name}\u0000${m.type === 'count' ? 'count' : ''}\u0000${String(st.stroke || '').toLowerCase()}\u0000${st.fill || ''}`;
+      let g = groups.get(key);
+      if (!g) {
+        g = { name, n: 0, q: null, sample: { type: m.type, style: { stroke: st.stroke, width: st.width, fill: st.fill || null, fillOpacity: st.fillOpacity, dash: !!st.dash, opacity: st.opacity } } };
+        groups.set(key, g);
+      }
+      const q = qty(m, G.measure(m, scaleFor(m.page, m)));
+      g.n += m.type === 'count' ? (q ? q.value : m.points.length) : 1;
+      if (q && q.kind !== 'Count' && q.kind !== 'Angle' && isFinite(q.value)) {
+        if (!g.q) g.q = { kind: q.kind, unit: q.unit, value: 0 };
+        if (g.q.kind === q.kind && g.q.unit === q.unit) g.q.value += q.value;
+      }
+    }
+    return [...groups.values()].sort((x, y) => x.name.localeCompare(y.name)).map((g) => ({ name: g.name, n: g.n, q: g.q ? fmtQty(g.q.kind, g.q.value, g.q.unit) : '', sample: g.sample }));
+  }
+  /** Bring every legend up to date; the pages whose legend changed. */
+  function refreshLegends() {
+    const pages = new Set();
+    for (const a of state.annots) {
+      if (a.type !== 'legend') continue;
+      a.legend = a.legend || {};
+      const rows = legendRows(a);
+      if (JSON.stringify(rows) !== JSON.stringify(a.legend.rows || [])) {
+        a.legend.rows = rows;
+        pages.add(a.page);
+      }
+    }
+    return pages;
+  }
+  /** Legend tool: one goes where you tap (its top-left corner), listing this sheet's markups. */
+  function placeLegend(i, p) {
+    const a = {
+      id: uid(), type: 'legend', page: i, points: [[Math.round(p[0] * 100) / 100, Math.round(p[1] * 100) / 100]], style: clone(state.toolStyles.legend || DEFAULT_STYLES.legend),
+      subject: 'Legend', label: '', author: state.author, created: new Date().toISOString(), comment: '', status: '',
+      legend: { title: 'Legend', scope: 'page', count: true, qty: true, rows: [] },
+    };
+    commit(a);
+    setTool('select');
+    select(a.id);
+    toast('Legend: it lists this sheet\'s markups and keeps up — Properties sets its title, and this sheet or every sheet', 4000);
+  }
+  /** Change a legend's title, what it lists, or its columns (one undo step while you type). */
+  function applyLegend(fn) {
+    const a = selected();
+    if (!a || a.type !== 'legend') return;
+    if (a.locked) {
+      refreshProps();
+      return lockedNote();
+    }
+    if (propUndoArmed) {
+      pushUndo();
+      propUndoArmed = false;
+    }
+    a.legend = a.legend || {};
+    fn(a.legend);
+    changed([a.page]);
   }
 
   function placeStamp(i, p) {
@@ -3110,7 +3189,7 @@
    * (floor, wall, base, ceiling) and one column per subject of the markups in it. The same space on several sheets
    * is one row. Done = Bluebeam's own "Completed" review status; a count is one item per point (a point
    * per grab bar…); finishes are checked off on the space itself. */
-  const CM_SKIP_TYPES = new Set(['space', 'calibrate', 'punch', 'image', 'attachment', 'viewport']);
+  const CM_SKIP_TYPES = new Set(['space', 'calibrate', 'punch', 'image', 'attachment', 'viewport', 'legend']);
   // markups still named after their tool (Pen, Text Box, Length…) are notes and measurements: their columns start hidden
   const CM_QUIET_TYPES = ['pen', 'highlight', 'text', 'callout', 'dimension', 'length', 'polylength', 'perimeter', 'area', 'volume', 'diameter', 'angle', 'line', 'arrow', 'polyline'];
   /** What every room (a space with no spaces inside it) is expected to have. */
@@ -7427,6 +7506,10 @@
       placeStamp(i, p);
       return;
     }
+    if (t === 'legend') {
+      placeLegend(i, p);
+      return;
+    }
     if (t === 'image' || t === 'punch' || t === 'write') {
       // acts when the tap ends (the iPad photo picker only opens then)
       state.drag = { kind: 'photo', tool: t, page: i, p, pointerId: e.pointerId, pointerType: e.pointerType, x: e.clientX, y: e.clientY };
@@ -8637,6 +8720,16 @@
     $('#sel-props').hidden = !a;
     if (a) {
       $('#p-locked').hidden = !a.locked;
+      const lgOn = a.type === 'legend';
+      $('#p-legend').hidden = !lgOn;
+      if (lgOn) {
+        const lg = a.legend || {};
+        if (document.activeElement !== $('#p-lg-title')) $('#p-lg-title').value = lg.title == null ? 'Legend' : lg.title;
+        $('#p-lg-scope').value = lg.scope === 'all' ? 'all' : 'page';
+        $('#p-lg-count').checked = lg.count !== false;
+        $('#p-lg-qty').checked = lg.qty !== false;
+        ['#p-lg-title', '#p-lg-scope', '#p-lg-count', '#p-lg-qty'].forEach((q) => ($(q).disabled = !!a.locked));
+      }
       layerOptions($('#p-layer'), a.layer || '');
       $('#p-layer').disabled = !!a.locked;
       $('#p-lock').textContent = a.locked ? '🔓 Unlock' : '🔒 Lock';
@@ -11547,6 +11640,230 @@
     }
   }
 
+  /* ---------------- compare two revisions (Bluebeam's Overlay Pages and Compare Documents) ---------------- */
+  // a: this page's ink (0 white … 255 black), b: the other page's; W×H px at s px per pt; off: where b sits, in px
+  const cmp = { a: null, b: null, W: 0, H: 0, s: 1, off: [0, 0], show: 'both', swap: false, name: '', page: 0, zoom: 1, doc: null };
+  /** Compare this page with another page of this PDF, or a page of another PDF (an older revision). */
+  async function compareDialog() {
+    if (!state.doc) return toast('Open a PDF first');
+    const here = state.current;
+    const options = [{ value: 'file', label: 'A page of another PDF (another revision)' }];
+    state.pages.forEach((_, i) => i !== here && options.push({ value: `p${i}`, label: `Page ${pageLabel(i)} of this PDF` }));
+    const asked = dialog({
+      title: 'Compare revisions',
+      html: `<p class="muted small">Lays this page (${esc(pageLabel(here))}) over another: what's only on the other shows <b style="color:#d32f2f">red</b>, what's only on this one <b style="color:#1565c0">blue</b>, and what's on both black. Line them up if they're shifted, then ☁ Cloud the changes puts revision clouds round everything that changed.</p>`,
+      fields: [
+        { name: 'with', label: 'Compare this page with', type: 'select', value: 'file', options },
+        { name: 'file', label: 'The other PDF', type: 'file', attrs: { accept: 'application/pdf,.pdf' } },
+        { name: 'pg', label: 'Its page (number or sheet label)', value: pageLabel(here) },
+      ],
+      ok: 'Compare',
+      focus: false,
+    });
+    const sel = $('#dlg-body [name=with]'), fileEl = $('#dlg-body [name=file]'), pgEl = $('#dlg-body [name=pg]');
+    const sync = () => [fileEl, pgEl].forEach((el) => (el.closest('label').hidden = sel.value !== 'file'));
+    sel.addEventListener('change', sync);
+    sync();
+    const r = await asked;
+    if (!r) return;
+    if (r.with !== 'file') return openCompare(state.doc, +r.with.slice(1), `page ${pageLabel(+r.with.slice(1))}`, false);
+    const f = fileEl.files && fileEl.files[0];
+    if (!f) return toast('Choose the other PDF to compare with');
+    let odoc;
+    try {
+      odoc = await loadPdfJs(new Uint8Array(await f.arrayBuffer()));
+    } catch (e) {
+      return toast('Could not open that PDF: ' + (e.message || e));
+    }
+    // its page: by sheet label, then by number, else the same page as this one
+    let oi = -1;
+    const want = String(r.pg || '').trim().toLowerCase();
+    try {
+      const labels = await odoc.getPageLabels();
+      if (labels && want) oi = labels.findIndex((l) => String(l || '').trim().toLowerCase() === want);
+    } catch (e) { /* no labels */ }
+    if (oi < 0 && /^\d+$/.test(want)) oi = +want - 1;
+    if (!(oi >= 0 && oi < odoc.numPages)) oi = Math.min(here, odoc.numPages - 1);
+    return openCompare(odoc, oi, `${f.name.replace(/\.pdf$/i, '')} p.${oi + 1}`, true);
+  }
+  /** Draw both pages at the same size and lay them over each other. */
+  async function openCompare(odoc, oi, name, own) {
+    const pg = state.pages[state.current];
+    if (!pg) return;
+    toast('Comparing…', 30000);
+    try {
+      const op = await odoc.getPage(oi + 1);
+      const v1 = pg.vp, v2 = op.getViewport({ scale: 1 });
+      const W0 = Math.max(v1.width, v2.width), H0 = Math.max(v1.height, v2.height);
+      const s = Math.min(2400 / W0, Math.sqrt(9e6 / (W0 * H0)));
+      const W = Math.ceil(W0 * s), H = Math.ceil(H0 * s);
+      const ink = async (page, params) => {
+        const c = document.createElement('canvas');
+        c.width = W;
+        c.height = H;
+        const g = c.getContext('2d');
+        g.fillStyle = '#fff';
+        g.fillRect(0, 0, W, H);
+        await page.render(params(g, page.getViewport({ scale: s }))).promise;
+        const d = g.getImageData(0, 0, W, H).data;
+        const out = new Uint8ClampedArray(W * H);
+        for (let i = 0, j = 0; i < out.length; i++, j += 4) out[i] = 255 - ((d[j] * 77 + d[j + 1] * 150 + d[j + 2] * 29) >> 8);
+        return out;
+      };
+      const a = await ink(pg.pdfPage, renderParams); // this page, its layers as shown
+      const b = await ink(op, (g, vp) => ({ canvasContext: g, viewport: vp }));
+      if (cmp.doc && cmp.doc !== state.doc) cmp.doc.destroy();
+      Object.assign(cmp, { a, b, W, H, s, off: [0, 0], show: 'both', swap: false, name, page: state.current, zoom: 1, doc: own ? odoc : null });
+    } catch (e) {
+      console.error(e);
+      return toast('Could not compare: ' + (e.message || e));
+    }
+    $('#toast').hidden = true;
+    $('#cmp-new').textContent = `this page (${pageLabel(cmp.page)})`;
+    $('#cmp-old').textContent = name;
+    $('#compare').hidden = false;
+    composeCompare();
+    zoomCompare(0);
+  }
+  /** Lay them over each other: this page blue, the other red, black where both have ink (or just one, in grey). */
+  function composeCompare() {
+    const { W, H, a, b } = cmp, dx = Math.round(cmp.off[0]), dy = Math.round(cmp.off[1]);
+    const c = $('#cmp-canvas');
+    if (c.width !== W || c.height !== H) {
+      c.width = W;
+      c.height = H;
+    }
+    const g = c.getContext('2d');
+    const img = g.createImageData(W, H), o = img.data;
+    const showA = cmp.show !== 'old', showB = cmp.show !== 'new';
+    for (let y = 0; y < H; y++) {
+      const yb = y - dy, rowOk = yb >= 0 && yb < H;
+      for (let x = 0; x < W; x++) {
+        const i = y * W + x, xb = x - dx;
+        const da = showA ? a[i] : 0;
+        const db = showB && rowOk && xb >= 0 && xb < W ? b[yb * W + xb] : 0;
+        const j = i * 4;
+        if (cmp.show !== 'both') {
+          o[j] = o[j + 1] = o[j + 2] = 255 - (showA ? da : db);
+        } else {
+          let R = 255 - da, B = 255 - db;
+          if (cmp.swap) [R, B] = [B, R];
+          o[j] = R;
+          o[j + 1] = 255 - Math.max(da, db);
+          o[j + 2] = B;
+        }
+        o[j + 3] = 255;
+      }
+    }
+    g.putImageData(img, 0, 0);
+    const pt = (v) => Math.round((v / cmp.s) * 10) / 10;
+    $('#cmp-off').textContent = cmp.off[0] || cmp.off[1] ? `moved ${pt(cmp.off[0])}, ${pt(cmp.off[1])} pt` : '';
+    $$('#cmp-show [data-cmp-show]').forEach((b2) => b2.classList.toggle('on', b2.dataset.cmpShow === cmp.show));
+    $('#cmp-key').classList.toggle('swapped', cmp.swap);
+  }
+  /** Fit the width (0), or zoom in (1) or out (-1). */
+  function zoomCompare(d) {
+    const st = $('#cmp-stage');
+    const fit = Math.max(200, st.clientWidth - 32) / cmp.W;
+    cmp.zoom = d === 0 ? 1 : Math.max(0.5, Math.min(8, cmp.zoom * (d > 0 ? 1.5 : 1 / 1.5)));
+    $('#cmp-canvas').style.width = `${Math.round(cmp.W * fit * cmp.zoom)}px`;
+  }
+  function closeCompare() {
+    $('#compare').hidden = true;
+    if (cmp.doc && cmp.doc !== state.doc) cmp.doc.destroy();
+    Object.assign(cmp, { a: null, b: null, doc: null });
+  }
+  /** What changed: boxes (in this page's points) round the places the two differ, nearby changes together. */
+  function compareChanges() {
+    const { W, H, a, b, s } = cmp, dx = Math.round(cmp.off[0]), dy = Math.round(cmp.off[1]);
+    const C = Math.max(4, Math.round(3 * s)); // a cell: about 3 pt
+    const cw = Math.ceil(W / C), ch = Math.ceil(H / C);
+    const hits = new Uint16Array(cw * ch);
+    for (let y = 0; y < H; y++) {
+      const yb = y - dy, rowOk = yb >= 0 && yb < H, cy = ((y / C) | 0) * cw;
+      for (let x = 0; x < W; x++) {
+        const xb = x - dx, db = rowOk && xb >= 0 && xb < W ? b[yb * W + xb] : 0;
+        if (Math.abs(a[y * W + x] - db) > 110) hits[cy + ((x / C) | 0)]++;
+      }
+    }
+    const on = new Uint8Array(cw * ch);
+    for (let k = 0; k < on.length; k++) on[k] = hits[k] >= 3 ? 1 : 0;
+    // grow them a little (nearby changes make one cloud): a square of 2R+1 cells
+    const R = 3, tmp = new Uint8Array(cw * ch), grown = new Uint8Array(cw * ch);
+    for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) {
+      if (!on[y * cw + x]) continue;
+      for (let k = Math.max(0, x - R); k <= Math.min(cw - 1, x + R); k++) tmp[y * cw + k] = 1;
+    }
+    for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) {
+      if (!tmp[y * cw + x]) continue;
+      for (let k = Math.max(0, y - R); k <= Math.min(ch - 1, y + R); k++) grown[k * cw + x] = 1;
+    }
+    const seen = new Uint8Array(cw * ch), boxes = [];
+    for (let k0 = 0; k0 < grown.length; k0++) {
+      if (!grown[k0] || seen[k0]) continue;
+      const stack = [k0];
+      seen[k0] = 1;
+      let x0 = Infinity, y0 = Infinity, x1 = -1, y1 = -1, n = 0;
+      while (stack.length) {
+        const k = stack.pop(), x = k % cw, y = (k / cw) | 0;
+        if (on[k]) {
+          n++;
+          x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
+        }
+        for (const [nx, ny] of [[x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1]]) {
+          if (nx < 0 || ny < 0 || nx >= cw || ny >= ch) continue;
+          const nk = ny * cw + nx;
+          if (grown[nk] && !seen[nk]) {
+            seen[nk] = 1;
+            stack.push(nk);
+          }
+        }
+      }
+      if (n < 2) continue; // a speck: anti-aliasing, not a change
+      const m = 5; // a little room round it, in pt
+      boxes.push([(x0 * C) / s - m, (y0 * C) / s - m, ((x1 + 1) * C) / s + m, ((y1 + 1) * C) / s + m]);
+    }
+    return boxes;
+  }
+  /** Revision clouds round what changed, on this page (one Undo takes them all back). */
+  function cloudChanges() {
+    const pg = state.pages[cmp.page];
+    if (!pg || !cmp.a) return;
+    const W = pg.vp.width, H = pg.vp.height;
+    const boxes = compareChanges().map(([x0, y0, x1, y1]) => [Math.max(0, x0), Math.max(0, y0), Math.min(W, x1), Math.min(H, y1)]).filter(([x0, y0, x1, y1]) => x1 - x0 > 2 && y1 - y0 > 2);
+    if (!boxes.length) return toast('Nothing changed — the two are the same where they overlap', 3500);
+    if (boxes.length > 60 && !confirm(`That's ${boxes.length} changes. Are the two lined up? (Line them up with the arrows first.)\n\nCloud them anyway?`)) return;
+    pushUndo();
+    const now = new Date().toISOString(), r2c = (v) => Math.round(v * 100) / 100;
+    for (const [x0, y0, x1, y1] of boxes) {
+      state.annots.push({
+        id: uid(), type: 'cloud', page: cmp.page, points: [[r2c(x0), r2c(y0)], [r2c(x1), r2c(y1)]], style: clone(state.toolStyles.cloud || DEFAULT_STYLES.cloud),
+        subject: 'Revision Cloud', label: 'Change', author: state.author, created: now, comment: `Changed since ${cmp.name}`, status: '',
+        ...(state.activeLayer && layerOf(state.activeLayer) ? { layer: state.activeLayer } : {}),
+      });
+    }
+    const page = cmp.page;
+    closeCompare();
+    changed([page]);
+    goToPage(page, true);
+    toastAction(`${boxes.length} revision cloud${boxes.length > 1 ? 's' : ''} round the changes`, 'Undo', undo, 6000);
+  }
+  $('#compare').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-cmp], [data-cmp-show], [data-cmp-nudge], [data-cmp-zoom]');
+    if (!b || !cmp.a) return;
+    if (b.dataset.cmp === 'close') return closeCompare();
+    if (b.dataset.cmp === 'clouds') return cloudChanges();
+    if (b.dataset.cmp === 'swap') cmp.swap = !cmp.swap;
+    if (b.dataset.cmp === 'reset') cmp.off = [0, 0];
+    if (b.dataset.cmpShow) cmp.show = b.dataset.cmpShow;
+    if (b.dataset.cmpZoom) return zoomCompare(+b.dataset.cmpZoom);
+    if (b.dataset.cmpNudge) {
+      const [dx, dy] = b.dataset.cmpNudge.split(',').map(Number), step = +$('#cmp-step').value * cmp.s;
+      cmp.off = [cmp.off[0] + dx * step, cmp.off[1] + dy * step];
+    }
+    composeCompare();
+  });
+
   /* ---------------- flatten: markups burned into the drawing ---------------- */
   /** Flatten: the selected markups, this page's, every page's or some pages'. */
   async function flattenDialog() {
@@ -11903,7 +12220,7 @@
     const rows = [
       ['V', 'Select'], ['H / hold Space', 'Pan'], ['P', 'Pen'], ['I', 'Highlighter'], ['L', 'Line'], ['A', 'Arrow'],
       ['R', 'Rectangle'], ['E', 'Ellipse'], ['C / Shift+C', 'Cloud / Cloud+'], ['N', 'Polyline'], ['G', 'Polygon'],
-      ['T', 'Text box'], ['Q', 'Callout'], ['S', 'Stamp'], ['Shift+P', 'Photo (take or choose one for the drawing)'], ['Shift+O', 'Punch item'], ['Shift+S', 'Space'], ['K', 'Calibrate'], ['Shift+K', 'Viewport (a detail at its own scale)'], ['M / Shift+M', 'Length / Polylength'],
+      ['T', 'Text box'], ['Q', 'Callout'], ['S', 'Stamp'], ['Shift+P', 'Photo (take or choose one for the drawing)'], ['Shift+O', 'Punch item'], ['Shift+S', 'Space'], ['K', 'Calibrate'], ['Shift+K', 'Viewport (a detail at its own scale)'], ['Shift+L', 'Legend (a table of the markups)'], ['M / Shift+M', 'Length / Polylength'],
       ['Shift+A', 'Perimeter'], ['Shift+R / Shift+E', 'Area (polygon / rectangle)'], ['Shift+V', 'Volume'], ['D', 'Diameter'], ['U', 'Angle'], ['O', 'Count'], ['Enter / double-click', 'Finish polyline, area, count'],
       ['Shift+D', 'Dimension (type your own value)'], ['X', 'Eraser (or flip the pen to its eraser end)'], ['Two fingers', 'Pinch to zoom, drag to scroll'], ['Esc', 'Cancel / deselect'], ['Delete', 'Delete selected'], ['Arrows (+Shift)', 'Nudge selected'],
       ['Shift-click / Ctrl-click', 'Add a markup to the selection (or take it out)'], ['Shift + drag on empty paper', 'Select the markups inside a box'], ['Ctrl+A', 'Select every markup on the page (in the markups list: every markup it shows)'],
@@ -11940,6 +12257,7 @@
     'delete-page': () => pageOp('delete-page'),
     delete: deleteSelected,
     'select-all-page': () => selectAllOnPage(state.current),
+    compare: () => compareDialog(),
     layers: () => activateTab('layers'),
     'lock-toggle': () => {
       const list = selection();
@@ -12295,7 +12613,7 @@
     v: 'select', h: 'pan', p: 'pen', i: 'highlight', l: 'line', a: 'arrow', r: 'rect', e: 'ellipse', c: 'cloud',
     n: 'polyline', g: 'polygon', t: 'text', q: 'callout', s: 'stamp', k: 'calibrate', m: 'length', o: 'count',
     'shift+c': 'polycloud', 'shift+m': 'polylength', 'shift+a': 'perimeter', 'shift+r': 'area',
-    'shift+e': 'arearect', 'shift+v': 'volume', d: 'diameter', u: 'angle', x: 'eraser', 'shift+d': 'dimension', 'shift+p': 'image', 'shift+o': 'punch', 'shift+s': 'space', w: 'write', 'shift+k': 'viewport',
+    'shift+e': 'arearect', 'shift+v': 'volume', d: 'diameter', u: 'angle', x: 'eraser', 'shift+d': 'dimension', 'shift+p': 'image', 'shift+o': 'punch', 'shift+s': 'space', w: 'write', 'shift+k': 'viewport', 'shift+l': 'legend',
   };
 
   const inFieldNow = () => /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
@@ -12330,6 +12648,17 @@
       if (mod && key === 'z') {
         e.preventDefault();
         return photoEditorUndo();
+      }
+      return;
+    }
+    if (!$('#compare').hidden && !$('#dlg').open) {
+      if (e.key === 'Escape') return closeCompare();
+      const v = { ArrowLeft: '-1,0', ArrowRight: '1,0', ArrowUp: '0,-1', ArrowDown: '0,1' }[e.key];
+      if (v && cmp.a) {
+        e.preventDefault();
+        const [dx, dy] = v.split(',').map(Number), step = +$('#cmp-step').value * cmp.s * (e.shiftKey ? 5 : 1);
+        cmp.off = [cmp.off[0] + dx * step, cmp.off[1] + dy * step];
+        composeCompare();
       }
       return;
     }

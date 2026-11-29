@@ -42,6 +42,8 @@ npm start
 | **Completion matrix** | Before the punch list (like a Studio Session for completion): every room down the side with each level in its own column (*Floor 1 \| Room 303 \| Kitchen*), its floor, wall and base finishes, the things you track across the top (grab bars, cabinets…), and how many of each are done. Each item holds its specification, submittal and approval, RFI, and order and delivery dates, goes in a phase (sort and filter by phase), and takes its quantity (EA, SF, LF) from what you draw for it, room by room. Tap a cell to check items off. It uses Bluebeam's own **Completed** status, so the office sees the same check-offs. **Excel** and **📍 Punch open items** are one tap away; see [Completion matrix](#completion-matrix-before-the-punch-list) |
 | **Punch list** | Tap the spot with the **Punch** tool, add a photo, description and trade, and a numbered pin goes on the drawing. Any markup can join the list too. The **Punch** tab tracks Open, Ready for review and Closed items, and **Export Excel** writes the list with a photo in every row; see [Punch list](#punch-list) |
 | **Photos & attachments** | Put photos on the drawing with the **Photo** tool, attach photos to any markup, and attach photos or files (PDFs, spreadsheets…) to the whole PDF. All of it is saved inside the PDF where Bluebeam can open it; see [Photos and attachments](#photos-and-attachments) |
+| **Legends** | Like Bluebeam's Legend (**Markup › Legend**, Shift+L): a table of the markups on the sheet (or every sheet), each kind with its symbol, how many and how much, that keeps up as you mark up; see [Legends](#legends) |
+| **Compare** | Like Bluebeam's Overlay and Compare (**View › Compare**): lay this sheet over an older revision (another PDF, or another page). What changed shows red and blue, and **☁ Cloud the changes** puts revision clouds round it; see [Comparing revisions](#comparing-revisions) |
 | **Layers** | Like Bluebeam's Layers panel (**View › Layers**): show or hide the drawing's own layers (CAD layers in the PDF) and markup layers, make layers and put markups on them. Saved in the PDF, where Bluebeam and Acrobat show them; see [Layers](#layers) |
 | **Pages** | The left panel has three tabs: **Pages** (thumbnails), **Search** and **Bookmarks**. The files, the punch list and the space list open there from the ribbon (**Attachments**, **Punch List**, **Space List**), with a tab while they're open. Rotate, delete, insert a blank page, append another PDF. **Page labels** (sheet numbers such as A-101 instead of 1, 2, 3) and **bookmarks**, like Bluebeam's, saved in the PDF; see [Page labels and bookmarks](#page-labels-and-bookmarks) |
 | **Search** | Find text across the document with highlighted hits |
@@ -604,6 +606,41 @@ stamps, notes or clouds that should stay as they are.
   with everything flattened, leaving your drawing as it is.
 - Locked markups aren't flattened. Unlock them first.
 
+## Legends
+
+Like Bluebeam's **Legend**: a table on the sheet of what's marked up on it, that keeps up by itself.
+
+- **Place one:** **Markup › Legend** (also **Measure › Report**, or **Shift+L**), then tap where its
+  top-left corner goes. Drag it to move it.
+- **What it lists:** the markups on its page, or on every page (**Properties › It lists**), grouped
+  by subject and label and by look. Each row has a small symbol in that markup's colour and style,
+  **how many** (for counts, the items counted) and the **quantity** measured (length, area, volume,
+  in the sheet's scale). Hidden markups (a hidden layer, hidden materials) aren't listed.
+- **It keeps up** as you add, change, delete, hide or show markups.
+- **Properties:** its **title**, what it lists, the **Count** and **Quantity** columns, and its
+  font size and colours.
+- **In the PDF:** a stamp drawn as the table, so Bluebeam and Acrobat show it as it was when saved.
+  Its text, which Bluebeam's markups list shows, is the list. It opens here as a legend that keeps up
+  again.
+
+## Comparing revisions
+
+Like Bluebeam's **Overlay Pages** and **Compare Documents**: lay this sheet over another revision
+and see what changed.
+
+- **View › Compare** (or **⋯ → Compare with another revision…**). Pick **another PDF**, the older
+  set, and which of its pages (the same sheet label by default), or **another page of this PDF**.
+- **The colours:** what's only on the other one is **red**, what's only on this page is **blue**,
+  and what's on both is **black**. **This page** or **The other** shows just one; **Swap colours**
+  swaps red and blue.
+- **Line up:** if one is shifted, nudge the other with the arrows (or the arrow keys; Shift moves
+  5×), in ½, 2 or 10 pt steps. **− Fit ＋** zooms.
+- **☁ Cloud the changes** puts a revision cloud round each place that changed, on this page. Each
+  has subject *Revision Cloud*, label *Change* and comment *Changed since …*, and nearby changes share
+  a cloud. One Undo takes them all away. If the two are identical, it says nothing changed.
+- It compares the drawings themselves, not their markups. Scanned sheets can show scanning noise as
+  small changes.
+
 ## Layers
 
 Like Bluebeam's **Layers** panel. A layer is a group of things you show or hide together. That can
@@ -808,7 +845,7 @@ On iPad, **tap with two fingers to undo** and with three fingers to redo, on the
 marking up a photo. Open the **⋯ menu → Keyboard shortcuts** for the full list. The common ones are V select,
 P pen, W write (the handwriting pad), C cloud, T text, Q callout, S stamp, M length, Shift+R area,
 O count, Ctrl+Z undo and Ctrl+S save. Shift-click adds a markup to the selection, and Ctrl+A selects
-every markup on the page.
+every markup on the page. Shift+L places a legend.
 
 ## Limitations
 
