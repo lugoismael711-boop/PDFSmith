@@ -45,7 +45,7 @@ npm start
 | **Legends** | Like Bluebeam's Legend (**Markup › Legend** or **Measure › Legend**, Shift+L): a table of the markups on the sheet (or every sheet), each kind with its symbol, how many and how much, that keeps up as you mark up; see [Legends](#legends) |
 | **Compare** | Like Bluebeam's Overlay and Compare (**View › Compare**): lay this sheet over an older revision (another PDF, or another page). What changed shows red and blue, and **☁ Cloud the changes** puts revision clouds round it; see [Comparing revisions](#comparing-revisions) |
 | **Layers** | Like Bluebeam's Layers panel (**View › Layers**): show or hide the drawing's own layers (CAD layers in the PDF) and markup layers, make layers and put markups on them. Saved in the PDF, where Bluebeam and Acrobat show them; see [Layers](#layers) |
-| **Auto Sheets** | One click (**View › Sheets › Auto Sheets**) reads every sheet's number and name from its title block and every reference to another sheet. A **review** shows the index and the hyperlinks, with a picture of what was read, to check and fix. **Apply** then makes the **page labels** (*A-200.00 - North Elevation*), a **bookmark per sheet** named the same, and **links** from the details, sections, callouts, notes and the drawing index to their sheets. Tap a link to go there, **← Back** to come back. The links are the PDF's own, so Bluebeam follows them too. A record of each run is kept in the PDF: **View › Sheets › Index Report** shows it, with Excel and PDF exports; see [Auto Sheets](#auto-sheets-labels-bookmarks-and-links-in-one-click) |
+| **Auto Sheets** | One click (**View › Sheets › Auto Sheets**) reads every sheet's number and name from its title block and every reference to another sheet. A **review** shows the index and the hyperlinks, with a picture of what was read, to check and fix. **Apply** then makes the **page labels** (*A-200.00 - North Elevation*), a **bookmark per sheet** named the same, and **links** from the details, sections, callouts, notes and the drawing index to their sheets. Tap a link to go there, **← Back** to come back. The links are the PDF's own, so Bluebeam follows them too. A record of each run is kept in the PDF: **View › Sheets › Index Report** shows it, with Excel and PDF exports. Each sheet's **discipline** and **floor** are read too: the **Sheets** view lists them by discipline, and **floor tabs** on a plan go to the other disciplines' sheets of the same floor at the same spot; see [Auto Sheets](#auto-sheets-labels-bookmarks-and-links-in-one-click) |
 | **Pages** | The left panel has three tabs: **Pages** (thumbnails), **Search** and **Bookmarks**. The files, the punch list and the space list open there from the ribbon (**Attachments**, **Punch List**, **Space List**), with a tab while they're open. Rotate, delete, insert a blank page, append another PDF. **Page labels** (sheet numbers such as A-101 instead of 1, 2, 3) and **bookmarks**, like Bluebeam's, saved in the PDF; see [Page labels and bookmarks](#page-labels-and-bookmarks) |
 | **Search** | Find text across the document with highlighted hits |
 | **Saving** | **Ctrl+S** saves back into the PDF you opened, as Bluebeam does (Chrome and Edge; other browsers download a copy). **Ctrl+Shift+S** saves a copy elsewhere. Markups stay editable in Bluebeam Revu and Acrobat, with author, subject, comments, status and measurement scale. A dot next to the file name shows unsaved changes. Recent projects open with one tap from the start screen. **⋯ → Share PDF** sends the file through the system share menu, and **Save flattened copy** saves a copy with every markup burned into the page (to burn some of them into the drawing you're working on, use [Flatten](#flatten)). Work also auto-saves in the browser |
@@ -507,7 +507,7 @@ found, to check and fix. Nothing changes until you **Apply** (see
 
 ### The review: check the index and the links before anything changes
 
-When Auto Sheets has read the set, the review opens over the drawing with two tabs.
+When Auto Sheets has read the set, the review opens over the drawing with three tabs.
 
 **Index:** one row per page.
 
@@ -542,11 +542,27 @@ When Auto Sheets has read the set, the review opens over the drawing with two ta
 - The links go by the sheet numbers on the Index tab. Fix a number there, and the links to it
   follow; what you unticked or re-aimed stays as you left it.
 
+**Disciplines:** each sheet's discipline and the floor it shows, to check and fix.
+
+- The **discipline** comes from the sheet number's letters (*A* Architectural, *E* Electrical, *P*
+  Plumbing, *M* Mechanical, *FP* or *SP* Fire Protection…). A title sheet, cover sheet or drawing
+  list is *General*, whatever its letter (*T-001 Drawing List*).
+- The **floor** comes from the sheet's name: *1st Floor Plans* and *FIRST FLOOR ELECTRICAL PLAN* are
+  the 1st Floor; *Level 2* is the 2nd; also *Cellar*, *Basement*, *Mezzanine*, *Roof*, *Site*… A
+  sheet whose name says no floor takes the floor of the same number in another discipline: *P-101
+  Plumbing Plan* is on the 1st floor, as *A-101* is. It says so under it.
+- **Sort** them **by discipline**, **by floor** (each floor with every discipline's sheet of it) or
+  in **page order**.
+- Type a discipline or a floor to fix it, or pick one from the list: *Low Voltage* for an *LV*
+  sheet read as Landscape, or *1st* for the 1st Floor. Your own disciplines go after the set's. A
+  discipline or floor you fixed stays yours the next time Auto Sheets runs.
+
 **✓ Apply** makes the page labels, bookmarks and links exactly as the review shows them, in one
 step. **Undo** puts it all back. A link you re-aimed or linked by hand there is yours: running Auto
 Sheets again leaves it as it is. A link you unticked stays unticked the next time you run it, marked
-*Left out last time*; tick it there to make it. **Cancel** (or Esc) changes nothing. If you fixed something, it
-asks first.
+*Left out last time*; tick it there to make it. **Cancel** (or Esc) changes nothing. If you fixed
+something, it asks first. Bookmarks **grouped by discipline** go by the disciplines on the
+Disciplines tab.
 
 How you set the labels, bookmarks and capitals is remembered for next time. Running it again (after
 adding sheets, say) reads the set again and shows the review with what it finds now. A page with no
@@ -622,7 +638,8 @@ what needs looking at first:
   **Save the fix** does it in one step (Undo puts it back). A checked row has **Edit…**. What's left
   out stays left out when Auto Sheets runs again: the review shows it unticked, marked *Left out
   last time* (or *✓ Checked: left out*), and you can tick it there to make it.
-- **Sheets:** every page with its sheet number and name as they are now, what was read on its title
+- **Sheets:** every page with its sheet number and name as they are now, its discipline and floor,
+  what was read on its title
   block (*A-301 · BUILDING SECTIONS AND WALL TYPES*), how many links go from it and to it, and notes.
   The notes say what to look at:
   - *Given its .00 to match the set*;
@@ -669,6 +686,23 @@ and a link to a deleted sheet goes with it.
 Auto Sheets needs the text in the PDF. Scanned sheets, and CAD exports whose lettering is drawn as
 lines (SHX fonts), have none to read. Type those labels in **Labels… › Page by page**, then run Auto
 Sheets for the bookmarks and links.
+
+### Disciplines and floors: the Sheets view and the floor tabs
+
+**View › Sheets › Sheets** (or the **Sheets** tab in the left panel) lists the sheets **by
+discipline**: *General*, *Architectural*, *Plumbing*, *Electrical*… in the order sets put them, each
+sheet with its floor. **By floor** lists each floor with every discipline's sheet of it. Tap a
+sheet to go to it. Tap a heading to fold it.
+
+**Floor tabs:** on a floor plan, tabs at the top of the drawing show the sheets of the same floor,
+one per discipline: *1st Floor · Architectural A-101 · Plumbing P-101 · Electrical E-101…* A tab
+goes to that sheet at the same zoom, showing the same spot, so you can go from the architectural
+plan to the electrical one and back over the same room. A range of floors (*2nd–4th Floor Plans*)
+has a tab on each of them. **View › Sheets › Floor Tabs** (or **✕** on them) hides or shows them.
+
+They come from Auto Sheets, as you checked them in the review, and are kept in the PDF with its
+record. On a set that hasn't been through Auto Sheets, they're worked out from the page labels.
+The Index Report, its Excel and its PDF have each sheet's discipline and floor.
 
 ## Keeping Bluebeam's markups intact
 

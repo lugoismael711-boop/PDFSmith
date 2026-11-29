@@ -174,7 +174,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.73';
+  const APP_VERSION = '1.74';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -752,6 +752,7 @@
     buildThumbs();
     updatePageLab();
     renderBookmarks();
+    renderSheetsPanel();
     updateToggleButtons();
     setZoom(state.zoomMode || state.scale, null, true);
     state.prebuilt = null;
@@ -1510,6 +1511,8 @@
     state.current = i;
     $('#page-input').value = i + 1;
     updatePageLab();
+    updateFloorTabs();
+    $$('#sh-list .sh-row').forEach((r) => r.classList.toggle('cur', +r.dataset.shPage === i));
     $$('.thumb').forEach((t) => t.classList.toggle('active', +t.dataset.page === i));
     const t = $(`.thumb[data-page="${i}"]`);
     if (t) {
@@ -2166,6 +2169,7 @@
       state.pageLabels = o.labels;
       state.labelsEdited = !!o.labelsEdited;
       if (JSON.stringify(state.pageLabels || null) !== was) refreshPageLabels();
+      else sheetsChanged(); // the record's disciplines and floors may be back as they were
     }
     if ('bookmarks' in o) {
       state.bookmarks = o.bookmarks;
@@ -2258,6 +2262,7 @@
       'show-spaces': state.showSpaces !== false,
       'show-materials': !!state.showMaterials,
       'show-links': state.showLinks !== false,
+      'floor-tabs': state.floorTabs !== false,
       'show-here': state.pickRoom === 'show' || Object.values(state.showIn || {}).some(Boolean),
       labels: !!(PE.ribbon && PE.ribbon.labels),
       theme: root.dataset.theme === 'dark' || (!root.dataset.theme && matchMedia('(prefers-color-scheme: dark)').matches),
@@ -9493,6 +9498,7 @@
   }
   /** Labels everywhere they show: on the pages, the thumbnails, the page box, lists, bookmarks. */
   function refreshPageLabels() {
+    setTimeout(sheetsChanged, 0); // the Sheets panel and the floor tabs follow the labels
     state.pages.forEach((pg, i) => {
       const lab = pg.el && pg.el.querySelector('.page-label');
       if (lab) lab.textContent = pageLabel(i) !== String(i + 1) ? `${pageLabel(i)}  (page ${i + 1})` : `Page ${i + 1}`;
@@ -9967,6 +9973,7 @@
 
   /* ---------------- links to other sheets: tap to go there, ← Back to come back ---------------- */
   state.showLinks = store.get('pe:showLinks', true);
+  state.floorTabs = store.get('pe:floorTabs', true);
   const linksShown = () => state.showLinks !== false || state.tool === 'link';
   /** "A-501 Details" — a page's label, with its title from the bookmarks when there's one. */
   function sheetName(i) {
@@ -10556,7 +10563,192 @@
     G: 'General', H: 'Hazardous Materials', V: 'Survey', B: 'Geotechnical', C: 'Civil', L: 'Landscape', S: 'Structural', A: 'Architectural', I: 'Interiors',
     Q: 'Equipment', F: 'Fire Protection', P: 'Plumbing', D: 'Process', M: 'Mechanical', E: 'Electrical', T: 'Telecommunications', R: 'Resource', X: 'Other Disciplines',
     Z: 'Contractor / Shop Drawings', O: 'Operations', W: 'Distributed Energy', CS: 'General', FP: 'Fire Protection', FA: 'Fire Alarm', AD: 'Architectural Demolition', ID: 'Interiors', LS: 'Life Safety',
+    SP: 'Fire Protection', // sprinklers
   };
+  /* ---------------- disciplines and floors: the Sheets view, the floor tabs ---------------- */
+  // the disciplines in the order sets put them (US National CAD Standard): General, …, Architectural, …, Electrical
+  const DISC_ORDER = [...new Set(Object.values(DISCIPLINES))];
+  const discRank = (d) => (!d ? 1e4 : DISC_ORDER.includes(d) ? DISC_ORDER.indexOf(d) : 1e3);
+  /** A sheet's discipline: a title sheet, cover or drawing list is General; else from its number (A Architectural,
+   *  E Electrical, FP Fire Protection, SP sprinklers…). */
+  function disciplineOf(no, name) {
+    if (/\b(title sheet|cover sheet|drawing (list|index)|sheet (list|index)|(index|list) of drawings)\b/i.test(name || '')) return 'General';
+    const m = /^([A-Z]{1,3})[-.]?\d/i.exec(String(no || '').trim());
+    if (!m) return '';
+    const pre = m[1].toUpperCase();
+    return DISCIPLINES[pre] || DISCIPLINES[pre.slice(0, 2)] || DISCIPLINES[pre[0]] || pre;
+  }
+  const ORDINALS = ['zeroth', 'first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth', 'eleventh', 'twelfth', 'thirteenth', 'fourteenth', 'fifteenth', 'sixteenth', 'seventeenth', 'eighteenth', 'nineteenth', 'twentieth'];
+  const nth = (n) => `${n}${[11, 12, 13].includes(n % 100) ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th'}`;
+  /** The floor a sheet shows, from its name: {key, name} — "1st Floor Plans", "FIRST FLOOR ELECTRICAL PLAN" → 1st
+   *  Floor; "Level 2" → Level 2 (the same floor as 2nd Floor); Cellar, Mezzanine, Roof, Site…; null when it names none. */
+  function floorOf(text) {
+    const s = String(text || '').toLowerCase().replace(/[‐-―−]/g, '-').replace(/\s+/g, ' ');
+    const fl = '(?:floor|flr|fl\\.?|level|lvl|story|storey)';
+    let m;
+    if ((m = new RegExp(`\\b(\\d{1,3})(?:st|nd|rd|th)? ?(?:-|–|to|thru|through) ?(\\d{1,3})(?:st|nd|rd|th) ${fl}s?\\b`).exec(s)) && +m[2] > +m[1]) return { key: `F${+m[1]}-${+m[2]}`, name: `${nth(+m[1])}–${nth(+m[2])} Floor` };
+    if ((m = new RegExp(`\\b(\\d{1,3})(?:st|nd|rd|th) ${fl}\\b`).exec(s))) return { key: `F${+m[1]}`, name: `${nth(+m[1])} Floor` };
+    if ((m = new RegExp(`\\b(${ORDINALS.slice(1).join('|')}) ${fl}\\b`).exec(s))) return { key: `F${ORDINALS.indexOf(m[1])}`, name: `${nth(ORDINALS.indexOf(m[1]))} Floor` };
+    if ((m = /\b(?:level|lvl) ?(\d{1,3})\b/.exec(s))) return { key: `F${+m[1]}`, name: `Level ${+m[1]}` };
+    if ((m = /\b(?:floor|flr) ?(\d{1,3})\b/.exec(s))) return { key: `F${+m[1]}`, name: `${nth(+m[1])} Floor` };
+    if (/\bsub[- ]?cellar\b/.test(s)) return { key: 'SUBCELLAR', name: 'Sub-Cellar' };
+    if (/\bcellar\b/.test(s)) return { key: 'CELLAR', name: 'Cellar' };
+    if ((m = /\bbasement(?: level)? ?(\d)?\b/.exec(s))) return m[1] ? { key: `B${m[1]}`, name: `Basement ${m[1]}` } : { key: 'B1', name: 'Basement' };
+    if (/\b(ground|grade|street) (floor|level)\b/.test(s)) return { key: 'GROUND', name: 'Ground Floor' };
+    if (/\bmezz(anine)?\b/.test(s)) return { key: 'MEZZ', name: 'Mezzanine' };
+    if (/\bpenthouse\b/.test(s)) return { key: 'PH', name: 'Penthouse' };
+    if (/\b(bulkhead|roof)\b/.test(s)) return { key: 'ROOF', name: 'Roof' };
+    if (/\battic\b/.test(s)) return { key: 'ATTIC', name: 'Attic' };
+    if (/\btypical (floor|level)s?\b/.test(s)) return { key: 'TYP', name: 'Typical Floor' };
+    if (/\bsite\b/.test(s)) return { key: 'SITE', name: 'Site' };
+    return null;
+  }
+  /** A floor as you typed it: "1st", "3", "ground", "Cellar" — or your own name for it. */
+  function floorFromInput(v) {
+    const t = String(v || '').trim();
+    if (!t) return null;
+    if (/^\d{1,3}$/.test(t)) return { key: `F${+t}`, name: `${nth(+t)} Floor` };
+    return floorOf(t) || floorOf(`${t} floor`) || { key: `X:${t.toLowerCase().replace(/\s+/g, ' ')}`, name: t };
+  }
+  /** Do two floors meet (the same, or one of a range of floors: 2nd–4th has the 3rd)? */
+  function floorsMeet(a, b) {
+    if (!a || !b) return false;
+    if (a === b) return true;
+    const ra = /^F(\d+)(?:-(\d+))?$/.exec(a), rb = /^F(\d+)(?:-(\d+))?$/.exec(b);
+    if (!ra || !rb) return false;
+    const [a0, a1] = [+ra[1], +(ra[2] || ra[1])], [b0, b1] = [+rb[1], +(rb[2] || rb[1])];
+    return a0 <= b1 && b0 <= a1;
+  }
+  const numCore = (no) => (/^[A-Z]{1,3}[-.]?(\d{1,4})/i.exec(String(no || '')) || [])[1] || '';
+  /** Disciplines and floors for sheets ({page, no, name, disc?, floor?}: given ones as they are, the rest worked out).
+   *  A sheet whose name says no floor takes the floor of the same number in another discipline (P-101 as A-101). */
+  function groupRows(rows) {
+    const out = rows.map((r) => {
+      const disc = r.disc != null ? r.disc : disciplineOf(r.no, r.name);
+      const set = r.floor != null, fl = set ? floorFromInput(r.floor) : floorOf(r.name);
+      return { ...r, disc, fl, from: set ? 'set' : fl ? 'name' : '' };
+    });
+    for (const o of out) {
+      if (o.from || !o.no) continue;
+      const core = numCore(o.no);
+      const pref = (d) => (d === 'Architectural' ? -1 : discRank(d)); // said as the architectural sheet's, first
+      const same = out.filter((x) => x !== o && x.from === 'name' && x.disc !== o.disc && core && numCore(x.no) === core).sort((a, b) => pref(a.disc) - pref(b.disc));
+      if (same.length && new Set(same.map((x) => x.fl.key)).size === 1) {
+        o.fl = same[0].fl;
+        o.from = `as ${same[0].no}`;
+      }
+    }
+    return out.map((o) => ({ ...o, floor: o.fl ? o.fl.name : '', fkey: o.fl ? o.fl.key : '' }));
+  }
+  /** Every sheet's discipline and floor now: as Auto Sheets' record has them (as reviewed), else from its label. */
+  let sgCache = null;
+  function sheetGroups() {
+    const rec = state.sheetIndex, labels = allLabels();
+    const key = `${labels.join('\n')}|${rec ? rec.when : ''}|${state.editVersion || 0}`;
+    if (sgCache && sgCache.doc === state.doc && sgCache.key === key) return sgCache.list;
+    const byPage = new Map(((rec && rec.sheets) || []).map((x) => [x.page, x]));
+    const list = groupRows(labels.map((lab, i) => {
+      const no = sheetNoOf(lab), r = byPage.get(i);
+      const name = no ? lab.slice(no.length).replace(/^\s*[-–—:|]\s*/, '').trim() : lab !== String(i + 1) ? lab : '';
+      return { page: i, no, name, disc: r && r.disc != null ? r.disc : null, floor: r && r.floor != null ? r.floor : null };
+    }));
+    sgCache = { doc: state.doc, key, list };
+    return list;
+  }
+  /** The sheets by discipline (in the set's order of disciplines), or by floor (in the set's own order: its first
+   *  sheet of each; none last). */
+  function groupByDisc(g) {
+    const m = new Map();
+    for (const x of g) (m.get(x.disc || '') || m.set(x.disc || '', []).get(x.disc || '')).push(x);
+    return [...m.entries()].sort((a, b) => discRank(a[0]) - discRank(b[0]) || a[0].localeCompare(b[0])).map(([k, rows]) => ({ key: k || '-', title: k || 'No discipline', rows }));
+  }
+  function groupByFloor(g) {
+    const m = new Map();
+    for (const x of g) (m.get(x.fkey) || m.set(x.fkey, { title: x.floor, rows: [] }).get(x.fkey)).rows.push(x);
+    const first = (v) => Math.min(...v.rows.map((r) => r.page));
+    return [...m.entries()].sort((a, b) => (a[0] ? 0 : 1) - (b[0] ? 0 : 1) || first(a[1]) - first(b[1])).map(([k, v]) => ({
+      key: k || '-', title: k ? v.title : 'No floor', rows: v.rows.sort((p, q) => discRank(p.disc) - discRank(q.disc) || p.page - q.page),
+    }));
+  }
+  /** The sheets of the same floor as a page (the other disciplines' too), for its tabs. */
+  function floorMates(i) {
+    const g = sheetGroups(), me = g[i];
+    if (!me || !me.fkey) return null;
+    const list = g.filter((x) => floorsMeet(x.fkey, me.fkey)).sort((a, b) => discRank(a.disc) - discRank(b.disc) || (a.disc || '').localeCompare(b.disc || '') || a.page - b.page);
+    return list.length > 1 ? { floor: me.floor, list } : null;
+  }
+  /** The tabs at the top of a floor plan: the sheets of its floor, one tap to go to another discipline's. */
+  function updateFloorTabs() {
+    const el = $('#floor-tabs');
+    if (!el) return;
+    const m = state.floorTabs !== false && state.doc && state.pages.length ? floorMates(state.current) : null;
+    if (!m) {
+      el.hidden = true;
+      el.dataset.sig = '';
+      return;
+    }
+    const sig = `${state.current}|${m.floor}|${m.list.map((x) => `${x.page}:${x.no}:${x.disc}`).join(',')}`;
+    el.hidden = false;
+    if (el.dataset.sig === sig) return;
+    el.dataset.sig = sig;
+    el.innerHTML = `<span class="ft-floor" title="The sheets of this floor">${esc(m.floor)}</span><div class="ft-tabs" role="tablist">` +
+      m.list.map((x) => `<button type="button" class="ft-tab${x.page === state.current ? ' on' : ''}" role="tab" aria-selected="${x.page === state.current}" data-ft-page="${x.page}" title="${esc(pageLabel(x.page))}"><b>${esc(x.disc || 'Other')}</b><span>${esc(x.no || `Page ${x.page + 1}`)}</span></button>`).join('') +
+      '</div><button type="button" class="mini ft-x" data-ft-hide title="Hide the floor tabs (View › Sheets › Floor Tabs shows them)" aria-label="Hide the floor tabs">✕</button>';
+    const tabs = el.querySelector('.ft-tabs'), on = el.querySelector('.ft-tab.on');
+    if (tabs && on) tabs.scrollLeft = on.offsetLeft - tabs.clientWidth / 2 + on.offsetWidth / 2;
+  }
+  function setFloorTabs(on) {
+    state.floorTabs = !!on;
+    store.set('pe:floorTabs', state.floorTabs);
+    updateFloorTabs();
+    updateToggleButtons();
+    toast(on ? 'Floor tabs: on a floor plan, the other disciplines\' sheets of the same floor — one tap goes there, at the same spot' : 'Floor tabs hidden — View › Sheets › Floor Tabs shows them again', 4000);
+  }
+  /** Another sheet at the same zoom, showing the same part of it: the same spot of the same floor, in another
+   *  discipline. */
+  function switchSheetKeepView(t) {
+    const a = state.pages[state.current], b = state.pages[t];
+    if (!a || !b || t === state.current) return;
+    const s = state.scale, clamp = (v) => Math.max(0, Math.min(1, v));
+    const fx = clamp((viewer.scrollLeft + viewer.clientWidth / 2 - a.el.offsetLeft) / (a.vp.width * s));
+    const fy = clamp((viewer.scrollTop + viewer.clientHeight / 2 - a.el.offsetTop) / (a.vp.height * s));
+    setCurrent(t); // single page view: this one shows
+    if (state.zoomMode && (b.vp.width !== a.vp.width || b.vp.height !== a.vp.height)) setZoom(state.zoomMode, null, true);
+    viewer.scrollLeft = b.el.offsetLeft + fx * b.vp.width * state.scale - viewer.clientWidth / 2;
+    viewer.scrollTop = b.el.offsetTop + fy * b.vp.height * state.scale - viewer.clientHeight / 2;
+    setCurrent(t);
+  }
+  /** The Sheets panel: the sheets by discipline (or by floor); one tap goes to a sheet. */
+  let shBy = store.get('pe:sheetsBy', 'disc') === 'floor' ? 'floor' : 'disc';
+  const shOpen = new Map();
+  function renderSheetsPanel() {
+    const box = $('#sh-list');
+    if (!box) return;
+    $$('[data-sh-by]').forEach((b) => b.classList.toggle('on', b.dataset.shBy === shBy));
+    if (box.closest('.tab-body').hidden) return;
+    if (!state.doc) return (box.innerHTML = '<p class="muted small sh-empty">Open a drawing set: its sheets show here by discipline.</p>');
+    const g = sheetGroups();
+    if (!g.some((x) => x.no)) {
+      box.innerHTML = '<div class="sh-empty"><b>No sheet numbers yet</b><p class="muted small"><b>Auto Sheets</b> reads each sheet\'s number and name from its title block. Then the sheets show here by discipline (A Architectural, E Electrical…) and by floor.</p><button type="button" class="btn small" data-action="auto-sheets">Auto Sheets…</button></div>';
+      return;
+    }
+    let h = '';
+    for (const grp of shBy === 'floor' ? groupByFloor(g) : groupByDisc(g)) {
+      const k = `${shBy}:${grp.key}`, closed = shOpen.get(k) === false;
+      h += `<div class="sh-group" data-sh-grp="${esc(grp.key)}" role="button" aria-expanded="${!closed}"><span class="bm-tw">${closed ? '▸' : '▾'}</span><b>${esc(grp.title)}</b><span class="muted">${grp.rows.length}</span></div>`;
+      if (closed) continue;
+      for (const x of grp.rows) {
+        const tag = shBy === 'floor' ? x.disc : x.floor;
+        h += `<div class="sh-row${x.page === state.current ? ' cur' : ''}" data-sh-page="${x.page}" title="${esc(pageLabel(x.page))}"><span class="sh-no">${esc(x.no || `Page ${x.page + 1}`)}</span><span class="sh-name">${esc(x.name)}</span>${tag ? `<span class="sh-tag">${esc(tag)}</span>` : ''}</div>`;
+      }
+    }
+    box.innerHTML = h;
+  }
+  /** The sheets' disciplines or floors changed (labels, the record): the panel and the tabs follow. */
+  function sheetsChanged() {
+    renderSheetsPanel();
+    updateFloorTabs();
+  }
   /** One bookmark per sheet named like its label, "A-101 - First Floor Plan" (or grouped by discipline). */
   function sheetBookmarks(sheets, group) {
     const noOf = (s) => s.label || sheetNoOf(pageLabel(s.page)) || (pageLabel(s.page) !== String(s.page + 1) ? pageLabel(s.page) : '');
@@ -10566,11 +10758,12 @@
     for (const s of sheets) {
       const no = sheetNoOf(noOf(s));
       const pre = no ? (/^[A-Z]+/i.exec(no) || [''])[0].toUpperCase() : '';
-      if (!pre) {
+      // its discipline as reviewed (else from its number)
+      const name = s.disc != null ? s.disc : pre ? DISCIPLINES[pre] || DISCIPLINES[pre[0]] || pre : '';
+      if (!name) {
         out.push(mark(s));
         continue;
       }
-      const name = DISCIPLINES[pre] || DISCIPLINES[pre[0]] || pre;
       let g = groups.get(name);
       if (!g) {
         g = { title: name, page: s.page, items: [] };
@@ -10650,13 +10843,20 @@
   function openReview(found) {
     const pr = autoPrefs();
     const tc = pr.titleCase !== false;
+    const prevByPage = new Map(((state.sheetIndex && state.sheetIndex.sheets) || []).map((x) => [x.page, x]));
     const rows = found.sheets.map((s) => {
       const was = pageLabel(s.page), wasNo = sheetNoOf(was);
       // no number read on it: it keeps what its label has (the number and the name)
       const no = s.label || wasNo || (was !== String(s.page + 1) && !wasNo ? was : '');
       const name = s.label ? (tc ? titleCase(s.raw) : s.raw) : wasNo ? was.slice(wasNo.length).replace(/^\s*[-–—:|]\s*/, '').trim() : '';
       const noText = !(found.words[s.page] && found.words[s.page].phrases.length); // a scan, or lettering drawn as lines
-      return { page: s.page, no, det: s.label, name, raw: s.raw, read: s.read || '', found: !!s.label, noText, was, numBox: s.numBox, titleBox: s.titleBox, edited: false };
+      // the discipline or floor you set last time (the same sheet: its page and number) stays yours
+      const prev = prevByPage.get(s.page), same = !!(prev && prev.no && no && baseKey(prev.no) === baseKey(no));
+      const mine = (f) => same && (prev.flags || []).includes(f);
+      return {
+        page: s.page, no, det: s.label, name, raw: s.raw, read: s.read || '', found: !!s.label, noText, was, numBox: s.numBox, titleBox: s.titleBox, edited: false,
+        ...(mine('disc') ? { disc: prev.disc || '', discEdited: true } : {}), ...(mine('floor') ? { floor: prev.floor || '', floorEdited: true } : {}),
+      };
     });
     Object.assign(asr, {
       open: true, doc: state.doc, found, rows, tab: 'index', dirty: false, stale: false,
@@ -10679,8 +10879,12 @@
   }
   const linkOn = (l) => asr.keep.get(l.key) !== false;
   const linkTo = (l) => (asr.aim.has(l.key) ? asr.aim.get(l.key) : l.target);
+  /** The review's sheets with their disciplines and floors: as you set them, else worked out from the numbers and names. */
+  const reviewDiscRows = () => groupRows(asr.rows.map((r) => ({ page: r.page, no: r.no, name: r.name, disc: r.discEdited ? r.disc : null, floor: r.floorEdited ? r.floor : null })));
   function reviewCounts() {
     const n = asr.rows.length;
+    const nd = $('#asr-n-disc');
+    if (nd) nd.textContent = new Set(reviewDiscRows().map((x) => x.disc).filter(Boolean)).size;
     const links = asr.links.filter(linkOn).length + asr.missing.filter((l) => linkTo(l) != null).length;
     $('#asr-n-index').textContent = n;
     $('#asr-n-links').textContent = asr.opts.links ? links : '–';
@@ -10690,10 +10894,39 @@
     if (asr.tab === 'links' && asr.stale) refreshReviewLinks();
     $$('#as-review [data-asr-tab]').forEach((b) => b.classList.toggle('on', b.dataset.asrTab === asr.tab));
     const body = $('#asr-body');
-    body.innerHTML = asr.tab === 'index' ? reviewIndexHTML() : reviewLinksHTML();
+    body.innerHTML = asr.tab === 'index' ? reviewIndexHTML() : asr.tab === 'disc' ? reviewDiscHTML() : reviewLinksHTML();
     if (asr.tab === 'index') updateIndexOut();
     reviewCounts();
     hookCrops(body);
+  }
+  function reviewDiscHTML() {
+    const g = reviewDiscRows(), by = asr.dsort || 'disc';
+    const discs = new Set(g.map((x) => x.disc).filter(Boolean)), floors = new Set(g.map((x) => x.fkey).filter(Boolean));
+    const seg = (v, t) => `<button type="button" data-asr-dsort="${v}" class="${by === v ? 'on' : ''}">${t}</button>`;
+    let h = '<div class="asr-intro"><p>Each sheet\'s <b>discipline</b>, from its number (A Architectural, E Electrical, P Plumbing…), and the <b>floor</b> it shows, from its name. ' +
+      'On the drawing, the sheets of the same floor get tabs at the top, to go from one discipline to another at the same spot. Fix any that aren\'t right: type a discipline or a floor, or pick one. Bookmarks grouped by discipline go by these too.</p>' +
+      `<div class="asr-opts"><span class="muted small">Sort</span><span class="cmp-seg asr-dseg">${seg('disc', 'By discipline')}${seg('floor', 'By floor')}${seg('page', 'Page order')}</span><span class="muted small">${discs.size} discipline${discs.size === 1 ? '' : 's'} · ${floors.size} floor${floors.size === 1 ? '' : 's'}</span></div></div>`;
+    h += `<datalist id="asr-dl-disc">${[...new Set([...discs, ...DISC_ORDER])].map((d) => `<option value="${esc(d)}"></option>`).join('')}</datalist>`;
+    h += `<datalist id="asr-dl-floor">${[...new Set([...g.filter((x) => x.floor).map((x) => x.floor), 'Cellar', 'Basement', 'Ground Floor', '1st Floor', '2nd Floor', '3rd Floor', 'Mezzanine', 'Roof', 'Site'])].map((f) => `<option value="${esc(f)}"></option>`).join('')}</datalist>`;
+    const groups = by === 'floor' ? groupByFloor(g) : by === 'disc' ? groupByDisc(g) : [{ key: 'all', title: '', rows: g }];
+    h += '<div class="asr-rows">';
+    for (const grp of groups) {
+      if (grp.title) h += `<div class="asr-group" data-asr-dgrp="${esc(grp.key)}">${esc(grp.title)} <span class="muted">· ${grp.rows.length} sheet${grp.rows.length === 1 ? '' : 's'}</span></div>`;
+      for (const x of grp.rows) {
+        const note = x.from.startsWith('as ') ? `Floor as ${esc(x.from.slice(3))}: its name says none, the same number in another discipline does` : '';
+        h += `<div class="asr-drow" data-asr-drow="${x.page}"><div class="asr-pg">Page ${x.page + 1}</div><div class="asr-dsheet"><b>${esc(x.no || '—')}</b> ${esc(x.name)}</div>` +
+          `<label class="asr-dfield disc"><span>Discipline</span><input type="text" list="asr-dl-disc" data-asr-disc="${x.page}" value="${esc(x.disc)}" placeholder="none" autocomplete="off" autocapitalize="words" aria-label="Page ${x.page + 1}: discipline" /></label>` +
+          `<label class="asr-dfield floor"><span>Floor</span><input type="text" list="asr-dl-floor" data-asr-floor="${x.page}" value="${esc(x.floor)}" placeholder="none" autocomplete="off" autocapitalize="words" aria-label="Page ${x.page + 1}: floor" /></label>` +
+          `<div class="asr-dnote muted small">${note}</div></div>`;
+      }
+    }
+    return h + '</div>';
+  }
+  /** The review drawn again where you are in it (a discipline or floor fixed: it's sorted again). */
+  function renderReviewKeep() {
+    const body = $('#asr-body'), st = body.scrollTop;
+    renderReview();
+    body.scrollTop = st;
   }
   const chkHTML = (k, on, text) => `<label class="check"><input type="checkbox" data-asr-o="${k}"${on ? ' checked' : ''} /> ${text}</label>`;
   function reviewIndexHTML() {
@@ -10906,7 +11139,8 @@
     }
     if (asr.stale) refreshReviewLinks();
     const o = asr.opts;
-    const sheets = asr.rows.map((r) => ({ page: r.page, label: r.no.trim().slice(0, 60), title: r.name.trim().slice(0, 120) }));
+    const dg = reviewDiscRows();
+    const sheets = asr.rows.map((r, k) => ({ page: r.page, label: r.no.trim().slice(0, 60), title: r.name.trim().slice(0, 120), disc: dg[k].disc }));
     const links = [];
     for (const l of asr.links) {
       const t = linkTo(l);
@@ -10918,6 +11152,7 @@
     }
     const res = applySheets(sheets, o, links);
     recordSheetIndex(links); // the record (in the same undo step)
+    sheetsChanged(); // the Sheets panel and the floor tabs: the disciplines and floors as reviewed
     store.set('pe:autoSheets', { format: o.format, titleCase: o.titleCase, group: o.group }); // the next one names them the same way
     closeReview();
     const pl = (k, w) => `${k} ${w}${k === 1 ? '' : 's'}`;
@@ -10930,7 +11165,8 @@
     const rb = (b) => (b ? { x: r2(b.x), y: r2(b.y), w: r2(b.w), h: r2(b.h) } : undefined);
     const same = new Map(); // a number → the pages that have it
     for (const r of asr.rows) if (r.no) (same.get(baseKey(r.no)) || same.set(baseKey(r.no), []).get(baseKey(r.no))).push(r.page);
-    const sheets = asr.rows.map((r) => {
+    const dg = reviewDiscRows();
+    const sheets = asr.rows.map((r, k) => {
       const flags = [];
       if (!r.found) flags.push('none');
       if (!r.found && r.noText) flags.push('notext'); // nothing to read: a scan, or lettering drawn as lines
@@ -10939,11 +11175,13 @@
       if (r.read && r.no !== r.read && r.no.startsWith(r.read)) flags.push('decimals');
       else if (r.found && r.no !== r.det) flags.push('number');
       if (r.found && r.edited) flags.push('name');
+      if (r.discEdited) flags.push('disc');
+      if (r.floorEdited) flags.push('floor');
       const dup = r.no ? (same.get(baseKey(r.no)) || []).filter((p) => p !== r.page) : [];
       if (dup.length) flags.push('same');
       return {
         page: r.page, no: r.no, name: r.name, label: o.labels ? sheetLabelOf({ label: r.no, title: r.name }, o.format) || String(r.page + 1) : pageLabel(r.page),
-        read: r.found ? r.read || r.det : '', readName: r.raw || '', flags, ...(dup.length ? { same: dup } : {}),
+        read: r.found ? r.read || r.det : '', readName: r.raw || '', flags, disc: dg[k].disc, floor: dg[k].floor, ...(dup.length ? { same: dup } : {}),
         ...(r.numBox ? { box: rb(r.numBox) } : {}), ...(r.titleBox ? { tbox: rb(r.titleBox) } : {}),
       };
     });
@@ -11062,6 +11300,8 @@
       rec.sheets.sort((a, b) => a.page - b.page);
     }
     Object.assign(ent, { no, name, label, fixed: { when: new Date().toISOString(), by: state.author || '' } });
+    if (!ent.flags.includes('disc')) delete ent.disc;
+    if (!ent.flags.includes('floor')) delete ent.floor;
     ent.flags = [...ent.flags.filter((f) => f !== 'fixed'), 'fixed'];
     const byNo = new Map();
     for (const x of rec.sheets) if (x.no) (byNo.get(baseKey(x.no)) || byNo.set(baseKey(x.no), []).get(baseKey(x.no))).push(x.page);
@@ -11077,6 +11317,7 @@
     refreshPageLabels();
     changed([...new Set(made.map((l) => l.page))]);
     persist();
+    sheetsChanged();
     renderSheetReport();
     toast(`Page ${page + 1} is ${label} now${made.length ? ` · ${made.length} link${made.length > 1 ? 's' : ''} to it made` : ''} — Undo puts it back`, 5000);
   }
@@ -11440,6 +11681,7 @@
 
   /* ---------------- the Index Report: the sheets and the hyperlinks, as indexed and as they are now ---------------- */
   const SRP_FLAGS = {
+    disc: 'Discipline set in the review', floor: 'Floor set in the review',
     none: 'No sheet number found on its title block', notext: 'No text on the page to read', typed: 'Numbered by hand in the review', noname: 'No name read on its title block',
     decimals: 'Given its .00 to match the set', number: 'Number fixed in the review', name: 'Name fixed in the review', same: 'The same number as another sheet',
   };
@@ -11464,13 +11706,14 @@
       into[x.to]++;
     }
     const byPage = new Map((rec ? rec.sheets : []).map((x) => [x.page, x]));
+    const sg = sheetGroups();
     const sheets = state.pages.map((_, i) => {
       const lab = pageLabel(i), no = sheetNoOf(lab);
       const r = byPage.get(i);
       const notes = r ? r.flags.filter((f) => !(f === 'none' && r.flags.includes('notext'))).map((f) => SRP_FLAGS[f]).filter(Boolean) : [];
       if (r && r.label !== lab) notes.push(`Label changed since it was indexed (was ${r.label})`);
       return {
-        page: i, no: no || (lab !== String(i + 1) ? lab : ''), name: no ? lab.slice(no.length).replace(/^\s*[-–—:|]\s*/, '').trim() : '', label: lab,
+        page: i, no: no || (lab !== String(i + 1) ? lab : ''), name: no ? lab.slice(no.length).replace(/^\s*[-–—:|]\s*/, '').trim() : '', label: lab, disc: sg[i] ? sg[i].disc : '', floor: sg[i] ? sg[i].floor : '',
         read: r ? [r.read, r.readName].filter(Boolean).join(' · ') : '', out: out[i], into: into[i], notes, flagged: !!(r && r.flags.some((f) => f === 'none' || f === 'same' || f === 'noname')) || (!!rec && !r),
       };
     });
@@ -11676,9 +11919,9 @@
       }
       h += '</tbody></table></div>';
     }
-    h += `<h3>Sheets <span class="muted">(${d.sheets.length})</span></h3><div class="srp-scroll"><table class="srp-table" id="srp-sheets"><thead><tr><th>Page</th><th>Sheet no.</th><th>Name</th><th>Read on its title block</th><th title="Links on this sheet that go to other sheets">Links from it</th><th title="Links on other sheets that come here">Links to it</th><th>Notes</th></tr></thead><tbody>`;
+    h += `<h3>Sheets <span class="muted">(${d.sheets.length})</span></h3><div class="srp-scroll"><table class="srp-table" id="srp-sheets"><thead><tr><th>Page</th><th>Sheet no.</th><th>Name</th><th>Discipline</th><th>Floor</th><th>Read on its title block</th><th title="Links on this sheet that go to other sheets">Links from it</th><th title="Links on other sheets that come here">Links to it</th><th>Notes</th></tr></thead><tbody>`;
     for (const s of d.sheets) {
-      h += `<tr data-srp-page="${s.page}"${s.flagged ? ' class="flag"' : ''}>${td(s.page + 1, 'num')}${td(esc(s.no) || '<span class="muted">—</span>', 'b')}${td(esc(s.name))}${td(esc(s.read), 'muted')}${td(s.out, 'num')}${td(s.into, 'num')}${td(s.notes.map((x) => `<span class="srp-note">${esc(x)}</span>`).join(' '))}</tr>`;
+      h += `<tr data-srp-page="${s.page}"${s.flagged ? ' class="flag"' : ''}>${td(s.page + 1, 'num')}${td(esc(s.no) || '<span class="muted">—</span>', 'b')}${td(esc(s.name))}${td(esc(s.disc), 'nw')}${td(esc(s.floor), 'nw')}${td(esc(s.read), 'muted')}${td(s.out, 'num')}${td(s.into, 'num')}${td(s.notes.map((x) => `<span class="srp-note">${esc(x)}</span>`).join(' '))}</tr>`;
     }
     h += '</tbody></table></div>';
     h += `<h3>Hyperlinks <span class="muted">(${d.links.length})</span></h3>`;
@@ -11710,8 +11953,8 @@
     const sheets = [
       {
         name: 'Sheet Index', title,
-        columns: cols([['Page', 7, S.intTop], ['Sheet No.', 14, S.top], ['Name', 40, S.wrap], ['Label', 46, S.wrap], ['Read on Title Block', 36, S.wrap], ['Links From', 11, S.intTop], ['Links To', 10, S.intTop], ['Notes', 44, S.wrap]]),
-        rows: d.sheets.map((s) => [s.page + 1, s.no, s.name, s.label, s.read, s.out, s.into, s.notes.join('; ')]),
+        columns: cols([['Page', 7, S.intTop], ['Sheet No.', 14, S.top], ['Name', 40, S.wrap], ['Discipline', 22, S.top], ['Floor', 14, S.top], ['Label', 46, S.wrap], ['Read on Title Block', 36, S.wrap], ['Links From', 11, S.intTop], ['Links To', 10, S.intTop], ['Notes', 44, S.wrap]]),
+        rows: d.sheets.map((s) => [s.page + 1, s.no, s.name, s.disc, s.floor, s.label, s.read, s.out, s.into, s.notes.join('; ')]),
       },
       ...(d.rec ? [{
         name: 'Not Indexed', title,
@@ -11752,7 +11995,7 @@
       tables: [
         ...(rec ? [{ title: `Could not be indexed (${d.notIndexed.length})`, cols: [['Page', 40], ['Sheet', 210], ['Status', 100], ['Why', 370]], rows: d.notIndexed.map((x) => [String(x.page + 1), x.sheet, x.status, x.reason]) }] : []),
         ...(d.notLinked && d.notLinked.length ? [{ title: `Not linked (${d.notLinked.length})`, cols: [['On sheet', 280], ['Written there', 130], ['Would go to', 310]], rows: d.notLinked.map((l) => [d.sheetOf(l.page), l.text, d.sheetOf(l.target)]) }] : []),
-        { title: `Sheets (${d.sheets.length})`, cols: [['Page', 34], ['Sheet no.', 74], ['Name', 180], ['Read on its title block', 186], ['Links from', 50], ['Links to', 46], ['Notes', 150]], rows: d.sheets.map((s) => [String(s.page + 1), s.no || '—', s.name, s.read, String(s.out), String(s.into), s.notes.join('; ')]) },
+        { title: `Sheets (${d.sheets.length})`, cols: [['Page', 30], ['Sheet no.', 70], ['Name', 150], ['Discipline', 84], ['Floor', 62], ['Read on its title block', 130], ['Links from', 40], ['Links to', 38], ['Notes', 116]], rows: d.sheets.map((s) => [String(s.page + 1), s.no || '—', s.name, s.disc, s.floor, s.read, String(s.out), String(s.into), s.notes.join('; ')]) },
         { title: `Hyperlinks (${d.links.length})`, cols: [['On sheet', 240], ['Written there', 90], ['Goes to', 240], ['Made by', 150]], rows: d.links.map((l) => [d.sheetOf(l.page), l.text || '—', d.sheetOf(l.to), l.by]) },
         ...(d.unlinked.length ? [{ title: `Not in this set (${d.unlinked.length})`, cols: [['On sheet', 270], ['Written there', 130], ['Status', 320]], rows: d.unlinked.map((l) => [d.sheetOf(l.page), l.text, l.statusLong]) }] : []),
         ...(d.left.length ? [{ title: `Left out in the review (${d.left.length})`, cols: [['On sheet', 210], ['Written there', 100], ['Would have gone to', 210], ['Status', 200]], rows: d.left.map((l) => [d.sheetOf(l.page), l.text, d.sheetOf(l.to), l.statusLong]) }] : []),
@@ -11809,6 +12052,29 @@
       showWholePage(+row.dataset.srpPage);
     }
   });
+  // the floor tabs, the Sheets panel
+  $('#floor-tabs').addEventListener('click', (e) => {
+    if (e.target.closest('[data-ft-hide]')) return setFloorTabs(false);
+    const b = e.target.closest('[data-ft-page]');
+    if (b) switchSheetKeepView(+b.dataset.ftPage);
+  });
+  $('#sh-list').addEventListener('click', (e) => {
+    const g = e.target.closest('[data-sh-grp]');
+    if (g) {
+      const k = `${shBy}:${g.dataset.shGrp}`;
+      shOpen.set(k, shOpen.get(k) === false);
+      return renderSheetsPanel();
+    }
+    const r = e.target.closest('[data-sh-page]');
+    if (!r) return;
+    showWholePage(+r.dataset.shPage);
+    if (narrow()) setPanel('left', false);
+  });
+  $$('[data-sh-by]').forEach((b) => b.addEventListener('click', () => {
+    shBy = b.dataset.shBy === 'floor' ? 'floor' : 'disc';
+    store.set('pe:sheetsBy', shBy);
+    renderSheetsPanel();
+  }));
   $('#srp-back').addEventListener('click', (e) => {
     if (!e.target.closest('[data-srp="back"]')) return;
     $$('.l-flash').forEach((g) => (g.innerHTML = ''));
@@ -11831,10 +12097,23 @@
       r.name = t.value.trim();
       r.edited = asr.dirty = true; // yours: Title Case leaves it as you typed it
       updateIndexOut();
+    } else if (t.dataset.asrDisc != null || t.dataset.asrFloor != null) {
+      // a discipline or a floor: yours (sorted again once you're done with it)
+      const r = asr.rows.find((x) => x.page === +(t.dataset.asrDisc != null ? t.dataset.asrDisc : t.dataset.asrFloor));
+      if (!r) return;
+      if (t.dataset.asrDisc != null) {
+        r.disc = t.value.trim().slice(0, 40);
+        r.discEdited = true;
+      } else {
+        r.floor = t.value.trim().slice(0, 40);
+        r.floorEdited = true;
+      }
+      asr.dirty = true;
     }
   });
   $('#as-review').addEventListener('change', (e) => {
     const t = e.target;
+    if (t.dataset.asrDisc != null || t.dataset.asrFloor != null) return renderReviewKeep();
     if (t.dataset.asrO) {
       const k = t.dataset.asrO;
       if (k === 'format') asr.opts.format = t.value === 'number' ? 'number' : 'both';
@@ -11876,6 +12155,11 @@
     }
     const sh = e.target.closest('[data-asr-show]');
     if (sh) return showOnDrawing(sh.dataset.asrShow);
+    const ds = e.target.closest('[data-asr-dsort]');
+    if (ds) {
+      asr.dsort = ds.dataset.asrDsort;
+      return renderReview();
+    }
     const b = e.target.closest('[data-asr]');
     if (!b) return;
     const act = b.dataset.asr;
@@ -14344,6 +14628,7 @@
     $$('.tab.tab-extra', panel).forEach((t) => (t.hidden = t !== btn));
     $$('.tab-body', panel).forEach((b) => (b.hidden = b.dataset.body !== name));
     if (name === 'bookmarks') renderBookmarks();
+    if (name === 'sheets') renderSheetsPanel();
     if (name === 'search') setTimeout(() => $('#search-input').focus(), 0);
     if (name === 'attach') renderAttachments();
     if (name === 'punch') renderPunch();
@@ -14447,6 +14732,8 @@
     'bookmarks': () => activateTab('bookmarks'),
     'auto-sheets': () => autoSheets(),
     'sheet-report': () => openSheetReport(),
+    'sheets-view': () => activateTab('sheets'),
+    'floor-tabs': () => setFloorTabs(state.floorTabs === false),
     'auto-sheets-review': () => reviewSheets(),
     'show-links': () => setShowLinks(state.showLinks === false),
     'link-follow': () => {
@@ -15043,5 +15330,5 @@
   };
 
   // expose for debugging / automation
-  PE.app = { state, flushOutbox, showOutbox, openFromCloud, openBytes, openFile, save, saveAs, savePdf, buildPdf, sampleDrawing, setTool, setZoom, goToPage, exportCSV, exportExcel, activatePreset, select, selectMany, multiSel, flattenMarkups, unflattenOps, mediaStore, openCompletion, trackItems, activateTab, autoSheets, findSheets, pageWords, linkAt, followLink, goBack, titleCase, sheetNoOf, openSheetReport, sheetReportData };
+  PE.app = { state, flushOutbox, showOutbox, openFromCloud, openBytes, openFile, save, saveAs, savePdf, buildPdf, sampleDrawing, setTool, setZoom, goToPage, exportCSV, exportExcel, activatePreset, select, selectMany, multiSel, flattenMarkups, unflattenOps, mediaStore, openCompletion, trackItems, activateTab, autoSheets, findSheets, pageWords, linkAt, followLink, goBack, titleCase, sheetNoOf, openSheetReport, sheetReportData, sheetGroups, floorOf, disciplineOf };
 })();
