@@ -170,7 +170,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.62';
+  const APP_VERSION = '1.63';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});

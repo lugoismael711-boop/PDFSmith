@@ -42,7 +42,7 @@ npm start
 | **Completion matrix** | Before the punch list (like a Studio Session for completion): every room down the side with each level in its own column (*Floor 1 \| Room 303 \| Kitchen*), its floor, wall and base finishes, the things you track across the top (grab bars, cabinets…), and how many of each are done. Each item holds its specification, submittal and approval, RFI, and order and delivery dates, goes in a phase (sort and filter by phase), and takes its quantity (EA, SF, LF) from what you draw for it, room by room. Tap a cell to check items off. It uses Bluebeam's own **Completed** status, so the office sees the same check-offs. **Excel** and **📍 Punch open items** are one tap away; see [Completion matrix](#completion-matrix-before-the-punch-list) |
 | **Punch list** | Tap the spot with the **Punch** tool, add a photo, description and trade, and a numbered pin goes on the drawing. Any markup can join the list too. The **Punch** tab tracks Open, Ready for review and Closed items, and **Export Excel** writes the list with a photo in every row; see [Punch list](#punch-list) |
 | **Photos & attachments** | Put photos on the drawing with the **Photo** tool, attach photos to any markup, and attach photos or files (PDFs, spreadsheets…) to the whole PDF. All of it is saved inside the PDF where Bluebeam can open it; see [Photos and attachments](#photos-and-attachments) |
-| **Legends** | Like Bluebeam's Legend (**Measure › Legend**, Shift+L): a table of the markups on the sheet (or every sheet), each kind with its symbol, how many and how much, that keeps up as you mark up; see [Legends](#legends) |
+| **Legends** | Like Bluebeam's Legend (**Markup › Legend** or **Measure › Legend**, Shift+L): a table of the markups on the sheet (or every sheet), each kind with its symbol, how many and how much, that keeps up as you mark up; see [Legends](#legends) |
 | **Compare** | Like Bluebeam's Overlay and Compare (**View › Compare**): lay this sheet over an older revision (another PDF, or another page). What changed shows red and blue, and **☁ Cloud the changes** puts revision clouds round it; see [Comparing revisions](#comparing-revisions) |
 | **Layers** | Like Bluebeam's Layers panel (**View › Layers**): show or hide the drawing's own layers (CAD layers in the PDF) and markup layers, make layers and put markups on them. Saved in the PDF, where Bluebeam and Acrobat show them; see [Layers](#layers) |
 | **Pages** | The left panel has three tabs: **Pages** (thumbnails), **Search** and **Bookmarks**. The files, the punch list and the space list open there from the ribbon (**Attachments**, **Punch List**, **Space List**), with a tab while they're open. Rotate, delete, insert a blank page, append another PDF. **Page labels** (sheet numbers such as A-101 instead of 1, 2, 3) and **bookmarks**, like Bluebeam's, saved in the PDF; see [Page labels and bookmarks](#page-labels-and-bookmarks) |
@@ -526,7 +526,7 @@ the oldest first.
 
 - **Ribbon:** tools sit on Office-style tabs (**Home, Markup, Measure, Spaces, Photos & Punch,
   View**), each with its icon and name, grouped and captioned. Each kind of tool has one tab:
-  every measuring and counting tool (and the legend) is on **Measure**, every space tool (and
+  every measuring and counting tool is on **Measure** (the **Legend** is on Measure and Markup), every space tool (and
   Completion, Materials, What's Here) on **Spaces**, and photos, attachments and the punch list on
   **Photos & Punch**. The space tools have their own **Spaces** tab (see
   [Spaces](#spaces)). The **Labels** button (top right, or View → Display) switches to
@@ -620,7 +620,7 @@ stamps, notes or clouds that should stay as they are.
 
 Like Bluebeam's **Legend**: a table on the sheet of what's marked up on it, that keeps up by itself.
 
-- **Place one:** **Measure › Legend** (in its Report group, or **Shift+L**), then tap where its
+- **Place one:** **Markup › Legend** or **Measure › Legend** (or **Shift+L**), then tap where its
   top-left corner goes. Drag it to move it.
 - **What it lists:** the markups on its page, or on every page (**Properties › It lists**), grouped
   by subject and label and by look. Each row has a small symbol in that markup's colour and style,

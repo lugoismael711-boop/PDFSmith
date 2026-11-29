@@ -93,8 +93,8 @@
   };
 
   const G = (caption, items, opts) => ({ caption, items, ...(opts || {}) });
-  // each tool on its own tab: measuring and counting only on Measure, spaces only on Spaces, photos and the
-  // punch list on Photos & Punch
+  // each tool on its own tab: measuring and counting only on Measure (the legend on Markup too), spaces only on
+  // Spaces, photos and the punch list on Photos & Punch
   const TABS = {
     home: [
       G('File', ['action:home', 'action:open', 'action:cloud-open', 'action:save']),
@@ -107,7 +107,7 @@
       G('Draw', ['pen', 'write', 'highlight', 'eraser']),
       G('Shapes', ['line', 'arrow', 'rect', 'ellipse', 'polyline', 'polygon']),
       G('Clouds', ['cloud', 'polycloud']),
-      G('Text', ['text', 'callout', 'stamp']),
+      G('Text', ['text', 'callout', 'stamp', 'legend']),
       G('Snap', ['action:snap-markup', 'action:snap-drawing', 'action:repeat-tool']),
     ],
     measure: [
