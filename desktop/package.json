@@ -1,0 +1,59 @@
+{
+  "name": "pdfsmith",
+  "productName": "PDFSmith",
+  "version": "1.83.0",
+  "description": "PDF markup, measurement and takeoff. Your files stay on this computer.",
+  "main": "main.js",
+  "author": "PDFSmith",
+  "license": "UNLICENSED",
+  "private": true,
+  "scripts": {
+    "copy": "node scripts/copy-app.js",
+    "start": "npm run copy && electron .",
+    "pack": "npm run copy && electron-builder --win --x64 --dir --publish never",
+    "portable": "electron-builder --win portable --x64 --prepackaged dist/win-unpacked --publish never",
+    "installer": "node scripts/make-installer.js",
+    "dist": "npm run pack && npm run portable && npm run installer"
+  },
+  "devDependencies": {
+    "electron": "45.5.0",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "com.pdfsmith.app",
+    "productName": "PDFSmith",
+    "copyright": "PDFSmith",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "app/**/*",
+      "build/icon.png"
+    ],
+    "win": {
+      "icon": "build/icon.ico",
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "portable": {
+      "artifactName": "PDFSmith-${version}-portable.exe"
+    },
+    "electronLanguages": [
+      "en-US"
+    ],
+    "compression": "maximum"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/lugoismael711-boop/PDFSmith"
+  }
+}

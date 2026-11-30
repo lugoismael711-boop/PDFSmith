@@ -174,7 +174,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.82';
+  const APP_VERSION = '1.83';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -14244,6 +14244,7 @@
     if (!meta) return renderProjects();
     if (state.doc && state.dirty && state.annots.length && !confirm(`You have unsaved changes in ${state.fileName}. Open ${meta.name} anyway?\n\n(Your markups stay in this browser and come back when you reopen it.)`)) return;
     let bytes = null;
+    meta.handle = deskHandle(meta.handle);
     const blob = await projectsDB.file(id);
     if (blob) bytes = new Uint8Array(await blob.arrayBuffer());
     if (!bytes && meta.handle) {
@@ -14316,7 +14317,43 @@
     }
   }
 
+  /* ---------------- the Windows app (desktop/): Windows' own Open and Save dialogs, PDFs by their path ---------------- */
+  const desk = window.PDFSmithDesktop || null;
+  /** A PDF on this computer, opened or saved in the Windows app: used like the browser's file handle (Save writes it in
+   *  place). Kept with the recent files as { kind, name, deskPath } and made a handle again when one is reopened. */
+  class DeskHandle {
+    constructor(p, name) {
+      this.kind = 'file';
+      this.name = name || String(p).split(/[\\/]/).pop();
+      this.deskPath = p;
+    }
+    async queryPermission() { return 'granted'; }
+    async requestPermission() { return 'granted'; }
+    async getFile() { return new File([await desk.readFile(this.deskPath)], this.name, { type: 'application/pdf' }); }
+    async createWritable() {
+      const parts = [], p = this.deskPath;
+      return {
+        write: async (b) => parts.push(b instanceof Blob ? new Uint8Array(await b.arrayBuffer()) : new Uint8Array(b)),
+        close: async () => {
+          const all = new Uint8Array(parts.reduce((t, x) => t + x.length, 0));
+          let o = 0;
+          for (const x of parts) {
+            all.set(x, o);
+            o += x.length;
+          }
+          await desk.writeFile(p, all);
+        },
+      };
+    }
+  }
+  const deskHandle = (h) => (desk && h && h.deskPath && !(h instanceof DeskHandle) ? new DeskHandle(h.deskPath, h.name) : h);
+
   async function pickAndOpen() {
+    if (desk) {
+      const f = await desk.openDialog();
+      if (f) await openFile(new File([f.bytes], f.name, { type: 'application/pdf' }), new DeskHandle(f.path, f.name));
+      return;
+    }
     if (!canPick) return $('#file-input').click();
     try {
       const [h] = await window.showOpenFilePicker({ types: PDF_TYPES, multiple: false, id: 'ish-pdf' });
@@ -14659,6 +14696,22 @@
     if (!out) return;
     const name = suggestedName(flat);
     const blob = new Blob([out], { type: 'application/pdf' });
+    if (desk) {
+      const to = await desk.saveDialog(name);
+      if (!to) return toast('Save cancelled');
+      try {
+        await desk.writeFile(to.path, out);
+      } catch (e) {
+        return toast(`Couldn't save ${to.name}: ${e.message || e}`);
+      }
+      if (flat) return toast(`Saved flattened copy ${to.name}`);
+      const h = new DeskHandle(to.path, to.name);
+      state.fileHandle = h;
+      state.savedInPlace = true;
+      state.fileName = to.name;
+      projectsDB.patch(state.projectId, { handle: h, name: to.name }).then(renderProjects);
+      return markSaved(to.name);
+    }
     if (window.showSaveFilePicker) {
       try {
         const h = await window.showSaveFilePicker({ suggestedName: name, types: PDF_TYPES, id: 'ish-pdf' });
@@ -14833,6 +14886,13 @@
     }
   }
 
+  // the Windows app: PDFs from Windows (double-click, Open with…), its menu
+  if (desk) {
+    document.documentElement.classList.add('desktop-app');
+    desk.onOpenFile((f) => openFile(new File([f.bytes], f.name, { type: 'application/pdf' }), new DeskHandle(f.path, f.name)));
+    desk.onMenu((name) => ACTIONS[name] && ACTIONS[name]());
+    setTimeout(() => desk.ready().catch(() => {}), 0);
+  }
   // Installed app: open PDFs passed by the operating system ("Open with…")
   if ('launchQueue' in window) {
     window.launchQueue.setConsumer(async (params) => {

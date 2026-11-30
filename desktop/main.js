@@ -1,0 +1,326 @@
+// PDFSmith for Windows: the PDFSmith web app in its own window, with the PDFs on this computer.
+//  - The app's pages are inside the program (app://pdfsmith/…), so it works offline from the first start.
+//  - PDFs open by double-click / Open with… (the installer offers PDFSmith for .pdf files), by dragging them in, or
+//    with File › Open; Save writes back to the same file, Save As asks where.
+//  - Updates: the app's pages are fetched from the PDFSmith website in the background (as the web app updates) and
+//    used the next time it starts, or right away if you say so. Offline, or if anything fails, it keeps what it has.
+'use strict';
+const { app, BrowserWindow, Menu, dialog, ipcMain, protocol, shell, net } = require('electron');
+const path = require('path');
+const fs = require('fs');
+const fsp = fs.promises;
+
+const SITE = (process.env.PDFSMITH_SITE || 'https://lugoismael711-boop.github.io/PDFSmith/').replace(/\/?$/, '/');
+const ORIGIN = 'app://pdfsmith';
+const BUNDLED = path.join(__dirname, 'app');
+const USER = () => app.getPath('userData');
+const WEB = () => path.join(USER(), 'web');
+
+// one window for every PDF: a second start (a PDF double-clicked) goes to the one already open
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+  process.exit(0);
+}
+
+protocol.registerSchemesAsPrivileged([
+  { scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } },
+]);
+
+/* ---------------- the app's pages: the bundled copy, or a newer one fetched from the website ---------------- */
+const MIME = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml',
+  '.ico': 'image/x-icon', '.pdf': 'application/pdf', '.wasm': 'application/wasm', '.bcmap': 'application/octet-stream', '.pfb': 'application/octet-stream',
+  '.ttf': 'font/ttf', '.woff2': 'font/woff2', '.map': 'application/json',
+};
+/** Which build of the pages a folder holds: its sw.js cache number (pdfsmith-v82 → 82), 0 if none. */
+function pagesVersion(dir) {
+  try {
+    const m = /const CACHE = 'pdfsmith-v(\d+)'/.exec(fs.readFileSync(path.join(dir, 'sw.js'), 'utf8'));
+    return m ? +m[1] : 0;
+  } catch (e) {
+    return 0;
+  }
+}
+/** Its version as people see it (1.82): js/app.js's APP_VERSION. */
+function appVersionIn(dir) {
+  try {
+    const m = /const APP_VERSION = '([\d.]+)'/.exec(fs.readFileSync(path.join(dir, 'js', 'app.js'), 'utf8'));
+    return m ? m[1] : '';
+  } catch (e) {
+    return '';
+  }
+}
+/** The newest complete copy of the pages: one fetched from the website (marked ready), else the bundled one. */
+function newestRoot() {
+  let best = { dir: BUNDLED, v: pagesVersion(BUNDLED) };
+  try {
+    for (const name of fs.readdirSync(WEB())) {
+      const dir = path.join(WEB(), name);
+      if (!/^v\d+$/.test(name) || !fs.existsSync(path.join(dir, '.ready'))) continue;
+      const v = pagesVersion(dir);
+      if (v > best.v) best = { dir, v };
+    }
+  } catch (e) { /* none fetched yet */ }
+  return best;
+}
+let root = null;
+function serve() {
+  protocol.handle('app', async (req) => {
+    const u = new URL(req.url);
+    let p = decodeURIComponent(u.pathname);
+    if (p === '/' || p === '') p = '/index.html';
+    const file = path.normalize(path.join(root.dir, p));
+    if (!file.startsWith(root.dir + path.sep)) return new Response('Not found', { status: 404 });
+    try {
+      const data = await fsp.readFile(file);
+      return new Response(data, { headers: { 'content-type': MIME[path.extname(file).toLowerCase()] || 'application/octet-stream', 'cache-control': 'no-store' } });
+    } catch (e) {
+      return new Response('Not found', { status: 404 });
+    }
+  });
+}
+
+/* ---------------- the window ---------------- */
+let win = null;
+const statePath = () => path.join(USER(), 'window.json');
+function loadWindowState() {
+  try {
+    return JSON.parse(fs.readFileSync(statePath(), 'utf8'));
+  } catch (e) {
+    return { width: 1400, height: 900, maximized: true };
+  }
+}
+function saveWindowState() {
+  if (!win || win.isDestroyed()) return;
+  const b = win.getNormalBounds();
+  try {
+    fs.writeFileSync(statePath(), JSON.stringify({ ...b, maximized: win.isMaximized() }));
+  } catch (e) { /* not kept */ }
+}
+function createWindow() {
+  const st = loadWindowState();
+  win = new BrowserWindow({
+    width: st.width || 1400, height: st.height || 900, x: st.x, y: st.y, minWidth: 800, minHeight: 560,
+    show: false, backgroundColor: '#5b6573', title: 'PDFSmith', autoHideMenuBar: true,
+    icon: path.join(__dirname, 'build', 'icon.png'),
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false, plugins: true, spellcheck: true },
+  });
+  if (st.maximized) win.maximize();
+  win.once('ready-to-show', () => win.show());
+  win.webContents.on('did-start-loading', () => (rendererReady = false)); // a reload: PDFs wait for the new page
+  win.loadURL(`${ORIGIN}/index.html`);
+  // web links: in the browser; the app's own pages (and printing a PDF) stay here
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^(blob:|app:\/\/pdfsmith)/.test(url)) return { action: 'allow', overrideBrowserWindowOptions: { autoHideMenuBar: true, icon: path.join(__dirname, 'build', 'icon.png') } };
+    if (/^(https?|mailto):/i.test(url)) shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  win.webContents.on('will-navigate', (e, url) => {
+    if (url.startsWith(ORIGIN)) return;
+    e.preventDefault();
+    if (/^https?:/i.test(url)) shell.openExternal(url);
+  });
+  // unsaved changes: asked before closing or reloading (as the browser does)
+  win.webContents.on('will-prevent-unload', (e) => {
+    const r = dialog.showMessageBoxSync(win, {
+      type: 'question', buttons: ['Leave', 'Stay'], defaultId: 1, cancelId: 1, title: 'PDFSmith',
+      message: 'You have unsaved changes.',
+      detail: "Leave without saving them in the PDF? Your markups are kept in PDFSmith and come back when you open the file again.",
+    });
+    if (r === 0) e.preventDefault();
+  });
+  // a right-click in a box you type in: Cut, Copy, Paste
+  win.webContents.on('context-menu', (e, p) => {
+    if (!p.isEditable && !p.selectionText) return;
+    Menu.buildFromTemplate([{ role: 'cut', enabled: p.isEditable }, { role: 'copy' }, { role: 'paste', enabled: p.isEditable }, { type: 'separator' }, { role: 'selectAll' }]).popup({ window: win });
+  });
+  win.on('close', saveWindowState);
+  win.on('closed', () => (win = null));
+}
+
+/* ---------------- PDFs from Windows: double-click, Open with…, the command line ---------------- */
+let rendererReady = false;
+const pending = [];
+const pdfArgs = (argv) => argv.slice(1).filter((a) => /\.pdf$/i.test(a) && !a.startsWith('-') && fs.existsSync(a));
+async function sendPdf(p) {
+  if (!win || !rendererReady) return pending.push(p);
+  try {
+    const bytes = await fsp.readFile(p);
+    win.webContents.send('desk:open-file', { path: p, name: path.basename(p), bytes });
+  } catch (e) {
+    dialog.showErrorBox('PDFSmith', `Couldn't open ${p}\n\n${e.message}`);
+  }
+}
+app.on('second-instance', (e, argv) => {
+  if (win) {
+    if (win.isMinimized()) win.restore();
+    win.focus();
+  }
+  pdfArgs(argv).forEach(sendPdf);
+});
+app.on('open-file', (e, p) => {
+  e.preventDefault();
+  sendPdf(p);
+});
+
+/* ---------------- files: native Open and Save dialogs, reading and writing PDFs by their path ---------------- */
+let lastDir = null;
+const isPdfPath = (p) => typeof p === 'string' && path.isAbsolute(p) && /\.pdf$/i.test(p);
+ipcMain.handle('desk:ready', () => {
+  rendererReady = true;
+  pending.splice(0).forEach(sendPdf);
+  return { version: app.getVersion(), pages: appVersionIn(root.dir) };
+});
+ipcMain.handle('desk:open-dialog', async () => {
+  const r = await dialog.showOpenDialog(win, { title: 'Open a PDF', defaultPath: lastDir || app.getPath('documents'), filters: [{ name: 'PDF', extensions: ['pdf'] }], properties: ['openFile'] });
+  if (r.canceled || !r.filePaths[0]) return null;
+  const p = r.filePaths[0];
+  lastDir = path.dirname(p);
+  return { path: p, name: path.basename(p), bytes: await fsp.readFile(p) };
+});
+ipcMain.handle('desk:save-dialog', async (e, suggested) => {
+  const name = String(suggested || 'document.pdf').replace(/[\\/:*?"<>|]+/g, '-');
+  const r = await dialog.showSaveDialog(win, { title: 'Save the PDF', defaultPath: path.join(lastDir || app.getPath('documents'), name), filters: [{ name: 'PDF', extensions: ['pdf'] }] });
+  if (r.canceled || !r.filePath) return null;
+  const p = /\.pdf$/i.test(r.filePath) ? r.filePath : r.filePath + '.pdf';
+  lastDir = path.dirname(p);
+  return { path: p, name: path.basename(p) };
+});
+ipcMain.handle('desk:read', async (e, p) => {
+  if (!isPdfPath(p)) throw new Error('Not a PDF');
+  return fsp.readFile(p);
+});
+ipcMain.handle('desk:write', async (e, p, bytes) => {
+  if (!isPdfPath(p)) throw new Error('Only PDFs are saved here');
+  // written next to it first, then put in its place: a failed save never leaves half a file
+  const tmp = `${p}.pdfsmith-${process.pid}.tmp`;
+  await fsp.writeFile(tmp, Buffer.from(bytes));
+  await fsp.rename(tmp, p).catch(async (err) => {
+    await fsp.copyFile(tmp, p);
+    await fsp.unlink(tmp).catch(() => {});
+    if (!fs.existsSync(p)) throw err;
+  });
+  return true;
+});
+ipcMain.handle('desk:check-updates', () => checkForUpdate(true));
+
+/* ---------------- updates of the app's pages, from the website ---------------- */
+const shellFiles = (sw) => {
+  const m = /const SHELL = \[([\s\S]*?)\];/.exec(sw);
+  if (!m) return [];
+  return [...m[1].matchAll(/'\.\/([^']*)'/g)].map((x) => x[1]).filter((f) => f && /^[\w][\w./-]*$/.test(f) && !f.includes('..'));
+};
+let updating = false;
+async function checkForUpdate(manual) {
+  if (updating) return { state: 'busy' };
+  updating = true;
+  try {
+    const res = await net.fetch(SITE + 'sw.js', { cache: 'no-store' });
+    if (!res.ok) throw new Error(`The website answered ${res.status}`);
+    const sw = await res.text();
+    const m = /const CACHE = 'pdfsmith-v(\d+)'/.exec(sw);
+    const v = m ? +m[1] : 0, files = shellFiles(sw);
+    const have = newestRoot();
+    if (!v || !files.length) throw new Error("The website's app isn't what was expected");
+    if (v <= have.v && v <= root.v) {
+      if (manual) dialog.showMessageBox(win, { type: 'info', title: 'PDFSmith', message: `PDFSmith is up to date (${appVersionIn(root.dir)}).` });
+      return { state: 'current' };
+    }
+    if (v > have.v) {
+      // a copy of what it has, with every file of the new version over it; marked ready only when all came
+      const dir = path.join(WEB(), `v${v}`), tmp = `${dir}.part`;
+      await fsp.rm(tmp, { recursive: true, force: true });
+      await fsp.cp(have.dir, tmp, { recursive: true, filter: (src) => !src.endsWith('.ready') });
+      for (const f of ['sw.js', ...files]) {
+        const r = await net.fetch(SITE + f, { cache: 'no-store' });
+        if (!r.ok) throw new Error(`${f}: ${r.status}`);
+        const buf = Buffer.from(await r.arrayBuffer());
+        if (!buf.length) throw new Error(`${f}: empty`);
+        await fsp.mkdir(path.dirname(path.join(tmp, f)), { recursive: true });
+        await fsp.writeFile(path.join(tmp, f), buf);
+      }
+      if (pagesVersion(tmp) !== v) throw new Error('The download was incomplete');
+      await fsp.rm(dir, { recursive: true, force: true });
+      await fsp.rename(tmp, dir);
+      await fsp.writeFile(path.join(dir, '.ready'), new Date().toISOString());
+      // older downloads aren't needed any more
+      for (const name of fs.readdirSync(WEB())) if (name !== `v${v}` && name !== root.dir.split(path.sep).pop()) await fsp.rm(path.join(WEB(), name), { recursive: true, force: true }).catch(() => {});
+    }
+    const next = newestRoot();
+    const nv = appVersionIn(next.dir);
+    if (!win) return { state: 'ready', version: nv };
+    const r = await dialog.showMessageBox(win, {
+      type: 'info', buttons: ['Restart now', 'Later'], defaultId: 0, cancelId: 1, title: 'PDFSmith',
+      message: `PDFSmith ${nv} is ready.`,
+      detail: "It's used the next time you open PDFSmith — or now, if you restart it.",
+    });
+    if (r.response === 0) {
+      root = next;
+      win.webContents.reload(); // unsaved changes: asked first
+    }
+    return { state: 'ready', version: nv };
+  } catch (e) {
+    if (manual) dialog.showMessageBox(win, { type: 'warning', title: 'PDFSmith', message: "Couldn't check for updates.", detail: `${e.message || e}\n\nPDFSmith keeps working as it is; it checks again the next time it opens.` });
+    return { state: 'failed', error: String(e.message || e) };
+  } finally {
+    updating = false;
+  }
+}
+
+/* ---------------- the menu (Alt shows it; the app's own buttons do the same) ---------------- */
+function menu() {
+  const act = (name) => () => win && win.webContents.send('desk:menu', name);
+  const key = (k) => ({ accelerator: k, registerAccelerator: false }); // shown; the app itself handles the key
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
+    { label: '&File', submenu: [
+      { label: 'Open…', ...key('Ctrl+O'), click: act('open') },
+      { label: 'Save', ...key('Ctrl+S'), click: act('save') },
+      { label: 'Save As…', ...key('Ctrl+Shift+S'), click: act('save-as') },
+      { type: 'separator' },
+      { label: 'Print…', click: act('print-preview') },
+      { type: 'separator' },
+      { label: 'Home (recent files)', click: act('home') },
+      { type: 'separator' },
+      { role: 'quit', label: 'Exit' },
+    ] },
+    { label: '&Edit', submenu: [
+      { label: 'Undo', ...key('Ctrl+Z'), click: act('undo') },
+      { label: 'Redo', ...key('Ctrl+Y'), click: act('redo') },
+      { type: 'separator' },
+      { label: 'Copy', ...key('Ctrl+C'), click: act('copy') },
+      { label: 'Paste', ...key('Ctrl+V'), click: act('paste') },
+    ] },
+    { label: '&View', submenu: [
+      { role: 'togglefullscreen', label: 'Full screen' },
+      { type: 'separator' },
+      { role: 'zoomIn', label: 'Bigger buttons and text' },
+      { role: 'zoomOut', label: 'Smaller buttons and text' },
+      { role: 'resetZoom', label: 'Normal size' },
+      { type: 'separator' },
+      { label: 'Reload', accelerator: 'F5', click: () => win && win.webContents.reload() },
+      { role: 'toggleDevTools', label: 'Developer tools' },
+    ] },
+    { label: '&Help', submenu: [
+      { label: 'Check for updates…', click: () => checkForUpdate(true) },
+      { label: 'PDFSmith on the web', click: () => shell.openExternal(SITE) },
+      { type: 'separator' },
+      { label: 'About PDFSmith', click: () => dialog.showMessageBox(win, { type: 'info', title: 'About PDFSmith', message: `PDFSmith ${appVersionIn(root.dir)}`, detail: `Windows app ${app.getVersion()} · Electron ${process.versions.electron}\nPDF markup, measurement and takeoff. Your files stay on this computer.` }) },
+    ] },
+  ]));
+}
+
+if (process.platform === 'win32') app.setAppUserModelId('com.pdfsmith.app'); // its own taskbar button
+app.whenReady().then(() => {
+  root = newestRoot();
+  serve();
+  menu();
+  createWindow();
+  pdfArgs(process.argv).forEach(sendPdf);
+  // a newer version of the app's pages: fetched quietly a few seconds after it starts
+  if (!process.env.PDFSMITH_NO_UPDATE) setTimeout(() => checkForUpdate(false).catch(() => {}), 8000);
+});
+app.on('window-all-closed', () => app.quit());
+// for the tests (and anyone curious): what it's serving
+module.exports = { newestRoot, pagesVersion, shellFiles, checkForUpdate: (m) => checkForUpdate(m) };
+global.pdfsmith = module.exports;

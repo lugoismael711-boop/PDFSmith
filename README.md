@@ -1,7 +1,7 @@
 # PDFSmith
 
 A Bluebeam-style PDF markup and takeoff app for drawings and documents. It runs entirely on your
-computer: files are never uploaded. Use it in any modern browser or as a desktop app (Electron).
+computer: files are never uploaded. Use it in any modern browser, on an iPad, or as a Windows app.
 
 ## Run it
 
@@ -20,12 +20,40 @@ GitHub Pages, an internal web server). Everyone opens the link, and in Chrome or
 click **Install app** to get a desktop app that works offline and opens PDFs from Explorer/Finder.
 PDFs are never uploaded; they stay on each person's computer.
 
-**Desktop app (Electron).**
+**Windows app.** PDFSmith as a Windows program: its own window and icon, PDFs opened by
+double-click, saved straight back to the file, working offline. Download it from the
+[Releases page](https://github.com/lugoismael711-boop/PDFSmith/releases/latest); see
+[The Windows app](#the-windows-app).
 
-```bash
-npm install
-npm start
-```
+## The Windows app
+
+**Install it.** From the [Releases page](https://github.com/lugoismael711-boop/PDFSmith/releases/latest),
+download **PDFSmith-Setup-<version>.exe** and open it: it installs for you alone (no administrator
+needed), puts PDFSmith on the Start menu and the desktop, and opens it. **PDFSmith-<version>-portable.exe**
+runs without installing anything (from a USB stick, or where installing isn't allowed).
+
+- **Windows SmartScreen:** the program isn't signed with a paid code-signing certificate yet, so the first
+  time Windows may say *Windows protected your PC*. Click **More info**, then **Run anyway**.
+- **PDFs from Windows:** right-click a PDF › **Open with** › **PDFSmith** (tick *Always* to make it the
+  default for PDFs), or drag PDFs onto its window. A PDF opened while PDFSmith is running goes to the
+  window that's open.
+- **Files:** **Open** and **Save As** are Windows' own dialogs. **Save** (Ctrl+S) writes the markups
+  straight back into the PDF you opened (asked the first time), safely: a failed save never leaves half
+  a file. The recent files on Home reopen from where they are, and save back there.
+- **The menu:** press **Alt** for File (Open, Save, Save As, Print, Home, Exit), Edit, View (full screen,
+  bigger or smaller buttons and text, reload) and Help (Check for updates, About).
+- **Updates:** it works offline from the start (the app is inside the program). When you're online it
+  quietly fetches the newest PDFSmith from the website and asks: **Restart now** or **Later** (used the
+  next time it opens). Unsaved changes are asked about first. **Help › Check for updates…** does it now.
+- **Your work:** markups, stamps, tool sets and settings are kept in Windows' app data for PDFSmith
+  (separate from the browser's), and stay when you update or uninstall it.
+- **Web links** in a PDF open in your browser.
+
+**Build it** (Windows or Linux with Node.js 20+): in `desktop/`, `npm install`, then `npm start` to
+run it, or `npm run dist` to make the installer and the portable program in `desktop/dist/`. The
+installer is made by NSIS from `build/installer.nsi` (install NSIS on Windows, or `apt install nsis`
+on Linux; no Wine needed). `npm run copy` puts the web app (this folder) into `desktop/app` and gives
+the program its version.
 
 ## Features
 

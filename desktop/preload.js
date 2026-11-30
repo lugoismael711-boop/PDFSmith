@@ -1,0 +1,25 @@
+// The bridge between PDFSmith's pages and Windows: its file dialogs, PDFs opened from Windows, the menu, updates.
+// Only the app's own pages (app://pdfsmith) get it.
+'use strict';
+const { contextBridge, ipcRenderer } = require('electron');
+
+if (location.origin === 'app://pdfsmith') {
+  const bytesOf = (b) => (b instanceof Uint8Array ? b : new Uint8Array(b));
+  contextBridge.exposeInMainWorld('PDFSmithDesktop', {
+    platform: process.platform,
+    /** The page is ready: PDFs waiting to open come now. Returns the program's and the pages' versions. */
+    ready: () => ipcRenderer.invoke('desk:ready'),
+    /** A PDF opened from Windows (double-click, Open with…): { path, name, bytes }. */
+    onOpenFile: (cb) => ipcRenderer.on('desk:open-file', (e, f) => cb({ path: f.path, name: f.name, bytes: bytesOf(f.bytes) })),
+    /** A menu command (open, save, save-as, print-preview, home, undo, redo, copy, paste). */
+    onMenu: (cb) => ipcRenderer.on('desk:menu', (e, name) => cb(String(name))),
+    openDialog: async () => {
+      const r = await ipcRenderer.invoke('desk:open-dialog');
+      return r ? { path: r.path, name: r.name, bytes: bytesOf(r.bytes) } : null;
+    },
+    saveDialog: (suggestedName) => ipcRenderer.invoke('desk:save-dialog', suggestedName),
+    readFile: async (p) => bytesOf(await ipcRenderer.invoke('desk:read', p)),
+    writeFile: (p, bytes) => ipcRenderer.invoke('desk:write', p, bytesOf(bytes)),
+    checkForUpdates: () => ipcRenderer.invoke('desk:check-updates'),
+  });
+}
