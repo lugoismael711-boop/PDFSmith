@@ -1,0 +1,75 @@
+# PDFSmith for Windows: builds the installer and the portable program (desktop/, the same way as on any Linux
+# machine: Electron, electron-builder, NSIS — no Wine) and publishes them as a GitHub release, v<version>, when the
+# app's version (js/app.js) has no release yet. Actions › Windows app › Run workflow builds it again (and replaces
+# the release's files). The installed program keeps its pages up to date from the website by itself.
+name: Windows app
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'js/app.js'
+      - 'desktop/**'
+      - '.github/workflows/windows.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: windows-app
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Version, and whether it has a release already
+        id: v
+        run: |
+          short=$(grep -oP "const APP_VERSION = '\K[0-9.]+" js/app.js)
+          version=$short; case "$version" in *.*.*) ;; *) version="$version.0" ;; esac
+          echo "short=$short" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if gh release view "v$version" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then echo "exists=1" >> "$GITHUB_OUTPUT"; fi
+          echo "PDFSmith $version"
+
+      - name: Skip (this version is released)
+        if: steps.v.outputs.exists == '1' && github.event_name != 'workflow_dispatch'
+        run: echo "v${{ steps.v.outputs.version }} is released already; Run workflow builds it again."
+
+      - uses: actions/setup-node@v4
+        if: steps.v.outputs.exists != '1' || github.event_name == 'workflow_dispatch'
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      - name: NSIS (the installer)
+        if: steps.v.outputs.exists != '1' || github.event_name == 'workflow_dispatch'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq nsis
+
+      - name: Build
+        if: steps.v.outputs.exists != '1' || github.event_name == 'workflow_dispatch'
+        working-directory: desktop
+        run: |
+          npm ci
+          npm run dist
+          ls -la dist
+
+      - name: Publish
+        if: steps.v.outputs.exists != '1' || github.event_name == 'workflow_dispatch'
+        run: |
+          v=${{ steps.v.outputs.version }}
+          sed -e "s/{version}/$v/g" -e "s/{short}/${{ steps.v.outputs.short }}/g" desktop/RELEASE.md > notes.md
+          files="desktop/dist/PDFSmith-Setup-$v.exe desktop/dist/PDFSmith-$v-portable.exe"
+          if [ "${{ steps.v.outputs.exists }}" = "1" ]; then
+            gh release upload "v$v" $files --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "v$v" $files --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "PDFSmith ${{ steps.v.outputs.short }} for Windows" --notes-file notes.md --latest
+          fi

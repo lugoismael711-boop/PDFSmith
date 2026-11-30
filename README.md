@@ -55,6 +55,10 @@ installer is made by NSIS from `build/installer.nsi` (install NSIS on Windows, o
 on Linux; no Wine needed). `npm run copy` puts the web app (this folder) into `desktop/app` and gives
 the program its version.
 
+**Published by GitHub:** when the app's version changes on `main`, the *Windows app* workflow
+(`.github/workflows/windows.yml`) builds both programs the same way and publishes them as a release,
+`v<version>`, on the Releases page. **Actions › Windows app › Run workflow** builds them again.
+
 ## Features
 
 | Area | What you get |

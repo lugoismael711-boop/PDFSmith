@@ -1,0 +1,15 @@
+**PDFSmith for Windows** — PDF markup, measurement and takeoff, with your files on your computer.
+
+### Download
+
+- **PDFSmith-Setup-{version}.exe** — the installer. Open it: PDFSmith is installed for you (no administrator needed), on the Start menu and the desktop, and offered for PDFs (right-click a PDF › Open with › PDFSmith).
+- **PDFSmith-{version}-portable.exe** — runs without installing anything.
+
+**The first time:** PDFSmith isn't signed with a paid code-signing certificate yet, so Windows may say *"Windows protected your PC"*. Click **More info**, then **Run anyway**.
+
+### What it does
+
+- Its own window and icon; works offline from the start.
+- PDFs open by double-click (Open with › PDFSmith), by dragging them in, or with **Open**; **Save** (Ctrl+S) writes your markups straight back into the PDF; **Save As** asks where.
+- Everything in the web app: markups, measurements and takeoff, stamps and the Stamp Studio, numbered markups, Auto Sheets, spaces, punch lists, layers… Bluebeam-compatible PDFs.
+- **Updates itself:** when you're online it fetches the newest PDFSmith from the website and asks to restart (or uses it next time). **Help › Check for updates…** (press Alt for the menu).
