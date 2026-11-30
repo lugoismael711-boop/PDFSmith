@@ -229,6 +229,83 @@
     ];
   }
 
+  /* ---------- stamps: a design's lines (text or checkboxes), logo, shape and border ---------- */
+  /** Line sizes, against the stamp's font size. */
+  const STAMP_SIZES = { xl: 1.35, l: 1, m: 0.7, s: 0.5, xs: 0.42 };
+  const stampLineSize = (l) => STAMP_SIZES[l && l.size] || (+(l && l.size) > 0 ? +l.size : 1);
+  /** A stamp laid out at font size fs, from its top-left corner: its size, each line (with its checkbox), the logo. */
+  function stampLayout(st, fs, face) {
+    const lines = (st.lines || []).filter((l) => l && (l.kind === 'check' || String(l.text || '').trim()));
+    const rows = lines.map((l) => {
+      const size = fs * stampLineSize(l), check = l.kind === 'check';
+      const box = check ? size * 0.9 : 0, gap = check ? size * 0.45 : 0, txt = String(l.text || '');
+      return { l, size, check, box, gap, txt, w: box + gap + (txt ? textWidth(txt, size, !!l.bold, !!l.italic, face) : 0), h: size * (check ? 1.45 : 1.22) };
+    });
+    const checkW = Math.max(0, ...rows.filter((r) => r.check).map((r) => r.w));
+    const textW = Math.max(fs * 2, checkW, ...rows.map((r) => r.w));
+    const textH = rows.reduce((t, r) => t + r.h, 0) || fs * 1.2;
+    const lg = st.logo && st.logo.src && st.logo.w > 0 && st.logo.h > 0 ? st.logo : null;
+    const gapL = fs * 0.5;
+    let logo = null;
+    if (lg) {
+      const ar = lg.w / lg.h;
+      const h = lg.at === 'top' ? Math.max(fs * 1.4, Math.min(fs * 3.2, textH)) : Math.max(fs * 1.2, textH);
+      logo = { w: h * ar, h, at: lg.at === 'top' ? 'top' : 'left' };
+    }
+    const cw = logo && logo.at === 'left' ? logo.w + gapL + textW : Math.max(textW, logo ? logo.w : 0);
+    const ch = logo && logo.at === 'top' ? logo.h + gapL * 0.6 + textH : Math.max(textH, logo ? logo.h : 0);
+    const padX = fs * 0.6, padY = fs * 0.38;
+    let w = cw + padX * 2, h = ch + padY * 2;
+    if (st.shape === 'oval') {
+      w *= 1.22;
+      h *= 1.34;
+    }
+    return { w, h, cw, ch, rows, textW, textH, checkW, logo, gapL };
+  }
+  /** A designed stamp in its box (it scales with the box): paths, text lines and the logo. */
+  function stampOps(a, r, s, paths, texts, images) {
+    const st = a.stamp, fs = +s.fontSize || 20;
+    const col = s.stroke || st.color || '#2e7d32', opacity = s.opacity == null ? 1 : +s.opacity;
+    const face = s.font || (st.font && st.font !== 'helv' ? st.font : undefined);
+    const L = stampLayout(st, fs, face);
+    const k = Math.min(r.w / L.w, r.h / L.h) || 1;
+    const W = L.w * k, H = L.h * k, x0 = r.x + (r.w - W) / 2, y0 = r.y + (r.h - H) / 2;
+    const bw = Math.max(0.3, (s.width == null ? 2 : +s.width) * k);
+    const outline = (b) => (st.shape === 'oval' ? ellipseCmds(b) : st.shape === 'round' ? roundRectCmds(b, Math.min(b.w, b.h) * 0.24) : rectCmds(b));
+    const border = st.border || 'double', fill = s.fill || null;
+    const lw = border === 'bold' ? bw * 2.2 : bw;
+    if (fill || border !== 'none') {
+      paths.push({ stroke: border === 'none' ? null : col, width: border === 'none' ? 0 : lw, opacity, fill, fillOpacity: fill ? (s.fillOpacity == null ? 1 : +s.fillOpacity) : 1, dash: null, cap: 'butt', cmds: outline({ x: x0 + lw / 2, y: y0 + lw / 2, w: W - lw, h: H - lw }) });
+    }
+    if (border === 'double') {
+      const ins = Math.max(2.2 * k, bw * 1.8);
+      paths.push({ stroke: col, width: Math.max(0.4 * k, bw / 2), opacity, fill: null, dash: null, cap: 'butt', cmds: outline({ x: x0 + ins, y: y0 + ins, w: W - ins * 2, h: H - ins * 2 }) });
+    }
+    // what's inside, centered: the logo beside the lines (or over them)
+    const cx = x0 + (W - L.cw * k) / 2, cy = y0 + (H - L.ch * k) / 2;
+    let tx = cx, ty = cy;
+    if (L.logo) {
+      const lg = L.logo;
+      const ix = lg.at === 'left' ? cx : cx + (L.cw - lg.w) / 2 * k, iy = lg.at === 'left' ? cy + (L.ch - lg.h) / 2 * k : cy;
+      images.push({ x: ix, y: iy, w: lg.w * k, h: lg.h * k, src: st.logo.src, opacity });
+      if (lg.at === 'left') tx = cx + (lg.w + L.gapL) * k;
+      else ty = cy + (lg.h + L.gapL * 0.6) * k;
+    }
+    if (L.logo && L.logo.at === 'left') ty = cy + (L.ch - L.textH) / 2 * k;
+    const midX = tx + (L.textW * k) / 2, checkX = tx + ((L.textW - L.checkW) / 2) * k;
+    let y = ty;
+    for (const row of L.rows) {
+      const size = row.size * k, h = row.h * k, base = y + h / 2 + size * 0.34;
+      if (row.check) {
+        const b = row.box * k, bx = checkX, by = y + (h - b) / 2;
+        paths.push({ stroke: col, width: Math.max(0.4 * k, size * 0.07), opacity, fill: null, dash: null, cap: 'butt', cmds: rectCmds({ x: bx, y: by, w: b, h: b }) });
+        if (row.l.checked) paths.push({ stroke: col, width: Math.max(0.6 * k, size * 0.13), opacity, fill: null, dash: null, cap: 'round', cmds: [['M', bx + b * 0.18, by + b * 0.52], ['L', bx + b * 0.42, by + b * 0.78], ['L', bx + b * 0.86, by + b * 0.2]] });
+        if (row.txt) texts.push({ x: bx + b + row.gap * k, y: base, text: row.txt, size, color: col, bold: !!row.l.bold, italic: !!row.l.italic, font: face, opacity });
+      } else texts.push({ x: midX, y: base, text: row.txt, size, color: col, bold: !!row.l.bold, italic: !!row.l.italic, font: face, align: 'center', opacity });
+      y += h;
+    }
+  }
+
   /** Circular arc from angle a0 to a1 (radians, y down) as cubic segments, continuing the current path. */
   function arcCmds(c, rad, a0, a1) {
     const out = [];
@@ -551,7 +628,7 @@
     const dash = s.dash ? [width * 4 + 2, width * 3 + 2] : null;
     const fs = +s.fontSize || 12;
     const base = { stroke: width > 0 ? stroke : null, width, opacity, fill, fillOpacity, dash, cap: 'round' };
-    const paths = [], texts = [];
+    const paths = [], texts = [], images = [];
     const p = a.points;
     if (!p || !p.length) return { paths, texts };
 
@@ -624,6 +701,10 @@
       }
       case 'stamp': {
         const r = rectFrom(p[0], p[1] || p[0]);
+        if (a.stamp) {
+          stampOps(a, r, s, paths, texts, images); // a designed one (the Stamps list, the Stamp Studio)
+          break;
+        }
         paths.push({ ...base, dash: null, cap: 'butt', fill: fill, cmds: rectCmds(r) });
         const ins = Math.max(2, width * 1.5);
         paths.push({ ...base, dash: null, cap: 'butt', fill: null, width: Math.max(0.5, width / 2), cmds: rectCmds({ x: r.x + ins, y: r.y + ins, w: r.w - ins * 2, h: r.h - ins * 2 }) });
@@ -829,7 +910,7 @@
         break;
       }
     }
-    return { paths, texts };
+    return images.length ? { paths, texts, images } : { paths, texts };
   }
 
   /** Bounding box of a markup in page space (includes stroke). */
@@ -904,6 +985,6 @@
   PE.geo = {
     dist, bbox, rectFrom, polyLength, polyArea, centroid, distToSeg, pointInPoly, textWidth, wrapText, simplify, strokesOf, fontCss, faceOf,
     shapeOps, markupBBox, hitTest, cmdsToD, flatten, measure, attachmentIcon, leaderExt, labelReach, PUNCH_COLORS, fmtLength, fmtArea, fmtVolume, fmtFtIn, parseLength, netArea,
-    UNITS, SCALE_PRESETS, DEFAULT_SCALE, MEASURE_TYPES, TYPE_NAMES,
+    UNITS, SCALE_PRESETS, DEFAULT_SCALE, MEASURE_TYPES, TYPE_NAMES, stampLayout, STAMP_SIZES,
   };
 })();

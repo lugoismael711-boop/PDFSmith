@@ -98,7 +98,7 @@
     drag: 'Drag to draw (or click start and end) · hold Shift to constrain',
     pen: 'Drag to draw freehand · for notes, ✍ Write gives you a pad to write on, big and neat — or turns it into text',
     write: 'Write: tap where the note goes — write big on the pad, and it\'s placed small and neat (or as text)',
-    stamp: 'Click to place stamp',
+    stamp: 'Stamp: tap the drawing where it goes — tap Stamp again for the Stamps list',
     dimension: 'Draw the dimension line, then type its value — or press Done to leave it blank',
     eraser: 'Drag over markups to erase them · the eraser end of a pen works with any tool',
     image: 'Tap where the photo goes, then take a photo or choose one · to attach photos to a markup, select it and tap Add photo',
@@ -174,7 +174,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.79';
+  const APP_VERSION = '1.80';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -1549,6 +1549,9 @@
         ` stroke="${p.stroke && p.width > 0 ? p.stroke : 'none'}" stroke-width="${p.width || 0}" stroke-opacity="${p.opacity == null ? 1 : p.opacity}"` +
         ` stroke-linecap="${p.cap || 'round'}" stroke-linejoin="round"${p.dash ? ` stroke-dasharray="${p.dash.join(' ')}"` : ''}/>`;
     }
+    for (const im of ops.images || []) {
+      s += `<image href="${esc(im.src)}" x="${im.x}" y="${im.y}" width="${im.w}" height="${im.h}" preserveAspectRatio="none" opacity="${im.opacity == null ? 1 : im.opacity}"/>`;
+    }
     for (const t of ops.texts) {
       s += `<text x="${t.x}" y="${t.y}" font-size="${t.size}" font-family="${G.fontCss(t.font)}"${t.bold ? ' font-weight="bold"' : ''}${t.italic ? ' font-style="italic"' : ''}` +
         ` fill="${t.color}" fill-opacity="${t.opacity == null ? 1 : t.opacity}" text-anchor="${t.align === 'center' ? 'middle' : 'start'}" xml:space="preserve">${esc(t.text)}</text>`;
@@ -1892,21 +1895,40 @@
       box.innerHTML = '<p class="muted small">Open a PDF first.</p>';
       return;
     }
-    if (!state.layers.length) {
-      box.innerHTML = '<p class="muted small ly-empty">This PDF has no layers yet. ＋ New layer makes one: put markups on it (Properties › Layer) and show or hide them together. Drawings exported from CAD with layers list them here too.</p>';
-      return;
-    }
-    box.innerHTML = state.layers.map((l, k) => {
-      const n = markupsOn(l.name).length;
+    const { mine, drawing } = layerGroups();
+    $('.ly-head .ly-alls').hidden = !mine.length;
+    const row = ({ l, k, n }) => {
       return `<div class="ly-row${l.visible ? '' : ' off'}" data-ly-k="${k}">` +
         `<button type="button" class="ly-eye" data-ly="eye" aria-pressed="${l.visible ? 'true' : 'false'}" title="${l.visible ? 'Hide' : 'Show'} this layer" aria-label="${l.visible ? 'Hide' : 'Show'} ${esc(l.name)}"><i data-icon="${l.visible ? 'eye' : 'eyeoff'}"></i></button>` +
         `<span class="ly-main" data-ly="menu" title="${esc(l.name)} — rename, select its markups, delete"><span class="ly-name">${esc(l.name)}</span>` +
         `<span class="ly-n">${n ? `${n} markup${n > 1 ? 's' : ''}` : 'no markups'}${l.inPdf && !l.own ? '<span class="ly-tag" title="A layer of the PDF itself">PDF</span>' : ''}</span></span>` +
         `<button type="button" class="ly-act${state.activeLayer === l.name ? ' on' : ''}" data-ly="active" aria-pressed="${state.activeLayer === l.name ? 'true' : 'false'}" title="${state.activeLayer === l.name ? 'New markups go on this layer — tap to stop' : 'Put new markups on this layer'}">✎</button>` +
         `<button type="button" class="mini ly-more" data-ly="menu" title="Rename, select its markups, delete" aria-label="More for ${esc(l.name)}">⋯</button></div>`;
-    }).join('');
+    };
+    let h = mine.length ? mine.map(row).join('') : `<p class="muted small ly-empty">No layers of your own yet. ＋ New layer makes one: put markups on it (Properties › Layer) and show or hide them together.</p>`;
+    if (drawing.length) {
+      // the drawing's own layers (its CAD layers, in the file): out of the way unless asked for
+      const off = drawing.filter((r) => !r.l.visible).length;
+      h += `<div class="ly-dgroup"><button type="button" class="ly-dhead" data-ly-dopen aria-expanded="${lyDrawingOpen}"><span class="bm-tw">${lyDrawingOpen ? '▾' : '▸'}</span><span class="ly-dtitle">Layers in the drawing</span><span class="ly-dn">${drawing.length}${off ? ` · ${off} hidden` : ''}</span></button>`;
+      if (lyDrawingOpen) {
+        h += `<p class="muted small ly-dnote">The drawing's own layers, from the file (the CAD layers it was drawn on). Hide one to hide its linework. <span class="ly-alls"><button class="linkish small" data-ly-dall="on">Show all</button> · <button class="linkish small" data-ly-dall="off">Hide all</button></span></p>` + drawing.map(row).join('');
+      }
+      h += '</div>';
+    }
+    box.innerHTML = h;
     PE.icons.hydrate(box);
     $('#ly-active').textContent = state.activeLayer ? `New markups go on ${state.activeLayer}` : 'New markups go on no layer';
+  }
+  /** The layers: yours (made here, with markups on them, or the one new markups go on) and the drawing's own (the file's
+   *  CAD layers, with nothing of yours on them) — each with its place in state.layers and how many markups are on it. */
+  let lyDrawingOpen = store.get('pe:lyDrawingOpen', false);
+  function layerGroups() {
+    const mine = [], drawing = [];
+    state.layers.forEach((l, k) => {
+      const n = markupsOn(l.name).length;
+      (l.inPdf && !l.own && !n && l.name !== state.activeLayer ? drawing : mine).push({ l, k, n });
+    });
+    return { mine, drawing };
   }
   /** A new layer (asked for a name); returns its name. */
   async function newLayer(on) {
@@ -1996,6 +2018,13 @@
     }
   }
   $('#ly-list').addEventListener('click', (e) => {
+    if (e.target.closest('[data-ly-dopen]')) {
+      lyDrawingOpen = !lyDrawingOpen;
+      store.set('pe:lyDrawingOpen', lyDrawingOpen);
+      return renderLayers();
+    }
+    const da = e.target.closest('[data-ly-dall]');
+    if (da) return setLayerVisible(layerGroups().drawing.map((r) => r.l.name), da.dataset.lyDall === 'on');
     const b = e.target.closest('[data-ly]'), row = e.target.closest('[data-ly-k]');
     const l = row && state.layers[+row.dataset.lyK];
     if (!b || !l) return;
@@ -2010,13 +2039,15 @@
   });
   $('[data-body="layers"]').addEventListener('click', (e) => {
     const b = e.target.closest('[data-ly-all]');
-    if (b) setLayerVisible(state.layers.map((l) => l.name), b.dataset.lyAll === 'on');
+    if (b) setLayerVisible(layerGroups().mine.map((r) => r.l.name), b.dataset.lyAll === 'on');
     if (e.target.closest('[data-ly-new]')) newLayer();
   });
   /** Properties: the layers to choose from (and New layer…). */
   function layerOptions(sel, value, mixed) {
+    // your layers (one of the drawing's own only when the markup is on it already)
+    const mine = layerGroups().mine.map((r) => r.l), list = mine.concat(state.layers.filter((l) => l.name === value && !mine.includes(l)));
     sel.innerHTML = (mixed ? '<option value="__mixed" disabled>Different</option>' : '') + '<option value="">(none)</option>' +
-      state.layers.map((l) => `<option value="${esc(l.name)}">${esc(l.name)}${l.visible ? '' : ' (hidden)'}</option>`).join('') + '<option value="__new">＋ New layer…</option>';
+      list.map((l) => `<option value="${esc(l.name)}">${esc(l.name)}${l.visible ? '' : ' (hidden)'}</option>`).join('') + '<option value="__new">＋ New layer…</option>';
     sel.value = mixed ? '__mixed' : value || '';
   }
   async function pickLayer(sel, list) {
@@ -2434,6 +2465,7 @@
     };
     if (d.text != null) a.text = d.text;
     if (d.subtext != null) a.subtext = d.subtext;
+    if (d.stamp != null) a.stamp = d.stamp;
     return a;
   }
 
@@ -2638,16 +2670,619 @@
     changed([a.page]);
   }
 
-  function placeStamp(i, p) {
-    const s = clone(state.toolStyles.stamp);
-    const fs = +s.fontSize || 20;
-    const text = state.stampText || 'APPROVED';
-    const date = new Date().toLocaleDateString();
-    const sub = `${state.author} · ${date}`;
-    const w = Math.max(G.textWidth(text.toUpperCase(), fs, true), G.textWidth(sub, fs * 0.42)) + 30;
-    const h = fs * 2.3;
-    place(newMarkup({ type: 'stamp', page: i, points: [[p[0] - w / 2, p[1] - h / 2], [p[0] + w / 2, p[1] + h / 2]], style: s, text, subtext: sub }));
+  /* ---------------- stamps: the standard ones, yours, the Stamp Studio ---------------- */
+  // A stamp's design: its lines (text, or a checkbox ticked when it's placed), sizes, color, fill, shape, border,
+  // font and logo. {date} {time} {name} {sheet} {page} {file} fill in as it's placed; {ask:Label} is asked for then.
+  const STAMP_SUB = { text: '{name} · {date} {time}', size: 'xs' };
+  const SD = (id, name, color, title, extra) => ({ id: `std-${id}`, name, color, shape: 'rect', border: 'double', font: 'helv', fill: '', lines: [{ text: title, size: 'l', bold: true }, { ...STAMP_SUB }], ...(extra || {}) });
+  const STD_STAMPS = [
+    SD('approved', 'Approved', '#2e7d32', 'APPROVED'),
+    SD('approved-noted', 'Approved as Noted', '#1565c0', 'APPROVED AS NOTED'),
+    SD('revise', 'Revise and Resubmit', '#ef6c00', 'REVISE AND RESUBMIT'),
+    SD('rejected', 'Rejected', '#c62828', 'REJECTED'),
+    SD('not-approved', 'Not Approved', '#c62828', 'NOT APPROVED'),
+    SD('reviewed', 'Reviewed', '#37474f', 'REVIEWED'),
+    SD('submittal', 'Submittal Review', '#1a237e', 'SUBMITTAL REVIEW', { border: 'single', lines: [
+      { text: 'SUBMITTAL REVIEW', size: 'l', bold: true },
+      { kind: 'check', text: 'No Exceptions Taken', size: 's' },
+      { kind: 'check', text: 'Make Corrections Noted', size: 's' },
+      { kind: 'check', text: 'Revise and Resubmit', size: 's' },
+      { kind: 'check', text: 'Rejected', size: 's' },
+      { text: 'By {name}   Date {date}', size: 'xs' },
+    ] }),
+    SD('for-construction', 'For Construction', '#2e7d32', 'FOR CONSTRUCTION', { border: 'bold' }),
+    SD('not-for-construction', 'Not for Construction', '#c62828', 'NOT FOR CONSTRUCTION', { border: 'bold' }),
+    SD('info-only', 'For Information Only', '#1565c0', 'FOR INFORMATION ONLY', { shape: 'round', border: 'single' }),
+    SD('field-verify', 'Field Verify', '#e65100', 'FIELD VERIFY', { shape: 'round' }),
+    SD('as-built', 'As Built', '#0d47a1', 'AS BUILT'),
+    SD('received', 'Received', '#6a1b9a', 'RECEIVED', { shape: 'round', border: 'single', lines: [{ text: 'RECEIVED', size: 'l', bold: true }, { text: '{date} {time}', size: 's' }, { text: 'By {name}', size: 'xs' }] }),
+    SD('checked', 'Checked', '#2e7d32', 'CHECKED', { shape: 'round' }),
+    SD('completed', 'Completed', '#2e7d32', 'COMPLETED', { shape: 'round' }),
+    SD('preliminary', 'Preliminary', '#ef6c00', 'PRELIMINARY', { border: 'bold' }),
+    SD('draft', 'Draft', '#546e7a', 'DRAFT', { border: 'bold' }),
+    SD('void', 'Void', '#c62828', 'VOID', { border: 'bold' }),
+    SD('superseded', 'Superseded', '#616161', 'SUPERSEDED', { border: 'bold' }),
+    SD('confidential', 'Confidential', '#c62828', 'CONFIDENTIAL', { border: 'bold' }),
+  ];
+  const STAMP_COLORS = ['#2e7d32', '#1565c0', '#0d47a1', '#1a237e', '#6a1b9a', '#c62828', '#ef6c00', '#37474f', '#000000'];
+  const STAMP_FIELDS = [['date', 'Date'], ['time', 'Time'], ['name', 'Name'], ['sheet', 'Sheet'], ['page', 'Page'], ['file', 'File']];
+  const validStamp = (d) => d && typeof d === 'object' && Array.isArray(d.lines) && d.lines.length > 0;
+  let myStamps = (store.get('pe:myStamps', []) || []).filter(validStamp);
+  const saveMyStamps = () => store.set('pe:myStamps', myStamps);
+  const allStamps = () => [...myStamps, ...STD_STAMPS];
+  const stampById = (id) => allStamps().find((d) => d.id === id) || null;
+  const isStdStamp = (d) => !!d && STD_STAMPS.some((x) => x.id === d.id);
+  const newStampId = () => 'my-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  // the one the Stamp tool puts down (an older pick of just a text: its standard stamp)
+  state.stampDesign = validStamp(store.get('pe:stampDesign', null)) ? store.get('pe:stampDesign', null) : null;
+  state.stampId = store.get('pe:stampId', '') || (STD_STAMPS.find((d) => d.lines[0].text === String(state.stampText || '').toUpperCase()) || STD_STAMPS[0]).id;
+  function currentStamp() {
+    return stampById(state.stampId) || (state.stampDesign && state.stampDesign.id === state.stampId ? state.stampDesign : null) || STD_STAMPS[0];
   }
+  /** Its first line of text: what lists and Bluebeam call it. */
+  const stampTitle = (st) => String((st.lines.find((l) => l.kind !== 'check' && String(l.text || '').trim()) || {}).text || st.name || 'Stamp').trim();
+  /** Put this one down from now on (its color for the tool too). */
+  function useStamp(d) {
+    state.stampId = d.id;
+    state.stampDesign = stampById(d.id) ? null : clone(d);
+    store.set('pe:stampId', d.id);
+    store.set('pe:stampDesign', state.stampDesign);
+    state.stampText = stampTitle(d);
+    store.set('pe:stampText', state.stampText);
+    state.toolStyles.stamp = { ...DEFAULT_STYLES.stamp, ...state.toolStyles.stamp, stroke: d.color || state.toolStyles.stamp.stroke };
+    store.set('pe:toolStyles', state.toolStyles);
+  }
+  /** A stamp for an older Tool Chest item that has only its text: the standard one, else one like it. */
+  function stampForText(text, style) {
+    const t = String(text || 'APPROVED').toUpperCase();
+    const std = STD_STAMPS.find((d) => d.lines[0].text === t || d.name.toUpperCase() === t);
+    if (std) return std;
+    return { id: 'txt-' + t.replace(/[^A-Z0-9]+/g, '-').toLowerCase(), name: titleCase(t), color: (style && style.stroke) || '#2e7d32', shape: 'rect', border: 'double', font: 'helv', fill: '', lines: [{ text: t, size: 'l', bold: true }, { ...STAMP_SUB }] };
+  }
+  /** What its fields say, placed on page i now. */
+  function stampValues(i) {
+    const now = new Date(), lab = i != null && state.pages[i] ? pageLabel(i) : '';
+    return {
+      date: now.toLocaleDateString(), time: now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }), name: state.author || '',
+      sheet: lab ? sheetNoOf(lab) || lab : '', page: i != null && state.pages[i] ? String(i + 1) : '', file: state.doc ? baseName() : '',
+    };
+  }
+  const askLabel = (s) => String(s || '').trim() || 'Value';
+  const askFieldsOf = (d) => [...new Set(d.lines.flatMap((l) => [...String(l.text || '').matchAll(/\{ask:([^}]*)\}/gi)].map((m) => askLabel(m[1]))))];
+  function fillStamp(text, vals, answers) {
+    return String(text || '').replace(/\{(ask:)?([^}]*)\}/gi, (all, ask, key) => {
+      if (ask) return answers && answers[askLabel(key)] != null ? answers[askLabel(key)] : '';
+      const k = key.trim().toLowerCase();
+      return k in vals ? vals[k] : all;
+    }).trim();
+  }
+  /** A design as placed on page i: its fields filled in (and what you answered), its checkboxes as ticked. */
+  function placedStamp(d, i, answers, ticks) {
+    const vals = stampValues(i);
+    let c = 0;
+    return {
+      id: d.id, name: d.name, shape: d.shape || 'rect', border: d.border || 'double', fill: d.fill || '', font: d.font || 'helv', ...(d.logo ? { logo: { ...d.logo } } : {}),
+      lines: d.lines.map((l) => {
+        const o = { ...l, text: fillStamp(l.text, vals, answers) };
+        if (l.kind === 'check') o.checked = !!(ticks && ticks[c++]);
+        return o;
+      }),
+      tpl: d.lines.map((l) => String(l.text || '')),
+    };
+  }
+  /** A placed stamp as a design again (its fields as they were), to keep in My stamps. */
+  function designFromPlaced(a) {
+    const st = a.stamp, tpl = st.tpl || [];
+    return { id: newStampId(), name: st.name || a.text || 'My stamp', color: a.style.stroke || '#2e7d32', shape: st.shape, border: st.border, fill: a.style.fill || '', font: st.font || 'helv', ...(st.logo ? { logo: { ...st.logo } } : {}),
+      lines: st.lines.map((l, k) => { const o = { ...l, text: tpl[k] != null ? tpl[k] : l.text }; delete o.checked; return o; }) };
+  }
+  const stampFace = (a) => (a.style && a.style.font) || (a.stamp.font && a.stamp.font !== 'helv' ? a.stamp.font : undefined);
+  /** How much a placed stamp is scaled in its box (it scales with the box). */
+  function stampScale(a) {
+    const L = G.stampLayout(a.stamp, +a.style.fontSize || 20, stampFace(a)), r = G.rectFrom(a.points[0], a.points[1] || a.points[0]);
+    const k = Math.min(r.w / L.w, r.h / L.h);
+    return k > 0 && isFinite(k) ? k : 1;
+  }
+  /** Its box: its size at its font size times k, around its middle (or `at`). */
+  function fitStampBox(a, k, at) {
+    const L = G.stampLayout(a.stamp, +a.style.fontSize || 20, stampFace(a)), r = G.rectFrom(a.points[0], a.points[1] || a.points[0]);
+    const c = at || [r.x + r.w / 2, r.y + r.h / 2], w = L.w * (k || 1), h = L.h * (k || 1);
+    a.points = [[c[0] - w / 2, c[1] - h / 2], [c[0] + w / 2, c[1] + h / 2]].map((q) => q.map(r2));
+  }
+  /** Change a placed stamp: it keeps its size and its middle. */
+  function editStamp(a, fn) {
+    const k = stampScale(a);
+    fn(a);
+    a.text = stampTitle(a.stamp);
+    fitStampBox(a, k);
+  }
+  /** A stamp drawn small (the Stamps list, the Studio, Properties). */
+  function stampSVG(st, style, cls) {
+    const s = { width: 2, ...style, fontSize: 20, opacity: 1 };
+    const L = G.stampLayout(st, 20, s.font || (st.font && st.font !== 'helv' ? st.font : undefined)), m = 3;
+    const ops = G.shapeOps({ type: 'stamp', page: 0, points: [[0, 0], [L.w, L.h]], style: s, stamp: st }, {});
+    return `<svg class="${cls || ''}" viewBox="${-m} ${-m} ${r2(L.w + m * 2)} ${r2(L.h + m * 2)}" preserveAspectRatio="xMidYMid meet" aria-hidden="true">${opsToSVG(ops)}</svg>`;
+  }
+  /** A design as it'd look placed now: your name, today; what's asked for, by its name. */
+  const designSVG = (d, cls) => stampSVG(placedStamp(d, state.doc ? state.current : null, Object.fromEntries(askFieldsOf(d).map((k) => [k, `[${k}]`]))), { stroke: d.color || '#2e7d32', fill: d.fill || null, fillOpacity: 1 }, cls);
+  /** Asked as it's placed: its {ask:…} fields (your last answers filled in) and its checkboxes. Null: cancelled. */
+  async function askStamp(d) {
+    const asks = askFieldsOf(d), checks = d.lines.filter((l) => l.kind === 'check');
+    if (!asks.length && !checks.length) return { answers: {}, ticks: [] };
+    const last = store.get('pe:stampAnswers', {}) || {};
+    const r = await dialog({
+      title: d.name,
+      html: checks.length ? '<p class="muted small">Tick what applies:</p>' : '',
+      fields: [...asks.map((k, n) => ({ name: 'a' + n, label: k, value: last[k] || '' })), ...checks.map((l, n) => ({ name: 'c' + n, label: l.text || `Checkbox ${n + 1}`, type: 'checkbox', value: false }))],
+      ok: 'Place stamp',
+    });
+    if (!r) return null;
+    const answers = {};
+    asks.forEach((k, n) => (answers[k] = String(r['a' + n] || '').trim()));
+    if (asks.length) store.set('pe:stampAnswers', { ...last, ...answers });
+    return { answers, ticks: checks.map((_, n) => !!r['c' + n]) };
+  }
+  let stampAsking = false;
+  async function placeStamp(i, p) {
+    if (stampAsking) return;
+    const d = currentStamp();
+    stampAsking = true;
+    const ans = await askStamp(d).finally(() => (stampAsking = false));
+    if (!ans || !state.pages[i]) return;
+    const s = clone(state.toolStyles.stamp);
+    delete s.font;
+    delete s.bold;
+    delete s.italic;
+    if (d.fill) Object.assign(s, { fill: d.fill, fillOpacity: 1 }); // its own fill (else the tool's: Properties › Fill)
+    const a = newMarkup({ type: 'stamp', page: i, points: [p, p], style: s, text: '', stamp: placedStamp(d, i, ans.answers, ans.ticks) });
+    a.text = stampTitle(a.stamp);
+    if (!(state.preset && state.preset.tool === 'stamp' && state.preset.subject)) a.subject = d.name;
+    fitStampBox(a, 1, p);
+    keepOnPage(a);
+    place(a);
+  }
+  /** A stamp placed near an edge: moved in so all of it is on the page (when it fits). */
+  function keepOnPage(a) {
+    const pg = state.pages[a.page], vp = pg && pg.vp;
+    if (!vp) return;
+    const r = G.rectFrom(a.points[0], a.points[1]), W = vp.width / (vp.scale || 1), H = vp.height / (vp.scale || 1), m = 4;
+    const dx = r.w + m * 2 > W ? 0 : r.x < m ? m - r.x : r.x + r.w > W - m ? W - m - r.x - r.w : 0;
+    const dy = r.h + m * 2 > H ? 0 : r.y < m ? m - r.y : r.y + r.h > H - m ? H - m - r.y - r.h : 0;
+    if (dx || dy) a.points = a.points.map((q) => [r2(q[0] + dx), r2(q[1] + dy)]);
+  }
+  /** The selected stamp becomes another one: where it is, at its size. */
+  async function replaceStamp(a, d) {
+    if (a.locked) return lockedNote();
+    const ans = await askStamp(d);
+    if (!ans) return;
+    pushUndo();
+    const k = a.stamp ? stampScale(a) : 1;
+    const r = G.rectFrom(a.points[0], a.points[1] || a.points[0]);
+    if (a.subject === (a.stamp ? a.stamp.name : titleCase(a.text || '')) || a.subject === 'Stamp') a.subject = d.name;
+    a.stamp = placedStamp(d, a.page, ans.answers, ans.ticks);
+    delete a.subtext;
+    a.style.stroke = d.color || a.style.stroke;
+    a.style.fill = d.fill || null;
+    if (d.fill) a.style.fillOpacity = 1;
+    a.text = stampTitle(a.stamp);
+    fitStampBox(a, k, [r.x + r.w / 2, r.y + r.h / 2]);
+    changed([a.page]);
+    refreshProps();
+  }
+
+  /* the Stamps list: tap one to put it down (or to change the selected one to it); ✎ opens it in the Studio */
+  let stpMode = 'tool';
+  function openStampPicker(mode) {
+    stpMode = mode === 'replace' ? 'replace' : 'tool';
+    renderStampPicker();
+    $('#stamps').hidden = false;
+    const on = $('#stamps .stp-tile.on');
+    if (on) on.scrollIntoView({ block: 'nearest' });
+  }
+  const closeStampPicker = () => ($('#stamps').hidden = true);
+  function renderStampPicker() {
+    const a = selected(), cur = stpMode === 'replace' && a && a.type === 'stamp' && a.stamp ? a.stamp.id : currentStamp().id;
+    const tile = (d) => `<div class="stp-tile${d.id === cur ? ' on' : ''}" data-stp-id="${esc(d.id)}" role="button" tabindex="0" aria-label="${esc(d.name)}"><div class="stp-prev">${designSVG(d)}</div>` +
+      `<div class="stp-name">${esc(d.name)}</div><button type="button" class="stp-edit" data-stp-edit="${esc(d.id)}" title="${isStdStamp(d) ? 'Customize: make your own from it in the Stamp Studio' : 'Edit it in the Stamp Studio'}" aria-label="${isStdStamp(d) ? 'Customize' : 'Edit'} ${esc(d.name)}">✎</button></div>`;
+    $('#stp-body').innerHTML =
+      `<div class="stp-sec"><div class="stp-h">My stamps${myStamps.length ? ` <span class="muted">${myStamps.length}</span>` : ''}</div><div class="stp-grid">${myStamps.map(tile).join('')}` +
+      `<button type="button" class="stp-tile stp-new" data-stp="new"><span class="stp-plus">＋</span><span class="stp-name">Create stamp</span><span class="muted small">in the Stamp Studio</span></button></div></div>` +
+      `<div class="stp-sec"><div class="stp-h">Standard</div><div class="stp-grid">${STD_STAMPS.map(tile).join('')}</div></div>`;
+    $('#stp-title').textContent = stpMode === 'replace' ? 'Change the stamp' : 'Stamps';
+    $('#stp-hint').textContent = stpMode === 'replace'
+      ? 'Tap the stamp it should be: it stays where it is, at its size.'
+      : 'Tap a stamp, then tap the drawing where it goes: your name, the date and the time fill in as you place it. ✎ makes your own from one.';
+    $('#stamps [data-stp="export"]').disabled = !myStamps.length;
+  }
+  function pickStamp(d) {
+    if (!d) return;
+    closeStampPicker();
+    const a = selected();
+    if (stpMode === 'replace' && a && a.type === 'stamp') return replaceStamp(a, d);
+    useStamp(d);
+    if (state.tool !== 'stamp') setTool('stamp');
+    setHint(`Stamp: tap the drawing where ${d.name} goes — tap Stamp again for another`);
+    refreshProps();
+  }
+  $('#stamps').addEventListener('click', (e) => {
+    if (e.target.id === 'stamps') return closeStampPicker(); // around it
+    const ed = e.target.closest('[data-stp-edit]');
+    if (ed) {
+      const d = stampById(ed.dataset.stpEdit);
+      closeStampPicker();
+      return d && openStampStudio(d);
+    }
+    const b = e.target.closest('[data-stp]');
+    if (b) {
+      const k = b.dataset.stp;
+      if (k === 'close') return closeStampPicker();
+      if (k === 'new') {
+        closeStampPicker();
+        return openStampStudio(null);
+      }
+      if (k === 'export') return exportStamps();
+      if (k === 'import') return $('#stp-import').click();
+      return;
+    }
+    const t = e.target.closest('[data-stp-id]');
+    if (t) pickStamp(stampById(t.dataset.stpId));
+  });
+  $('#stamps').addEventListener('keydown', (e) => {
+    const t = e.target.closest('[data-stp-id]');
+    if (t && (e.key === 'Enter' || e.key === ' ')) {
+      e.preventDefault();
+      pickStamp(stampById(t.dataset.stpId));
+    }
+  });
+  /** My stamps as a file, for another device or a coworker. */
+  function exportStamps() {
+    if (!myStamps.length) return toast('No stamps of your own yet');
+    download(JSON.stringify({ app: 'PDFSmith', kind: 'stamps', v: 1, stamps: myStamps }, null, 1), 'My stamps.json', 'application/json');
+  }
+  $('#stp-import').addEventListener('change', async (e) => {
+    const f = e.target.files && e.target.files[0];
+    e.target.value = '';
+    if (!f) return;
+    let list;
+    try {
+      const j = JSON.parse(await f.text());
+      list = (Array.isArray(j) ? j : j.stamps || (j.lines ? [j] : [])).filter(validStamp);
+    } catch (err) {
+      list = null;
+    }
+    if (!list || !list.length) return toast('No stamps in that file');
+    const sig = (d) => JSON.stringify({ ...d, id: 0 });
+    const have = new Set(myStamps.map(sig));
+    let n = 0;
+    for (const d of list) {
+      if (have.has(sig(d))) continue;
+      myStamps.push({ ...clone(d), id: myStamps.some((x) => x.id === d.id) || !String(d.id || '').startsWith('my-') ? newStampId() : d.id, name: String(d.name || stampTitle(d)) });
+      n++;
+    }
+    saveMyStamps();
+    if (!$('#stamps').hidden) renderStampPicker();
+    toast(n ? `Added ${n} stamp${n > 1 ? 's' : ''} to My stamps` : 'You have those stamps already');
+  });
+
+  /* the Stamp Studio: make your own (or your own of a standard one), with what it says, its look and a logo */
+  let sts = null; // { d: the design being made, editing: the id of yours it changes, focus: the line being typed in }
+  const tintOf = (hex, k) => {
+    const n = parseInt(String(hex || '#000000').slice(1), 16) || 0, c = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => Math.round(v + (255 - v) * k));
+    return '#' + c.map((v) => v.toString(16).padStart(2, '0')).join('');
+  };
+  function openStampStudio(d) {
+    const mine = !!d && myStamps.some((x) => x.id === d.id);
+    const base = d ? clone(d) : { name: 'My stamp', color: '#1565c0', shape: 'rect', border: 'double', font: 'helv', fill: '', lines: [{ text: 'MY STAMP', size: 'l', bold: true }, { ...STAMP_SUB }] };
+    if (!mine) {
+      base.id = newStampId();
+      if (d) base.name = `My ${d.name}`;
+    }
+    base.fillMode = base.fillMode || (!base.fill ? 'none' : base.fill.toLowerCase() === '#ffffff' ? 'white' : 'tint');
+    sts = { d: base, editing: mine ? d.id : null, focus: 0, caret: null };
+    $('#stamp-studio').hidden = false;
+    renderStudio();
+    // a new one: its name ready to type over (with a mouse; on an iPad the keyboard would cover the Studio)
+    if (!d && matchMedia('(hover: hover) and (pointer: fine)').matches) setTimeout(() => { const n = $('#sts-name'); if (n) { n.focus(); n.select(); } }, 30);
+  }
+  function closeStudio() {
+    $('#stamp-studio').hidden = true;
+    sts = null;
+  }
+  const stsSeg = (key, val, opts) => `<span class="cmp-seg sts-seg">${opts.map(([v, lab]) => `<button type="button" data-sts-${key}="${v}" class="${val === v ? 'on' : ''}" aria-pressed="${val === v}">${lab}</button>`).join('')}</span>`;
+  function renderStudio() {
+    const d = sts.d;
+    $('#sts-sub').textContent = sts.editing ? 'Editing one of your stamps' : 'A new stamp of your own';
+    $('#stamp-studio [data-sts="delete"]').hidden = !sts.editing;
+    $('#stamp-studio [data-sts="copy"]').hidden = !sts.editing;
+    const sizeSel = (l, k) => `<select data-sts-size="${k}" aria-label="Size of line ${k + 1}">${[['xl', 'XL'], ['l', 'L'], ['m', 'M'], ['s', 'S'], ['xs', 'XS']].map(([v, lab]) => `<option value="${v}"${(l.size || 'l') === v ? ' selected' : ''}>${lab}</option>`).join('')}</select>`;
+    const lines = d.lines.map((l, k) => `<div class="sts-line${l.kind === 'check' ? ' check' : ''}" data-k="${k}">` +
+      (l.kind === 'check' ? '<span class="sts-ck" title="A checkbox: you tick it when you place the stamp">☐</span>' : '') +
+      `<input class="sts-txt" data-sts-txt="${k}" value="${esc(l.text || '')}" placeholder="${l.kind === 'check' ? 'Checkbox text' : 'Text'}" aria-label="Line ${k + 1}" />` +
+      sizeSel(l, k) +
+      `<button type="button" class="sts-tg${l.bold ? ' on' : ''}" data-sts-b="${k}" aria-pressed="${!!l.bold}" title="Bold"><b>B</b></button>` +
+      `<button type="button" class="sts-tg${l.italic ? ' on' : ''}" data-sts-i="${k}" aria-pressed="${!!l.italic}" title="Italic"><i>I</i></button>` +
+      `<button type="button" class="sts-mini" data-sts-up="${k}" title="Move up"${k ? '' : ' disabled'}>↑</button>` +
+      `<button type="button" class="sts-mini" data-sts-down="${k}" title="Move down"${k < d.lines.length - 1 ? '' : ' disabled'}>↓</button>` +
+      `<button type="button" class="sts-mini" data-sts-del="${k}" title="Remove this line"${d.lines.length > 1 ? '' : ' disabled'}>✕</button></div>`).join('');
+    const sw = STAMP_COLORS.map((c) => `<button type="button" class="sts-sw${(d.color || '').toLowerCase() === c ? ' on' : ''}" data-sts-color="${c}" style="background:${c}" aria-label="Color ${c}"></button>`).join('');
+    const lg = d.logo;
+    $('#sts-ctl').innerHTML =
+      `<label class="sts-f"><span>Name</span><input id="sts-name" value="${esc(d.name || '')}" placeholder="What it's called in the Stamps list" /></label>` +
+      `<div class="sts-sec"><div class="sts-h">What it says</div><div class="sts-lines">${lines}</div>` +
+      `<div class="sts-add"><button type="button" class="btn small" data-sts-add="text">＋ Line</button><button type="button" class="btn small" data-sts-add="check">＋ Checkbox</button></div>` +
+      `<div class="sts-fields"><span class="muted small">Add to the line:</span>${STAMP_FIELDS.map(([k, lab]) => `<button type="button" class="chip" data-sts-field="${k}" title="{${k}}: filled in as it's placed">${lab}</button>`).join('')}<button type="button" class="chip" data-sts-field="ask" title="A field you type in each time you place it (a submittal number…)">Ask when placing…</button></div></div>` +
+      `<div class="sts-sec"><div class="sts-h">Look</div>` +
+      `<div class="sts-row"><span class="sts-lab">Color</span><span class="sts-sws">${sw}<input type="color" class="sts-cc" id="sts-cc" value="${esc(d.color || '#1565c0')}" title="Any color" aria-label="Any color" /></span></div>` +
+      `<div class="sts-row"><span class="sts-lab">Fill</span>${stsSeg('fill', d.fillMode || 'none', [['none', 'None'], ['tint', 'Tint'], ['white', 'White']])}</div>` +
+      `<div class="sts-row"><span class="sts-lab">Shape</span>${stsSeg('shape', d.shape || 'rect', [['rect', 'Rectangle'], ['round', 'Rounded'], ['oval', 'Oval']])}</div>` +
+      `<div class="sts-row"><span class="sts-lab">Border</span>${stsSeg('border', d.border || 'double', [['double', 'Double'], ['single', 'Single'], ['bold', 'Bold'], ['none', 'None']])}</div>` +
+      `<div class="sts-row"><span class="sts-lab">Font</span>${stsSeg('font', d.font || 'helv', [['helv', 'Helvetica'], ['times', 'Times'], ['cour', 'Courier']])}</div></div>` +
+      `<div class="sts-sec"><div class="sts-h">Logo or picture</div>` +
+      (lg ? `<div class="sts-row"><img class="sts-lthumb" src="${esc(lg.src)}" alt="" />${stsSeg('logo', lg.at === 'top' ? 'top' : 'left', [['left', 'Beside'], ['top', 'Above']])}<button type="button" class="btn small" data-sts="logo">Replace…</button><button type="button" class="btn small" data-sts="nologo">Remove</button></div>`
+        : `<div class="sts-row"><button type="button" class="btn small" data-sts="logo">Add a logo…</button><span class="muted small">Your company's logo or a signature, beside the words or above them.</span></div>`) +
+      '</div>';
+    renderStudioPreview();
+  }
+  function renderStudioPreview() {
+    const d = sts.d;
+    $('#sts-preview').innerHTML = designSVG(d, 'sts-svg');
+    const asks = askFieldsOf(d);
+    $('#sts-sample').textContent = `Shown as it'd be placed now (${state.author ? `as ${state.author}` : 'your name from ⋯ › Author name'}).` + (asks.length ? ` ${asks.join(', ')}: asked for each time you place it.` : '') + (d.lines.some((l) => l.kind === 'check') ? ' Checkboxes: ticked as you place it.' : '');
+  }
+  const stsLine = (e, key) => (e.target.closest(`[data-sts-${key}]`) ? +e.target.closest(`[data-sts-${key}]`).dataset[`sts${key[0].toUpperCase()}${key.slice(1)}`] : null);
+  $('#stamp-studio').addEventListener('input', (e) => {
+    if (!sts) return;
+    const d = sts.d;
+    if (e.target.id === 'sts-name') {
+      d.name = e.target.value;
+      return;
+    }
+    if (e.target.id === 'sts-cc') {
+      d.color = e.target.value;
+      if (d.fillMode === 'tint') d.fill = tintOf(d.color, 0.88);
+      $$('#sts-ctl .sts-sw').forEach((b) => b.classList.remove('on'));
+      return renderStudioPreview();
+    }
+    const k = e.target.dataset.stsTxt;
+    if (k != null) {
+      d.lines[+k].text = e.target.value;
+      sts.focus = +k;
+      renderStudioPreview();
+    }
+  });
+  $('#stamp-studio').addEventListener('focusin', (e) => {
+    if (sts && e.target.dataset.stsTxt != null) sts.focus = +e.target.dataset.stsTxt;
+  });
+  $('#stamp-studio').addEventListener('change', (e) => {
+    if (!sts) return;
+    const k = e.target.dataset.stsSize;
+    if (k != null) {
+      sts.d.lines[+k].size = e.target.value;
+      renderStudioPreview();
+    }
+  });
+  /** Put a field ({date}…) into the line being typed in, where its cursor is. */
+  async function studioField(key) {
+    const d = sts.d;
+    let tok = `{${key}}`;
+    if (key === 'ask') {
+      const r = await dialog({ title: 'Ask when placing', fields: [{ name: 'n', label: 'What to ask for (e.g. Submittal No., Reviewer, Spec section)', value: '' }], ok: 'Add' });
+      if (!r || !r.n.trim()) return;
+      tok = `{ask:${r.n.trim().replace(/[{}]/g, '')}}`;
+    }
+    let k = Math.min(sts.focus || 0, d.lines.length - 1);
+    if (d.lines[k].kind === 'check') k = d.lines.findIndex((l) => l.kind !== 'check');
+    if (k < 0) {
+      d.lines.push({ text: '', size: 'xs' });
+      k = d.lines.length - 1;
+    }
+    const inp = $(`#sts-ctl [data-sts-txt="${k}"]`), t = d.lines[k].text || '';
+    const at = inp && inp.selectionStart != null && sts.focus === k ? inp.selectionStart : t.length;
+    const pre = t.slice(0, at), post = t.slice(at);
+    d.lines[k].text = pre + (pre && !/\s$/.test(pre) ? ' ' : '') + tok + (post && !/^\s/.test(post) ? ' ' : '') + post;
+    sts.focus = k;
+    renderStudio();
+    const again = $(`#sts-ctl [data-sts-txt="${k}"]`);
+    if (again) {
+      again.focus();
+      const end = (pre + (pre && !/\s$/.test(pre) ? ' ' : '') + tok).length;
+      again.setSelectionRange(end, end);
+    }
+  }
+  $('#stamp-studio').addEventListener('click', async (e) => {
+    if (!sts) return;
+    const d = sts.d, t = e.target;
+    const b = t.closest('[data-sts]');
+    if (b) {
+      const k = b.dataset.sts;
+      if (k === 'cancel') return closeStudio();
+      if (k === 'save') return saveStudio();
+      if (k === 'logo') return $('#sts-logo-in').click();
+      if (k === 'nologo') {
+        delete d.logo;
+        return renderStudio();
+      }
+      if (k === 'copy') {
+        saveStudio(true);
+        const copy = { ...clone(sts.d), id: newStampId(), name: `Copy of ${sts.d.name}` };
+        myStamps.unshift(copy);
+        saveMyStamps();
+        sts = { d: { ...clone(copy), fillMode: sts.d.fillMode }, editing: copy.id, focus: 0 };
+        toast('Duplicated: you\'re editing the copy');
+        return renderStudio();
+      }
+      if (k === 'delete') {
+        const r = await dialog({ title: 'Delete this stamp?', html: `<p>${esc(d.name)} goes from My stamps. Stamps already on drawings stay.</p>`, ok: 'Delete' });
+        if (!r) return;
+        myStamps = myStamps.filter((x) => x.id !== sts.editing);
+        saveMyStamps();
+        if (state.stampId === sts.editing) useStamp(STD_STAMPS[0]);
+        closeStudio();
+        refreshProps();
+        return toast(`Deleted ${d.name}`);
+      }
+      return;
+    }
+    const f = t.closest('[data-sts-field]');
+    if (f) return studioField(f.dataset.stsField);
+    const add = t.closest('[data-sts-add]');
+    if (add) {
+      d.lines.push(add.dataset.stsAdd === 'check' ? { kind: 'check', text: '', size: 's' } : { text: '', size: 's' });
+      sts.focus = d.lines.length - 1;
+      renderStudio();
+      const inp = $(`#sts-ctl [data-sts-txt="${d.lines.length - 1}"]`);
+      if (inp) inp.focus();
+      return;
+    }
+    let k = stsLine(e, 'b');
+    if (k != null) {
+      d.lines[k].bold = !d.lines[k].bold;
+      return renderStudio();
+    }
+    if ((k = stsLine(e, 'i')) != null) {
+      d.lines[k].italic = !d.lines[k].italic;
+      return renderStudio();
+    }
+    if ((k = stsLine(e, 'up')) != null && k > 0) {
+      d.lines.splice(k - 1, 0, d.lines.splice(k, 1)[0]);
+      return renderStudio();
+    }
+    if ((k = stsLine(e, 'down')) != null && k < d.lines.length - 1) {
+      d.lines.splice(k + 1, 0, d.lines.splice(k, 1)[0]);
+      return renderStudio();
+    }
+    if ((k = stsLine(e, 'del')) != null && d.lines.length > 1) {
+      d.lines.splice(k, 1);
+      sts.focus = Math.max(0, k - 1);
+      return renderStudio();
+    }
+    const c = t.closest('[data-sts-color]');
+    if (c) {
+      d.color = c.dataset.stsColor;
+      if (d.fillMode === 'tint') d.fill = tintOf(d.color, 0.88);
+      return renderStudio();
+    }
+    const fl = t.closest('[data-sts-fill]');
+    if (fl) {
+      d.fillMode = fl.dataset.stsFill;
+      d.fill = d.fillMode === 'tint' ? tintOf(d.color, 0.88) : d.fillMode === 'white' ? '#ffffff' : '';
+      return renderStudio();
+    }
+    for (const key of ['shape', 'border', 'font']) {
+      const o = t.closest(`[data-sts-${key}]`);
+      if (o) {
+        d[key] = o.dataset[`sts${key[0].toUpperCase()}${key.slice(1)}`];
+        return renderStudio();
+      }
+    }
+    const lo = t.closest('[data-sts-logo]');
+    if (lo && d.logo) {
+      d.logo.at = lo.dataset.stsLogo;
+      return renderStudio();
+    }
+  });
+  // a logo: made small (it goes into every PDF the stamp is on), a PNG keeping its see-through background
+  $('#sts-logo-in').addEventListener('change', async (e) => {
+    const f = e.target.files && e.target.files[0];
+    e.target.value = '';
+    if (!f || !sts) return;
+    try {
+      const img = await decodeImage(f);
+      const k = Math.min(1, 360 / Math.max(img.naturalWidth, img.naturalHeight));
+      const w = Math.max(1, Math.round(img.naturalWidth * k)), h = Math.max(1, Math.round(img.naturalHeight * k));
+      const c = document.createElement('canvas');
+      c.width = w;
+      c.height = h;
+      const g = c.getContext('2d');
+      const png = /png|gif|webp|svg/i.test(f.type || f.name || '');
+      if (!png) {
+        g.fillStyle = '#ffffff';
+        g.fillRect(0, 0, w, h);
+      }
+      g.drawImage(img, 0, 0, w, h);
+      sts.d.logo = { src: png ? c.toDataURL('image/png') : c.toDataURL('image/jpeg', 0.9), w, h, at: (sts.d.logo && sts.d.logo.at) || 'left' };
+      renderStudio();
+    } catch (err) {
+      toast("That picture couldn't be read");
+    }
+  });
+  /** Keep it in My stamps — and put it down next. `stay`: keep the Studio open (Duplicate). */
+  function saveStudio(stay) {
+    const d = clone(sts.d);
+    d.lines = d.lines.filter((l) => l.kind === 'check' || String(l.text || '').trim());
+    if (!d.lines.length) return toast('Give the stamp some words first');
+    d.name = String(d.name || '').trim() || titleCase(stampTitle(d));
+    delete d.fillMode;
+    if (d.fill === '' || d.fill == null) d.fill = '';
+    const k = myStamps.findIndex((x) => x.id === d.id);
+    if (k >= 0) myStamps[k] = d;
+    else myStamps.unshift(d);
+    saveMyStamps();
+    sts.editing = d.id;
+    if (stay) return;
+    useStamp(d);
+    closeStudio();
+    if (state.doc) {
+      if (state.tool !== 'stamp') setTool('stamp');
+      setHint(`Stamp: tap the drawing where ${d.name} goes — tap Stamp again for another`);
+    }
+    refreshProps();
+    toast(`Saved ${d.name} in My stamps${state.doc ? ': tap the drawing to place it' : ''}`);
+  }
+
+  /* Properties: the stamp you put down (choose, customize) or the selected one (its lines, its checkboxes) */
+  function renderStampProps(a) {
+    const st = a && a.stamp;
+    const d = a ? null : currentStamp();
+    $('#stb-cap').textContent = a ? 'This stamp' : 'The stamp you put down';
+    $('#stb-cur').innerHTML = st ? stampSVG(st, a.style, 'stb-svg') + `<span class="stb-name">${esc(st.name || a.text)}</span>`
+      : a ? `<span class="stb-name">${esc(a.text || 'Stamp')}</span>` : designSVG(d, 'stb-svg') + `<span class="stb-name">${esc(d.name)}</span>`;
+    $('#stamp-box .stb-acts [data-stb="pick"]').textContent = a ? 'Change stamp…' : 'Choose stamp…';
+    $('#stamp-box .stb-acts [data-stb="studio"]').textContent = a ? 'Save to My stamps…' : myStamps.some((x) => x.id === d.id) ? 'Edit…' : 'Customize…';
+    $('#stamp-box .stb-acts [data-stb="studio"]').hidden = !!a && !st;
+    $$('#stamp-box [data-stb="pick"]').forEach((b) => (b.disabled = !!(a && a.locked)));
+    const box = $('#stb-lines');
+    if (!(st && !a.locked)) {
+      box.innerHTML = '';
+      box.hidden = true;
+      return;
+    }
+    // while you type in one of its lines, it stays as it is
+    if (box.dataset.id === a.id && box.contains(document.activeElement)) return;
+    box.dataset.id = a.id;
+    box.hidden = false;
+    box.innerHTML = st.lines.map((l, k) => (l.kind === 'check'
+      ? `<label class="check small stb-ck"><input type="checkbox" data-stb-check="${k}"${l.checked ? ' checked' : ''} /> ${esc(l.text)}</label>`
+      : `<input class="stb-line" data-stb-line="${k}" value="${esc(l.text)}" aria-label="Line ${k + 1}" />`)).join('');
+  }
+  const stampEditable = () => {
+    const a = selected();
+    return a && a.type === 'stamp' && a.stamp && !a.locked ? a : null;
+  };
+  $('#stamp-box').addEventListener('input', (e) => {
+    const k = e.target.dataset.stbLine, a = k != null && stampEditable();
+    if (!a) return;
+    if (propUndoArmed) {
+      pushUndo();
+      propUndoArmed = false;
+    }
+    editStamp(a, () => (a.stamp.lines[+k].text = e.target.value));
+    changed([a.page]);
+  });
+  $('#stamp-box').addEventListener('change', (e) => {
+    const k = e.target.dataset.stbCheck, a = k != null && stampEditable();
+    if (!a) return;
+    pushUndo();
+    editStamp(a, () => (a.stamp.lines[+k].checked = e.target.checked));
+    changed([a.page]);
+  });
+  $('#stamp-box').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-stb]');
+    if (!b) return;
+    const a = selected(), on = a && a.type === 'stamp' ? a : null;
+    if (b.dataset.stb === 'pick') return openStampPicker(on ? 'replace' : 'tool');
+    if (b.dataset.stb === 'studio') return openStampStudio(on ? designFromPlaced(on) : currentStamp());
+  });
 
   /* ---------------- photos: take or choose, put on the drawing or on a markup ---------------- */
   let photoTarget = null;
@@ -8892,16 +9527,7 @@
     $('#p-reshape').hidden = !(a && VERTEX_TYPES.has(a.type) && !a.locked);
     const stampOn = state.tool === 'stamp' || (a && a.type === 'stamp');
     $('#stamp-box').hidden = !stampOn;
-    if (stampOn) {
-      const v = a ? a.text : state.stampText;
-      const sel = $('#stamp-text');
-      if (![...sel.options].some((o) => o.value === v)) {
-        const op = document.createElement('option');
-        op.value = op.textContent = v;
-        sel.insertBefore(op, sel.lastElementChild);
-      }
-      sel.value = v;
-    }
+    if (stampOn) renderStampProps(a && a.type === 'stamp' ? a : null);
   }
 
   /** Properties: the sheet a link goes to. */
@@ -9126,7 +9752,9 @@
   P.opacity.addEventListener('input', () => applyProp((s) => (s.opacity = +P.opacity.value)));
   P.fillOpacity.addEventListener('input', () => applyProp((s) => (s.fillOpacity = +P.fillOpacity.value), 'fill'));
   P.font.addEventListener('input', () => applyProp((s, a) => {
+    const k = a && a.type === 'stamp' && a.stamp ? stampScale(a) : 0;
     s.fontSize = Math.max(4, +P.font.value || 12);
+    if (k) fitStampBox(a, k);
     if (a && (a.type === 'text' || a.type === 'callout')) fitTextBox(a);
   }, 'font'));
   P.dash.addEventListener('change', () => applyProp((s) => (s.dash = P.dash.checked), 'dash'));
@@ -9246,30 +9874,6 @@
     a.text = P.text.value;
     if (a.type === 'text' || a.type === 'callout') fitTextBox(a);
   }));
-
-  $('#stamp-text').addEventListener('change', async (e) => {
-    let v = e.target.value;
-    if (v === '__custom') {
-      const r = await dialog({ title: 'Custom stamp', fields: [{ name: 't', label: 'Stamp text', value: '' }] });
-      if (!r || !r.t.trim()) return refreshProps();
-      v = r.t.trim().toUpperCase();
-    }
-    const a = selected();
-    if (a && a.type === 'stamp') {
-      pushUndo();
-      a.text = v;
-      const fs = +a.style.fontSize || 20;
-      const r = G.rectFrom(a.points[0], a.points[1]);
-      const w = Math.max(G.textWidth(v, fs, true), G.textWidth(a.subtext || '', fs * 0.42)) + 30;
-      const cx = r.x + r.w / 2;
-      a.points = [[cx - w / 2, r.y], [cx + w / 2, r.y + r.h]];
-      changed([a.page]);
-    } else {
-      state.stampText = v;
-      store.set('pe:stampText', v);
-      refreshProps();
-    }
-  });
 
   /* ---------------- scale UI ---------------- */
   /** What the scale list shows and sets: the selected viewport (or the one the selected markup starts in), else the page. */
@@ -12635,8 +13239,8 @@
 
   function activatePreset(item) {
     state.toolStyles[item.tool] = { ...DEFAULT_STYLES[item.tool], ...clone(item.style) };
-    if (item.text && item.tool === 'stamp') state.stampText = item.text;
     store.set('pe:toolStyles', state.toolStyles);
+    if (item.tool === 'stamp') useStamp(validStamp(item.stamp) ? item.stamp : stampForText(item.text, item.style));
     setTool(item.tool);
     state.preset = item;
     highlightChest();
@@ -12732,7 +13336,10 @@
     });
     if (!r || !r.name.trim()) return;
     const item = { name: r.name.trim(), tool, subject: r.subject.trim(), label: r.label.trim(), style: clone(a ? a.style : state.toolStyles[tool]) };
-    if (tool === 'stamp') item.text = a ? a.text : state.stampText;
+    if (tool === 'stamp') {
+      item.text = a ? a.text : state.stampText;
+      item.stamp = clone(a && a.stamp ? designFromPlaced(a) : currentStamp());
+    }
     let set;
     if (r.set === NEW) {
       set = { name: r.newSet.trim() || 'My Tools', items: [] };
@@ -15016,7 +15623,10 @@
       ACTIONS[b.dataset.action]();
     }
     const tb = e.target.closest('[data-tool], [data-tool-btn]');
-    if (tb) setTool(tb.dataset.tool || tb.dataset.toolBtn);
+    if (tb) {
+      setTool(tb.dataset.tool || tb.dataset.toolBtn);
+      if ((tb.dataset.tool || tb.dataset.toolBtn) === 'stamp' && state.doc) openStampPicker('tool'); // which stamp
+    }
   });
 
   $('#file-input').addEventListener('change', (e) => {
@@ -15107,6 +15717,14 @@
 
   const inFieldNow = () => /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
   document.addEventListener('keydown', (e) => {
+    if (!$('#stamp-studio').hidden || !$('#stamps').hidden) {
+      if (e.key === 'Escape' && !$('#dlg').open) {
+        e.preventDefault();
+        if (!$('#stamp-studio').hidden) closeStudio();
+        else closeStampPicker();
+      }
+      return;
+    }
     // the writing pad: Esc closes it, Ctrl+Z takes back a stroke, Ctrl+Enter places it; no tool keys meanwhile
     // (with Completion, a photo or a dialog over it, the keys are theirs)
     if (padInFront()) {
@@ -15274,6 +15892,7 @@
     if (KEY_TOOLS[combo] && !e.altKey) {
       e.preventDefault();
       setTool(KEY_TOOLS[combo]);
+      if (KEY_TOOLS[combo] === 'stamp' && state.doc) openStampPicker('tool');
     }
   });
   document.addEventListener('keyup', (e) => {
@@ -15382,5 +16001,5 @@
   };
 
   // expose for debugging / automation
-  PE.app = { state, flushOutbox, showOutbox, openFromCloud, openBytes, openFile, save, saveAs, savePdf, buildPdf, sampleDrawing, setTool, setZoom, goToPage, exportCSV, exportExcel, activatePreset, select, selectMany, multiSel, flattenMarkups, unflattenOps, mediaStore, openCompletion, trackItems, activateTab, autoSheets, findSheets, pageWords, linkAt, followLink, goBack, titleCase, sheetNoOf, openSheetReport, sheetReportData, sheetGroups, floorOf, disciplineOf };
+  PE.app = { state, flushOutbox, showOutbox, openFromCloud, openBytes, openFile, save, saveAs, savePdf, buildPdf, sampleDrawing, setTool, setZoom, goToPage, exportCSV, exportExcel, activatePreset, select, selectMany, multiSel, flattenMarkups, unflattenOps, mediaStore, openCompletion, trackItems, activateTab, autoSheets, findSheets, pageWords, linkAt, followLink, goBack, titleCase, sheetNoOf, openSheetReport, sheetReportData, sheetGroups, floorOf, disciplineOf, stamps: { list: allStamps, mine: () => myStamps, use: useStamp, current: currentStamp, standard: STD_STAMPS } };
 })();

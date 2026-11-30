@@ -32,7 +32,7 @@ npm start
 | Area | What you get |
 | --- | --- |
 | **Viewing** | Continuous scrolling or **single page view** (one page at a time; turn pages with ‹ ›, arrow keys, Page Up/Down or by scrolling past the end). Hide either side panel with the toolbar buttons at each end or the `[` and `]` keys; the drawing refits to the space. Page thumbnails, fit width/page, Ctrl+wheel zoom around the cursor, pan (Space/H/middle mouse), light and dark themes |
-| **Markups** | Text boxes and callouts in **bold**, *italic*, and Helvetica, Times or Courier (Properties › Font, B, I; Bluebeam keeps them). Pen, **✍ Write** (a pad to write notes big and place them small and neat, or turn handwriting into text; see [Writing notes by hand](#writing-notes-by-hand--write)), highlighter, line, arrow, rectangle, ellipse, revision cloud, Cloud+ (polygon cloud), polyline, polygon, text box, callout, stamps (Approved, Approved as Noted, Revise & Resubmit, Rejected, custom…). **Dimension** (Shift+D) draws a dimension line with arrows: when you lift the pen, a box opens to type its value (such as `8'-6"`) or leave it blank. Tap a selected dimension again to change the value |
+| **Markups** | Text boxes and callouts in **bold**, *italic*, and Helvetica, Times or Courier (Properties › Font, B, I; Bluebeam keeps them). Pen, **✍ Write** (a pad to write notes big and place them small and neat, or turn handwriting into text; see [Writing notes by hand](#writing-notes-by-hand--write)), highlighter, line, arrow, rectangle, ellipse, revision cloud, Cloud+ (polygon cloud), polyline, polygon, text box, callout, **stamps**: 20 standard ones (Approved, Approved as Noted, Revise and Resubmit, Rejected, Submittal Review with its checkboxes…) and your own, made in the **Stamp Studio** (see [Stamps](#stamps)). **Dimension** (Shift+D) draws a dimension line with arrows: when you lift the pen, a box opens to type its value (such as `8'-6"`) or leave it blank. Tap a selected dimension again to change the value |
 | **Measurement** | Calibrate from a known dimension or pick a preset scale (architectural, engineering, metric), per page or all pages; measuring on a sheet with no scale asks for one, like Bluebeam. **Viewports** give a detail drawn at another scale its own scale (see [Viewports](#viewports-details-at-another-scale)), saved in the PDF for Bluebeam. Length, polylength, perimeter, area (polygon or rectangle), volume (area × depth, in cubic yards for imperial), diameter (with circle area), angle and count. Cutouts subtract openings from areas and volumes. Feet-inches output to 1/16" |
 | **Editing** | Select, move, reshape with vertex handles, nudge with arrow keys, copy/paste/duplicate, undo/redo, color, fill, line width, opacity, dash, font size. **Select several at once** (**Select Multiple**, Shift-click, Ctrl+A) to move, restyle, delete or flatten them together, **Lock** markups so they can't be moved or changed by accident, and **Flatten** markups into the drawing; see [Selecting several markups](#selecting-several-markups), [Locking markups](#locking-markups) and [Flatten](#flatten) |
 | **Markups list** | Sortable and filterable table with subject, sheet/page label, label, measurement, author, date, status and comment, plus live totals. **Column filters** like Bluebeam's: tick the subjects, pages, colors, statuses… to show, and **Select all** selects every markup the list shows; see [Picking markups from the list](#picking-markups-from-the-list) |
@@ -893,6 +893,50 @@ and see what changed.
 - It compares the drawings themselves, not their markups. Scanned sheets can show scanning noise as
   small changes.
 
+## Stamps
+
+**Stamp** (Markup or Home tab, or S) opens the **Stamps** list: tap a stamp, then tap the drawing
+where it goes. Tap **Stamp** again for another one.
+
+- **Standard stamps,** like Bluebeam's: *Approved, Approved as Noted, Revise and Resubmit,
+  Rejected, Not Approved, Reviewed, Submittal Review, For Construction, Not for Construction, For
+  Information Only, Field Verify, As Built, Received, Checked, Completed, Preliminary, Draft, Void,
+  Superseded, Confidential*. Each shows your name, the date and the time, filled in as you place
+  it (your name is **⋯ › Author name**).
+- **Submittal Review** has checkboxes (*No Exceptions Taken, Make Corrections Noted, Revise and
+  Resubmit, Rejected*): placing it asks which apply.
+- **Selected,** a stamp's lines and checkboxes can be changed in Properties. **Font size** makes
+  it bigger or smaller around its middle (so do its handles). **Fill** gives it a background, white
+  for instance, to read it over busy linework. **Change stamp…** turns it into another stamp, where
+  it is and at its size.
+
+### The Stamp Studio: your own stamps
+
+**＋ Create stamp** in the Stamps list (or **✎** on any stamp, to start from it) opens the **Stamp
+Studio**: the stamp as it'll look, and what to make it with.
+
+- **What it says:** as many lines as you like, each **XL** to **XS**, **B**old or *I*talic, moved
+  up or down. **＋ Checkbox** adds a checkbox line, ticked (or not) as you place the stamp.
+- **Fields,** filled in as it's placed: **Date**, **Time**, **Name**, **Sheet** (the sheet number),
+  **Page**, **File**. **Ask when placing…** adds one you type each time, such as *Submittal No.*
+  (your last answer is filled in for you).
+- **Look:** its color, a fill (none, a tint of its color, or white), the shape (rectangle, rounded
+  or oval), the border (double, single, bold or none) and the font (Helvetica, Times, Courier).
+- **Logo or picture:** your company's logo or a signature, beside the words or above them (made
+  small, a PNG keeping its see-through background).
+- **✓ Save stamp** keeps it in **My stamps**, at the top of the Stamps list, and makes it the
+  stamp you put down next. **✎** on it edits it again; **Duplicate** and **Delete** are there too.
+  A standard stamp stays as it is: customizing one makes your own copy.
+- **Another iPad or computer:** **Export my stamps…** makes a stamps file (`.json`); **Import
+  stamps…** adds the stamps in one (none twice). The Tool Chest keeps a stamp with its tool too.
+- **Save to My stamps…** (Properties, a stamp selected) makes one of yours from a stamp on the
+  drawing, its fields as they were made.
+
+**In the PDF,** each is a stamp markup with its own look (logo and all), so Bluebeam and Acrobat
+show it exactly as here. What it says (its checkboxes as `[X]` or `[ ]`) is its comment, which
+Bluebeam's markups list shows; its name is its subject. Opened here again, it's as it was: its
+lines and checkboxes still to change. Flattened, it's part of the drawing.
+
 ## Layers
 
 Like Bluebeam's **Layers** panel. A layer is a group of things you show or hide together. That can
@@ -900,13 +944,19 @@ be the drawing's own layers (walls, furniture, electrical, when the PDF came fro
 or layers you put markups on.
 
 - **Open it:** **View › Layers**. It opens on the left with a *Layers* tab while it's open.
+- **What's listed:** your layers: the ones you made, and any layer markups are on (Bluebeam's too).
+  The drawing's own layers, the CAD layers the architect's file was drawn on (*0, A-WALL,
+  A-ANNO…*), aren't listed one by one: they're folded into one row, **Layers in the drawing**, with
+  how many there are (and how many you've hidden). Tap it to open them; it stays open or closed as
+  you left it.
 - **The eye** shows or hides a layer: its markups, and whatever the drawing itself has on it.
-  Hidden layers are struck through. **Show all** and **Hide all** do every layer at once.
+  Hidden layers are struck through. **Show all** and **Hide all** do all of your layers at once;
+  the drawing's layers have their own, once opened.
 - **＋ New layer** makes one, such as *Electrical* or *Field notes*. Leave *Put new markups on it*
   ticked and everything you draw next goes on it. **✎** on a row does the same for any layer; tap it
   again to stop.
 - **Put markups on a layer:** **Properties › Layer** for the selected markup, or for a whole
-  selection. **＋ New layer…** is at the end of that list.
+  selection: your layers (not the drawing's own). **＋ New layer…** is at the end of that list.
 - **⋯ (or tap the name):** rename the layer, select all its markups, or delete it. Its markups
   stay, on no layer. A layer the drawing itself draws on can be renamed but not deleted.
 - The **markups list** has a **Layer** column, with a filter like the others.

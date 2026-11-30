@@ -25,7 +25,7 @@
     polygon: ['polygon', 'Polygon', 'Polygon (G) — click points, double-click to finish'],
     text: ['text', 'Text Box', 'Text box (T)'],
     callout: ['callout', 'Callout', 'Callout (Q) — drag from arrow tip to box'],
-    stamp: ['stamp', 'Stamp', 'Stamp (S)'],
+    stamp: ['stamp', 'Stamp', 'Stamp (S) — standard stamps and your own; Create stamp opens the Stamp Studio'],
     image: ['camera', 'Photo', 'Photo (Shift+P) — tap the drawing, then take a photo or choose one'],
     punch: ['pin', 'Punch', 'Punch item (Shift+O) — tap the spot, then take a photo and describe it'],
     space: ['space', 'Space', 'Space (Shift+S) — tap the corners of a floor, apartment, room or closet; markups inside take its name'],

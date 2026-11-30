@@ -13,6 +13,20 @@
     }
   }
 
+  /** A stamp's logo (a data: URL), embedded once per file however often it's used. */
+  async function dataPicture(doc, src, cache) {
+    if (!cache.has(src)) {
+      let img = null;
+      try {
+        const bin = atob(String(src).slice(String(src).indexOf(',') + 1)), u8 = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+        img = await embedPicture(doc, u8);
+      } catch (e) { img = null; }
+      cache.set(src, img);
+    }
+    return cache.get(src);
+  }
+
   function hexToRgb(hex) {
     const h = String(hex || '#000000').replace('#', '');
     const n = parseInt(h.length === 3 ? h.split('').map((c) => c + c).join('') : h, 16);
@@ -61,6 +75,7 @@
     const ordered = [...annots.filter((a) => a.type === 'image'), ...annots.filter((a) => a.type !== 'image' && a.type !== 'space' && a.type !== 'viewport' && a.type !== 'link')];
 
     const drawnFrom = new Map(); // page -> where this flatten's drawing starts in its content
+    const logos = new Map(); // stamps' logos, once each
     for (const a of ordered) {
       const page = pages[a.page];
       const vp = viewports[a.page];
@@ -109,6 +124,16 @@
         if (!opt.borderColor && !opt.color) continue;
         if (p.blend === 'multiply') opt.blendMode = BlendMode.Multiply;
         page.drawSvgPath(PE.geo.cmdsToD(p.cmds, tf), opt);
+      }
+      for (const im of ops.images || []) {
+        const img = await dataPicture(doc, im.src, logos);
+        if (!img) continue;
+        const BL = toPdf(im.x, im.y + im.h), BR = toPdf(im.x + im.w, im.y + im.h), TL = toPdf(im.x, im.y);
+        const op = im.opacity == null ? 1 : +im.opacity;
+        const xo = page.node.newXObject('Im', img.ref);
+        const gs = page.node.newExtGState('GS', doc.context.obj({ Type: 'ExtGState', ca: op, CA: op }));
+        page.pushOperators(pushGraphicsState(), setGraphicsState(gs),
+          concatTransformationMatrix(BR[0] - BL[0], BR[1] - BL[1], TL[0] - BL[0], TL[1] - BL[1], BL[0], BL[1]), drawObject(xo), popGraphicsState());
       }
 
       for (const t of ops.texts) {
@@ -553,6 +578,7 @@
     const faces = await embedFaces(doc, annots, font, bold);
     const pages = doc.getPages();
     const pictures = new Map(); // media id -> embedded image (once per file, however often it's used)
+    const logos = new Map(); // stamps' logos (data: URLs) -> embedded image
     const pictureFor = async (id) => {
       if (!pictures.has(id)) {
         const m = media.get(id);
@@ -656,6 +682,17 @@
             cs += conv.map((q) => `${num(q[0])} ${num(q[1])}`).join(' ') + ` ${c[0] === 'M' ? 'm' : c[0] === 'L' ? 'l' : 'c'} `;
           }
           cs += `${stroke && fill ? 'B' : stroke ? 'S' : 'f'} Q\n`;
+        }
+        for (const im of part.ops.images || []) {
+          // a stamp's logo, mapped onto its place (upright as shown, on rotated pages too)
+          const img = await dataPicture(doc, im.src, logos);
+          if (!img) continue;
+          const nm = 'Im' + Object.keys(xobjects).length;
+          xobjects[nm] = img.ref;
+          const BL = P([im.x, im.y + im.h]), BR = P([im.x + im.w, im.y + im.h]), TL = P([im.x, im.y]), TR = P([im.x + im.w, im.y]);
+          [BL, BR, TL, TR].forEach((q) => ext(q, 0));
+          const op = im.opacity == null ? 1 : +im.opacity;
+          cs += `q /${gsFor(op, op)} gs ${num(BR[0] - BL[0])} ${num(BR[1] - BL[1])} ${num(TL[0] - BL[0])} ${num(TL[1] - BL[1])} ${num(BL[0])} ${num(BL[1])} cm /${nm} Do Q\n`;
         }
         for (const t of part.ops.texts) {
           if (!t) continue;
@@ -819,7 +856,8 @@
           }
           case 'stamp':
             d.Name = String(a.text || 'Stamp').replace(/[^A-Za-z0-9]+/g, '') || 'Stamp';
-            contents = [a.text, a.comment].filter(Boolean).join('\n');
+            // all it says (its checkboxes as [X] or [ ]): what Bluebeam's markups list shows
+            contents = [a.stamp ? a.stamp.lines.map((l) => (l.kind === 'check' ? `${l.checked ? '[X]' : '[ ]'} ${l.text || ''}` : l.text)).filter((t) => String(t || '').trim()).join('\n') : a.text, a.comment].filter(Boolean).join('\n');
             break;
           case 'image': {
             d.Name = 'Image';

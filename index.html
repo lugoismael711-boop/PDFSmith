@@ -436,20 +436,10 @@
           </div>
           <div id="stamp-box" hidden>
             <hr />
-            <label class="block">Stamp text
-              <select id="stamp-text">
-                <option>APPROVED</option>
-                <option>APPROVED AS NOTED</option>
-                <option>REVISE &amp; RESUBMIT</option>
-                <option>REJECTED</option>
-                <option>REVIEWED</option>
-                <option>FOR CONSTRUCTION</option>
-                <option>NOT FOR CONSTRUCTION</option>
-                <option>VOID</option>
-                <option>DRAFT</option>
-                <option value="__custom">Custom…</option>
-              </select>
-            </label>
+            <div class="muted small stb-cap" id="stb-cap">Stamp</div>
+            <button type="button" class="stb-cur" id="stb-cur" data-stb="pick" title="Choose another stamp"></button>
+            <div class="row gap stb-acts"><button type="button" class="btn small" data-stb="pick">Choose stamp…</button><button type="button" class="btn small" data-stb="studio">Customize…</button></div>
+            <div class="stb-lines" id="stb-lines" hidden></div>
           </div>
         </div>
         <div class="tab-body" data-body="chest" hidden>
@@ -538,6 +528,8 @@
   <input type="file" id="append-input" accept="application/pdf,.pdf" hidden />
   <input type="file" id="json-input" accept="application/json,.json" hidden />
   <input type="file" id="tools-input" accept="application/json,.json" hidden />
+  <input type="file" id="stp-import" accept="application/json,.json" hidden />
+  <input type="file" id="sts-logo-in" accept="image/*" hidden />
   <input type="file" id="photo-input" accept="image/*" multiple hidden />
   <input type="file" id="attach-input" multiple hidden />
   <datalist id="punch-trades"></datalist>
@@ -651,6 +643,36 @@
       <button class="pv-x" id="pp-close" title="Close (Esc)" aria-label="Close">✕</button>
     </div>
     <div class="pp-pages" id="pp-pages"></div>
+  </div>
+
+  <div id="stamps" class="stp-wrap" role="dialog" aria-modal="true" aria-label="Stamps: pick the one to put on the drawing" hidden>
+    <div class="stp">
+      <div class="stp-bar">
+        <b id="stp-title">Stamps</b>
+        <span class="grow"></span>
+        <button type="button" class="btn small primary" data-stp="new" title="Make your own stamp in the Stamp Studio">＋ Create stamp</button>
+        <button type="button" class="pv-x" data-stp="close" title="Close (Esc)" aria-label="Close">✕</button>
+      </div>
+      <p class="muted small stp-hint" id="stp-hint"></p>
+      <div class="stp-body" id="stp-body"></div>
+      <div class="stp-foot muted small"><button type="button" class="linkish small" data-stp="import" title="Add stamps from a stamps file (.json)">Import stamps…</button> · <button type="button" class="linkish small" data-stp="export" title="Your stamps as a file, for another iPad or computer, or a coworker">Export my stamps…</button></div>
+    </div>
+  </div>
+
+  <div id="stamp-studio" class="pp sts" role="dialog" aria-modal="true" aria-label="Stamp Studio: make your own stamp" hidden>
+    <div class="pp-bar">
+      <b>Stamp Studio</b>
+      <span class="muted small" id="sts-sub"></span>
+      <span class="grow"></span>
+      <button type="button" class="btn small" data-sts="delete" title="Take it out of My stamps" hidden>Delete</button>
+      <button type="button" class="btn small" data-sts="copy" title="Make a copy of it to change" hidden>Duplicate</button>
+      <button type="button" class="btn small" data-sts="cancel" title="Leave it as it was (Esc)">Cancel</button>
+      <button type="button" class="btn small primary" data-sts="save" title="Keep it in My stamps, ready to put down">✓ Save stamp</button>
+    </div>
+    <div class="sts-body">
+      <div class="sts-view"><div class="sts-paper" id="sts-preview"></div><p class="muted small sts-sample" id="sts-sample"></p></div>
+      <div class="sts-ctl" id="sts-ctl"></div>
+    </div>
   </div>
 
   <div id="as-review" class="pp asr" role="dialog" aria-modal="true" aria-label="Auto Sheets: check the index and the links" hidden>
