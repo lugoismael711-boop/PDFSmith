@@ -91,7 +91,7 @@
   const HINTS = {
     select: 'Click a markup to select · Shift-click adds more · drag to move · drag handles to reshape · drag empty space to pan',
     selectbox: 'Select Multiple: drag a box around markups, or tap each one (again to take it out) · drag one of them to move them all · tap empty paper to start over',
-    pan: 'Drag to pan · Ctrl+wheel to zoom',
+    pan: 'Drag to pan · Ctrl+wheel or pinch to zoom',
     calibrate: 'Drag (or click two points) along a known dimension',
     multi: 'Tap to add points · double-tap, ✓ Done or Enter to finish · Backspace removes the last · Esc cancels',
     count: 'Click each item · Enter or double-click to finish',
@@ -174,7 +174,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.83';
+  const APP_VERSION = '1.84';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -1464,7 +1464,7 @@
     showOnly(state.current);
     if (state.zoomMode) setZoom(state.zoomMode, null, true);
     goToPage(state.current, true);
-    if (!quiet) toast(state.viewMode === 'single' ? 'Single page view — use ‹ › or Page Up/Down to change pages' : 'Continuous scrolling');
+    if (!quiet) toast(state.viewMode === 'single' ? 'Single page view — the mouse wheel zooms; ‹ ›, Ctrl+← → or Page Up/Down change pages' : 'Continuous scrolling');
   }
 
   function updateViewModeButtons() {
@@ -9269,6 +9269,15 @@
         notePen();
         return;
       }
+      if (e.pointerType === 'mouse' && e.button === 1 && state.pages.length) {
+        // the wheel pressed drags the drawing about, on a page or beside it, whatever the tool
+        e.preventDefault();
+        e.stopPropagation();
+        viewer.focus({ preventScroll: true });
+        capture(viewer, e.pointerId);
+        startPan(e);
+        return;
+      }
       if (e.pointerType !== 'touch') return;
       if (penDown.size) {
         // a hand resting on the screen while the pen is down
@@ -9369,20 +9378,102 @@
   window.addEventListener('pointerup', onPointerUp);
   window.addEventListener('pointercancel', onPointerUp);
 
+  /* The wheel and the trackpad:
+   *  - a pinch on a trackpad zooms with the fingers (browsers send it as Ctrl + wheel, e^(−Δ/100) the spread; Safari
+   *    as gesture events), and Ctrl + the mouse wheel zooms a step a notch — about the pointer, in either view;
+   *  - in single page view the mouse wheel zooms too (like Bluebeam), while two fingers on a trackpad still scroll the
+   *    page (and, past its end, turn it): Ctrl+← / → turns pages, and the wheel pressed drags the drawing about;
+   *  - in continuous view the wheel scrolls. */
+  const APPLE = /Mac|iPad|iPhone|iPod/.test(navigator.platform || '') || /Macintosh/.test(navigator.userAgent);
+  let padUntil = 0, wheelZ = null, gest = null;
+  /** The wheel's step in pixels (deltaMode read first: Firefox gives a mouse wheel in lines then). */
+  function wheelSteps(e) {
+    const mode = e.deltaMode, k = mode === 1 ? 100 / 3 : mode === 2 ? viewer.clientHeight || 800 : 1;
+    return { mode, dx: e.deltaX * k, dy: e.deltaY * k };
+  }
+  /** A mouse wheel turns in notches — 120 each to the browser (wheelDelta), or lines — straight up or down; a trackpad
+   *  sends a stream of small, uneven steps (on a Mac or an iPad exactly 3× its pixels), and a moment of them keeps
+   *  counting as the trackpad, as its stream can hit a round number. */
+  function fromMouseWheel(e, w) {
+    const now = performance.now();
+    if (w.mode !== 0) return true;
+    const t = e.wheelDeltaY;
+    const notch = typeof t === 'number' && t !== 0 && t % 120 === 0 && !w.dx && !(APPLE && Math.abs(t) === Math.round(Math.abs(3 * w.dy)));
+    if (notch && now > padUntil) return true;
+    padUntil = now + 400;
+    return false;
+  }
+  /** Zoom by f about a point of the viewer — once a frame, as a pinch sends many. The spot of the drawing under it is
+   *  kept for the stream (the scroll is in whole pixels: worked out again each step, it would creep). */
+  let wheelAnchor = null;
+  function wheelZoom(f, at) {
+    if (!wheelZ) {
+      wheelZ = { f: 1, at };
+      requestAnimationFrame(() => {
+        const z = wheelZ, now = performance.now();
+        wheelZ = null;
+        if (!state.pages.length || Math.abs(z.f - 1) < 1e-4) return;
+        if (!z.at) return zoomBy(z.f);
+        const w = wheelAnchor, vr = viewer.getBoundingClientRect();
+        // the same stream: soon after, at the same spot, nothing else zoomed or scrolled since
+        const keep = w && now - w.t < 300 && Math.abs(w.x - z.at.x) < 4 && Math.abs(w.y - z.at.y) < 4 && state.pages[w.a.page] && Math.abs(w.s - state.scale) < 1e-9 && Math.abs(w.sl - viewer.scrollLeft) < 1.5 && Math.abs(w.st - viewer.scrollTop) < 1.5;
+        const an = keep ? w.a : pointAtClient(vr.left + z.at.x, vr.top + z.at.y);
+        if (!an) return zoomBy(z.f, z.at);
+        setZoom(state.scale * z.f, null, true);
+        const el = state.pages[an.page].el;
+        viewer.scrollLeft = el.offsetLeft + an.pt[0] * state.scale - z.at.x;
+        viewer.scrollTop = el.offsetTop + an.pt[1] * state.scale - z.at.y;
+        wheelAnchor = { t: now, x: z.at.x, y: z.at.y, a: an, s: state.scale, sl: viewer.scrollLeft, st: viewer.scrollTop };
+      });
+    }
+    wheelZ.f *= f;
+    wheelZ.at = at;
+  }
+  const viewerAt = (e) => {
+    const r = viewer.getBoundingClientRect();
+    return Number.isFinite(e.clientX) && Number.isFinite(e.clientY) ? { x: e.clientX - r.left, y: e.clientY - r.top } : null;
+  };
   viewer.addEventListener(
     'wheel',
     (e) => {
       if (!state.pages.length) return;
-      if (!(e.ctrlKey || e.metaKey)) {
-        if (state.viewMode === 'single' && state.pages.length > 1) wheelPage(e);
-        return;
+      const w = wheelSteps(e);
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+        if (gest) return; // Safari's gesture events have it
+        return wheelZoom(Math.min(1.25, Math.max(0.8, Math.exp(-w.dy / 100))), viewerAt(e));
       }
-      e.preventDefault();
-      const r = viewer.getBoundingClientRect();
-      zoomBy(Math.exp(-e.deltaY * 0.0022), { x: e.clientX - r.left, y: e.clientY - r.top });
+      if (state.viewMode !== 'single') return; // continuous: the wheel scrolls
+      if (e.shiftKey || Math.abs(w.dx) > Math.abs(w.dy) || (e.target.closest && e.target.closest('input, textarea, select'))) return;
+      if (fromMouseWheel(e, w)) {
+        e.preventDefault();
+        return wheelZoom(Math.min(2, Math.max(0.5, Math.exp(-w.dy * 0.0022))), viewerAt(e));
+      }
+      if (state.pages.length > 1) wheelPage(e);
     },
     { passive: false },
   );
+  // Safari: a pinch on a trackpad (a Mac's, or an iPad's keyboard case) comes as gesture events; fingers on the screen
+  // are the pointers above
+  viewer.addEventListener('gesturestart', (e) => {
+    e.preventDefault();
+    gest = touches.size || !state.pages.length ? null : { s: 1 };
+  });
+  viewer.addEventListener('gesturechange', (e) => {
+    e.preventDefault();
+    if (!gest || touches.size || !(e.scale > 0)) return;
+    const f = e.scale / gest.s;
+    gest.s = e.scale;
+    wheelZoom(f, viewerAt(e));
+  });
+  viewer.addEventListener('gestureend', (e) => {
+    e.preventDefault();
+    gest = null;
+  });
+  // the wheel pressed: no autoscroll (the drag pans)
+  viewer.addEventListener('mousedown', (e) => {
+    if (e.button === 1) e.preventDefault();
+  });
 
   /* ---------------- selection & editing ---------------- */
   function select(id) {
@@ -12691,6 +12782,55 @@
   }
   const spotAttr = (i, b) => `${i}|${r2(b.x)}|${r2(b.y)}|${r2(b.w)}|${r2(b.h)}`;
   let srpNotLinked = [], srpUnlinked = [];
+  /* No repeats (the box in each list's Written there): every sheet named once, the places it's written gathered on
+   * its row — how many, and the sheets they're on. One setting for the lists and the exports, remembered. */
+  let srpOnce = !!store.get('pe:srpOnce', false);
+  let srpGroups = { notlinked: [], unlinked: [], left: [], links: [] };
+  const natural = (a, b) => String(a || '').localeCompare(String(b || ''), undefined, { numeric: true, sensitivity: 'base' });
+  function onceEach(list, keyOf, order) {
+    const m = new Map();
+    for (const l of list) {
+      const k = keyOf(l);
+      if (m.has(k)) m.get(k).all.push(l);
+      else m.set(k, { ...l, all: [l] });
+    }
+    return [...m.values()].sort(order);
+  }
+  /** The lists once each: by the sheet each names (where it goes, or would), else by its number. */
+  function srpOnceLists(d) {
+    const pg = (i) => (state.pages[i] ? i : 1e9);
+    const leftTo = (l) => (state.pages[l.to] && l.to !== l.page ? l.to : null);
+    return {
+      notlinked: onceEach(d.notLinked || [], (l) => `p${l.target}`, (a, b) => pg(a.target) - pg(b.target)),
+      unlinked: onceEach(d.unlinked, (l) => baseKey(l.part || refNo(l)), (a, b) => natural(a.part || a.text, b.part || b.text)),
+      left: onceEach(d.left, (l) => (leftTo(l) != null ? `p${l.to}` : `n${baseKey(refNo(l))}`), (a, b) => pg(leftTo(a)) - pg(leftTo(b)) || natural(a.text, b.text)),
+      links: onceEach(d.links, (l) => `p${l.to}`, (a, b) => pg(a.to) - pg(b.to)),
+    };
+  }
+  const onceCount = (groups, places, what) => `${groups} sheet${groups === 1 ? '' : 's'} · ${places} ${what || 'place'}${places === 1 ? '' : 's'}`;
+  const sheetsIn = (g) => [...new Set(g.all.map((l) => l.page))];
+  const textsIn = (g) => [...new Set(g.all.map((l) => l.text).filter(Boolean))];
+  /** The sheets a row is written on: its name for one; their numbers for several, and how many. */
+  function onSheetsCell(d, g) {
+    const pages = sheetsIn(g);
+    if (pages.length === 1) return esc(d.sheetOf(pages[0]));
+    const names = pages.map((i) => sheetNoOf(pageLabel(i)) || d.sheetOf(i)), shown = names.slice(0, 12);
+    return `<span class="srp-on" title="${esc(pages.map((i) => d.sheetOf(i)).join('\n'))}">${esc(shown.join(', '))}${names.length > shown.length ? ` <span class="muted">+${names.length - shown.length} more</span>` : ''}</span><div class="srp-by">${pages.length} sheets</div>`;
+  }
+  /** What's written there once each — its shortest form (the sheet's number, more often than not: the others are in
+   *  its tip) — and how many places (×3). */
+  const shortestIn = (g) => textsIn(g).reduce((a, t) => (!a || t.length < a.length ? t : a), '');
+  function writtenCell(g, blank) {
+    const t = textsIn(g), n = g.all.length, s1 = shortestIn(g);
+    return `${t.length ? `<span${t.length > 1 ? ` title="Written as ${esc(t.join(' · '))}"` : ''}>${esc(s1)}</span>` : blank || ''}${n > 1 ? ` <span class="srp-x" title="Written in ${n} places">×${n}</span>` : ''}`;
+  }
+  /** A row of Left out once each: checked when all its places are. */
+  function leftStatus(g) {
+    const all = g.all || [g], ck = all.filter((x) => x.checked).length;
+    if (all.length === 1) return { text: g.status, long: g.statusLong, by: g.by, done: !!g.checked, first: g };
+    const done = ck === all.length;
+    return { text: done ? 'Checked' : ck ? `${ck} of ${all.length} checked` : 'Left out', long: done ? 'Checked: not a link' : ck ? `${ck} of ${all.length} checked: not a link` : 'Left out', by: '', done, first: all.find((x) => !x.checked) || g };
+  }
   /** The report's tabs: one list at a time (or all of it). */
   let srpTab = 'all';
   function applySrpTab() {
@@ -12721,6 +12861,9 @@
   function renderSheetReport() {
     const d = sheetReportData(), rec = d.rec;
     const numbered = d.sheets.filter((x) => x.no).length;
+    const once = srpOnce;
+    srpGroups = srpOnceLists(d);
+    const wt = `<th class="srp-wt">Written there<label class="srp-once" title="Each sheet once, with how many places it's written and the sheets they're on"><input type="checkbox" data-srp-once${once ? ' checked' : ''} /> No repeats</label></th>`;
     $('#srp-sub').textContent = d.file;
     const td = (v, cls) => `<td${cls ? ` class="${cls}"` : ''}>${v}</td>`;
     let h = '<div class="srp-head">';
@@ -12757,32 +12900,44 @@
     else if (!d.scan.numbered) h += '<h3>Not linked</h3><p class="muted small">The pages have no sheet numbers in their labels yet, so the references on the drawings can\'t be matched to sheets. <button type="button" class="btn small" data-srp="auto">Auto Sheets…</button> numbers them.</p>';
     else if (!d.notLinked.length) h += '<h3>Not linked <span class="muted">(0)</span></h3><p class="srp-ok">✓ Every place the drawings name a sheet of this set has a hyperlink on it.</p>';
     else {
-      h += `<h3 class="srp-warn">Not linked <span class="muted">(${d.notLinked.length}) — places the drawings name a sheet of this set, with no hyperlink on them</span></h3>` +
+      const gl = srpGroups.notlinked;
+      h += `<h3 class="srp-warn">Not linked <span class="muted">(${once ? onceCount(gl.length, d.notLinked.length) : d.notLinked.length}) — places the drawings name a sheet of this set, with no hyperlink on them</span></h3>` +
         `<div class="srp-acts"><button type="button" class="btn small primary" data-srp="link-all">Link them all (${d.notLinked.length})</button><span class="muted small">Tap one to see it on the drawing. The PDF's own hyperlinks (made in Bluebeam) count.</span></div>` +
-        '<div class="srp-scroll"><table class="srp-table" id="srp-notlinked"><thead><tr><th>On sheet</th><th>Written there</th><th>Would go to</th><th></th></tr></thead><tbody>';
-      d.notLinked.forEach((l, k) => {
-        h += `<tr data-srp-spot="${spotAttr(l.page, l.box)}" class="flag">${td(esc(d.sheetOf(l.page)))}${td(esc(l.text), 'b')}${td(esc(d.sheetOf(l.target)))}` +
-          `${td(`<button type="button" class="btn small primary" data-srp-mk="${k}" title="Make this hyperlink">Link</button>`, 'nw')}</tr>`;
-      });
+        `<div class="srp-scroll"><table class="srp-table" id="srp-notlinked"><thead><tr><th>On sheet</th>${wt}<th>Would go to</th><th></th></tr></thead><tbody>`;
+      if (once) {
+        gl.forEach((g, k) => {
+          const n = g.all.length;
+          h += `<tr data-srp-spot="${spotAttr(g.page, g.box)}" class="flag">${td(onSheetsCell(d, g))}${td(writtenCell(g), 'b')}${td(esc(d.sheetOf(g.target)))}` +
+            `${td(`<button type="button" class="btn small primary" data-srp-mkg="${k}" title="${n > 1 ? `Make these ${n} hyperlinks` : 'Make this hyperlink'}">Link${n > 1 ? ` (${n})` : ''}</button>`, 'nw')}</tr>`;
+        });
+      } else {
+        d.notLinked.forEach((l, k) => {
+          h += `<tr data-srp-spot="${spotAttr(l.page, l.box)}" class="flag">${td(esc(d.sheetOf(l.page)))}${td(esc(l.text), 'b')}${td(esc(d.sheetOf(l.target)))}` +
+            `${td(`<button type="button" class="btn small primary" data-srp-mk="${k}" title="Make this hyperlink">Link</button>`, 'nw')}</tr>`;
+        });
+      }
       h += '</tbody></table></div>';
     }
     h += '</div>';
     srpUnlinked = d.unlinked;
     h += '<div class="srp-sec" data-sec="unlinked">';
     if (d.unlinked.length) {
-      h += `<h3>Not in this set <span class="muted">(${d.unlinked.length}) — sheet numbers the drawings name that no page has${rec ? '' : ': Auto Sheets keeps a record, then each has a Fix…'}</span></h3><div class="srp-scroll"><table class="srp-table" id="srp-unlinked"><thead><tr><th>On sheet</th><th>Written there</th><th>Status</th><th></th></tr></thead><tbody>`;
-      for (const l of d.unlinked) {
-        h += `<tr ${l.box ? `data-srp-spot="${spotAttr(l.page, l.box)}"` : `data-srp-page="${l.page}"`} class="${l.checked ? 'fixed' : 'flag'}">${td(esc(d.sheetOf(l.page)))}${td(esc(l.text), 'b')}${td(`${esc(l.status)}${l.by ? `<div class="srp-by">${esc(l.by)}</div>` : ''}`, `nw st-${l.checked ? 'done' : 'open'}`)}` +
+      h += `<h3>Not in this set <span class="muted">(${once ? onceCount(srpGroups.unlinked.length, d.unlinked.length) : d.unlinked.length}) — sheet numbers the drawings name that no page has${rec ? '' : ': Auto Sheets keeps a record, then each has a Fix…'}</span></h3><div class="srp-scroll"><table class="srp-table" id="srp-unlinked"><thead><tr><th>On sheet</th>${wt}<th>Status</th><th></th></tr></thead><tbody>`;
+      // once each: its Fix… does every place it's written (Every M-101 on the drawings), as a check is of the number
+      for (const l of once ? srpGroups.unlinked : d.unlinked) {
+        h += `<tr ${l.box ? `data-srp-spot="${spotAttr(l.page, l.box)}"` : `data-srp-page="${l.page}"`} class="${l.checked ? 'fixed' : 'flag'}">${td(once ? onSheetsCell(d, l) : esc(d.sheetOf(l.page)))}${td(once ? writtenCell(l) : esc(l.text), 'b')}${td(`${esc(l.status)}${l.by ? `<div class="srp-by">${esc(l.by)}</div>` : ''}`, `nw st-${l.checked ? 'done' : 'open'}`)}` +
           `${td(rec ? `<button type="button" class="btn small${l.checked ? '' : ' primary'}" data-srp-ufix="${esc(l.key)}" title="${l.checked ? 'Checked as not in this set: change it' : 'Link it to a sheet, number a page with it, or check it isn\'t in this set'}">${l.checked ? 'Edit…' : 'Fix…'}</button>` : '', 'nw')}</tr>`;
       }
       h += '</tbody></table></div>';
     } else h += `<div class="srp-only">${d.scan || rec ? '<h3>Not in this set <span class="muted">(0)</span></h3><p class="srp-ok">✓ Every sheet number the drawings name is a sheet of this set.</p>' : '<p class="muted small">Reading the drawings…</p>'}</div>`;
     h += '</div><div class="srp-sec" data-sec="left">';
     if (d.left.length) {
-      h += `<h3>Left out in the review <span class="muted">(${d.left.length}) — links unticked there, so not made</span></h3><div class="srp-scroll"><table class="srp-table" id="srp-left"><thead><tr><th>On sheet</th><th>Written there</th><th>Would have gone to</th><th>Status</th><th></th></tr></thead><tbody>`;
-      for (const l of d.left) {
-        h += `<tr ${l.box ? `data-srp-spot="${spotAttr(l.page, l.box)}"` : `data-srp-page="${l.page}"`} class="${l.checked ? 'fixed' : 'flag'}">${td(esc(d.sheetOf(l.page)))}${td(esc(l.text), 'b')}${td(esc(d.sheetOf(l.to)))}${td(`${esc(l.status)}${l.by ? `<div class="srp-by">${esc(l.by)}</div>` : ''}`, `nw st-${l.checked ? 'done' : 'open'}`)}` +
-          `${td(`<button type="button" class="btn small${l.checked ? '' : ' primary'}" data-srp-lfix="${l.k}" title="${l.checked ? 'Checked as not a link: change it' : 'Make the link after all, or check it isn\'t one'}">${l.checked ? 'Edit…' : 'Fix…'}</button>`, 'nw')}</tr>`;
+      h += `<h3>Left out in the review <span class="muted">(${once ? onceCount(srpGroups.left.length, d.left.length) : d.left.length}) — links unticked there, so not made</span></h3><div class="srp-scroll"><table class="srp-table" id="srp-left"><thead><tr><th>On sheet</th>${wt}<th>Would have gone to</th><th>Status</th><th></th></tr></thead><tbody>`;
+      // once each: the row and its Fix… go to the first place not checked yet
+      for (const l of once ? srpGroups.left : d.left) {
+        const st = leftStatus(l), f = st.first;
+        h += `<tr ${f.box ? `data-srp-spot="${spotAttr(f.page, f.box)}"` : `data-srp-page="${f.page}"`} class="${st.done ? 'fixed' : 'flag'}">${td(once ? onSheetsCell(d, l) : esc(d.sheetOf(l.page)))}${td(once ? writtenCell(l) : esc(l.text), 'b')}${td(esc(d.sheetOf(l.to)))}${td(`${esc(st.text)}${st.by ? `<div class="srp-by">${esc(st.by)}</div>` : ''}`, `nw st-${st.done ? 'done' : 'open'}`)}` +
+          `${td(`<button type="button" class="btn small${st.done ? '' : ' primary'}" data-srp-lfix="${f.k}" title="${st.done ? 'Checked as not a link: change it' : 'Make the link after all, or check it isn\'t one'}">${st.done ? 'Edit…' : 'Fix…'}</button>`, 'nw')}</tr>`;
       }
       h += '</tbody></table></div>';
     }
@@ -12793,10 +12948,13 @@
     }
     h += '</tbody></table></div>';
     h += '</div><div class="srp-sec" data-sec="links">';
-    h += `<h3>Hyperlinks <span class="muted">(${d.links.length})</span></h3>`;
+    h += `<h3>Hyperlinks <span class="muted">(${once && d.links.length ? onceCount(srpGroups.links.length, d.links.length, 'link') : d.links.length})</span></h3>`;
     if (d.links.length) {
-      h += '<div class="srp-scroll"><table class="srp-table" id="srp-links"><thead><tr><th>On sheet</th><th>Written there</th><th>Goes to</th><th>Made by</th></tr></thead><tbody>';
-      for (const l of d.links) h += `<tr${l.id ? ` data-srp-link="${esc(l.id)}"` : l.box ? ` data-srp-spot="${spotAttr(l.page, l.box)}"` : ` data-srp-page="${l.page}"`}>${td(esc(d.sheetOf(l.page)))}${td(esc(l.text) || '<span class="muted">—</span>', 'b')}${td(esc(d.sheetOf(l.to)))}${td(esc(l.by), 'muted nw')}</tr>`;
+      h += `<div class="srp-scroll"><table class="srp-table" id="srp-links"><thead><tr><th>On sheet</th>${wt}<th>Goes to</th><th>Made by</th></tr></thead><tbody>`;
+      for (const l of once ? srpGroups.links : d.links) {
+        const by = once ? [...new Set(l.all.map((x) => x.by))].join(', ') : l.by;
+        h += `<tr${l.id ? ` data-srp-link="${esc(l.id)}"` : l.box ? ` data-srp-spot="${spotAttr(l.page, l.box)}"` : ` data-srp-page="${l.page}"`}>${td(once ? onSheetsCell(d, l) : esc(d.sheetOf(l.page)))}${td(once ? writtenCell(l, '<span class="muted">—</span>') : esc(l.text) || '<span class="muted">—</span>', 'b')}${td(esc(d.sheetOf(l.to)))}${td(esc(by), 'muted nw')}</tr>`;
+      }
       h += '</tbody></table></div>';
     } else h += '<p class="muted">No hyperlinks yet.</p>';
     h += '</div><div class="srp-sec" data-sec="runs">';
@@ -12820,6 +12978,8 @@
     await scanUnlinked().catch(() => {});
     const d = sheetReportData(), rec = d.rec, S = PE.xlsx.ST;
     const nl = d.notLinked || [];
+    const once = srpOnce, gr = srpOnceLists(d);
+    const onSheets = (g) => sheetsIn(g).map((i) => d.sheetOf(i)).join('\n'), written = (g) => textsIn(g).join(' / ');
     const cols = (list) => list.map(([header, width, style]) => ({ header, width, style }));
     const title = `${d.file} — Sheet index${rec ? ` (indexed ${whenText(rec.when)}${rec.by ? ` by ${rec.by}` : ''})` : ''}`;
     const sheets = [
@@ -12833,14 +12993,22 @@
         columns: cols([['Page', 7, S.intTop], ['Sheet', 40, S.wrap], ['Status', 16, S.top], ['Why', 70, S.wrap]]),
         rows: d.notIndexed.length ? d.notIndexed.map((x) => [x.page + 1, x.sheet, x.status, x.reasons.join('\n')]) : [[null, 'Every sheet was indexed', '', '']],
       }] : []),
-      {
+      once ? {
+        name: 'Hyperlinks', title,
+        columns: cols([['On Sheets', 40, S.wrap], ['Places', 8, S.intTop], ['Written There', 18, S.top], ['Goes To', 40, S.wrap], ['To Page', 9, S.intTop], ['Made By', 14, S.top]]),
+        rows: gr.links.map((g) => [onSheets(g), g.all.length, written(g), d.sheetOf(g.to), g.to + 1, [...new Set(g.all.map((x) => x.by))].join(', ')]),
+      } : {
         name: 'Hyperlinks', title,
         columns: cols([['On Sheet', 40, S.wrap], ['On Page', 9, S.intTop], ['Written There', 18, S.top], ['Goes To', 40, S.wrap], ['To Page', 9, S.intTop], ['Made By', 14, S.top]]),
         rows: d.links.map((l) => [d.sheetOf(l.page), l.page + 1, l.text, d.sheetOf(l.to), l.to + 1, l.by]),
       },
     ];
     if (nl.length || d.unlinked.length || d.left.length) {
-      sheets.push({
+      sheets.push(once ? {
+        name: 'Not Linked', title,
+        columns: cols([['On Sheets', 40, S.wrap], ['Places', 8, S.intTop], ['Written There', 18, S.top], ['Why', 40, S.wrap], ['Status', 40, S.wrap]]),
+        rows: [...gr.notlinked.map((g) => [onSheets(g), g.all.length, written(g), `No hyperlink on it (it names ${d.sheetOf(g.target)})`, 'Not linked']), ...gr.unlinked.map((g) => [onSheets(g), g.all.length, written(g), 'Not in this set', g.statusLong]), ...gr.left.map((g) => [onSheets(g), g.all.length, written(g), `Left out in the review (to ${d.sheetOf(g.to)})`, leftStatus(g).long])],
+      } : {
         name: 'Not Linked', title,
         columns: cols([['On Sheet', 40, S.wrap], ['On Page', 9, S.intTop], ['Written There', 18, S.top], ['Why', 40, S.wrap], ['Status', 40, S.wrap]]),
         rows: [...nl.map((l) => [d.sheetOf(l.page), l.page + 1, l.text, `No hyperlink on it (it names ${d.sheetOf(l.target)})`, 'Not linked']), ...d.unlinked.map((l) => [d.sheetOf(l.page), l.page + 1, l.text, 'Not in this set', l.statusLong]), ...d.left.map((l) => [d.sheetOf(l.page), l.page + 1, l.text, `Left out in the review (to ${d.sheetOf(l.to)})`, l.statusLong])],
@@ -12860,17 +13028,25 @@
   /** The report for the PDF: the same tables. */
   function sheetIndexPdfData() {
     const d = sheetReportData(), rec = d.rec;
+    const once = srpOnce, gr = srpOnceLists(d);
+    const onSheets = (g) => sheetsIn(g).map((i) => sheetNoOf(pageLabel(i)) || d.sheetOf(i)).join(', ');
+    const written = (g, blank) => `${shortestIn(g) || blank || ''}${g.all.length > 1 ? `  ×${g.all.length}` : ''}`;
+    const nlT = once ? gr.notlinked.map((g) => [sheetsIn(g).length === 1 ? d.sheetOf(g.page) : onSheets(g), written(g), d.sheetOf(g.target)]) : (d.notLinked || []).map((l) => [d.sheetOf(l.page), l.text, d.sheetOf(l.target)]);
+    const lkT = once ? gr.links.map((g) => [sheetsIn(g).length === 1 ? d.sheetOf(g.page) : onSheets(g), written(g, '—'), d.sheetOf(g.to), [...new Set(g.all.map((x) => x.by))].join(', ')]) : d.links.map((l) => [d.sheetOf(l.page), l.text || '—', d.sheetOf(l.to), l.by]);
+    const unT = once ? gr.unlinked.map((g) => [sheetsIn(g).length === 1 ? d.sheetOf(g.page) : onSheets(g), written(g), g.statusLong]) : d.unlinked.map((l) => [d.sheetOf(l.page), l.text, l.statusLong]);
+    const lfT = once ? gr.left.map((g) => [sheetsIn(g).length === 1 ? d.sheetOf(g.page) : onSheets(g), written(g), d.sheetOf(g.to), leftStatus(g).long]) : d.left.map((l) => [d.sheetOf(l.page), l.text, d.sheetOf(l.to), l.statusLong]);
+    const cnt = (g, n, what) => (once ? onceCount(g.length, n, what) : String(n));
     return {
       title: 'Sheet Index',
       subtitle: `${d.file} · ${rec ? `indexed by Auto Sheets on ${whenText(rec.when)}${rec.by ? ` by ${rec.by}` : ''}` : 'not indexed with Auto Sheets yet'} · printed ${whenText(new Date().toISOString())}`,
       summary: `${d.sheets.length} sheets · ${d.sheets.filter((x) => x.no).length} numbered · ${d.links.length} hyperlinks${d.notLinked ? ` · ${d.notLinked.length} not linked` : ''}${rec ? ` · ${d.notIndexed.length} could not be indexed` : ''}${d.unlinked.length ? ` · ${d.unlinked.length} not in this set${d.unlinked.some((l) => l.checked) ? ` (${d.unlinked.filter((l) => l.checked).length} checked)` : ''}` : ''}${d.left.length ? ` · ${d.left.length} left out${d.left.some((l) => l.checked) ? ` (${d.left.filter((l) => l.checked).length} checked)` : ''}` : ''}`,
       tables: [
         ...(rec ? [{ title: `Could not be indexed (${d.notIndexed.length})`, cols: [['Page', 40], ['Sheet', 210], ['Status', 100], ['Why', 370]], rows: d.notIndexed.map((x) => [String(x.page + 1), x.sheet, x.status, x.reason]) }] : []),
-        ...(d.notLinked && d.notLinked.length ? [{ title: `Not linked (${d.notLinked.length})`, cols: [['On sheet', 280], ['Written there', 130], ['Would go to', 310]], rows: d.notLinked.map((l) => [d.sheetOf(l.page), l.text, d.sheetOf(l.target)]) }] : []),
+        ...(d.notLinked && d.notLinked.length ? [{ title: `Not linked (${cnt(gr.notlinked, d.notLinked.length)})`, cols: [['On sheet', 280], ['Written there', 130], ['Would go to', 310]], rows: nlT }] : []),
         { title: `Sheets (${d.sheets.length})`, cols: [['Page', 30], ['Sheet no.', 70], ['Name', 150], ['Discipline', 84], ['Floor', 62], ['Read on its title block', 130], ['Links from', 40], ['Links to', 38], ['Notes', 116]], rows: d.sheets.map((s) => [String(s.page + 1), s.no || '—', s.name, s.disc, s.floor, s.read, String(s.out), String(s.into), s.notes.join('; ')]) },
-        { title: `Hyperlinks (${d.links.length})`, cols: [['On sheet', 240], ['Written there', 90], ['Goes to', 240], ['Made by', 150]], rows: d.links.map((l) => [d.sheetOf(l.page), l.text || '—', d.sheetOf(l.to), l.by]) },
-        ...(d.unlinked.length ? [{ title: `Not in this set (${d.unlinked.length})`, cols: [['On sheet', 270], ['Written there', 130], ['Status', 320]], rows: d.unlinked.map((l) => [d.sheetOf(l.page), l.text, l.statusLong]) }] : []),
-        ...(d.left.length ? [{ title: `Left out in the review (${d.left.length})`, cols: [['On sheet', 210], ['Written there', 100], ['Would have gone to', 210], ['Status', 200]], rows: d.left.map((l) => [d.sheetOf(l.page), l.text, d.sheetOf(l.to), l.statusLong]) }] : []),
+        { title: `Hyperlinks (${d.links.length ? cnt(gr.links, d.links.length, 'link') : 0})`, cols: [['On sheet', 240], ['Written there', 90], ['Goes to', 240], ['Made by', 150]], rows: lkT },
+        ...(d.unlinked.length ? [{ title: `Not in this set (${cnt(gr.unlinked, d.unlinked.length)})`, cols: [['On sheet', 270], ['Written there', 130], ['Status', 320]], rows: unT }] : []),
+        ...(d.left.length ? [{ title: `Left out in the review (${cnt(gr.left, d.left.length)})`, cols: [['On sheet', 210], ['Written there', 100], ['Would have gone to', 210], ['Status', 200]], rows: lfT }] : []),
         ...(d.runs.length ? [{ title: `Indexing history (${d.runs.length})`, cols: [['When', 200], ['By', 200], ['Sheets', 100], ['Numbered', 110], ['Hyperlinks', 110]], rows: d.runs.map((r) => [whenText(r.when), r.by || '', String(r.sheets), String(r.numbered), String(r.links)]) }] : []),
       ],
     };
@@ -12893,6 +13069,8 @@
     if (lx) return fixLeftOut(+lx.dataset.srpLfix);
     const mk = e.target.closest('[data-srp-mk]');
     if (mk) return srpNotLinked[+mk.dataset.srpMk] && linkSpots([srpNotLinked[+mk.dataset.srpMk]]);
+    const mg = e.target.closest('[data-srp-mkg]');
+    if (mg) return srpGroups.notlinked[+mg.dataset.srpMkg] && linkSpots(srpGroups.notlinked[+mg.dataset.srpMkg].all.slice());
     const b = e.target.closest('[data-srp]');
     if (b) {
       const act = b.dataset.srp;
@@ -12955,6 +13133,20 @@
     store.set('pe:sheetsBy', shBy);
     renderSheetsPanel();
   }));
+  $('#srp-body').addEventListener('change', (e) => {
+    const cb = e.target.closest && e.target.closest('[data-srp-once]');
+    if (!cb) return;
+    srpOnce = cb.checked;
+    store.set('pe:srpOnce', srpOnce);
+    const body = $('#srp-body'), tbl = cb.closest('table'), id = tbl && tbl.id, y0 = tbl ? tbl.getBoundingClientRect().top : 0;
+    renderSheetReport();
+    const t2 = id && document.getElementById(id);
+    if (t2) {
+      body.scrollTop += t2.getBoundingClientRect().top - y0;
+      const cb2 = t2.querySelector('[data-srp-once]');
+      if (cb2) cb2.focus({ preventScroll: true });
+    }
+  });
   $('#srp-back').addEventListener('click', (e) => {
     if (!e.target.closest('[data-srp="back"]')) return;
     $$('.l-flash').forEach((g) => (g.innerHTML = ''));
@@ -15594,7 +15786,8 @@
       ['Shift+D', 'Dimension (type your own value)'], ['X', 'Eraser (or flip the pen to its eraser end)'], ['Two fingers', 'Pinch to zoom, drag to scroll'], ['Esc', 'Cancel / deselect'], ['Delete', 'Delete selected'], ['Arrows (+Shift)', 'Nudge selected'],
       ['Shift-click / Ctrl-click', 'Add a markup to the selection (or take it out)'], ['Shift + drag on empty paper', 'Select the markups inside a box'], ['Ctrl+A', 'Select every markup on the page (in the markups list: every markup it shows)'],
       ['Ctrl+Z / Ctrl+Y', 'Undo / Redo'], ['Two-finger tap / three-finger tap', 'Undo / Redo (iPad)'], ['Ctrl+C / Ctrl+V / Ctrl+D', 'Copy / Paste / Duplicate'], ['Ctrl+S', 'Save'], ['Ctrl+Shift+S', 'Save As'],
-      ['Ctrl+O', 'Open'], ['[ / ]', 'Hide or show the left / right panel'], ['← / → (single page view)', 'Previous / next page'], ['Home / End', 'First / last page'], ['Ctrl + wheel, Ctrl +/-', 'Zoom'], ['Ctrl+0', 'Fit width'], ['PgUp / PgDn', 'Previous / next page'],
+      ['Ctrl+O', 'Open'], ['[ / ]', 'Hide or show the left / right panel'], ['Ctrl+← / Ctrl+→', 'Previous / next page'], ['← / → (single page view)', 'Previous / next page'], ['Home / End', 'First / last page'], ['PgUp / PgDn', 'Previous / next page'],
+      ['Ctrl + wheel, pinch on a trackpad, Ctrl +/-', 'Zoom'], ['Mouse wheel (single page view)', 'Zoom about the pointer (two fingers on a trackpad scroll)'], ['Wheel pressed + drag', 'Pan'], ['Ctrl+0', 'Fit width'],
     ];
     dialog({ title: 'Keyboard shortcuts', cancel: false, html: `<table class="kbd-table">${rows.map(([k, v]) => `<tr><td><kbd>${esc(k)}</kbd></td><td>${esc(v)}</td></tr>`).join('')}</table>` });
   }
@@ -16133,6 +16326,11 @@
       if (key === '=' || key === '+') { e.preventDefault(); return zoomBy(1.25); }
       if (key === '-') { e.preventDefault(); return zoomBy(0.8); }
       if (key === '0') { e.preventDefault(); return setZoom('fit-width'); }
+      // Ctrl+← / → (⌘ on a Mac): the previous / next page, in either view (not while printing or checking off)
+      if ((e.key === 'ArrowRight' || e.key === 'ArrowLeft') && !e.altKey && !e.shiftKey && state.pages.length && !state.draft && $('#print-preview').hidden && $('#completion').hidden) {
+        e.preventDefault();
+        return goToPage(Math.max(0, Math.min(state.pages.length - 1, state.current + (e.key === 'ArrowRight' ? 1 : -1))));
+      }
       return;
     }
     if (e.key === ' ' && !e.repeat) {

@@ -272,6 +272,12 @@ async function checkForUpdate(manual) {
 function menu() {
   const act = (name) => () => win && win.webContents.send('desk:menu', name);
   const key = (k) => ({ accelerator: k, registerAccelerator: false }); // shown; the app itself handles the key
+  // the size of the buttons and text (the window's zoom) — no keys: Ctrl + = / − / 0 zoom the drawing
+  const uiZoom = (d) => () => {
+    if (!win) return;
+    const wc = win.webContents;
+    wc.setZoomLevel(d ? Math.max(-3, Math.min(4, wc.getZoomLevel() + d)) : 0);
+  };
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     { label: '&File', submenu: [
       { label: 'Open…', ...key('Ctrl+O'), click: act('open') },
@@ -292,11 +298,19 @@ function menu() {
       { label: 'Paste', ...key('Ctrl+V'), click: act('paste') },
     ] },
     { label: '&View', submenu: [
-      { role: 'togglefullscreen', label: 'Full screen' },
+      { label: 'Zoom in', ...key('Ctrl+='), click: act('zoom-in') },
+      { label: 'Zoom out', ...key('Ctrl+-'), click: act('zoom-out') },
+      { label: 'Fit width', ...key('Ctrl+0'), click: act('fit-width') },
+      { label: 'Fit page', click: act('fit-page') },
       { type: 'separator' },
-      { role: 'zoomIn', label: 'Bigger buttons and text' },
-      { role: 'zoomOut', label: 'Smaller buttons and text' },
-      { role: 'resetZoom', label: 'Normal size' },
+      { label: 'Next page', ...key('Ctrl+Right'), click: act('next-page') },
+      { label: 'Previous page', ...key('Ctrl+Left'), click: act('prev-page') },
+      { label: 'Single page / continuous', click: act('view-mode') },
+      { type: 'separator' },
+      { role: 'togglefullscreen', label: 'Full screen' },
+      { label: 'Bigger buttons and text', click: uiZoom(0.5) },
+      { label: 'Smaller buttons and text', click: uiZoom(-0.5) },
+      { label: 'Normal size', click: uiZoom(0) },
       { type: 'separator' },
       { label: 'Reload', accelerator: 'F5', click: () => win && win.webContents.reload() },
       { role: 'toggleDevTools', label: 'Developer tools' },

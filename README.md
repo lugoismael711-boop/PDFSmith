@@ -40,8 +40,13 @@ runs without installing anything (from a USB stick, or where installing isn't al
 - **Files:** **Open** and **Save As** are Windows' own dialogs. **Save** (Ctrl+S) writes the markups
   straight back into the PDF you opened (asked the first time), safely: a failed save never leaves half
   a file. The recent files on Home reopen from where they are, and save back there.
-- **The menu:** press **Alt** for File (Open, Save, Save As, Print, Home, Exit), Edit, View (full screen,
-  bigger or smaller buttons and text, reload) and Help (Check for updates, About).
+- **The menu:** press **Alt** for File (Open, Save, Save As, Print, Home, Exit), Edit, View and Help
+  (Check for updates, About). **View** has Zoom in, Zoom out and Fit width (**Ctrl + =**, **Ctrl + −**,
+  **Ctrl + 0**: they zoom the drawing), Fit page, Next and Previous page (**Ctrl+→**, **Ctrl+←**),
+  Single page / continuous, full screen, **bigger or smaller buttons and text** (the window's own size,
+  with no keys, so Ctrl + = always zooms the drawing) and reload.
+- **Trackpad and mouse:** a pinch on the laptop's trackpad zooms the drawing with your fingers; in
+  single page view the mouse wheel zooms too (see [Mouse, trackpad and keys](#mouse-trackpad-and-keys)).
 - **Updates:** it works offline from the start (the app is inside the program). When you're online it
   quietly fetches the newest PDFSmith from the website and asks: **Restart now** or **Later** (used the
   next time it opens). Unsaved changes are asked about first. **Help › Check for updates…** does it now.
@@ -63,7 +68,7 @@ the program its version.
 
 | Area | What you get |
 | --- | --- |
-| **Viewing** | Continuous scrolling or **single page view** (one page at a time; turn pages with ‹ ›, arrow keys, Page Up/Down or by scrolling past the end). Hide either side panel with the toolbar buttons at each end or the `[` and `]` keys; the drawing refits to the space. Page thumbnails, fit width/page, Ctrl+wheel zoom around the cursor, pan (Space/H/middle mouse), light and dark themes |
+| **Viewing** | Continuous scrolling or **single page view** (one page at a time; turn pages with ‹ ›, **Ctrl+← / →**, arrow keys, Page Up/Down or two fingers on a trackpad past the end; the **mouse wheel zooms** there, about the pointer, like Bluebeam). **Pinch on a trackpad** to zoom with your fingers; press the wheel and drag to pan, anywhere. Hide either side panel with the toolbar buttons at each end or the `[` and `]` keys; the drawing refits to the space. Page thumbnails, fit width/page, Ctrl+wheel zoom around the cursor, pan (Space/H/middle mouse), light and dark themes |
 | **Markups** | Text boxes and callouts in **bold**, *italic*, and Helvetica, Times or Courier (Properties › Font, B, I; Bluebeam keeps them), aligned left, center or right. Lines, arrows, polylines and dimensions with the **ends** you pick (arrows, dots, ticks…), and markups **numbered** as you make them (1, 2, 3… or RFI-001…); see [Line ends, alignment and numbering](#line-ends-text-alignment-and-numbered-markups). Pen, **✍ Write** (a pad to write notes big and place them small and neat, or turn handwriting into text; see [Writing notes by hand](#writing-notes-by-hand--write)), highlighter, line, arrow, rectangle, ellipse, revision cloud, Cloud+ (polygon cloud), polyline, polygon, text box, callout, **stamps**: 20 standard ones (Approved, Approved as Noted, Revise and Resubmit, Rejected, Submittal Review with its checkboxes…) and your own, made in the **Stamp Studio** (see [Stamps](#stamps)). **Dimension** (Shift+D) draws a dimension line with arrows: when you lift the pen, a box opens to type its value (such as `8'-6"`) or leave it blank. Tap a selected dimension again to change the value |
 | **Measurement** | Calibrate from a known dimension or pick a preset scale (architectural, engineering, metric), per page or all pages; measuring on a sheet with no scale asks for one, like Bluebeam. **Viewports** give a detail drawn at another scale its own scale (see [Viewports](#viewports-details-at-another-scale)), saved in the PDF for Bluebeam. Length, polylength, perimeter, area (polygon or rectangle), volume (area × depth, in cubic yards for imperial), diameter (with circle area), angle and count. Cutouts subtract openings from areas and volumes. Feet-inches output to 1/16" |
 | **Editing** | Select, move, reshape with vertex handles, nudge with arrow keys, copy/paste/duplicate, undo/redo, color, fill, line width, opacity, dash, font size. **Select several at once** (**Select Multiple**, Shift-click, Ctrl+A) to move, restyle, delete or flatten them together, **Lock** markups so they can't be moved or changed by accident, and **Flatten** markups into the drawing; see [Selecting several markups](#selecting-several-markups), [Locking markups](#locking-markups) and [Flatten](#flatten) |
@@ -688,6 +693,22 @@ set*) goes to its tab too. A list with nothing in it says so on its tab.
   that was already there, such as Bluebeam's).
 - The **Indexing history**: each run, when and by whom.
 
+**No repeats:** the lists show every place a sheet is named: *S-201* on A-101 and on A-201 is two rows.
+Tick **No repeats** under **Written there** (in Not linked, Not in this set, Left out or Hyperlinks)
+to see each sheet once instead:
+
+- how many places it's written (*S-201 ×2*), and the sheets they're on (*A-101.00, A-201.00*, with
+  *2 sheets* under them);
+- the heading counts both: *Not in this set (3 sheets · 4 places)*, *Hyperlinks (4 sheets · 13
+  links)*;
+- written several ways (*A-501*, *2/A-501*, *SEE A-501*), it shows the shortest; the others are in its
+  tip.
+
+One box does every list, and it's remembered. Once each, **Fix…** fixes every place (*Every S-201 on the
+drawings*), **Link (3)** makes all three links in one step, and a tap shows the first place on the
+drawing. **Excel** (*On Sheets*, *Places*) and **PDF / Print…** go once each too. Untick it to see every
+place again.
+
 Tap a sheet to go to it, or a hyperlink (or a reference in any of the lists) to see its spot on the
 drawing, lit up. **↩ Back to the
 Index Report** brings you back. **Excel** saves the report as a workbook: *Sheet Index*, *Not
@@ -1209,8 +1230,22 @@ On iPad, **tap with two fingers to undo** and with three fingers to redo, on the
 marking up a photo. Open the **⋯ menu → Keyboard shortcuts** for the full list. The common ones are V select,
 P pen, W write (the handwriting pad), C cloud, T text, Q callout, S stamp, M length, Shift+R area,
 O count, Ctrl+Z undo and Ctrl+S save. Shift-click adds a markup to the selection, and Ctrl+A selects
-every markup on the page. Shift+L places a legend. **Alt+←** goes back after following a link to
-another sheet.
+every markup on the page. Shift+L places a legend. **Ctrl+← / Ctrl+→** go to the previous / next page,
+in either view. **Alt+←** goes back after following a link to another sheet.
+
+### Mouse, trackpad and keys
+
+- **Pinch on a trackpad** (a Windows laptop's, a Mac's, or an iPad keyboard case's) to zoom the
+  drawing: it follows your fingers, about the spot between them. **Ctrl + the wheel** zooms a step a
+  notch, in either view. **Ctrl + = / −** zoom in and out, **Ctrl + 0** fits the width.
+- **The mouse wheel in single page view** zooms in and out about the pointer, like Bluebeam. Two fingers
+  on a trackpad still scroll the page, and past its end turn it. In continuous scrolling the wheel
+  scrolls the pages.
+- **Press the wheel and drag** (the middle button) to pan, on the page or beside it, whatever tool is
+  on: nothing is drawn.
+- **Ctrl+← / Ctrl+→** (⌘ on a Mac or an iPad keyboard) go to the previous / next page in either view,
+  with a markup selected too (it isn't moved; the arrows alone still nudge it). In a box they move the
+  cursor by a word, as usual. **Page Up / Page Down**, **Home / End** and **‹ ›** work as before.
 
 ## Limitations
 
