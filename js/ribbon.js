@@ -9,6 +9,8 @@
     select: ['select', 'Select', 'Select (V) — Shift-click adds more, Ctrl+A selects the whole page'],
     selectbox: ['selectmulti', 'Select Multiple', 'Select multiple markups: drag a box around them or tap each one — then move, restyle, delete or flatten them together'],
     'action:unflatten': ['unflatten', 'Unflatten', 'Unflatten: bring back markups flattened with "Keep them in the PDF" — even after the PDF was saved and opened again'],
+    'action:copy': ['copy', 'Copy', 'Copy the selected markups (Ctrl+C): a stamp, a cloud… — then Paste them on this sheet or any other'],
+    'action:paste': ['paste', 'Paste', 'Paste what you copied (Ctrl+V): on another sheet in the same place, on this one just beside it'],
     'action:flatten': ['flatten', 'Flatten', 'Flatten: burn markups into the drawing so they can\'t be moved or edited — the selected ones, this page or all pages (Undo brings them back)'],
     pan: ['hand', 'Pan', 'Pan (H, or hold Space)'],
     pen: ['pen', 'Pen', 'Pen (P) — pressure-sensitive with a smart pen'],
@@ -104,12 +106,12 @@
   const TABS = {
     home: [
       G('File', ['action:home', 'action:open', 'action:cloud-open', 'action:save']),
-      G('Select', ['select', 'selectbox', 'pan', 'action:flatten']),
+      G('Select', ['select', 'selectbox', 'pan', 'action:copy', 'action:paste', 'action:flatten']),
       G('Markup', ['pen', 'write', 'highlight', 'eraser', 'text', 'callout', 'cloud', 'stamp']),
       G('Snap', ['action:snap-markup', 'action:snap-drawing', 'action:repeat-tool']),
     ],
     markup: [
-      G('Select', ['select', 'selectbox', 'pan', 'action:flatten', 'action:unflatten']),
+      G('Select', ['select', 'selectbox', 'pan', 'action:copy', 'action:paste', 'action:flatten', 'action:unflatten']),
       G('Draw', ['pen', 'write', 'highlight', 'eraser']),
       G('Shapes', ['line', 'arrow', 'rect', 'ellipse', 'polyline', 'polygon']),
       G('Clouds', ['cloud', 'polycloud']),

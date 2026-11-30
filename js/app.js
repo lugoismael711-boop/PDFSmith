@@ -174,7 +174,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.80';
+  const APP_VERSION = '1.81';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -2278,6 +2278,23 @@
   function updateUndoButtons() {
     $$('[data-action=undo]').forEach((b) => (b.disabled = !state.undo.length));
     $$('[data-action=redo]').forEach((b) => (b.disabled = !state.redo.length));
+    $$('[data-action=paste]').forEach((b) => (b.disabled = !state.clipboard || !state.doc));
+  }
+  /** Copy the selected markups (a stamp…), to paste on this sheet or any other. */
+  function copySelection() {
+    const list = selection();
+    if (!list.length) return toast('Select a markup first (a stamp, a cloud…), then Copy');
+    state.clipboard = clone(list);
+    updateUndoButtons();
+    const one = list.length === 1 && list[0];
+    toast(`${one ? one.subject || G.TYPE_NAMES[one.type] : `${list.length} markups`} copied — Paste puts ${one ? 'it' : 'them'} on this sheet or any other`, 3500);
+  }
+  function pasteClipboard() {
+    if (!state.clipboard) return toast('Copy a markup first: select it, then Copy');
+    if (!state.doc) return toast('Open a PDF first');
+    pasteMarkups(Array.isArray(state.clipboard) ? state.clipboard : [state.clipboard]);
+    const n = Array.isArray(state.clipboard) ? state.clipboard.length : 1;
+    toast(n > 1 ? `Pasted ${n} markups — drag them where they go` : 'Pasted — drag it where it goes', 2500);
   }
 
   /** Light up on/off buttons (every copy in the ribbon). */
@@ -8039,6 +8056,8 @@
     if (state.tool === 'image') return pickPhotos({ kind: 'place', page: i, p });
     if (state.tool === 'punch') return newPunchAt(i, p);
     if (state.tool === 'write') return writeTap(i, p, reach(e, 5) / state.scale);
+    if (state.tool === 'stamp') return placeStamp(i, p);
+    if (state.tool === 'legend') return placeLegend(i, p);
     if (MULTI_TOOLS.has(state.tool)) {
       const sp = snapAt(i, p, e);
       return multiPointTap(i, sp || p, e, !!sp);
@@ -15555,6 +15574,8 @@
       changed([a.page]);
     },
     duplicate: () => duplicateSelected(),
+    copy: () => copySelection(),
+    paste: () => pasteClipboard(),
     'to-chest': () => saveToChest(true),
     'save-chest': () => saveToChest(false),
     shortcuts: showShortcuts,
@@ -15833,14 +15854,10 @@
         const inList = document.activeElement && document.activeElement.closest && document.activeElement.closest('#markups');
         return inList ? selectListed() : selectAllOnPage(state.current);
       }
-      if (key === 'c' && selection().length) {
-        const list = selection();
-        state.clipboard = clone(list);
-        return toast(list.length > 1 ? `${list.length} markups copied` : 'Markup copied');
-      }
+      if (key === 'c' && selection().length) return copySelection();
       if (key === 'v' && state.clipboard) {
         e.preventDefault();
-        return pasteMarkups(Array.isArray(state.clipboard) ? state.clipboard : [state.clipboard]);
+        return pasteClipboard();
       }
       if (key === '=' || key === '+') { e.preventDefault(); return zoomBy(1.25); }
       if (key === '-') { e.preventDefault(); return zoomBy(0.8); }

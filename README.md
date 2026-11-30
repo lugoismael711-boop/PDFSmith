@@ -896,7 +896,9 @@ and see what changed.
 ## Stamps
 
 **Stamp** (Markup or Home tab, or S) opens the **Stamps** list: tap a stamp, then tap the drawing
-where it goes. Tap **Stamp** again for another one.
+where it goes, with the Pencil or a finger. Tap **Stamp** again for another one. To put the same
+stamp on other sheets: select it, **Copy** (Markup or Home tab › Select, or Properties), go to the
+sheet, **Paste**: it goes in the same place (on its own sheet, just beside it), ready to drag.
 
 - **Standard stamps,** like Bluebeam's: *Approved, Approved as Noted, Revise and Resubmit,
   Rejected, Not Approved, Reviewed, Submittal Review, For Construction, Not for Construction, For
