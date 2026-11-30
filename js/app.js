@@ -174,7 +174,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.81';
+  const APP_VERSION = '1.82';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -404,7 +404,7 @@
   function geo(a) {
     const sc = scaleFor(a.page, a);
     // everything the drawing depends on (a pin's colour and number come from its punch status)
-    const sig = JSON.stringify([a.type, a.points, a.breaks || 0, a.holes, a.style, a.text, a.subtext, a.importedText, sc.unitsPerPt, sc.unit, a.type === 'punch' && a.punch ? [a.punch.no, a.punch.status] : 0, a.mime || 0, a.space ? [a.space.name, a.space.tier] : 0, a.vp ? [a.vp.name, sc.name] : 0, a.offset || 0, a.labelAt == null ? 0 : a.labelAt, a.legend || 0]);
+    const sig = JSON.stringify([a.type, a.points, a.breaks || 0, a.holes, a.style, a.text, a.subtext, a.importedText, sc.unitsPerPt, sc.unit, a.type === 'punch' && a.punch ? [a.punch.no, a.punch.status] : 0, a.mime || 0, a.space ? [a.space.name, a.space.tier] : 0, a.vp ? [a.vp.name, sc.name] : 0, a.offset || 0, a.labelAt == null ? 0 : a.labelAt, a.legend || 0, a.seq || 0]);
     let c = geoCache.get(a);
     if (!c || c.sig !== sig) {
       const ctx = { scale: sc };
@@ -836,12 +836,12 @@
           // shown exactly as the other program labeled it: its text (typed or measured), or blank
           const lines = String(it.contents || '').split('\n');
           const shown = it.cap || it.measure || it.it === 'LineDimension' || /dimension/i.test(it.subj || '');
-          return one('dimension', pts, { text: shown ? lines[0].trim() : '', comment: shown ? lines.slice(1).join('\n') : it.contents || '', style: { ...style, fontSize: fontSize || 12 }, ...pulled });
+          return one('dimension', pts, { text: shown ? lines[0].trim() : '', comment: shown ? lines.slice(1).join('\n') : it.contents || '', ...pulled, style: { ...style, fontSize: fontSize || 12, ...((headsFrom(le, 'dimension', style).style) || {}) } });
         }
         if (it.it === 'LineDimension' || it.measure) return one('length', pts, pulled);
-        if (/Arrow/.test(le[1] || '')) return one('arrow', pts);
-        if (/Arrow/.test(le[0] || '')) return one('arrow', [pts[1], pts[0]]);
-        return one('line', pts);
+        if (/Arrow/.test(le[1] || '')) return one('arrow', pts, headsFrom(le, 'arrow', style));
+        if (/Arrow/.test(le[0] || '')) return one('arrow', [pts[1], pts[0]], headsFrom([le[1], le[0]], 'arrow', style));
+        return one('line', pts, headsFrom(le, 'line', style));
       }
       case 'PolyLine': {
         let pts = pairs(it.vertices);
@@ -850,7 +850,7 @@
           const closed = pts.length > 3 && G.dist(pts[0], pts[pts.length - 1]) < 0.5;
           return closed ? one('perimeter', pts.slice(0, -1)) : one('polylength', pts);
         }
-        return one('polyline', pts);
+        return one('polyline', pts, headsFrom(le, 'polyline', style));
       }
       case 'Polygon': {
         const pts = pairs(it.vertices);
@@ -878,6 +878,9 @@
         const textColor = colM ? pdfColor([+colM[1], +colM[2], +colM[3]]) : dsCol ? dsCol[1] : pdfColor(it.color) || '#000000';
         const text = it.contents || (it.rc || '').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').trim();
         const st = { ...style, stroke: textColor, fontSize: fsM ? +fsM[1] : 12, width: it.width == null ? 0 : it.width, ...faceFromPdf(it) };
+        // its alignment (/Q, or the rich text's text-align)
+        const qa = it.q === 1 ? 'center' : it.q === 2 ? 'right' : (/text-align\s*:\s*(center|right)/i.exec((it.ds || '') + ';' + String(it.rc || '').slice(0, 2000)) || [])[1];
+        if (qa) st.align = qa.toLowerCase();
         const b = box(false);
         const ex = { text, comment: '', style: st };
         if (it.it === 'FreeTextCallout' && it.cl && it.cl.length >= 4) return one('callout', [V(it.cl[0], it.cl[1]), ...b], ex);
@@ -888,6 +891,16 @@
     }
   }
 
+  /** A line's ends from the PDF's line endings (/LE), as its style (only when they're not its kind's own). */
+  const LE_HEADS = { None: 'none', OpenArrow: 'open', ClosedArrow: 'closed', ROpenArrow: 'open', RClosedArrow: 'closed', Circle: 'circle', Square: 'square', Diamond: 'diamond', Slash: 'slash', Butt: 'bar' };
+  function headsFrom(le, type, style) {
+    const hs = [0, 1].map((k) => LE_HEADS[(le || [])[k]] || 'none');
+    // a circle filled with the line's inside color: a dot
+    if (style && style.fill) for (let k = 0; k < 2; k++) if (hs[k] === 'circle') hs[k] = 'dot';
+    const def = G.headsOf({ type, style: {} });
+    if (hs[0] === def[0] && hs[1] === def[1]) return {};
+    return { style: { ...style, fill: null, head0: hs[0], head1: hs[1] } };
+  }
   /** Bold, italic and Times / Courier from a text box's default style, rich text or font (as Bluebeam and Acrobat write them). */
   function faceFromPdf(it) {
     const ds = it.ds || '', rc = String(it.rc || '').slice(0, 4000), da = it.da || '';
@@ -1554,7 +1567,7 @@
     }
     for (const t of ops.texts) {
       s += `<text x="${t.x}" y="${t.y}" font-size="${t.size}" font-family="${G.fontCss(t.font)}"${t.bold ? ' font-weight="bold"' : ''}${t.italic ? ' font-style="italic"' : ''}` +
-        ` fill="${t.color}" fill-opacity="${t.opacity == null ? 1 : t.opacity}" text-anchor="${t.align === 'center' ? 'middle' : 'start'}" xml:space="preserve">${esc(t.text)}</text>`;
+        ` fill="${t.color}" fill-opacity="${t.opacity == null ? 1 : t.opacity}" text-anchor="${t.align === 'center' ? 'middle' : t.align === 'right' ? 'end' : 'start'}" xml:space="preserve">${esc(t.text)}</text>`;
     }
     return s + '</g>';
   }
@@ -2463,6 +2476,159 @@
     return d;
   }
 
+  /* ---------------- numbering: markups numbered as they're made (1, 2, 3…, RFI-001…) ---------------- */
+  // Per tool (Properties › Number them): its format (# is the number, ### keeps 3 digits), where it starts and its
+  // tag. The next number is worked out from the set, so an undo or a delete never leaves a gap or a twin.
+  const SEQ_NO = new Set([...G.NO_SEQ, 'eraser', 'select', 'selectbox', 'pan', 'write', 'calibrate']);
+  const seqOk = (t) => !!t && !SEQ_NO.has(t);
+  const SEQ_TAGS = [['circle', '○ Circle'], ['delta', '△ Delta'], ['hexagon', '⬡ Hexagon'], ['box', '▭ Box']];
+  state.seqs = store.get('pe:seqs', {}) || {};
+  const seqFor = (tool) => ({ on: false, fmt: '#', start: 1, tag: 'circle', ...(state.seqs[tool] || {}) });
+  /** The number in its format: "#" → 7, "RFI-###" → RFI-007 (no # in it: the number after it). */
+  function fmtSeq(fmt, n) {
+    const f = String(fmt || '#');
+    return /#/.test(f) ? f.replace(/#+/, (h) => String(n).padStart(h.length, '0')) : f + n;
+  }
+  /** The number a text has in a format (RFI-007 in RFI-### → 7), else NaN. */
+  function seqNumIn(text, fmt) {
+    const f = String(fmt || '#'), esc2 = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const m = /#+/.exec(f);
+    const re = m ? new RegExp('^' + esc2(f.slice(0, m.index)) + '(\\d+)' + esc2(f.slice(m.index + m[0].length)) + '$') : new RegExp('^' + esc2(f) + '(\\d+)$');
+    const r = re.exec(String(text || '').trim());
+    return r ? +r[1] : NaN;
+  }
+  /** The next number of a format: one after the highest of it in the set (or where it starts). */
+  function nextSeq(fmt, start) {
+    let max = -Infinity;
+    for (const a of state.annots) if (a.seq && a.seq.fmt === fmt && isFinite(a.seq.n)) max = Math.max(max, a.seq.n);
+    return Math.max(isFinite(+start) ? +start : 1, max + 1);
+  }
+  function makeSeq(sq) {
+    const fmt = String(sq.fmt || '#'), n = nextSeq(fmt, sq.start);
+    return { fmt, n, text: fmtSeq(fmt, n), tag: sq.tag || 'circle' };
+  }
+  const saveSeqs = () => store.set('pe:seqs', state.seqs);
+  /** Properties: numbering for the tool (Number them, its format, start, tag) or the selected markup's number. */
+  function renderSeqProps() {
+    const box = $('#p-seq');
+    if (!box) return;
+    const tgt = propTarget(), a = tgt && tgt.a, many = tgt && tgt.many;
+    const toolMode = !!tgt && !a && !many && !tgt.item && seqOk(state.tool) && seqOk(tgt.type);
+    const one = !!a && !many && seqOk(a.type);
+    box.hidden = !(toolMode || one);
+    if (box.hidden) return;
+    $('#pq-tool').hidden = !toolMode;
+    $('#pq-one').hidden = !one;
+    if (toolMode) {
+      const sq = seqFor(state.tool);
+      $('#pq-on').checked = !!sq.on;
+      $('#pq-opts').hidden = !sq.on;
+      if (document.activeElement !== $('#pq-fmt')) $('#pq-fmt').value = sq.fmt;
+      if (document.activeElement !== $('#pq-start')) $('#pq-start').value = sq.start;
+      $$('#pq-tag [data-pq-tag]').forEach((b) => setPressed(b, sq.tag === b.dataset.pqTag));
+      $('#pq-next').textContent = sq.on ? `— next ${fmtSeq(sq.fmt, nextSeq(sq.fmt, sq.start))}` : '';
+    }
+    if (one) {
+      if (document.activeElement !== $('#pq-text')) $('#pq-text').value = a.seq ? a.seq.text : '';
+      $('#pq-clear').hidden = !a.seq;
+      $('#pq-give').hidden = !!a.seq;
+      $('#pq-text').disabled = $('#pq-clear').disabled = $('#pq-give').disabled = !!a.locked;
+    }
+  }
+  function setToolSeq(patch) {
+    if (!seqOk(state.tool)) return;
+    state.seqs[state.tool] = { ...seqFor(state.tool), ...patch };
+    saveSeqs();
+    renderSeqProps();
+  }
+  $('#pq-on').addEventListener('change', (e) => setToolSeq({ on: e.target.checked }));
+  $('#pq-fmt').addEventListener('input', (e) => setToolSeq({ fmt: e.target.value.trim() || '#' }));
+  $('#pq-start').addEventListener('input', (e) => setToolSeq({ start: e.target.value === '' ? 1 : Math.max(0, Math.round(+e.target.value || 0)) }));
+  $('#pq-tag').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-pq-tag]');
+    if (b) setToolSeq({ tag: b.dataset.pqTag });
+  });
+  const seqEditable = () => {
+    const a = selected();
+    return a && !a.locked && seqOk(a.type) ? a : null;
+  };
+  // the selected markup's number: type over it, take it off, or give it the next one
+  $('#pq-text').addEventListener('input', (e) => {
+    const a = seqEditable();
+    if (!a) return;
+    if (propUndoArmed) {
+      pushUndo();
+      propUndoArmed = false;
+    }
+    const v = e.target.value.trim();
+    if (!v) delete a.seq;
+    else {
+      const fmt = a.seq ? a.seq.fmt : seqFor(a.type).fmt;
+      a.seq = { fmt, n: seqNumIn(v, fmt), text: v, tag: a.seq ? a.seq.tag : seqFor(a.type).tag };
+    }
+    changed([a.page]);
+  });
+  $('#pq-clear').addEventListener('click', () => {
+    const a = seqEditable();
+    if (!a || !a.seq) return;
+    pushUndo();
+    delete a.seq;
+    changed([a.page]);
+    refreshProps();
+  });
+  $('#pq-give').addEventListener('click', () => {
+    const a = seqEditable();
+    if (!a || a.seq) return;
+    pushUndo();
+    a.seq = makeSeq(seqFor(a.type));
+    changed([a.page]);
+    refreshProps();
+  });
+  /** Several selected: numbered in turn, across each sheet from the top (or as they were made). */
+  async function numberThem() {
+    const list = multiSel().filter((a) => seqOk(a.type) && !a.locked);
+    if (!list.length) return toast('Select the markups to number first');
+    const s0 = seqFor(list[0].type);
+    const r = await dialog({
+      title: `Number ${list.length} markup${list.length > 1 ? 's' : ''}`,
+      fields: [
+        { name: 'fmt', label: 'Format (# is the number: #, RFI-###, C-##)', value: s0.fmt },
+        { name: 'start', label: 'Start at', type: 'number', value: nextSeq(s0.fmt, s0.start), attrs: { min: '0', step: '1' } },
+        { name: 'order', label: 'In what order', type: 'select', value: 'read', options: [{ value: 'read', label: 'Across the sheet, from the top' }, { value: 'made', label: 'As they were made' }] },
+        { name: 'tag', label: 'Tag', type: 'select', value: s0.tag, options: SEQ_TAGS.map(([v, l]) => ({ value: v, label: l })) },
+      ],
+      ok: 'Number them',
+    });
+    if (!r) return;
+    const fmt = r.fmt.trim() || '#', start = r.start === '' ? 1 : Math.max(0, Math.round(+r.start || 0));
+    let order;
+    if (r.order === 'made') order = [...list].sort((x, y) => String(x.created || '').localeCompare(String(y.created || '')) || state.annots.indexOf(x) - state.annots.indexOf(y));
+    else {
+      // rows from the top of each sheet, then left to right in a row
+      const boxes = new Map(list.map((a) => [a, geo(a).bbox]));
+      const byY = [...list].sort((x, y) => x.page - y.page || boxes.get(x).y - boxes.get(y).y);
+      order = [];
+      let row = [], top = null, page = null;
+      const flush = () => order.push(...row.sort((x, y) => boxes.get(x).x - boxes.get(y).x));
+      for (const a of byY) {
+        const b = boxes.get(a), tol = Math.max(12, Math.min(b.h, 80) * 0.6);
+        if (page !== a.page || top == null || b.y - top > tol) {
+          flush();
+          row = [];
+          top = b.y;
+          page = a.page;
+        }
+        row.push(a);
+      }
+      flush();
+    }
+    pushUndo();
+    order.forEach((a, k) => (a.seq = { fmt, n: start + k, text: fmtSeq(fmt, start + k), tag: r.tag }));
+    changed([...new Set(order.map((a) => a.page))]);
+    refreshProps();
+    toast(`Numbered ${order.length}: ${order[0].seq.text} to ${order[order.length - 1].seq.text}`);
+  }
+
   function newMarkup(d0) {
     const d = expandDraft(d0);
     const preset = state.preset && state.preset.tool === d0.type ? state.preset : null;
@@ -2483,6 +2649,9 @@
     if (d.text != null) a.text = d.text;
     if (d.subtext != null) a.subtext = d.subtext;
     if (d.stamp != null) a.stamp = d.stamp;
+    // numbered as it's made (Properties › Number them): the next number of its format in the set
+    const sq = seqOk(state.tool) && seqOk(d.type) ? state.seqs[state.tool] : null;
+    if (sq && sq.on) a.seq = makeSeq(sq);
     return a;
   }
 
@@ -7631,7 +7800,7 @@
       g.globalAlpha = t.opacity == null ? 1 : t.opacity;
       g.fillStyle = t.color;
       g.font = `${t.bold ? 'bold ' : ''}${t.size}px Helvetica, Arial, sans-serif`;
-      g.textAlign = t.align === 'center' ? 'center' : 'left';
+      g.textAlign = t.align === 'center' ? 'center' : t.align === 'right' ? 'right' : 'left';
       g.fillText(t.text, t.x, t.y);
       g.restore();
     }
@@ -9274,6 +9443,10 @@
     b.created = new Date().toISOString();
     delete b.origin;
     delete b.locked; // a copy is free to move
+    if (b.seq && isFinite(b.seq.n)) {
+      const n = nextSeq(b.seq.fmt, 1);
+      b.seq = { ...b.seq, n, text: fmtSeq(b.seq.fmt, n) };
+    }
     if (!keepAuthor) b.author = state.author;
     renumberPunch(b);
     return b;
@@ -9383,11 +9556,13 @@
     width: (t) => t !== 'calibrate' && t !== 'punch',
     font: (t) => FONT_TYPES.has(t),
     face: (t) => t === 'text' || t === 'callout',
+    align: (t) => t === 'text' || t === 'callout',
+    ends: (t) => G.END_TYPES.has(t),
     dash: (t) => !['text', 'stamp', 'count', 'highlight', 'punch'].includes(t),
     pressure: (t) => t === 'pen',
     depth: (t) => t === 'volume',
   };
-  const SETTING_KEYS = { stroke: ['stroke'], fill: ['fill', 'fillOpacity'], width: ['width'], font: ['fontSize'], face: ['font', 'bold', 'italic'], dash: ['dash'], pressure: ['pressure'], depth: ['depth'] };
+  const SETTING_KEYS = { stroke: ['stroke'], fill: ['fill', 'fillOpacity'], width: ['width'], font: ['fontSize'], face: ['font', 'bold', 'italic'], align: ['align'], ends: ['head0', 'head1'], dash: ['dash'], pressure: ['pressure'], depth: ['depth'] };
   /** What the style controls show with several selected: each setting from the first markup it's for. */
   function groupStyle(many) {
     const s = { ...many[0].style };
@@ -9455,6 +9630,17 @@
         $('#p-face').value = s.font === 'times' || s.font === 'cour' ? s.font : 'helv';
         setPressed($('#p-bold'), !!s.bold);
         setPressed($('#p-italic'), !!s.italic);
+      }
+      // a text box's alignment; a line's ends
+      const alOn = any('align');
+      $('#p-align-wrap').hidden = !alOn;
+      if (alOn) $$('#p-align-wrap [data-p-align]').forEach((b) => setPressed(b, (s.align === 'center' || s.align === 'right' ? s.align : 'left') === b.dataset.pAlign));
+      const endsOn = any('ends');
+      $('#p-ends-wrap').hidden = !endsOn;
+      if (endsOn) {
+        const hs = G.headsOf({ type: many ? (many.find((x) => G.END_TYPES.has(x.type)) || {}).type : tgt.type, style: s });
+        $('#p-head0').value = hs[0];
+        $('#p-head1').value = hs[1];
       }
       const hasFill = any('fill');
       showField(P.fill, hasFill);
@@ -9544,6 +9730,7 @@
     $('#p-vertex-row').hidden = av < 0;
     if (av >= 0) $('#p-vertex-info').textContent = `Corner ${av + 1} of ${a.points.length}`;
     $('#p-reshape').hidden = !(a && VERTEX_TYPES.has(a.type) && !a.locked);
+    renderSeqProps();
     const stampOn = state.tool === 'stamp' || (a && a.type === 'stamp');
     $('#stamp-box').hidden = !stampOn;
     if (stampOn) renderStampProps(a && a.type === 'stamp' ? a : null);
@@ -9801,6 +9988,24 @@
     });
   }
   P.pressure.addEventListener('change', () => applyProp((s) => (s.pressure = P.pressure.checked), 'pressure'));
+  // a text box's alignment: left, center, right
+  $('#p-align-wrap').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-p-align]');
+    if (!b || b.disabled) return;
+    const v = b.dataset.pAlign;
+    applyProp((s) => {
+      if (v === 'left') delete s.align;
+      else s.align = v;
+    }, 'align');
+  });
+  // a line's start and end (an arrowhead, a dot, a tick…), and swap them
+  const setEnds = (fn) => applyProp((s, a) => {
+    const hs = G.headsOf({ type: a ? a.type : (propTarget() || {}).type, style: s });
+    [s.head0, s.head1] = fn(hs);
+  }, 'ends');
+  $('#p-head0').addEventListener('change', (e) => setEnds((hs) => [e.target.value, hs[1]]));
+  $('#p-head1').addEventListener('change', (e) => setEnds((hs) => [hs[0], e.target.value]));
+  $('#p-ends-swap').addEventListener('click', () => setEnds((hs) => [hs[1], hs[0]]));
   P.subject.addEventListener('input', () => applyProp((s, a) => a && (a.subject = P.subject.value)));
   P.label.addEventListener('input', () => applyProp((s, a) => a && (a.label = P.label.value)));
   /** Comment and status: they change on a locked markup too (the review goes on). */
@@ -12863,7 +13068,7 @@
     const m = G.measure(a, scaleFor(a.page, a));
     const r = {
       a, idx: idx + 1, subject: a.subject || G.TYPE_NAMES[a.type], page: a.page + 1, pageLabel: pageLabel(a.page),
-      label: a.label || (a.type === 'stamp' ? a.text : (a.text || '').replace(/\s+/g, ' ')),
+      label: [a.seq && a.seq.text, a.label || (a.type === 'stamp' ? a.text : (a.text || '').replace(/\s+/g, ' '))].filter(Boolean).join(' · '),
       measure: m ? m.text : '', m, q: qty(a, m), author: a.author || '', date: a.created || '',
       status: countStatus(a), comment: a.comment || '', photos: (a.photos || []).length, spacePath: spacePath(a), locked: a.locked ? 1 : 0, layer: a.layer || '',
       photoNames: (a.photos || []).map((ph) => ph.name).concat(a.type === 'image' || a.type === 'attachment' ? [a.fileName || ''] : []).filter(Boolean).join(', '),
@@ -13260,6 +13465,10 @@
     state.toolStyles[item.tool] = { ...DEFAULT_STYLES[item.tool], ...clone(item.style) };
     store.set('pe:toolStyles', state.toolStyles);
     if (item.tool === 'stamp') useStamp(validStamp(item.stamp) ? item.stamp : stampForText(item.text, item.style));
+    if (item.seq && seqOk(item.tool)) {
+      state.seqs[item.tool] = { ...seqFor(item.tool), ...clone(item.seq) };
+      saveSeqs();
+    }
     setTool(item.tool);
     state.preset = item;
     highlightChest();
@@ -13355,6 +13564,7 @@
     });
     if (!r || !r.name.trim()) return;
     const item = { name: r.name.trim(), tool, subject: r.subject.trim(), label: r.label.trim(), style: clone(a ? a.style : state.toolStyles[tool]) };
+    if (seqOk(tool) && seqFor(tool).on) item.seq = clone(seqFor(tool));
     if (tool === 'stamp') {
       item.text = a ? a.text : state.stampText;
       item.stamp = clone(a && a.stamp ? designFromPlaced(a) : currentStamp());
@@ -15575,6 +15785,7 @@
     },
     duplicate: () => duplicateSelected(),
     copy: () => copySelection(),
+    'number-them': () => numberThem(),
     paste: () => pasteClipboard(),
     'to-chest': () => saveToChest(true),
     'save-chest': () => saveToChest(false),

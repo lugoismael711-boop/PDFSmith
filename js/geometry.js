@@ -373,6 +373,84 @@
     return polyCmds([p1, tip, p2], true);
   }
 
+  /* ---------- line ends (Bluebeam's line endings): a line's start and end ---------- */
+  const END_TYPES = new Set(['line', 'arrow', 'polyline', 'dimension']);
+  const HEAD_DEFAULTS = { line: ['none', 'none'], arrow: ['none', 'closed'], polyline: ['none', 'none'], dimension: ['closed', 'closed'] };
+  const HEADS = ['none', 'open', 'closed', 'circle', 'dot', 'square', 'diamond', 'slash', 'bar'];
+  /** A markup's start and end: as set (Properties › Ends), else its kind's own (an arrow's closed arrowhead…). */
+  function headsOf(a) {
+    const d = HEAD_DEFAULTS[a.type] || ['none', 'none'], s = a.style || {};
+    return [HEADS.includes(s.head0) ? s.head0 : d[0], HEADS.includes(s.head1) ? s.head1 : d[1]];
+  }
+  /** A line end at `tip`, its line coming from `from`. */
+  function lineEnd(kind, tip, from, size, base, paths) {
+    if (!kind || kind === 'none' || dist(tip, from) < 0.5) return;
+    const ang = Math.atan2(tip[1] - from[1], tip[0] - from[0]), ux = Math.cos(ang), uy = Math.sin(ang), nx = -uy, ny = ux;
+    const at = (u, v) => [tip[0] + ux * u + nx * v, tip[1] + uy * u + ny * v];
+    const solid = { ...base, dash: null, fill: base.stroke || '#000000', fillOpacity: base.opacity };
+    const open = { ...base, dash: null, fill: null };
+    if (kind === 'closed') paths.push({ ...solid, cmds: arrowCmds(tip, from, size) });
+    else if (kind === 'open') {
+      const s = 0.42;
+      paths.push({ ...open, cmds: polyCmds([[tip[0] - size * Math.cos(ang - s), tip[1] - size * Math.sin(ang - s)], tip, [tip[0] - size * Math.cos(ang + s), tip[1] - size * Math.sin(ang + s)]], false) });
+    } else if (kind === 'circle') paths.push({ ...open, cmds: circleCmds(tip, size * 0.42) });
+    else if (kind === 'dot') paths.push({ ...solid, stroke: null, width: 0, cmds: circleCmds(tip, size * 0.4) });
+    else if (kind === 'square') {
+      const h = size * 0.38;
+      paths.push({ ...open, cmds: polyCmds([at(-h, -h), at(h, -h), at(h, h), at(-h, h)], true) });
+    } else if (kind === 'diamond') {
+      const h = size * 0.5;
+      paths.push({ ...open, cmds: polyCmds([at(-h, 0), at(0, -h), at(h, 0), at(0, h)], true) });
+    } else if (kind === 'slash') {
+      // a tick, 30° from square across the line (architectural dimensions)
+      const h = size * 0.62, c = Math.cos(Math.PI / 6), sn = Math.sin(Math.PI / 6);
+      paths.push({ ...open, cmds: polyCmds([at(-h * sn, -h * c), at(h * sn, h * c)], false) });
+    } else if (kind === 'bar') {
+      const h = size * 0.6;
+      paths.push({ ...open, cmds: polyCmds([at(0, -h), at(0, h)], false) });
+    }
+  }
+  /* ---------- a markup's number (Properties › Number them): a tag off its start, or at its top-left corner ---------- */
+  const NO_SEQ = new Set(['punch', 'count', 'space', 'spacerect', 'viewport', 'link', 'legend', 'calibrate', 'image', 'attachment', 'region', 'cutout']);
+  const LINE_SEQ = new Set(['line', 'arrow', 'polyline', 'dimension', 'length', 'polylength', 'angle']);
+  function seqTag(a, s, paths, texts) {
+    const txt = String((a.seq && a.seq.text) || '').trim(), p = a.points;
+    if (!txt || NO_SEQ.has(a.type) || !p || !p.length) return;
+    const fs = Math.max(6, +s.fontSize || 12), size = fs * 0.85, tw = textWidth(txt, size, true);
+    const col = s.stroke || '#e53935', opacity = s.opacity == null ? 1 : +s.opacity, lw = Math.max(0.75, fs * 0.08);
+    const tag = ['delta', 'hexagon', 'box'].includes(a.seq.tag) ? a.seq.tag : 'circle';
+    let w, h;
+    if (tag === 'delta') {
+      w = Math.max(fs * 2.2, tw * 1.45 + fs * 1.2);
+      h = w * 0.866;
+    } else {
+      h = fs * 1.6;
+      w = tag === 'hexagon' ? Math.max(h * 1.15, tw + fs * 1.3) : tag === 'circle' ? Math.max(h, tw + fs * 0.8) : tw + fs * 0.9;
+    }
+    let cx, cy;
+    if (LINE_SEQ.has(a.type) && p.length > 1 && dist(p[0], p[1]) > 0.5) {
+      const L = dist(p[0], p[1]), ux = (p[0][0] - p[1][0]) / L, uy = (p[0][1] - p[1][1]) / L, k = Math.max(w, h) / 2 + lw * 2 + 2;
+      cx = p[0][0] + ux * k;
+      cy = p[0][1] + uy * k;
+    } else {
+      const b = bbox(a.type === 'callout' && p.length > 2 ? p.slice(1) : p);
+      cx = b.x - w * 0.32;
+      cy = b.y - h * 0.32;
+    }
+    const x0 = cx - w / 2, y0 = cy - h / 2;
+    const P = { stroke: col, width: lw, opacity, fill: '#ffffff', fillOpacity: 1, dash: null, cap: 'butt' };
+    let ty = cy + size * 0.35;
+    if (tag === 'delta') {
+      paths.push({ ...P, cmds: polyCmds([[cx, y0], [x0 + w, y0 + h], [x0, y0 + h]], true) });
+      ty = y0 + h * 0.8;
+    } else if (tag === 'hexagon') {
+      const k = h * 0.29;
+      paths.push({ ...P, cmds: polyCmds([[x0, cy], [x0 + k, y0], [x0 + w - k, y0], [x0 + w, cy], [x0 + w - k, y0 + h], [x0 + k, y0 + h]], true) });
+    } else if (tag === 'box') paths.push({ ...P, cmds: rectCmds({ x: x0, y: y0, w, h }) });
+    else paths.push({ ...P, cmds: w > h + 0.5 ? roundRectCmds({ x: x0, y: y0, w, h }, h / 2) : circleCmds([cx, cy], h / 2) });
+    texts.push({ x: cx, y: ty, text: txt, size, color: col, bold: true, align: 'center', opacity });
+  }
+
   /** Flatten commands into polylines (for hit testing). */
   function flatten(cmds) {
     const lines = [];
@@ -647,12 +725,13 @@
         break;
       }
       case 'line':
-        paths.push({ ...base, fill: null, cmds: polyCmds(p.slice(0, 2), false) });
-        break;
       case 'arrow': {
-        const size = Math.max(8, width * 4);
         paths.push({ ...base, fill: null, cmds: polyCmds(p.slice(0, 2), false) });
-        if (p.length > 1 && dist(p[0], p[1]) > 1) paths.push({ ...base, dash: null, fill: stroke, fillOpacity: opacity, cmds: arrowCmds(p[1], p[0], size) });
+        if (p.length > 1 && dist(p[0], p[1]) > 1) {
+          const size = Math.max(8, width * 4), [h0, h1] = headsOf(a);
+          lineEnd(h1, p[1], p[0], size, base, paths);
+          lineEnd(h0, p[0], p[1], size, base, paths);
+        }
         break;
       }
       case 'rect':
@@ -675,6 +754,11 @@
       }
       case 'polyline':
         paths.push({ ...base, fill: null, cmds: polyCmds(p, false) });
+        if (p.length > 1) {
+          const size = Math.max(8, width * 4), [h0, h1] = headsOf(a), n = p.length;
+          lineEnd(h0, p[0], p[1], size, base, paths);
+          lineEnd(h1, p[n - 1], p[n - 2], size, base, paths);
+        }
         break;
       case 'polygon':
         paths.push({ ...base, cmds: polyCmds(p, !ctx.preview) });
@@ -682,8 +766,8 @@
       case 'text': {
         const r = rectFrom(p[0], p[1] || p[0]);
         if (fill || width > 0) paths.push({ ...base, cap: 'butt', cmds: rectCmds(r) });
-        const lines = wrapText(a.text, fs, Math.max(10, r.w - 8), s.bold, s.italic, s.font);
-        lines.forEach((ln, i) => texts.push({ x: r.x + 4, y: r.y + 4 + fs * 0.9 + i * fs * 1.2, text: ln, size: fs, color: s.textColor || stroke, opacity, ...faceOf(s) }));
+        const lines = wrapText(a.text, fs, Math.max(10, r.w - 8), s.bold, s.italic, s.font), al = alignOf(s);
+        lines.forEach((ln, i) => texts.push({ x: alignX(r, al), y: r.y + 4 + fs * 0.9 + i * fs * 1.2, text: ln, size: fs, color: s.textColor || stroke, opacity, ...faceOf(s), ...(al ? { align: al } : {}) }));
         break;
       }
       case 'callout': {
@@ -695,8 +779,8 @@
         paths.push({ ...base, width: lw, stroke, fill: null, cmds: polyCmds([best, tip], false) });
         paths.push({ ...base, width: lw, stroke, dash: null, fill: stroke, fillOpacity: opacity, cmds: arrowCmds(tip, best, Math.max(7, lw * 4)) });
         paths.push({ ...base, width: lw, stroke, fill: fill || '#ffffff', cap: 'butt', cmds: rectCmds(r) });
-        const lines = wrapText(a.text, fs, Math.max(10, r.w - 8), s.bold, s.italic, s.font);
-        lines.forEach((ln, i) => texts.push({ x: r.x + 4, y: r.y + 4 + fs * 0.9 + i * fs * 1.2, text: ln, size: fs, color: s.textColor || stroke, opacity, ...faceOf(s) }));
+        const lines = wrapText(a.text, fs, Math.max(10, r.w - 8), s.bold, s.italic, s.font), al = alignOf(s);
+        lines.forEach((ln, i) => texts.push({ x: alignX(r, al), y: r.y + 4 + fs * 0.9 + i * fs * 1.2, text: ln, size: fs, color: s.textColor || stroke, opacity, ...faceOf(s), ...(al ? { align: al } : {}) }));
         break;
       }
       case 'stamp': {
@@ -812,9 +896,9 @@
         const [a0, a1] = pulledLine(a, paths, base, width, fs);
         paths.push({ ...base, fill: null, cmds: polyCmds([a0, a1], false) });
         if (dist(a0, a1) > 1) {
-          const size = Math.max(7, width * 4);
-          paths.push({ ...base, dash: null, fill: stroke, fillOpacity: opacity, cmds: arrowCmds(a1, a0, size) });
-          paths.push({ ...base, dash: null, fill: stroke, fillOpacity: opacity, cmds: arrowCmds(a0, a1, size) });
+          const size = Math.max(7, width * 4), [h0, h1] = headsOf(a);
+          lineEnd(h1, a1, a0, size, base, paths);
+          lineEnd(h0, a0, a1, size, base, paths);
         }
         const txt = String(a.text || '').trim();
         if (txt) {
@@ -910,8 +994,14 @@
         break;
       }
     }
+    if (a.seq) seqTag(a, s, paths, texts);
     return images.length ? { paths, texts, images } : { paths, texts };
   }
+  /** A text box's alignment ('' left, 'center', 'right') and where its lines start (or end, or center). */
+  const alignOf = (s) => (s && (s.align === 'center' || s.align === 'right') ? s.align : '');
+  const alignX = (r, al) => (al === 'center' ? r.x + r.w / 2 : al === 'right' ? r.x + r.w - 4 : r.x + 4);
+  /** Where a text op starts, for its alignment. */
+  const textX0 = (t, w) => (t.align === 'center' ? t.x - w / 2 : t.align === 'right' ? t.x - w : t.x);
 
   /** Bounding box of a markup in page space (includes stroke). */
   function markupBBox(a, ctx) {
@@ -920,7 +1010,7 @@
     for (const pth of ops.paths) for (const line of flatten(pth.cmds)) pts.push(...line);
     for (const t of ops.texts) {
       const w = textWidth(t.text, t.size, t.bold, t.italic, t.font);
-      const x0 = t.align === 'center' ? t.x - w / 2 : t.x;
+      const x0 = textX0(t, w);
       pts.push([x0, t.y - t.size], [x0 + w, t.y + t.size * 0.3]);
     }
     if (!pts.length) pts.push(...a.points);
@@ -951,7 +1041,7 @@
     }
     for (const t of ops.texts) {
       const w = textWidth(t.text, t.size, t.bold, t.italic, t.font);
-      const x0 = t.align === 'center' ? t.x - w / 2 : t.x;
+      const x0 = textX0(t, w);
       if (pt[0] >= x0 && pt[0] <= x0 + w && pt[1] >= t.y - t.size && pt[1] <= t.y + t.size * 0.3) return true;
     }
     return false;
@@ -985,6 +1075,6 @@
   PE.geo = {
     dist, bbox, rectFrom, polyLength, polyArea, centroid, distToSeg, pointInPoly, textWidth, wrapText, simplify, strokesOf, fontCss, faceOf,
     shapeOps, markupBBox, hitTest, cmdsToD, flatten, measure, attachmentIcon, leaderExt, labelReach, PUNCH_COLORS, fmtLength, fmtArea, fmtVolume, fmtFtIn, parseLength, netArea,
-    UNITS, SCALE_PRESETS, DEFAULT_SCALE, MEASURE_TYPES, TYPE_NAMES, stampLayout, STAMP_SIZES,
+    UNITS, SCALE_PRESETS, DEFAULT_SCALE, MEASURE_TYPES, TYPE_NAMES, stampLayout, STAMP_SIZES, headsOf, END_TYPES, HEADS, NO_SEQ, textX0,
   };
 })();

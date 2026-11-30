@@ -32,7 +32,7 @@ npm start
 | Area | What you get |
 | --- | --- |
 | **Viewing** | Continuous scrolling or **single page view** (one page at a time; turn pages with ‹ ›, arrow keys, Page Up/Down or by scrolling past the end). Hide either side panel with the toolbar buttons at each end or the `[` and `]` keys; the drawing refits to the space. Page thumbnails, fit width/page, Ctrl+wheel zoom around the cursor, pan (Space/H/middle mouse), light and dark themes |
-| **Markups** | Text boxes and callouts in **bold**, *italic*, and Helvetica, Times or Courier (Properties › Font, B, I; Bluebeam keeps them). Pen, **✍ Write** (a pad to write notes big and place them small and neat, or turn handwriting into text; see [Writing notes by hand](#writing-notes-by-hand--write)), highlighter, line, arrow, rectangle, ellipse, revision cloud, Cloud+ (polygon cloud), polyline, polygon, text box, callout, **stamps**: 20 standard ones (Approved, Approved as Noted, Revise and Resubmit, Rejected, Submittal Review with its checkboxes…) and your own, made in the **Stamp Studio** (see [Stamps](#stamps)). **Dimension** (Shift+D) draws a dimension line with arrows: when you lift the pen, a box opens to type its value (such as `8'-6"`) or leave it blank. Tap a selected dimension again to change the value |
+| **Markups** | Text boxes and callouts in **bold**, *italic*, and Helvetica, Times or Courier (Properties › Font, B, I; Bluebeam keeps them), aligned left, center or right. Lines, arrows, polylines and dimensions with the **ends** you pick (arrows, dots, ticks…), and markups **numbered** as you make them (1, 2, 3… or RFI-001…); see [Line ends, alignment and numbering](#line-ends-text-alignment-and-numbered-markups). Pen, **✍ Write** (a pad to write notes big and place them small and neat, or turn handwriting into text; see [Writing notes by hand](#writing-notes-by-hand--write)), highlighter, line, arrow, rectangle, ellipse, revision cloud, Cloud+ (polygon cloud), polyline, polygon, text box, callout, **stamps**: 20 standard ones (Approved, Approved as Noted, Revise and Resubmit, Rejected, Submittal Review with its checkboxes…) and your own, made in the **Stamp Studio** (see [Stamps](#stamps)). **Dimension** (Shift+D) draws a dimension line with arrows: when you lift the pen, a box opens to type its value (such as `8'-6"`) or leave it blank. Tap a selected dimension again to change the value |
 | **Measurement** | Calibrate from a known dimension or pick a preset scale (architectural, engineering, metric), per page or all pages; measuring on a sheet with no scale asks for one, like Bluebeam. **Viewports** give a detail drawn at another scale its own scale (see [Viewports](#viewports-details-at-another-scale)), saved in the PDF for Bluebeam. Length, polylength, perimeter, area (polygon or rectangle), volume (area × depth, in cubic yards for imperial), diameter (with circle area), angle and count. Cutouts subtract openings from areas and volumes. Feet-inches output to 1/16" |
 | **Editing** | Select, move, reshape with vertex handles, nudge with arrow keys, copy/paste/duplicate, undo/redo, color, fill, line width, opacity, dash, font size. **Select several at once** (**Select Multiple**, Shift-click, Ctrl+A) to move, restyle, delete or flatten them together, **Lock** markups so they can't be moved or changed by accident, and **Flatten** markups into the drawing; see [Selecting several markups](#selecting-several-markups), [Locking markups](#locking-markups) and [Flatten](#flatten) |
 | **Markups list** | Sortable and filterable table with subject, sheet/page label, label, measurement, author, date, status and comment, plus live totals. **Column filters** like Bluebeam's: tick the subjects, pages, colors, statuses… to show, and **Select all** selects every markup the list shows; see [Picking markups from the list](#picking-markups-from-the-list) |
@@ -938,6 +938,34 @@ Studio**: the stamp as it'll look, and what to make it with.
 show it exactly as here. What it says (its checkboxes as `[X]` or `[ ]`) is its comment, which
 Bluebeam's markups list shows; its name is its subject. Opened here again, it's as it was: its
 lines and checkboxes still to change. Flattened, it's part of the drawing.
+
+## Line ends, text alignment and numbered markups
+
+**Line ends.** A line, arrow, polyline or dimension has a start and an end: **Properties › Ends**.
+Each can be *None, Open arrow, Closed arrow, Circle, Dot, Square, Diamond, Slash (tick)* or *Bar*;
+**⇄** swaps them. An arrow starts with a closed arrowhead at its end and a dimension with one at
+each end, as before; slashes give a dimension architectural ticks. Set on the tool, they're the ends
+of the next ones; with several selected, they change all of them. In the PDF they're the line's own
+line endings, so Bluebeam shows and keeps them, and a Bluebeam line's ends open here as it had them.
+
+**Text alignment.** A text box or callout is aligned **left**, **center** or **right**:
+**Properties › Align**. Bluebeam keeps it (and a Bluebeam text box opens aligned as it was).
+
+**Numbered markups.** **Properties › Number them** (with the tool picked: clouds, rectangles,
+callouts, text, lines, measurements…) numbers each new one as you make it.
+
+- **Format:** `#` is the number: `#` gives 1, 2, 3; `RFI-###` gives RFI-001, RFI-002; `C-##`
+  gives C-01. **Start at** sets the first one.
+- **Tag:** the number is shown in a **circle**, **delta** (a revision triangle), **hexagon**
+  (a keynote) or **box**, in the markup's color, at its top-left corner (a line's: at its start).
+- **The next number** is one after the highest of that format in the set, so an undo or a delete
+  doesn't leave a gap, and a copy (Duplicate, Paste) gets the next number.
+- **Selected,** its **Number** can be typed over (RFI-001A), taken off (**✕**) or given
+  (**＃ Number it**).
+- **Several selected:** **＃ Number them…** numbers them in turn, across each sheet from the top (or
+  as they were made), in the format and tag you pick. One undo takes them all back.
+- The number is in the markups list's **Label** column (and Excel), and drawn in the markup in the
+  PDF, so Bluebeam shows it. The Tool Chest keeps a tool's numbering.
 
 ## Layers
 

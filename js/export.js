@@ -141,7 +141,7 @@
         const txt = sanitize(t.text, f);
         if (!txt.trim()) continue;
         const w = f.widthOfTextAtSize(txt, t.size);
-        const x = t.align === 'center' ? t.x - w / 2 : t.x;
+        const x = t.align === 'center' ? t.x - w / 2 : t.align === 'right' ? t.x - w : t.x;
         const q = toPdf(x, t.y);
         page.drawText(txt, {
           x: q[0], y: q[1], size: t.size, font: f,
@@ -279,12 +279,20 @@
   /** A styled text box as Bluebeam and Acrobat keep it: its default style (DS) and rich text (RC). */
   function richText(text, s, fs, color) {
     const fam = FACE_FAMILY[faceKey(s.font)];
-    const css = `font-size:${fs}pt;text-align:left;color:${color};font-weight:${s.bold ? 'bold' : 'normal'};font-style:${s.italic ? 'italic' : 'normal'};font-family:${fam};font-stretch:normal`;
+    const al = s.align === 'center' || s.align === 'right' ? s.align : 'left';
+    const css = `font-size:${fs}pt;text-align:${al};color:${color};font-weight:${s.bold ? 'bold' : 'normal'};font-style:${s.italic ? 'italic' : 'normal'};font-family:${fam};font-stretch:normal`;
     const paras = String(text || '').split('\n').map((l) => `<p dir="ltr">${l ? xmlEsc(l) : '&#160;'}</p>`).join('');
     return {
-      ds: `font: ${s.italic ? 'italic ' : ''}${s.bold ? 'bold ' : ''}${fs}pt ${fam}; text-align:left; color:${color}`,
+      ds: `font: ${s.italic ? 'italic ' : ''}${s.bold ? 'bold ' : ''}${fs}pt ${fam}; text-align:${al}; color:${color}`,
       rc: `<?xml version="1.0"?><body xmlns="http://www.w3.org/1999/xhtml" xmlns:xfa="http://www.xfa.org/schema/xfa-data/1.0/" xfa:APIVersion="Acrobat:11.0.23" xfa:spec="2.0.2" style="${css}">${paras}</body>`,
     };
+  }
+  /** A line's ends as the PDF's line endings (/LE): Bluebeam's start and end styles (a dot: a circle filled with its color). */
+  const LE_NAMES = { none: 'None', open: 'OpenArrow', closed: 'ClosedArrow', circle: 'Circle', dot: 'Circle', square: 'Square', diamond: 'Diamond', slash: 'Slash', bar: 'Butt' };
+  function setEnds(d, a) {
+    const hs = PE.geo.headsOf(a);
+    d.LE = hs.map((h) => PDFName.of(LE_NAMES[h] || 'None'));
+    if (hs.includes('dot')) d.IC = rgbArr((a.style && a.style.stroke) || '#000000');
   }
   /** Plain ASCII as a literal string (what Bluebeam writes), anything else as Unicode. */
   const ptxt = (s) => (/^[\x20-\x7e]*$/.test(String(s)) ? PDFString.of(String(s).replace(/[\\()]/g, '\\$&')) : txt(s));
@@ -701,7 +709,7 @@
           const str = sanitize(t.text, f);
           if (!str.trim()) continue;
           const w = f.widthOfTextAtSize(str, t.size);
-          const x = t.align === 'center' ? t.x - w / 2 : t.x;
+          const x = t.align === 'center' ? t.x - w / 2 : t.align === 'right' ? t.x - w : t.x;
           const o = P([x, t.y]);
           const cos = Math.cos((rot * Math.PI) / 180), sin = Math.sin((rot * Math.PI) / 180);
           const g = gsFor(t.opacity == null ? 1 : t.opacity, t.opacity == null ? 1 : t.opacity);
@@ -753,7 +761,7 @@
           case 'dimension': {
             // a line whose caption is the typed value (shown by Bluebeam and Acrobat)
             d.L = flat(pts.slice(0, 2));
-            d.LE = [PDFName.of('ClosedArrow'), PDFName.of('ClosedArrow')];
+            setEnds(d, a);
             leaders(d, a);
             const v = String(a.text || '').trim();
             if (v) {
@@ -767,7 +775,7 @@
           case 'arrow':
           case 'length':
             d.L = flat(pts.slice(0, 2));
-            d.LE = [PDFName.of('None'), PDFName.of(a.type === 'arrow' ? 'ClosedArrow' : 'None')];
+            if (a.type !== 'length') setEnds(d, a);
             if (a.type === 'length') {
               d.IT = 'LineDimension';
               d.Measure = measureDict(ctx, scale);
@@ -815,6 +823,7 @@
             break;
           case 'polyline':
             d.Vertices = flat(pts);
+            setEnds(d, a);
             break;
           case 'polylength':
           case 'perimeter':
@@ -827,7 +836,7 @@
             contents = a.text || '';
             const fs = +s.fontSize || 12;
             d.DA = PDFString.of(`/${faceRes(s)} ${num(fs)} Tf ${rgbArr(s.textColor || s.stroke || '#000000').map(num).join(' ')} rg`);
-            d.Q = 0;
+            d.Q = s.align === 'center' ? 1 : s.align === 'right' ? 2 : 0;
             // bold, italic, Times or Courier: kept the way Bluebeam keeps them, so they stay when it's edited there
             if (styled(s)) {
               const rt = richText(a.text, s, num(fs), s.textColor || s.stroke || '#000000');
@@ -1484,6 +1493,7 @@
         width, dash,
         da: strOf(look(d, 'DA')),
         ds: strOf(look(d, 'DS')),
+        q: numOf(look(d, 'Q')),
         contents: strOf(look(d, 'Contents')),
         rc: strOf(look(d, 'RC')),
         author: strOf(look(d, 'T')),

@@ -286,6 +286,21 @@ label.block input, label.block select, label.block textarea { display: block; wi
 .ly-n { font-size: 11px; color: var(--muted); white-space: nowrap; display: inline-flex; gap: 4px; align-items: center; }
 .ly-tag { font-size: 9px; letter-spacing: 0.4px; border: 1px solid var(--border); border-radius: 4px; padding: 0 3px; }
 .ly-empty, .ly-foot { margin: 6px 2px; }
+/* Properties: numbering */
+.p-seq .check { font-size: 13px; }
+.pq-opts { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+.pq-tags { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+.pq-seg button { padding: 5px 7px; font-size: 12px; }
+.pq-seg button.active { background: var(--accent); color: #fff; }
+#pq-one .row { display: flex; gap: 6px; }
+#pq-one input { flex: 1; min-width: 0; }
+#pq-one .btn[hidden], #pq-give[hidden] { display: none; }
+/* Properties: a text box's alignment, a line's ends */
+.p-align button { min-width: 38px; padding: 4px 8px; display: inline-flex; align-items: center; justify-content: center; }
+.p-align button svg { width: 17px; height: 17px; }
+.p-align button.active, .p-align button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+.p-ends select { flex: 1; min-width: 0; font-size: 13px; padding: 5px 4px; border-radius: 6px; }
+.p-ends .p-tog { flex: none; min-width: 34px; }
 /* the drawing's own layers (its CAD layers): one folded row unless opened */
 .ly-dgroup { margin-top: 10px; border-top: 1px solid var(--border); }
 .ly-dhead { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 40px; padding: 4px 4px 4px 0; border: 0; background: none; color: var(--text); font: inherit; font-size: 13px; text-align: left; cursor: pointer; -webkit-tap-highlight-color: transparent; }
@@ -1226,4 +1241,10 @@ canvas.asr-crop.block.sm { height: 150px; margin: 6px 0; }
   .sts-tg, .sts-mini { min-width: 38px; height: 38px; }
   .sts-seg button { min-height: 38px; }
   .sts-sw { width: 32px; height: 32px; }
+}
+/* numbering on a touch screen: a big tap */
+@media (pointer: coarse) {
+  .p-seq .check { display: flex; align-items: center; gap: 8px; min-height: 40px; }
+  .p-seq .check input { width: 22px; height: 22px; margin: 0; }
+  .pq-seg button, .p-align button { min-height: 38px; }
 }

@@ -264,9 +264,34 @@
               <button type="button" class="btn small p-tog" id="p-bold" aria-pressed="false" title="Bold"><b>B</b></button>
               <button type="button" class="btn small p-tog" id="p-italic" aria-pressed="false" title="Italic"><i>I</i></button>
             </div>
+            <div class="p-face" id="p-align-wrap" hidden>
+              <span class="p-face-lab">Align</span>
+              <span class="cmp-seg p-align" role="group" aria-label="Align the text"><button type="button" data-p-align="left" title="Align left" aria-label="Align left"><i data-icon="alignleft"></i></button><button type="button" data-p-align="center" title="Center" aria-label="Center"><i data-icon="aligncenter"></i></button><button type="button" data-p-align="right" title="Align right" aria-label="Align right"><i data-icon="alignright"></i></button></span>
+            </div>
+            <div class="p-face p-ends" id="p-ends-wrap" hidden>
+              <span class="p-face-lab">Ends</span>
+              <select id="p-head0" aria-label="Start" title="Its start"><option value="none">None</option><option value="open">Open arrow</option><option value="closed">Closed arrow</option><option value="circle">Circle</option><option value="dot">Dot</option><option value="square">Square</option><option value="diamond">Diamond</option><option value="slash">Slash (tick)</option><option value="bar">Bar</option></select>
+              <button type="button" class="btn small p-tog" id="p-ends-swap" title="Swap the start and the end" aria-label="Swap the ends">⇄</button>
+              <select id="p-head1" aria-label="End" title="Its end"><option value="none">None</option><option value="open">Open arrow</option><option value="closed">Closed arrow</option><option value="circle">Circle</option><option value="dot">Dot</option><option value="square">Square</option><option value="diamond">Diamond</option><option value="slash">Slash (tick)</option><option value="bar">Bar</option></select>
+            </div>
             <label class="check"><input type="checkbox" id="p-dash" /> Dashed line</label>
             <label class="check" id="p-pressure-wrap" hidden><input type="checkbox" id="p-pressure" /> Pressure-sensitive (smart pen)</label>
             <label id="p-depth-wrap" hidden>Depth <input type="text" id="p-depth" placeholder="0'-4&quot;" title="Depth for volume, e.g. 0'-4&quot;, 6&quot; or 0.33" /></label>
+          </div>
+          <div id="p-seq" class="p-seq" hidden>
+            <hr />
+            <div id="pq-tool">
+              <label class="check"><input type="checkbox" id="pq-on" /> Number them <span class="muted small" id="pq-next"></span></label>
+              <div class="pq-opts" id="pq-opts" hidden>
+                <label class="block">Format <input type="text" id="pq-fmt" placeholder="# or RFI-###" autocomplete="off" autocapitalize="characters" title="# is the number: # → 1, 2, 3 · RFI-### → RFI-001 · C-## → C-01" /></label>
+                <label class="block">Start at <input type="number" id="pq-start" min="0" step="1" /></label>
+                <div class="pq-tags"><span class="p-face-lab">Tag</span><span class="cmp-seg pq-seg" id="pq-tag"><button type="button" data-pq-tag="circle" aria-pressed="false">○ Circle</button><button type="button" data-pq-tag="delta" aria-pressed="false">△ Delta</button><button type="button" data-pq-tag="hexagon" aria-pressed="false">⬡ Hexagon</button><button type="button" data-pq-tag="box" aria-pressed="false">▭ Box</button></span></div>
+              </div>
+            </div>
+            <div id="pq-one">
+              <label class="block">Number <span class="row"><input type="text" id="pq-text" placeholder="No number" autocomplete="off" /><button type="button" class="btn small" id="pq-clear" title="Take its number off" aria-label="Take its number off">✕</button></span></label>
+              <button type="button" class="btn small" id="pq-give" title="Give it the next number of its kind">＃ Number it</button>
+            </div>
           </div>
           <div id="sel-props" hidden>
             <hr />
@@ -417,6 +442,7 @@
               <div class="row gap p-actions">
                 <button class="btn small" data-action="copy" title="Copy them (Ctrl+C), to paste on this sheet or any other">Copy</button>
                 <button class="btn small" data-action="duplicate">Duplicate</button>
+                <button class="btn small" data-action="number-them" title="Number them in turn (1, 2, 3… or RFI-001…), across the sheet from the top">＃ Number them…</button>
                 <button class="btn small" data-action="flatten" title="Burn them into the drawing: they can't be moved or edited after that">Flatten…</button>
                 <button class="btn small" id="pm-lock" data-action="lock-toggle" title="Lock them so they can't be moved, changed or deleted by accident">🔒 Lock all</button>
                 <button class="btn small danger" data-action="delete">Delete</button>
