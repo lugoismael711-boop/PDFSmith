@@ -174,7 +174,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.78';
+  const APP_VERSION = '1.79';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -10739,7 +10739,8 @@
       if (closed) continue;
       for (const x of grp.rows) {
         const tag = shBy === 'floor' ? x.disc : x.floor;
-        h += `<div class="sh-row${x.page === state.current ? ' cur' : ''}" data-sh-page="${x.page}" title="${esc(pageLabel(x.page))}"><span class="sh-no">${esc(x.no || `Page ${x.page + 1}`)}</span><span class="sh-name">${esc(x.name)}</span>${tag ? `<span class="sh-tag">${esc(tag)}</span>` : ''}</div>`;
+        // its whole number and name (the name on as many lines as it takes), its floor or discipline after it
+        h += `<div class="sh-row${x.page === state.current ? ' cur' : ''}" data-sh-page="${x.page}" title="${esc(pageLabel(x.page))}"><span class="sh-no">${esc(x.no || `Page ${x.page + 1}`)}</span><span class="sh-txt"><span class="sh-name">${esc(x.name)}</span>${tag ? ` <span class="sh-tag">${esc(tag)}</span>` : ''}</span></div>`;
       }
     }
     box.innerHTML = h;

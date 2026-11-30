@@ -699,6 +699,10 @@ for Spaces). It lists the sheets **by discipline**: *General*, *Architectural*, 
 sheet with its floor. **By floor** lists each floor with every discipline's sheet of it. Tap a
 sheet to go to it. Tap a heading to fold it.
 
+Each sheet shows its whole number and name, *A-801.00 Window, Door & Hardware Schedules and
+Details*: a long name goes on as many lines as it takes, beside the number, or under it when the
+panel is narrow (an iPad held sideways), and is never cut off.
+
 **Floor tabs:** on a floor plan, tabs at the top of the drawing show the sheets of the same floor,
 one per discipline: *1st Floor · Architectural A-101 · Plumbing P-101 · Electrical E-101…* A tab
 goes to that sheet at the same zoom, showing the same spot, so you can go from the architectural
