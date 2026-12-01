@@ -236,7 +236,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.91';
+  const APP_VERSION = '1.92';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -2773,6 +2773,8 @@
     // made with a schedule's tool (Type A): linked to its row
     if (preset && preset.sched) {
       a.fromSched = { id: preset.sched.id, key: preset.sched.key, tool: true }; // marked by hand: Make count markups leaves it
+      const sl = leadOf(schedById(preset.sched.id));
+      if (sl && sl.layer && layerOf(sl.layer)) a.layer = sl.layer; // on its schedule's layer
       state.matVis = { ...(state.matVis || {}), [markupTypeKey(a)]: true }; // a type of its own: shown
     }
     // numbered as it's made (Properties › Number them): the next number of its format in the set
@@ -14184,15 +14186,56 @@
     if (n) state.annots = out;
     return n;
   }
+  /** The layer a schedule's fixtures go on, named for it: Lighting Fixture Schedule → Lighting Fixtures. */
+  function fixtureLayerName(s) {
+    const b = String((s && s.name) || 'Schedule').replace(/\s*(schedule|list)\s*$/i, '').trim() || 'Schedule';
+    return /s$/i.test(b) ? b : `${b}s`;
+  }
+  /** A layer of your own by that name, made if there's none. */
+  function ensureLayer(name) {
+    if (!name || layerOf(name)) return name;
+    state.layers.push({ name, visible: true, own: true });
+    state.layersDropped = (state.layersDropped || []).filter((x) => x !== name);
+    renderLayers();
+    return name;
+  }
+  /** Ask which layer a schedule's fixtures go on — a new one named for it, one you have, or none (the one picked last
+   *  first). Its name, '' for none, null when cancelled. */
+  async function askFixtureLayer(lead, ok) {
+    const suggest = fixtureLayerName(lead), have = !!layerOf(suggest);
+    const mine = layerGroups().mine.map((r) => r.l.name);
+    const options = [
+      ...(have ? [] : [{ value: '\u0001new', label: `A new layer: ${suggest}` }]),
+      ...mine.map((n) => ({ value: n, label: n })),
+      { value: '', label: 'No layer' },
+    ];
+    const cur = lead.layer != null && (lead.layer === '' || layerOf(lead.layer)) ? lead.layer : null;
+    const r = await dialog({
+      title: `${lead.name}: which layer?`,
+      html: `<p class="muted small">Its fixtures go on a layer: shown or hidden together (View › Layers), in Bluebeam too. The ones you mark with its tools in the Tool Chest go there as well.</p>`,
+      fields: [
+        { name: 'ly', label: 'Put its fixtures on', type: 'select', value: cur != null ? cur : have ? suggest : '\u0001new', options },
+        { name: 'nm', label: 'A new layer\'s name', value: suggest },
+      ],
+      ok: ok || 'OK',
+    });
+    if (!r) return null;
+    return r.ly === '\u0001new' ? String(r.nm || '').trim() || suggest : r.ly;
+  }
   /** Count markups from a schedule's tags: a markup at each tag — one fixture each — of its type (Type A, its catalog
    *  number, its color as its tool's), linked to its row. Made again, the ones made before stay where their tag is
    *  (with what you've set on them), new tags get theirs, and those whose tag is gone go. */
-  function makeCountMarkups(s) {
+  async function makeCountMarkups(s) {
     const lead = leadOf(s);
+    if (!(scdCount && scdCount.sid === lead.id && !scdCount.busy)) return;
+    const layer = await askFixtureLayer(lead, 'Make count markups');
+    if (layer == null) return; // cancelled: nothing made
     const c = scdCount && scdCount.sid === lead.id && !scdCount.busy ? scdCount : null;
     if (!c) return;
     const tools = schedTools(lead), tables = tablesOf(lead), ids = new Set(tables.map((t) => t.id));
     pushUndo();
+    ensureLayer(layer);
+    lead.layer = layer;
     // made here before: one at each tag (and, before 1.88, one for each type, a point at each of its tags, its row in
     // its comment: made over, one for each). Fixtures marked by hand with its tools stay — one at a tag stands for it.
     const ofHere = (x) => x.type === 'count' && x.fromSched && ids.has(x.fromSched.id) && c.pages.includes(x.page);
@@ -14220,6 +14263,7 @@
               made.push({
                 id: uid(), type: 'count', page: i, points: [pt], style: clone(tool ? tool.style : { ...DEFAULT_STYLES.count }), subject: tool ? tool.subject : `${t.cols[t.key] || 'Type'} ${row[t.key]}`.trim(),
                 label: tool ? tool.label : schedLabel(t, row), author: state.author, created: now, comment: '', status: '', fromSched: { id: t.id, key: k, auto: true },
+                ...(layer ? { layer } : {}),
               });
             }
             pages.add(i);
@@ -14231,11 +14275,19 @@
     const gone = before.filter((x) => !kept.has(x));
     gone.forEach((x) => pages.add(x.page));
     state.annots = state.annots.filter((x) => !gone.includes(x)).concat(made);
+    // the ones made before and those marked by hand: on its layer too (a locked one stays)
+    for (const x of state.annots) {
+      if (x.type !== 'count' || !x.fromSched || !ids.has(x.fromSched.id) || x.locked || (x.layer || '') === layer) continue;
+      if (layer) x.layer = layer;
+      else delete x.layer;
+      pages.add(x.page);
+    }
     // each type (Type A) shown on the drawing (as its eye in the completion matrix does)
     for (const a of made) state.matVis = { ...(state.matVis || {}), [markupTypeKey(a)]: true };
     changed([...pages]);
     const n = made.length + kept.size + covered;
-    toast(`${n} fixture${n === 1 ? '' : 's'} marked on ${pages.size} sheet${pages.size === 1 ? '' : 's'}: a count markup at each (${kinds.size} type${kinds.size === 1 ? '' : 's'}) — tap one for its row; its tools in the Tool Chest (${lead.name}); Undo takes them off`, 6000);
+    renderLayers();
+    toast(`${n} fixture${n === 1 ? '' : 's'} marked on ${pages.size} sheet${pages.size === 1 ? '' : 's'}: a count markup at each (${kinds.size} type${kinds.size === 1 ? '' : 's'})${layer ? `, on the layer ${layer}${layerHidden(layer) ? ' (hidden: View › Layers shows it)' : ''}` : ''} — tap one for its row; its tools in the Tool Chest (${lead.name}); Undo takes them off`, 7000);
   }
   const fitCell = (ta) => {
     ta.style.height = 'auto';
@@ -15421,7 +15473,15 @@
     store.set('pe:chestSets', state.chest);
   }
 
-  function activatePreset(item) {
+  async function activatePreset(item) {
+    const sl = item.sched ? leadOf(schedById(item.sched.id)) : null;
+    if (sl && sl.layer === undefined) {
+      const ly = await askFixtureLayer(sl, 'Use it');
+      if (ly != null) {
+        sl.layer = ensureLayer(ly);
+        schedChanged({ keepWindow: true });
+      }
+    }
     state.toolStyles[item.tool] = { ...DEFAULT_STYLES[item.tool], ...clone(item.style) };
     store.set('pe:toolStyles', state.toolStyles);
     if (item.tool === 'stamp') useStamp(validStamp(item.stamp) ? item.stamp : stampForText(item.text, item.style));

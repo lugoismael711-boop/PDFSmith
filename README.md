@@ -1104,6 +1104,13 @@ Properties); counts you made yourself stay as they are.
 **Excel** has the counts too, a sheet for each schedule. It counts tags: one tag that names several
 fixtures (*TYP*, a leader to each) counts once, and a fixture with no tag isn't counted.
 
+**On a layer of their own:** **Make count markups** first asks which layer the fixtures go on — a
+new layer named for the schedule (*Lighting Fixtures*), one of your layers, or none; the one picked
+last is offered first. All the schedule's fixtures go there (those made before and those marked by
+hand too), and the fixtures its Tool Chest tools mark go there as well (used before any were made,
+a tool asks the first time). Show or hide them together in **View › Layers** — in Bluebeam too, as
+the PDF's layers.
+
 **A fixture's row, heading by heading:** click (or tap) a fixture's markup and **Properties** shows its
 row at the top — *Manufacturer/Catalogue Number*, *Description*, *Location*, *Lamp*, *Dimming Type*,
 *Input Wattage*… each under its heading, not lumped into the comment — with **Open the schedule**. It's
