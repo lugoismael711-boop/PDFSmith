@@ -1332,3 +1332,15 @@ canvas.asr-crop.block.sm { height: 150px; margin: 6px 0; }
   .scd-f input, .scd-f select { min-height: 40px; }
 }
 .scd-grid th.key { width: 1%; }
+/* how many of each tag (Schedules › How many) */
+.scd-count { margin: 14px auto 6px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel); }
+.scd-ch { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin-bottom: 8px; }
+.scd-ch .grow { flex: 1; }
+.scd-ctab { width: auto; min-width: 280px; }
+.scd-ctab td.num, .scd-ctab th.num { text-align: right; min-width: 64px; }
+.scd-ctot td { border-top: 2px solid var(--border); }
+.scd-cn { border: 0; background: rgba(0, 137, 123, 0.12); color: var(--text); font: inherit; font-weight: 600; min-width: 34px; padding: 2px 8px; border-radius: 999px; cursor: pointer; }
+.scd-cn:hover { background: rgba(0, 137, 123, 0.25); }
+.scd-cnote { margin: 8px 0 0; }
+.tc-n { margin-left: auto; flex: none; font-size: 11.5px; font-weight: 600; color: #00897b; background: rgba(0, 137, 123, 0.1); padding: 1px 8px; border-radius: 999px; }
+@media (pointer: coarse) { .scd-cn { min-height: 34px; min-width: 44px; } }

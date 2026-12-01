@@ -82,7 +82,7 @@ the program its version.
 | **Legends** | Like Bluebeam's Legend (**Markup › Legend** or **Measure › Legend**, Shift+L): a table of the markups on the sheet (or every sheet), each kind with its symbol, how many and how much, that keeps up as you mark up; see [Legends](#legends) |
 | **Compare** | Like Bluebeam's Overlay and Compare (**View › Compare**): lay this sheet over an older revision (another PDF, or another page). What changed shows red and blue, and **☁ Cloud the changes** puts revision clouds round it; see [Comparing revisions](#comparing-revisions) |
 | **Layers** | Like Bluebeam's Layers panel (**View › Layers**): show or hide the drawing's own layers (CAD layers in the PDF) and markup layers, make layers and put markups on them. Saved in the PDF, where Bluebeam and Acrobat show them; see [Layers](#layers) |
-| **Schedules and keynotes** | **View › Schedules**: a sheet's lighting fixture schedule, keynotes, doors, equipment… **Read Schedule** reads one from the drawing (drag a box around its table) — or pick its kind and type it in, its headings filled in. Then **hover a tag** on the plans (*A*, *3E*, *D101*) to see its row by it; on iPad, tap it. **Show Tags** outlines them. Edited in a grid, in Excel, kept in the PDF; see [Schedules and keynotes](#schedules-and-keynotes-what-the-tags-on-the-plans-mean) |
+| **Schedules and keynotes** | **View › Schedules**: a sheet's lighting fixture schedule, keynotes, doors, equipment… **Read Schedule** reads one from the drawing (drag a box around its table) — or pick its kind and type it in, its headings filled in. Then **hover a tag** on the plans (*A*, *3E*, *D101*) to see its row by it; on iPad, tap it. **Show Tags** outlines them. **How many** of each type on each sheet, and **count markups** from them for the takeoff. Edited in a grid, in Excel, kept in the PDF; see [Schedules and keynotes](#schedules-and-keynotes-what-the-tags-on-the-plans-mean) |
 | **Auto Sheets** | One click (**View › Sheets › Auto Sheets**) reads every sheet's number and name from its title block and every reference to another sheet. A **review** shows the index and the hyperlinks, with a picture of what was read, to check and fix. **Apply** then makes the **page labels** (*A-200.00 - North Elevation*), a **bookmark per sheet** named the same, and **links** from the details, sections, callouts, notes and the drawing index to their sheets. Tap a link to go there, **← Back** to come back. The links are the PDF's own, so Bluebeam follows them too. A record of each run is kept in the PDF: **View › Sheets › Index Report** shows it, with Excel and PDF exports. Each sheet's **discipline** and **floor** are read too: the **Sheets** view lists them by discipline, and **floor tabs** on a plan go to the other disciplines' sheets of the same floor at the same spot; see [Auto Sheets](#auto-sheets-labels-bookmarks-and-links-in-one-click) |
 | **Pages** | The left panel has three tabs: **Pages** (thumbnails), **Search** and **Bookmarks**. The files, the punch list and the space list open there from the ribbon (**Attachments**, **Punch List**, **Space List**), with a tab while they're open. Rotate, delete, insert a blank page, append another PDF. **Page labels** (sheet numbers such as A-101 instead of 1, 2, 3) and **bookmarks**, like Bluebeam's, saved in the PDF; see [Page labels and bookmarks](#page-labels-and-bookmarks) |
 | **Search** | Find text across the document with highlighted hits |
@@ -1045,6 +1045,16 @@ its grid, to check it against. Type in any box to fix it.
   schedule**. **Undo** puts back any of it;
 - **Show on the drawing**: where it was read, lit up (**↩ Back to Schedules**);
 - **Excel**: every schedule as a sheet of a workbook.
+
+**How many of each:** the card says how many there are on its sheet (*3 on this sheet*). In the window,
+**How many › Count them** counts each of the schedule's tags on the sheets it's shown on — a column for
+each sheet that has some, a total for each type and for all. The schedule's own table isn't counted (nor
+a keynote list's own numbers). Tap a number to see those tags on the drawing, lit up. **Make count
+markups** puts a count markup for each type on each sheet, a marker at each tag — *Type A*, with its
+catalog number as its label and its row in its comment — so they're in the markups list, its totals
+and its Excel, like a Bluebeam count; made again, they're made over (not twice), and Undo takes them
+off. **Excel** has the counts too, a sheet for each schedule. It counts tags: one tag that names several
+fixtures (*TYP*, a leader to each) counts once, and a fixture with no tag isn't counted.
 
 **What counts as a tag:** a word on the sheet that is one of its schedules' tags, standing alone or with
 just its circuit, *TYP* or *(E)* by it — the *A* under a fixture, the *3E* in a hexagon. The *A* in

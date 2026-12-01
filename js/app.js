@@ -13612,6 +13612,7 @@
         h += `<tr><td class="scd-rn"><span>${ri + 1}</span><button type="button" class="mini scd-x" data-scd-delrow="${ri}" title="Take this row out" aria-label="Take row ${ri + 1} out">✕</button></td>${r.map((v, c) => `<td class="${c === s.key ? 'key' : ''}"><textarea class="scd-c" data-r="${ri}" data-c="${c}" rows="1" spellcheck="false" aria-label="${esc(s.cols[c] || `Column ${c + 1}`)}, row ${ri + 1}">${esc(v)}</textarea></td>`).join('')}<td></td></tr>`;
       });
       h += `</tbody></table></div><div class="scd-acts"><button type="button" class="btn small" data-scd="addrow">+ Row</button><span class="muted small">${s.rows.length} row${s.rows.length === 1 ? '' : 's'} · type in any box to change it (Undo puts it back) · hover its tags on the plans (tap them on iPad) to see each row</span></div>`;
+      h += countHTML(s);
     }
     const body = $('#scd-body'), st = body.scrollTop;
     body.innerHTML = h;
@@ -13643,6 +13644,131 @@
     try {
       await pg.pdfPage.render({ ...renderParams(g, vp), transform: [1, 0, 0, 1, -x * k, -y * k] }).promise;
     } catch (e) { /* the drawing changed meanwhile */ }
+  }
+  /* ---- counting a schedule's tags on its sheets: how many of each, sheet by sheet ---- */
+  let scdCount = null; // { sid, ver, pages, done, busy, n: Map(key -> Map(page -> n)) }
+  const scopeName = (s) => (s.scope === 'sheet' ? (s.pages.length > 1 ? 'its sheets' : 'its sheet') : s.scope === 'disc' ? `the ${s.disc} sheets` : 'every sheet');
+  function countHTML(s) {
+    const c = scdCount && scdCount.sid === s.id && scdCount.ver === schedVer ? scdCount : null;
+    let h = `<div class="scd-count"><div class="scd-ch"><b>How many</b><span class="muted small">each of its tags on ${esc(scopeName(s))} — not those in the schedule itself</span><span class="grow"></span>`;
+    if (!c) return h + '<button type="button" class="btn small primary" data-scd="count">Count them</button></div></div>';
+    if (c.busy) return h + `</div><p class="muted small" id="scd-cprog">Counting… sheet ${c.done} of ${c.pages.length}</p></div>`;
+    const keys = s.rows.map((r) => tagKey(r[s.key])).filter(Boolean);
+    const pages = c.pages.filter((i) => keys.some((k) => (c.n.get(k) || new Map()).get(i)));
+    const total = (k) => pages.reduce((t, i) => t + ((c.n.get(k) || new Map()).get(i) || 0), 0);
+    const all = keys.reduce((t, k) => t + total(k), 0);
+    h += `<button type="button" class="btn small" data-scd="count">Count again</button>${all ? `<button type="button" class="btn small primary" data-scd="countmk" title="A count markup for each of its tags, at each one — in the markups list, its totals and its Excel">Make count markups</button>` : ''}</div>`;
+    if (!all) return h + `<p class="muted small">None of its tags on ${esc(scopeName(s))} (${c.pages.length} sheet${c.pages.length === 1 ? '' : 's'}).</p></div>`;
+    h += `<div class="scd-scroll"><table class="srp-table scd-ctab"><thead><tr><th>${esc(s.cols[s.key] || 'Tag')}</th>${pages.map((i) => `<th class="num" title="${esc(scdSheet(i))}">${esc(sheetNoOf(pageLabel(i)) || scdSheet(i))}</th>`).join('')}<th class="num">Total</th></tr></thead><tbody>`;
+    const seen = new Set();
+    for (const r of s.rows) {
+      const k = tagKey(r[s.key]);
+      if (!k || seen.has(k)) continue;
+      seen.add(k);
+      h += `<tr><td class="b">${esc(r[s.key])}</td>${pages.map((i) => {
+        const n = (c.n.get(k) || new Map()).get(i) || 0;
+        return `<td class="num">${n ? `<button type="button" class="scd-cn" data-scd-cn="${i}|${esc(k)}" title="See them on ${esc(scdSheet(i))}">${n}</button>` : '<span class="muted">—</span>'}</td>`;
+      }).join('')}<td class="num b">${total(k) || '<span class="muted">—</span>'}</td></tr>`;
+    }
+    h += `<tr class="scd-ctot"><td class="b">All</td>${pages.map((i) => `<td class="num b">${keys.filter((k, j) => keys.indexOf(k) === j).reduce((t, k) => t + ((c.n.get(k) || new Map()).get(i) || 0), 0)}</td>`).join('')}<td class="num b">${all}</td></tr></tbody></table></div>`;
+    return h + '<p class="muted small scd-cnote">Tags counted: one tag that names several fixtures (TYP, a leader to each) counts once — tap a number to see them on the drawing.</p></div>';
+  }
+  /** How many of each of a schedule's tags on each sheet they're shown on (each sheet's words read, once). */
+  async function countsFor(s, onSheet) {
+    const sg = sheetGroups(), disc = (k) => (sg[k] && sg[k].disc) || '';
+    const pages = state.pages.map((_, i) => i).filter((i) => schedOn(s, i, disc));
+    const n = new Map();
+    for (const i of pages) {
+      await pageWords(i);
+      const m = tagCountsOn(i) || new Map();
+      for (const r of s.rows) {
+        const k = tagKey(r[s.key]);
+        if (!k) continue;
+        const e = m.get(k);
+        if (!n.has(k)) n.set(k, new Map());
+        n.get(k).set(i, e && e.rows.some((x) => x.s === s) ? e.boxes.length : 0);
+      }
+      if (onSheet && onSheet() === false) return null;
+    }
+    return { pages, n };
+  }
+  /** Count them (the window): sheet by sheet, how far it's got shown. */
+  async function countSchedule(s) {
+    const run = (scdCount = { sid: s.id, ver: schedVer, pages: [], done: 0, busy: true, n: new Map() });
+    run.pages = state.pages.map((_, i) => i).filter((i) => schedOn(s, i, (k) => discOfPage(k)));
+    renderSchedules();
+    const c = await countsFor(s, () => {
+      if (scdCount !== run) return false; // counted again meanwhile
+      run.done++;
+      const pr = $('#scd-cprog');
+      if (pr) pr.textContent = `Counting… sheet ${run.done} of ${run.pages.length}`;
+      return true;
+    });
+    if (!c || scdCount !== run) return;
+    Object.assign(run, c, { busy: false, ver: schedVer });
+    if (!$('#schedules').hidden && scdSel === s.id) renderSchedules();
+  }
+  /** A schedule's tags on a sheet, lit up (Back to Schedules brings the window back). */
+  function showTagsOf(i, key) {
+    const e = (tagCountsOn(i) || new Map()).get(key), pg = state.pages[i];
+    if (!e || !pg) return;
+    const b = e.boxes.reduce((u, x) => unionBox(u, x));
+    const r = padBox(b, Math.max(40, Math.max(b.w, b.h) * 0.08));
+    showSchedSpot(i, r);
+    let g = pg.svg.querySelector('.l-flash');
+    if (!g) {
+      g = svgEl('g', { class: 'l-flash' });
+      pg.svg.append(g);
+    }
+    g.innerHTML = e.boxes.map((x) => { const p = Math.max(2, x.h * 0.35); return `<rect class="asr-spot" x="${x.x - p}" y="${x.y - p}" width="${x.w + p * 2}" height="${x.h + p * 2}" rx="3" fill="#ff9800" fill-opacity="0.25" stroke="#ff6d00" stroke-width="2.5" vector-effect="non-scaling-stroke"/>`; }).join('');
+  }
+  const COUNT_COLORS = ['#e53935', '#1e88e5', '#43a047', '#fb8c00', '#8e24aa', '#00897b', '#6d4c41', '#d81b60', '#3949ab', '#7cb342', '#f4511e', '#5e35b1'];
+  /** Count markups from a schedule's tags: one for each of its tags on each sheet, a point at each — made again
+   *  (not twice) when counted again. */
+  function makeCountMarkups(s) {
+    const c = scdCount && scdCount.sid === s.id && !scdCount.busy ? scdCount : null;
+    if (!c) return;
+    pushUndo();
+    const pages = new Set();
+    let n = 0, kinds = 0;
+    const label = (row) => {
+      const by = (re) => s.cols.findIndex((h, k) => k !== s.key && re.test(h) && String(row[k] || '').trim());
+      const k = [by(/manufactur|catalog|model|product/i), by(/descr/i), s.cols.findIndex((_, j) => j !== s.key && String(row[j] || '').trim())].find((x) => x >= 0);
+      const v = k >= 0 ? String(row[k]) : '';
+      return v.length > 90 ? v.slice(0, 88) + '…' : v;
+    };
+    const seen = new Set();
+    s.rows.forEach((row, ri) => {
+      const k = tagKey(row[s.key]);
+      if (!k || seen.has(k)) return;
+      seen.add(k);
+      let any = false;
+      for (const i of c.pages) {
+        const e = (tagCountsOn(i) || new Map()).get(k);
+        const pts = e && e.rows.some((x) => x.s === s) ? e.boxes.map((b) => [r2(b.x + b.w / 2), r2(b.y + b.h / 2)]) : [];
+        let a = state.annots.find((x) => x.type === 'count' && x.page === i && x.fromSched && x.fromSched.id === s.id && x.fromSched.key === k);
+        if (!pts.length) {
+          if (a) state.annots = state.annots.filter((x) => x !== a);
+          continue;
+        }
+        if (!a) {
+          a = {
+            id: uid(), type: 'count', page: i, points: pts, style: { ...clone(state.toolStyles.count || DEFAULT_STYLES.count), stroke: COUNT_COLORS[ri % COUNT_COLORS.length] },
+            subject: `${s.cols[s.key] || 'Type'} ${row[s.key]}`.trim(), label: label(row), author: state.author, created: new Date().toISOString(),
+            comment: s.cols.map((h, j) => (j !== s.key && String(row[j] || '').trim() ? `${h}: ${row[j]}` : '')).filter(Boolean).join(' · '), status: '', fromSched: { id: s.id, key: k },
+          };
+          state.annots.push(a);
+        } else a.points = pts;
+        // a type of its own (Type A): shown on the drawing (as its eye in the completion matrix does)
+        state.matVis = { ...(state.matVis || {}), [markupTypeKey(a)]: true };
+        pages.add(i);
+        n += pts.length;
+        any = true;
+      }
+      if (any) kinds++;
+    });
+    changed([...pages]);
+    toast(`${n} counted on ${pages.size} sheet${pages.size === 1 ? '' : 's'}: a count markup for each of its ${kinds} tag${kinds === 1 ? '' : 's'} — in the markups list and its Excel (Undo takes them off)`, 5000);
   }
   const fitCell = (ta) => {
     ta.style.height = 'auto';
@@ -13702,6 +13828,11 @@
     }
     const nk = e.target.closest('[data-scd-new]');
     if (nk) return newSchedule(nk.dataset.scdNew);
+    const cn = e.target.closest('[data-scd-cn]');
+    if (cn) {
+      const [pi, ...k] = cn.dataset.scdCn.split('|');
+      return showTagsOf(+pi, k.join('|'));
+    }
     const s = curSched();
     const dr = e.target.closest('[data-scd-delrow]');
     if (dr && s) {
@@ -13753,6 +13884,8 @@
       const p = s.parts.find((x) => state.pages[x.page]);
       return p && showSchedSpot(p.page, p.box);
     }
+    if (act === 'count') return countSchedule(s);
+    if (act === 'countmk') return makeCountMarkups(s);
     if (act === 'delete') {
       const ok = await dialog({ title: `Delete ${s.name || 'this schedule'}?`, html: `<p>Its ${s.rows.length} row${s.rows.length === 1 ? '' : 's'} go, and its tags on the plans show nothing. Undo brings it back.</p>`, ok: 'Delete it' });
       if (!ok) return;
@@ -13818,6 +13951,25 @@
         rows: s.rows,
       };
     });
+    // and how many of each tag, sheet by sheet: counted for it
+    toast('Counting the tags…', 8000);
+    for (const s of list) {
+      const c = await countsFor(s);
+      if (!c) continue;
+      const keys = [...new Set(s.rows.map((r) => tagKey(r[s.key])).filter(Boolean))];
+      const pages = c.pages.filter((i) => keys.some((k) => (c.n.get(k) || new Map()).get(i)));
+      if (!pages.length) continue;
+      const nm = `${String(s.name || 'Schedule').replace(/[[\]:*?/\\]/g, ' ').slice(0, 22).trim()} Count`;
+      sheets.push({
+        name: used.has(nm.toLowerCase()) ? `${nm.slice(0, 26)} 2` : nm,
+        title: `${s.name} — how many of each tag, sheet by sheet (${state.fileName || 'Drawing'})`,
+        columns: [{ header: s.cols[s.key] || 'Tag', width: 10, style: S.top }, ...pages.map((i) => ({ header: sheetNoOf(pageLabel(i)) || scdSheet(i), width: 11, style: S.intTop })), { header: 'Total', width: 9, style: S.intTop }],
+        rows: keys.map((k) => {
+          const per = pages.map((i) => (c.n.get(k) || new Map()).get(i) || 0);
+          return [s.rows.find((r) => tagKey(r[s.key]) === k)[s.key], ...per, per.reduce((a, b) => a + b, 0)];
+        }),
+      });
+    }
     const blob = PE.xlsx.workbook(sheets);
     await deliverFile(blob, `${baseName().replace(/-(markup|flattened)$/i, '')}-schedules.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Schedules ready');
   }
@@ -13867,6 +14019,36 @@
     }
     return null;
   }
+  let tagCountCache = { ver: -1, by: new Map() };
+  /** A sheet's tags, counted: each tag of the schedules there, where each one is — not those in the schedules' own
+   *  tables (where one was read). Null while its words aren't read yet. */
+  function tagCountsOn(i) {
+    const pg = state.pages[i];
+    if (!pg || !pg.words) return null;
+    if (tagCountCache.ver !== schedVer) tagCountCache = { ver: schedVer, by: new Map() };
+    let out = tagCountCache.by.get(i);
+    if (out) return out;
+    out = new Map();
+    const idx = tagIndexOn(i);
+    if (idx.size) {
+      const own = (state.schedules || []).flatMap((x) => x.parts.filter((pt) => pt.page === i).map((pt) => pt.box));
+      for (const ph of pg.words.phrases) {
+        const t = tagOfPhrase(ph, idx, null, 0);
+        if (!t) continue;
+        const cx = t.box.x + t.box.w / 2, cy = t.box.y + t.box.h / 2;
+        if (own.some((b) => cx >= b.x && cx <= b.x + b.w && cy >= b.y && cy <= b.y + b.h)) continue;
+        if (!out.has(t.key)) out.set(t.key, { rows: t.rows, boxes: [] });
+        out.get(t.key).boxes.push(t.box);
+      }
+    }
+    tagCountCache.by.set(i, out);
+    return out;
+  }
+  /** How many of one schedule's tag there are on a sheet. */
+  const countOn = (i, sc, key) => {
+    const e = (tagCountsOn(i) || new Map()).get(key);
+    return e && e.rows.some((r) => r.s === sc) ? e.boxes.length : 0;
+  };
   const wordsAsked = new WeakSet();
   /** A page's words read in the background (once): its tags can be found then. */
   function wordsSoon(i) {
@@ -13896,7 +14078,8 @@
   function tagCardHTML(hit, pinned) {
     const one = ({ s, row }) => {
       const kv = s.cols.map((h, c) => [h, row[c], c]).filter(([, v, c]) => c !== s.key && String(v || '').trim());
-      return `<div class="tc-one"><div class="tc-head"><span class="tc-key">${esc(row[s.key])}</span><span class="tc-name">${esc(s.name)}</span></div>` +
+      const n = countOn(hit.page, s, hit.key);
+      return `<div class="tc-one"><div class="tc-head"><span class="tc-key">${esc(row[s.key])}</span><span class="tc-name">${esc(s.name)}</span>${n ? `<span class="tc-n" title="Tags with ${esc(row[s.key])} on this sheet (not in the schedule itself)">${n} on this sheet</span>` : ''}</div>` +
         (kv.length ? `<dl class="tc-kv">${kv.map(([h, v]) => `<dt>${esc(h || '—')}</dt><dd>${esc(v)}</dd>`).join('')}</dl>` : '<div class="muted small">Nothing in its row yet — type it in the schedule.</div>') +
         (pinned ? `<div class="tc-foot"><button type="button" class="btn small" data-tc-open="${esc(s.id)}">Open the schedule</button></div>` : '') + '</div>';
     };
