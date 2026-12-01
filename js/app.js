@@ -236,7 +236,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.93';
+  const APP_VERSION = '1.94';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -1695,8 +1695,8 @@
         spaces += `<path class="room-focus" d="M${a.points.map((q) => `${q[0]} ${q[1]}`).join(' L')} Z" fill="#ffb300" fill-opacity="0.1" stroke="#ff8f00" stroke-width="4" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`;
       }
     }
-    // the links already in the PDF (Bluebeam's hyperlinks): they work here too
-    if (linksShown()) for (const x of pg.extLinks || []) links += extLinkSVG(x);
+    // the links already in the PDF to a sheet (Bluebeam's hyperlinks): they work here too — its web links aren't outlined
+    if (linksShown()) for (const x of sheetLinksOf(pg)) links += extLinkSVG(x);
     pg.layers.annots.innerHTML = links + main;
     pg.layers.hl.innerHTML = hl;
     pg.layers.spaces.innerHTML = spaces;
@@ -8368,11 +8368,14 @@
     if (bh) return openMarkupPhotos(bh, firstPhotoIndex(bh));
     const hit = keepPhoto(i, p, hitAt(i, p, reach(e, 5) / state.scale));
     if (!hit) {
+      const tol = reach(e, 3) / state.scale;
       // a link there (a detail callout, a sheet in the drawing index): go to its sheet
-      if (followLink(linkAt(i, p, reach(e, 3) / state.scale))) return;
+      if (followLink(linkAt(i, p, tol, false, true))) return;
       // a tag (a fixture's type, a keynote): its row
-      if (pinTagAt(i, p, reach(e, 3) / state.scale)) return;
-      if (state.sel || state.multi) select(null);
+      if (pinTagAt(i, p, tol)) return;
+      if (state.sel || state.multi) return select(null);
+      // a web link in the drawing (a fixture linked to its maker's page): offered
+      followLink(linkAt(i, p, tol));
       return;
     }
     if (e.shiftKey && multiOk(hit)) return toggleSel(hit.id);
@@ -8428,10 +8431,7 @@
       e.preventDefault();
       startPan(e);
       // a tap on a link (not a drag) goes to its sheet
-      if (state.tool === 'pan' && e.button === 0 && !state.spaceDown) {
-        state.drag.link = linkAt(i, pagePoint(e, i), reach(e, 2) / state.scale);
-        state.drag.tag = state.drag.link ? null : tagAt(i, pagePoint(e, i), reach(e, 2) / state.scale);
-      }
+      if (state.tool === 'pan' && e.button === 0 && !state.spaceDown) clickTargets(i, pagePoint(e, i), reach(e, 2) / state.scale, false);
       capture(svg, e.pointerId);
       return;
     }
@@ -8562,10 +8562,10 @@
           pull: PULL_TYPES.has(hit.type) && hit.points.length > 1 ? { off0: +hit.offset || 0, lab0: hit.labelAt, onLabel: onDimLabel(hit, p, reach(e, 3) / state.scale) } : null,
         };
       } else {
+        const had = !!(state.sel || state.multi);
         select(null);
         startPan(e);
-        state.drag.link = linkAt(i, p, reach(e, 2) / state.scale); // a tap on a link goes to its sheet
-        state.drag.tag = state.drag.link ? null : tagAt(i, p, reach(e, 2) / state.scale); // on a tag: its row
+        clickTargets(i, p, reach(e, 2) / state.scale, had);
       }
       return;
     }
@@ -11175,8 +11175,22 @@
     }
     return pg.extLinksP;
   }
-  /** The link at a point: PDFSmith's own (Auto Sheets, the Link tool) — or one already in the PDF. The smallest wins. */
-  function linkAt(i, p, tol, ownOnly) {
+  /** What a click on the paper goes to (when it isn't a drag): a link to a sheet; else a tag (its row); else a web link
+   *  in the drawing (a fixture linked to its maker's page) — but not when the click let go of a markup. */
+  function clickTargets(i, p, tol, had) {
+    const lk = linkAt(i, p, tol, false, true);
+    state.drag.tag = lk ? null : tagAt(i, p, tol);
+    state.drag.link = lk || (state.drag.tag || had ? null : linkAt(i, p, tol));
+  }
+  /** The PDF's own links on a page that go to a sheet (a set's index, Bluebeam's callouts) — not its web links: a CAD
+   *  drawing's fixtures linked to their maker's page, a link on every part of each (its washer, range, sink). Those
+   *  aren't outlined, they don't count as links for Auto Sheets or the Index Report, and a tag under one comes first. */
+  function sheetLinksOf(pg) {
+    return ((pg && pg.extLinks) || []).filter((x) => x.page != null);
+  }
+  /** The link at a point: PDFSmith's own (Auto Sheets, the Link tool) — or one already in the PDF (one to a sheet only,
+   *  with sheetsOnly). The smallest wins. */
+  function linkAt(i, p, tol, ownOnly, sheetsOnly) {
     tol = tol || 0;
     const inBox = (r) => p[0] >= r.x - tol && p[0] <= r.x + r.w + tol && p[1] >= r.y - tol && p[1] <= r.y + r.h + tol;
     let best = null, area = Infinity;
@@ -11191,6 +11205,7 @@
     if (best || ownOnly) return best;
     const pg = state.pages[i];
     for (const x of (pg && pg.extLinks) || []) {
+      if (sheetsOnly && x.page == null) continue;
       if (inBox(x) && x.w * x.h < area) {
         best = { ext: true, link: { page: x.page }, url: x.url };
         area = x.w * x.h;
@@ -11251,7 +11266,7 @@
     store.set('pe:showLinks', state.showLinks);
     renderAllAnnots();
     updateToggleButtons();
-    const n = state.annots.filter((a) => a.type === 'link').length + state.pages.reduce((k, pg) => k + ((pg.extLinks && pg.extLinks.length) || 0), 0);
+    const n = state.annots.filter((a) => a.type === 'link').length + state.pages.reduce((k, pg) => k + sheetLinksOf(pg).length, 0);
     toast(on ? `Links shown${n ? '' : ' (there are none yet: Auto Sheets makes them)'} — a tap on one goes to its sheet` : 'Links hidden — they still work: a tap on a callout goes to its sheet', 4000);
   }
   /** Pick a sheet (for a link drawn with the Link tool). */
@@ -11676,7 +11691,7 @@
     }
     const kept = state.annots.filter((a) => a.type === 'link' && (all || !a.auto)); // yours stay; Auto Sheets' own are made again
     words.forEach((pw, i) => {
-      const taken = [...kept.filter((a) => a.page === i).map((a) => G.rectFrom(a.points[0], a.points[1])), ...((state.pages[i] && state.pages[i].extLinks) || [])];
+      const taken = [...kept.filter((a) => a.page === i).map((a) => G.rectFrom(a.points[0], a.points[1])), ...sheetLinksOf(state.pages[i])];
       const own = sheetNoOf(labels[i]);
       const mine = [], miss = [];
       for (const ph of pw.phrases) {
@@ -12424,7 +12439,7 @@
     const made = [];
     if (words.length) {
       const all = scanRefs(words, allLabels()).links;
-      const rects = (i) => [...state.annots.filter((a) => a.type === 'link' && a.page === i).map((a) => G.rectFrom(a.points[0], a.points[1])), ...((state.pages[i] && state.pages[i].extLinks) || [])];
+      const rects = (i) => [...state.annots.filter((a) => a.type === 'link' && a.page === i).map((a) => G.rectFrom(a.points[0], a.points[1])), ...sheetLinksOf(state.pages[i])];
       const covered = (l) => {
         const c = [l.box.x + l.box.w / 2, l.box.y + l.box.h / 2];
         return rects(l.page).some((q) => c[0] >= q.x && c[0] <= q.x + q.w && c[1] >= q.y && c[1] <= q.y + q.h);
@@ -12490,7 +12505,7 @@
   const refNo = (x) => x.part || refPart(x.text) || x.text;
   const checkOf = (rec, no) => ((rec && rec.notInSet) || []).find((c) => baseKey(c.no) === baseKey(no)) || null;
   /** The boxes of the links on a page: yours, Auto Sheets' and the PDF's own. */
-  const linkRectsOn = (i) => [...state.annots.filter((a) => a.type === 'link' && a.page === i).map((a) => G.rectFrom(a.points[0], a.points[1])), ...((state.pages[i] && state.pages[i].extLinks) || [])];
+  const linkRectsOn = (i) => [...state.annots.filter((a) => a.type === 'link' && a.page === i).map((a) => G.rectFrom(a.points[0], a.points[1])), ...sheetLinksOf(state.pages[i])];
   /** Every place a page names a sheet number, as Auto Sheets reads them — and the ones a link is on already. */
   async function refSpots(page, key) {
     const pw = await pageWords(page), rects = linkRectsOn(page);

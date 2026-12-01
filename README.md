@@ -739,7 +739,14 @@ Deleting or inserting pages keeps the record with its sheets.
   tap follows a link even with the Pen or a shape tool picked. A drag that starts on a link just
   scrolls.
 - Links show as a faint blue box. **View › Sheets › Show Links** hides the boxes; the links still
-  work. Links already in the PDF, such as Bluebeam's hyperlinks, work the same way (shown dashed).
+  work. Links already in the PDF that go to a sheet, such as Bluebeam's hyperlinks, work the same way
+  (shown dashed).
+- **Web links already in the PDF aren't outlined.** CAD drawings often come with each fixture or
+  appliance block linked to its maker's web page — a link on every part of it (the washer, the range
+  and each of its burners, the sink). They'd cover a plan in boxes, so they aren't drawn, and they don't
+  count as links to a sheet (Auto Sheets still links a sheet number under one). A tap on one, where
+  there's no tag and nothing to let go of, says where it goes: **A web link: …** with **Open**. A tag
+  under one (a fixture's *P-1*) still shows its schedule row first.
 
 **The Link tool** (**View › Sheets › Link**):
 
