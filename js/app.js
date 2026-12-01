@@ -174,7 +174,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.86';
+  const APP_VERSION = '1.87';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -13159,7 +13159,16 @@
       ...s, id: s.id || schedId(), kind: kd.k, name: String(s.name || kd.name), cols, rows, key: Math.max(0, Math.min(cols.length - 1, +s.key || 0)),
       scope: ['all', 'disc', 'sheet'].includes(s.scope) ? s.scope : 'all', disc: s.disc || '', pages: Array.isArray(s.pages) ? s.pages.filter((i) => Number.isInteger(i)) : [],
       parts: Array.isArray(s.parts) ? s.parts.filter((p) => p && Number.isInteger(p.page) && p.box) : [],
+      notes: Array.isArray(s.notes) ? s.notes.map((n) => String(n || '').trim()).filter(Boolean) : [],
     };
+  }
+  /** A name no other schedule has: Lighting Fixture Schedule (2)… */
+  function freeName(name, except) {
+    const taken = new Set((state.schedules || []).filter((x) => x !== except).map((x) => String(x.name || '').toLowerCase()));
+    if (!taken.has(String(name).toLowerCase())) return name;
+    let k = 2;
+    while (taken.has(`${name} (${k})`.toLowerCase())) k++;
+    return `${name} (${k})`;
   }
   const discOfPage = (i) => {
     const sg = sheetGroups();
@@ -13306,12 +13315,15 @@
     return out.replace(/\s+/g, ' ').trim();
   }
   const HEADER_WORD = /\b(TYPE|MARK|TAG|KEY|NO\.?|SYMBOL|DESCRIPTION|MANUFACTURER|MODEL|CATALOG(UE)?|REMARKS|NOTES?|LOCATION|LAMPS?|VOLT(AGE|S)?|WATT(AGE|S)?|MOUNTING|FINISH|MATERIAL|WIDTH|HEIGHT|SIZE|QTY|QUANTITY|CAPACITY|HARDWARE|FRAME|RATING|COLOR|ITEM|DIMMING|FIXTURE|EQUIPMENT|PRODUCT)\b/i;
-  /** A row of headings: capitals (mostly), with words schedules head their columns with. */
+  /** A row of headings: short ones, each naming its column (TYPE, MANUFACTURER/CATALOGUE NUMBER) — not a line item's
+   *  values, with their numbers (catalog numbers, sizes, wattages) and sentences ("Wall pack LED fixture. Fixture to
+   *  be listed for wet location…" names words schedules head columns with, but it's a description). */
   function looksLikeHeader(vals) {
-    const f = vals.filter((v) => v && v.trim());
+    const f = vals.map((v) => String(v || '').trim()).filter(Boolean);
     if (f.length < 2) return false;
-    const caps = f.filter((v) => !/[a-z]/.test(v)).length / f.length, named = f.filter((v) => HEADER_WORD.test(v)).length;
-    return (named >= 1 && caps >= 0.6) || named >= 2;
+    const heading = (v) => v.length <= 40 && v.split(/\s+/).length <= 5 && !/\d/.test(v) && (HEADER_WORD.test(v) || !/[a-z]/.test(v));
+    const value = (v) => /\d/.test(v) || v.length > 40 || /[a-z]\.(\s|$)/.test(v);
+    return f.filter(heading).length >= f.length * 0.6 && f.filter(value).length <= f.length * 0.25;
   }
   /** Rows of a table to its title, headings and rows: a band across the top is its title, its first row of headings
    *  (two of them, as one) its columns; bands across further down (a part's heading, its notes) aren't rows. */
@@ -13329,9 +13341,16 @@
         k++;
       }
     }
-    const data = [];
-    for (; k < bands.length; k++) if (!bands[k].wide && bands[k].vals.some(Boolean)) data.push(bands[k].vals.slice(0, nCols));
-    return { title, header, data, nCols };
+    // its rows — and, at its foot, its notes (NOTES:, 1. All lamps to be 3000 K…): a cell or two where its rows have
+    // many, kept as its notes, not rows
+    const rest = bands.slice(k).filter((b) => b.wide || b.vals.some(Boolean));
+    const filled = (b) => b.vals.filter((v) => String(v || '').trim()).length;
+    const med = median(rest.filter((b) => !b.wide).map(filled));
+    let end = rest.length;
+    while (end > 0 && (rest[end - 1].wide || (med >= 4 && filled(rest[end - 1]) <= Math.max(2, med * 0.4)))) end--;
+    const data = rest.slice(0, end).filter((b) => !b.wide).map((b) => b.vals.slice(0, nCols));
+    const notes = rest.slice(end).map((b) => (b.wide ? b.text : b.vals.filter(Boolean).join(' '))).map((t) => String(t || '').trim()).filter((t) => t && !/^notes?\s*:?$/i.test(t));
+    return { title, header, data, nCols, notes };
   }
   /** A table read from its ruled lines: its rows between the lines across, its cells between the lines up and down
    *  that are there in that row (a title's row has none inside). */
@@ -13518,11 +13537,15 @@
       if (t && t.data.length) tables.push(t);
     }
     if (!tables.length) return null;
-    const base = { ...tables[0], data: tables[0].data.slice(), joined: 1, extra: [] };
+    const base = { ...tables[0], data: tables[0].data.slice(), notes: (tables[0].notes || []).slice(), joined: 1, extra: [] };
     const same = (a, b) => String(a || '').toLowerCase() === String(b || '').toLowerCase();
-    for (const t of tables.slice(1)) {
+    for (let t of tables.slice(1)) {
+      // as many columns as the first, but other headings: its first row is a line item (its next part has no
+      // headings of its own: the first's go on)
+      if (t.nCols === base.nCols && t.header && base.header && !t.header.every((h, k) => same(h, base.header[k]))) t = { ...t, data: [t.header, ...t.data], header: null };
       if (t.nCols === base.nCols && (!t.header || !base.header || t.header.every((h, k) => same(h, base.header[k])))) {
         base.data.push(...t.data);
+        base.notes.push(...(t.notes || []));
         base.joined++;
       } else base.extra.push(t);
     }
@@ -13599,6 +13622,7 @@
         pushUndo();
         const fresh = t.data.filter((r) => !s.rows.some((x) => tagKey(x[s.key]) && tagKey(x[s.key]) === tagKey(r[s.key])));
         s.rows.push(...fresh.map((r) => s.cols.map((_, c) => r[c] || '')));
+        s.notes = [...new Set([...s.notes, ...(t.notes || [])])];
         s.parts.push(part);
         schedChanged();
         openSchedules(s.id, { note: `${fresh.length} row${fresh.length === 1 ? '' : 's'} read on ${where} added to ${s.name}${fresh.length < t.data.length ? ` (${t.data.length - fresh.length} it had already)` : ''} — check them against the drawing.` });
@@ -13624,7 +13648,7 @@
     const kd = kindOf(kindFrom(title, cols));
     const key = Math.max(0, cols.findIndex((c) => /^(type|mark|tag|key|no\.?|number|symbol|id|item|code|fixture type)\b/i.test(c.trim())));
     return normSchedule({
-      id: schedId(), kind: kd.k, name: title || kd.name, cols, key, rows: t.data, ...scopeFor(kd, i), parts: [part], by: state.author, when: new Date().toISOString(),
+      id: schedId(), kind: kd.k, name: freeName(title || kd.name), cols, key, rows: t.data, notes: t.notes || [], ...scopeFor(kd, i), parts: [part], by: state.author, when: new Date().toISOString(),
     });
   }
 
@@ -13681,7 +13705,12 @@
         `<label class="scd-f">Tags shown on <select id="scd-scope">${scopeOptions(s)}</select></label>` +
         '</div>';
       const from = s.parts.filter((p) => state.pages[p.page]);
-      h += `<div class="scd-src">${from.length ? `<span class="muted small">Read from ${esc([...new Set(from.map((p) => scdSheet(p.page)))].join(', '))}</span> <button type="button" class="btn small" data-scd="show">Show on the drawing</button>` : '<span class="muted small">Typed in here</span>'}<span class="grow"></span><button type="button" class="btn small danger" data-scd="delete">Delete this schedule</button></div>`;
+      const joinable = list.filter((x) => x !== s && x.cols.length === s.cols.length);
+      h += `<div class="scd-src">${from.length ? `<span class="muted small">Read from ${esc([...new Set(from.map((p) => scdSheet(p.page)))].join(', '))}</span> <button type="button" class="btn small" data-scd="show">Show on the drawing</button>` : '<span class="muted small">Typed in here</span>'}` +
+        '<span class="grow"></span>' +
+        `<button type="button" class="btn small" data-scd="hdrrow" title="Its headings are really its first row (a line item, as a schedule's next part has no headings of its own): down into its rows">Headings are a row</button>` +
+        (joinable.length ? `<select id="scd-join" class="scd-join" aria-label="Join it to another schedule" title="Its rows go on as more rows of another schedule with as many columns (its next part); this one goes"><option value="">Join to…</option>${joinable.map((x) => `<option value="${esc(x.id)}">${esc(x.name)} (${x.rows.length})</option>`).join('')}</select>` : '') +
+        '<button type="button" class="btn small danger" data-scd="delete">Delete this schedule</button></div>';
       if (from.length) {
         const p = from[0];
         h += `<details class="scd-pic"${s.rows.length <= 40 ? ' open' : ''}><summary>As on the drawing${from.length > 1 ? ` <span class="muted small">(the first of its ${from.length} parts)</span>` : ''}</summary><div class="scd-picbox"><canvas class="scd-crop" data-region="${p.page}|${p.box.x}|${p.box.y}|${p.box.w}|${p.box.h}" aria-label="The schedule on the drawing"></canvas></div></details>`;
@@ -13692,6 +13721,7 @@
         h += `<tr><td class="scd-rn"><span>${ri + 1}</span><button type="button" class="mini scd-x" data-scd-delrow="${ri}" title="Take this row out" aria-label="Take row ${ri + 1} out">✕</button></td>${r.map((v, c) => `<td class="${c === s.key ? 'key' : ''}"><textarea class="scd-c" data-r="${ri}" data-c="${c}" rows="1" spellcheck="false" aria-label="${esc(s.cols[c] || `Column ${c + 1}`)}, row ${ri + 1}">${esc(v)}</textarea></td>`).join('')}<td></td></tr>`;
       });
       h += `</tbody></table></div><div class="scd-acts"><button type="button" class="btn small" data-scd="addrow">+ Row</button><span class="muted small">${s.rows.length} row${s.rows.length === 1 ? '' : 's'} · type in any box to change it (Undo puts it back) · hover its tags on the plans (tap them on iPad) to see each row</span></div>`;
+      if (s.notes.length) h += `<div class="scd-notes"><b>Its notes</b> <span class="muted small">(read with it — not rows)</span><ul>${s.notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul></div>`;
       h += countHTML(s);
     }
     const body = $('#scd-body'), st = body.scrollTop;
@@ -13886,6 +13916,12 @@
   $('#scd-body').addEventListener('focusout', () => (scdEditing = false));
   $('#scd-body').addEventListener('change', (e) => {
     const s = curSched(), t = e.target;
+    if (s && t.id === 'scd-join' && t.value) {
+      const to = (state.schedules || []).find((x) => x.id === t.value);
+      t.value = '';
+      if (to) joinSchedule(s, to);
+      return;
+    }
     if (!s || !t.id || !['scd-kind', 'scd-key', 'scd-scope'].includes(t.id)) return;
     pushUndo();
     if (t.id === 'scd-kind') s.kind = t.value;
@@ -13964,6 +14000,18 @@
       const p = s.parts.find((x) => state.pages[x.page]);
       return p && showSchedSpot(p.page, p.box);
     }
+    if (act === 'hdrrow') {
+      // its headings down into its rows; headings of a schedule with as many columns (it's its next part), else its kind's
+      const like = (state.schedules || []).find((x) => x !== s && x.cols.length === s.cols.length);
+      const kd = kindOf(s.kind);
+      pushUndo();
+      s.rows.unshift(s.cols.slice());
+      s.cols = like ? like.cols.slice() : kd.cols.length === s.cols.length ? kd.cols.slice() : s.cols.map((_, k) => (k === 0 ? 'Key' : `Column ${k + 1}`));
+      if (like) s.key = like.key;
+      scdNote = `Its headings are its first row now (${s.rows[0][s.key] || s.rows[0][0]}), its headings ${like ? `${like.name}'s` : 'its kind\'s'}${like ? ` — Join to… ${like.name} puts its rows with it` : ''}.`;
+      scdEditing = false;
+      return schedChanged();
+    }
     if (act === 'count') return countSchedule(s);
     if (act === 'countmk') return makeCountMarkups(s);
     if (act === 'delete') {
@@ -13994,6 +14042,23 @@
     viewer.scrollTop = pg.el.offsetTop + (r.y + r.h / 2) * state.scale - viewer.clientHeight / 2;
     setCurrent(i);
     flashSpot(i, r);
+  }
+  /** Join a schedule to another with as many columns (its next part): its rows go on as more of the other's (those it
+   *  has already left out), with where it was read and its notes; then it goes. */
+  async function joinSchedule(s, to) {
+    const ok = await dialog({ title: `Join to ${to.name}?`, html: `<p>Its ${s.rows.length} row${s.rows.length === 1 ? '' : 's'} go on as more rows of <b>${esc(to.name)}</b> (under its headings), and this schedule goes. Undo puts it back.</p>`, ok: 'Join them' });
+    if (!ok) return;
+    pushUndo();
+    const has = new Set(to.rows.map((r) => tagKey(r[to.key])).filter(Boolean));
+    const fresh = s.rows.filter((r) => !tagKey(r[s.key]) || !has.has(tagKey(r[s.key])));
+    to.rows.push(...fresh.map((r) => to.cols.map((_, c) => r[c] || '')));
+    to.parts.push(...s.parts);
+    to.notes = [...new Set([...to.notes, ...s.notes])];
+    state.schedules = state.schedules.filter((x) => x !== s);
+    scdSel = to.id;
+    scdNote = `${fresh.length} row${fresh.length === 1 ? '' : 's'} joined to ${to.name}${fresh.length < s.rows.length ? ` (${s.rows.length - fresh.length} it had already)` : ''}.`;
+    scdEditing = false;
+    schedChanged();
   }
   /** New schedule: pick its kind — its headings filled in. */
   async function newScheduleDialog() {
@@ -14028,7 +14093,7 @@
         name,
         title: `${s.name} — ${state.fileName || 'Drawing'}${from.length ? ` (read from ${[...new Set(from)].join(', ')})` : ''}`,
         columns: s.cols.map((c, k) => ({ header: c || `Column ${k + 1}`, width: Math.round(Math.min(60, Math.max(8, ...[c, ...s.rows.map((r) => r[k])].map((v) => String(v || '').length * 0.9)))), style: S.wrap })),
-        rows: s.rows,
+        rows: [...s.rows, ...(s.notes.length ? [[''], ['Notes'], ...s.notes.map((n) => [n])] : [])],
       };
     });
     // and how many of each tag, sheet by sheet: counted for it

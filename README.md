@@ -1014,7 +1014,8 @@ lines and its words:
   (*FV0511VFL1/FV051* + *1VFL1K*) back in one piece, a *)* or */WT* on its own line put back, the other
   lines with a space;
 - **the next part of it** beside it (rows *K*–*N* with no headings of their own): put both in the same
-  box and they're read as one schedule, each table on its own (*its 2 tables side by side read as one*);
+  box and they're read as one schedule, each table on its own (*its 2 tables side by side read as one*),
+  its first row (*K*) a line item under the first table's headings, its notes at its foot kept as notes;
   or read it by itself afterwards and it asks **Add to Lighting Fixture Schedule?** — added, the rows it
   already had left out. Another table in the box (a different schedule) becomes a schedule of its own;
 - **a keynote list** (*1. PROVIDE…*, *2. …*, *3E. …*, no lines): a Key and a Note for each, its lines
@@ -1045,6 +1046,11 @@ its grid, to check it against. Type in any box to fix it.
   the architect's *A*), or **every sheet**;
 - every heading and box to type in; **+ Row**, **+ Column**, **✕** to take one out; **Delete this
   schedule**. **Undo** puts back any of it;
+- **Headings are a row**: when a table's first row was taken as its headings (a schedule's next part,
+  *K* on top), it goes down into its rows, under the headings of the schedule with as many columns;
+  **Join to…** then puts its rows with that schedule's, as more of its rows, and this one goes;
+- **its notes** (*1. All lamps to be 3000 K…*, read at its foot) under its grid — notes, not rows — and
+  in its Excel;
 - **Show on the drawing**: where it was read, lit up (**↩ Back to Schedules**);
 - **Excel**: every schedule as a sheet of a workbook.
 

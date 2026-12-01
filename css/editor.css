@@ -1344,3 +1344,9 @@ canvas.asr-crop.block.sm { height: 150px; margin: 6px 0; }
 .scd-cnote { margin: 8px 0 0; }
 .tc-n { margin-left: auto; flex: none; font-size: 11.5px; font-weight: 600; color: #00897b; background: rgba(0, 137, 123, 0.1); padding: 1px 8px; border-radius: 999px; }
 @media (pointer: coarse) { .scd-cn { min-height: 34px; min-width: 44px; } }
+/* a schedule's notes (read with it, not rows); joining it to another */
+.scd-notes { margin: 10px auto 4px; padding: 8px 12px; border-left: 3px solid var(--border); font-size: 13px; }
+.scd-notes ul { margin: 4px 0 0; padding-left: 18px; }
+.scd-notes li { margin: 2px 0; line-height: 1.4; }
+.scd-join { font-size: 13px; min-height: 30px; padding: 2px 6px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); color: var(--text); }
+@media (pointer: coarse) { .scd-join { min-height: 38px; } }
