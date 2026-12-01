@@ -1124,7 +1124,13 @@ stay (the next one heads the schedule). Kept in the PDF, as the schedules are.
 **How many of each:** the card says how many there are on its sheet (*3 on this sheet*). In the window,
 **How many › Count them** counts each of the schedule's tags on the sheets it's shown on — a column for
 each sheet that has some, a total for each type and for all. The schedule's own table isn't counted (nor
-a keynote list's own numbers). Tap a number to see those tags on the drawing, lit up. **Make count
+a keynote list's own numbers), nor is a section's, an elevation's or a detail's number — the *1* in a callout
+bubble, over the number of a sheet in the set (*A-302*). Tap a number to see those tags on the drawing, lit
+up, and check them: **tap one that isn't its tag** and it's left out of the count (grey, struck through) —
+tap it again to count it again; **Leave all out** in the bar does the sheet's. **↩ Back to Schedules**: the
+table counts without them, a *−2* by the number for those left out, and **Count them all again** puts them
+all back. A word left out isn't its tag anywhere — no card on it, no outline with Show Tags, no count
+markup made there — and the schedule keeps them (in the PDF too); Undo puts any of it back. **Make count
 markups** puts a count markup at each tag — **one for each fixture**, each its own (no dashed box joining
 all the A's): *Type A*, with its catalog number as its label — so they're in the markups list, its
 totals and its Excel, like a Bluebeam count; made again, they're made over (not twice; older markups

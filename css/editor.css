@@ -1403,6 +1403,12 @@ input.scd-titlein:focus { border-color: var(--accent); background: var(--panel);
 .scd-ctot td { border-top: 2px solid var(--border); }
 .scd-cn { border: 0; background: rgba(0, 137, 123, 0.12); color: var(--text); font: inherit; font-weight: 600; min-width: 34px; padding: 2px 8px; border-radius: 999px; cursor: pointer; }
 .scd-cn:hover { background: rgba(0, 137, 123, 0.25); }
+.scd-cn.none { background: rgba(117, 117, 117, 0.14); color: var(--muted); }
+/* a count checked on the drawing: those left out by each number, how many in all; in the bar, what's counted */
+.scd-lo { margin-left: 4px; font-size: 11.5px; font-weight: 600; color: #8d8d8d; white-space: nowrap; }
+.scd-cout { margin: 10px 0 0; display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; }
+.scd-rv { font-size: 13px; line-height: 1.35; padding: 0 6px; max-width: min(560px, 58vw); }
+.scd-rv[hidden] { display: none; }
 .scd-cnote { margin: 8px 0 0; }
 .tc-n { margin-left: auto; flex: none; font-size: 11.5px; font-weight: 600; color: #00897b; background: rgba(0, 137, 123, 0.1); padding: 1px 8px; border-radius: 999px; }
 @media (pointer: coarse) { .scd-cn { min-height: 34px; min-width: 44px; } }

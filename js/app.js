@@ -236,7 +236,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.94';
+  const APP_VERSION = '1.95';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -2329,6 +2329,7 @@
       state.schedulesWhen = new Date().toISOString();
       schedVer++;
       schedulesShown();
+      reviewed();
     }
     if (!selected()) state.sel = null;
     if (state.multi) {
@@ -8343,6 +8344,7 @@
     if (i == null) return;
     const p = pagePoint(e, i);
     if (state.pickRoom) return pickRoomAt(i, p);
+    if (tagReview && reviewTapAt(i, p, reach(e, 4) / state.scale)) return; // a count being checked: a tag left out, or back
     if (state.tool === 'link') {
       // the Link tool: a tap picks a link (or lets go of one)
       const lk = linkAt(i, p, reach(e, 4) / state.scale, true);
@@ -8424,6 +8426,17 @@
     // no emulated mouse events afterwards: on iPad they would steal focus from the value box
     e.preventDefault();
     const svg = state.pages[i].svg;
+    // a count being checked: a tap (a click, the Pencil, a finger) on a tag lit up leaves it out, or counts it again —
+    // when it's let go (a drag from it scrolls)
+    if (tagReview && e.button === 0) {
+      const p0 = pagePoint(e, i), tol0 = reach(e, 3) / state.scale;
+      if (reviewSpotAt(i, p0, tol0)) {
+        startPan(e);
+        state.drag.review = { i, p: p0, tol: tol0 };
+        capture(svg, e.pointerId);
+        return;
+      }
+    }
     const isPen = e.pointerType === 'pen';
     const penEraser = isPen && (e.button === 5 || (e.buttons & 32) !== 0);
     const barrel = isPen && e.button === 2;
@@ -8975,6 +8988,11 @@
     }
     if (dg && (dg.kind === 'handle' || dg.kind === 'draw')) renderSnap(null);
     if (!dg) return;
+    // a count being checked: a quick tap on a tag lit up — left out, or counted again
+    if (dg.kind === 'pan' && dg.review && e.type === 'pointerup' && Math.hypot(e.clientX - dg.x, e.clientY - dg.y) < reach(e, 6) && performance.now() - dg.t0 < 700) {
+      reviewTapAt(dg.review.i, dg.review.p, dg.review.tol);
+      return;
+    }
     // a quick finger tap that didn't scroll selects the markup under it
     if (dg.kind === 'pan' && dg.pointerType === 'touch' && e.type === 'pointerup' && Math.hypot(e.clientX - dg.x, e.clientY - dg.y) < 10 && performance.now() - dg.t0 < 600) {
       return fingerTap(e);
@@ -13333,6 +13351,9 @@
     if (!(typeof o.group === 'string' && o.group && o.group !== o.id)) delete o.group; // the schedule it's a table of
     if (typeof o.folder === 'string' && o.folder.trim()) o.folder = o.folder.trim(); // the folder you filed it in
     else delete o.folder;
+    // the words on the plans you said aren't its tags (left out of its count): page|x|y of each
+    if (Array.isArray(o.skip) && o.skip.length) o.skip = [...new Set(o.skip.filter((x) => typeof x === 'string'))];
+    else delete o.skip;
     return o;
   }
   /** A name no other schedule has: Lighting Fixture Schedule (2)… */
@@ -13359,6 +13380,11 @@
     for (const s of state.schedules || []) {
       s.pages = s.pages.map(fix).filter((p) => p != null);
       s.parts = s.parts.map((p) => ({ ...p, page: fix(p.page) })).filter((p) => p.page != null);
+      if (s.skip) {
+        // the words left out of its count: with their sheets (gone with a sheet taken out)
+        s.skip = s.skip.map((k) => { const [pg, ...xy] = k.split('|'), q = fix(+pg); return q == null ? null : [q, ...xy].join('|'); }).filter(Boolean);
+        if (!s.skip.length) delete s.skip;
+      }
     }
     schedVer++;
   }
@@ -13495,7 +13521,8 @@
     const f = vals.map((v) => String(v || '').trim()).filter(Boolean);
     if (f.length < 2) return false;
     const heading = (v) => v.length <= 40 && v.split(/\s+/).length <= 5 && !/\d/.test(v) && (HEADER_WORD.test(v) || !/[a-z]/.test(v));
-    const value = (v) => /\d/.test(v) || v.length > 40 || /[a-z]\.(\s|$)/.test(v);
+    // (a sentence ends in a word and a stop — not an abbreviation: DOOR No., MODEL No.)
+    const value = (v) => /\d/.test(v) || v.length > 40 || /[a-z]{3,}\.(\s|$)/.test(v);
     return f.filter(heading).length >= f.length * 0.6 && f.filter(value).length <= f.length * 0.25;
   }
   /** Rows of a table to its title, headings and rows: a band across the top is its title, its first row of headings
@@ -13889,6 +13916,12 @@
   }
   /** A table taken out of the schedules (deleted, or joined to another): a schedule's other tables stay — the next one
    *  heads it, its Tool Chest set its still (or they go in the schedule it's joined to). */
+  /** The words left out of a schedule's count go with it into another schedule (they're kept by the one heading it). */
+  function mergeSkip(from, into) {
+    if (!from || !into || from === into || !from.skip) return;
+    into.skip = [...new Set([...(into.skip || []), ...from.skip])];
+    delete from.skip;
+  }
   function removeTable(s, heir) {
     const lead = leadOf(s), rest = lead === s ? tablesOf(s).slice(1) : [];
     state.schedules = state.schedules.filter((x) => x !== s);
@@ -13897,6 +13930,7 @@
       if (lead !== s) syncTools(lead);
     } else {
       const to = heir && leadOf(heir) !== s ? leadOf(heir) : rest.includes(heir) ? heir : rest[0];
+      mergeSkip(s, to);
       for (const t of rest) {
         if (t === to) delete t.group;
         else t.group = to.id;
@@ -13923,6 +13957,7 @@
     } else scdView = 'home';
     scdNote = (opts && opts.note) || '';
     scdFresh = (opts && opts.fresh) || [];
+    endTagReview();
     $('#scd-back').hidden = true;
     $$('.l-flash').forEach((g) => (g.innerHTML = ''));
     $('#schedules').hidden = false;
@@ -13932,6 +13967,7 @@
     for (const sc of state.schedules || []) if (leadOf(sc) === sc) syncTools(sc);
     $('#schedules').hidden = true;
     $('#scd-back').hidden = true;
+    endTagReview();
     scdNote = '';
     scdEditing = false;
     $$('.l-flash').forEach((g) => (g.innerHTML = ''));
@@ -14136,32 +14172,35 @@
     if (!c) return h + '<button type="button" class="btn small primary" data-scd="count">Count them</button></div></div>';
     if (c.busy) return h + `</div><p class="muted small" id="scd-cprog">Counting… sheet ${c.done} of ${c.pages.length}</p></div>`;
     const at = (t, k, i) => (c.n.get(`${t.id}|${k}`) || new Map()).get(i) || 0;
-    const pages = c.pages.filter((i) => groups.some(({ t, keys }) => keys.some((k) => at(t, k, i))));
+    const lo = (t, k, i) => ((c.out && c.out.get(`${t.id}|${k}`)) || new Map()).get(i) || 0; // left out by you
+    const pages = c.pages.filter((i) => groups.some(({ t, keys }) => keys.some((k) => at(t, k, i) || lo(t, k, i))));
     const total = (t, k) => pages.reduce((a, i) => a + at(t, k, i), 0);
     const onPage = (i) => groups.reduce((a, { t, keys }) => a + keys.reduce((b, k) => b + at(t, k, i), 0), 0);
     const all = pages.reduce((a, i) => a + onPage(i), 0);
+    const outN = pages.reduce((a, i) => a + groups.reduce((b, { t, keys }) => b + keys.reduce((d, k) => d + lo(t, k, i), 0), 0), 0);
     h += `<button type="button" class="btn small" data-scd="count">Count again</button>${all ? `<button type="button" class="btn small primary" data-scd="countmk" title="A count markup for each of its tags, at each one — in the markups list, its totals and its Excel">Make count markups</button>` : ''}</div>`;
-    if (!all) return h + `<p class="muted small">None of its tags on ${esc(scopeName(s))} (${c.pages.length} sheet${c.pages.length === 1 ? '' : 's'}).</p></div>`;
+    if (!all && !outN) return h + `<p class="muted small">None of its tags on ${esc(scopeName(s))} (${c.pages.length} sheet${c.pages.length === 1 ? '' : 's'}).</p></div>`;
     h += `<div class="scd-scroll"><table class="srp-table scd-ctab"><thead><tr><th>${esc(many ? 'Tag' : s.cols[s.key] || 'Tag')}</th>${pages.map((i) => `<th class="num" title="${esc(scdSheet(i))}">${esc(sheetNoOf(pageLabel(i)) || scdSheet(i))}</th>`).join('')}<th class="num">Total</th></tr></thead><tbody>`;
     for (const { t, keys } of groups) {
       if (many) h += `<tr class="scd-csub"><td colspan="${pages.length + 2}">${esc(t.name)}</td></tr>`;
       for (const k of keys) {
         const r = t.rows.find((x) => tagKey(x[t.key]) === k);
         h += `<tr><td class="b">${esc(r[t.key])}</td>${pages.map((i) => {
-          const n = at(t, k, i);
-          return `<td class="num">${n ? `<button type="button" class="scd-cn" data-scd-cn="${i}|${esc(k)}" title="See them on ${esc(scdSheet(i))}">${n}</button>` : '<span class="muted">—</span>'}</td>`;
+          const n = at(t, k, i), o = lo(t, k, i);
+          return `<td class="num">${n || o ? `<button type="button" class="scd-cn${n ? '' : ' none'}" data-scd-cn="${i}|${esc(k)}" title="See them on ${esc(scdSheet(i))}${o ? `, and the ${o} you left out` : ''}">${n}</button>${o ? `<span class="scd-lo" title="${o} left out of the count: you said ${o === 1 ? 'it isn\'t its tag' : 'they aren\'t its tags'}">−${o}</span>` : ''}` : '<span class="muted">—</span>'}</td>`;
         }).join('')}<td class="num b">${total(t, k) || '<span class="muted">—</span>'}</td></tr>`;
       }
     }
     h += `<tr class="scd-ctot"><td class="b">All</td>${pages.map((i) => `<td class="num b">${onPage(i)}</td>`).join('')}<td class="num b">${all}</td></tr></tbody></table></div>`;
-    return h + '<p class="muted small scd-cnote">Tags counted: one tag that names several fixtures (TYP, a leader to each) counts once — tap a number to see them on the drawing.</p></div>';
+    if (outN) h += `<p class="small scd-cout"><span><b>${outN} left out</b> of the count — you said ${outN === 1 ? 'it isn\'t its tag' : 'they aren\'t its tags'} (−${outN === 1 ? '1' : 'n'} by its number)</span><button type="button" class="btn small" data-scd="unskip" title="Count every one you left out again">Count them all again</button></p>`;
+    return h + '<p class="muted small scd-cnote">Tags counted: one tag that names several fixtures (TYP, a leader to each) counts once; a section\'s, an elevation\'s or a detail\'s number (1 over A-302) isn\'t a tag. Tap a number to see them on the drawing — there, tap one that isn\'t its tag to leave it out.</p></div>';
   }
   /** How many of each of a schedule's tags (all its tables') on each sheet they're shown on (each sheet's words read,
    *  once): by table and tag. */
   async function countsFor(s, onSheet) {
     const tables = tablesOf(s), sg = sheetGroups(), disc = (k) => (sg[k] && sg[k].disc) || '';
     const pages = state.pages.map((_, i) => i).filter((i) => tables.some((t) => schedOn(t, i, disc)));
-    const n = new Map();
+    const n = new Map(), out = new Map(); // counted; left out by you
     for (const i of pages) {
       await pageWords(i);
       const m = tagCountsOn(i) || new Map();
@@ -14171,18 +14210,23 @@
           const k = tagKey(r[t.key]);
           if (!k) continue;
           const K = `${t.id}|${k}`, e = m.get(k);
+          const here = e && e.rows.some((x) => x.s === t) ? e.boxes : [], lo = here.filter((b) => leftOut(t, i, b)).length;
           if (!n.has(K)) n.set(K, new Map());
-          n.get(K).set(i, e && e.rows.some((x) => x.s === t) ? e.boxes.length : 0);
+          n.get(K).set(i, here.length - lo);
+          if (lo) {
+            if (!out.has(K)) out.set(K, new Map());
+            out.get(K).set(i, lo);
+          }
         }
       }
       if (onSheet && onSheet() === false) return null;
     }
-    return { pages, n };
+    return { pages, n, out };
   }
   /** Count them (the window): sheet by sheet, how far it's got shown — all of the schedule's tables. */
   async function countSchedule(s) {
     const lead = leadOf(s), tables = tablesOf(lead);
-    const run = (scdCount = { sid: lead.id, ver: schedVer, pages: [], done: 0, busy: true, n: new Map() });
+    const run = (scdCount = { sid: lead.id, ver: schedVer, pages: [], done: 0, busy: true, n: new Map(), out: new Map() });
     run.pages = state.pages.map((_, i) => i).filter((i) => tables.some((t) => schedOn(t, i, (k) => discOfPage(k))));
     renderSchedules();
     const c = await countsFor(lead, () => {
@@ -14196,19 +14240,104 @@
     Object.assign(run, c, { busy: false, ver: schedVer });
     if (!$('#schedules').hidden && leadOf(schedById(scdSel)) === lead) renderSchedules();
   }
-  /** A schedule's tags on a sheet, lit up (Back to Schedules brings the window back). */
-  function showTagsOf(i, key) {
-    const e = (tagCountsOn(i) || new Map()).get(key), pg = state.pages[i];
-    if (!e || !pg) return;
-    const b = e.boxes.reduce((u, x) => unionBox(u, x));
-    const r = padBox(b, Math.max(40, Math.max(b.w, b.h) * 0.08));
-    showSchedSpot(i, r);
+  /* ---- a count checked on the drawing: its tags on a sheet lit up — a tap on one that isn't its tag leaves it out ---- */
+  let tagReview = null; // { sid (the schedule), page, key }
+  /** A schedule's tags of a type on a sheet: those counted, and those you left out. */
+  function reviewSpots(r) {
+    const lead = r && schedById(r.sid), e = r && (tagCountsOn(r.page) || new Map()).get(r.key);
+    if (!lead || !e) return { lead, inn: [], out: [] };
+    const ts = tablesOf(lead), mine = e.rows.some((x) => ts.includes(x.s)) ? e.boxes : [];
+    const out = mine.filter((b) => leftOut(lead, r.page, b));
+    return { lead, inn: mine.filter((b) => !out.includes(b)), out };
+  }
+  /** A count's tags on a sheet, lit up to check (Back to Schedules brings the window back). */
+  function showTagsOf(i, key, lead) {
+    const pg = state.pages[i];
+    if (!pg || !lead) return;
+    const r = { sid: lead.id, page: i, key }, { inn, out } = reviewSpots(r), all = [...inn, ...out];
+    if (!all.length) return;
+    const b = all.reduce((u, x) => unionBox(u, x));
+    showSchedSpot(i, padBox(b, Math.max(40, Math.max(b.w, b.h) * 0.08)));
+    tagReview = r;
+    drawTagReview();
+  }
+  /** The tags being checked, on the drawing: counted (orange), left out (grey, struck through) — and in the bar, how
+   *  many of each. */
+  function drawTagReview() {
+    const r = tagReview, pg = r && state.pages[r.page], note = $('#scd-rv'), every = $('#scd-rvall');
+    const { lead, inn, out } = reviewSpots(r);
+    if (!pg || !pg.svg || !lead || !(inn.length + out.length)) {
+      note.hidden = every.hidden = true;
+      return;
+    }
     let g = pg.svg.querySelector('.l-flash');
     if (!g) {
       g = svgEl('g', { class: 'l-flash' });
       pg.svg.append(g);
     }
-    g.innerHTML = e.boxes.map((x) => { const p = Math.max(2, x.h * 0.35); return `<rect class="asr-spot" x="${x.x - p}" y="${x.y - p}" width="${x.w + p * 2}" height="${x.h + p * 2}" rx="3" fill="#ff9800" fill-opacity="0.25" stroke="#ff6d00" stroke-width="2.5" vector-effect="non-scaling-stroke"/>`; }).join('');
+    const mark = (x, off) => {
+      const p = Math.max(2, x.h * 0.35), X = x.x - p, Y = x.y - p, W = x.w + p * 2, H = x.h + p * 2;
+      return off
+        ? `<g class="rv-out"><rect x="${X}" y="${Y}" width="${W}" height="${H}" rx="3" fill="#9e9e9e" fill-opacity="0.2" stroke="#757575" stroke-width="2" stroke-dasharray="4 3" vector-effect="non-scaling-stroke"/><path d="M${X} ${Y + H}L${X + W} ${Y}" stroke="#757575" stroke-width="2" vector-effect="non-scaling-stroke"/></g>`
+        : `<rect class="asr-spot" x="${X}" y="${Y}" width="${W}" height="${H}" rx="3" fill="#ff9800" fill-opacity="0.25" stroke="#ff6d00" stroke-width="2.5" vector-effect="non-scaling-stroke"/>`;
+    };
+    g.innerHTML = inn.map((x) => mark(x, false)).join('') + out.map((x) => mark(x, true)).join('');
+    note.innerHTML = `<b>${esc(r.key)}</b> on ${esc(sheetNoOf(pageLabel(r.page)) || scdSheet(r.page))}: <b>${inn.length}</b> counted${out.length ? `, ${out.length} left out` : ''} — tap one that isn't its tag to leave it out${out.length ? ', a grey one to count it again' : ''}`;
+    note.hidden = false;
+    every.textContent = inn.length ? `Leave ${inn.length === 1 ? 'it' : `all ${inn.length}`} out` : 'Count them all again';
+    every.hidden = false;
+  }
+  function endTagReview() {
+    tagReview = null;
+    $('#scd-rv').hidden = true;
+    $('#scd-rvall').hidden = true;
+  }
+  /** The tag lit up to check at a spot (counted or left out), if there's one. */
+  function reviewSpotAt(i, p, tol) {
+    const r = tagReview;
+    if (!r || r.page !== i) return null;
+    const { inn, out } = reviewSpots(r);
+    return [...inn, ...out].find((x) => inBoxTol(p, x, tol + Math.max(2, x.h * 0.35))) || null;
+  }
+  /** A tap on a tag lit up to check: left out of the count (it isn't one of its tags) — a grey one counted again. */
+  function reviewTapAt(i, p, tol) {
+    const r = tagReview, b = reviewSpotAt(i, p, tol);
+    if (!b) return false;
+    const { lead, out } = reviewSpots(r);
+    if (!lead) return false;
+    const spot = tagSpot(i, b), back = out.includes(b);
+    pushUndo();
+    lead.skip = back ? (lead.skip || []).filter((x) => x !== spot) : [...(lead.skip || []), spot];
+    if (!lead.skip.length) delete lead.skip;
+    schedChanged({ keepWindow: true });
+    reviewed();
+    const now = reviewSpots(r), where = sheetNoOf(pageLabel(i)) || scdSheet(i);
+    toast(back ? `Counted again — ${now.inn.length} counted on ${where}` : `Left out of the count — ${now.inn.length} counted on ${where}. A tap on it counts it again; Undo too`, 4500);
+    return true;
+  }
+  /** Leave them all out on this sheet (or count them all again). */
+  function reviewAll() {
+    const r = tagReview, { lead, inn, out } = reviewSpots(r);
+    if (!lead || !(inn.length + out.length)) return;
+    pushUndo();
+    const spots = (inn.length ? inn : out).map((b) => tagSpot(r.page, b));
+    lead.skip = inn.length ? [...new Set([...(lead.skip || []), ...spots])] : (lead.skip || []).filter((x) => !spots.includes(x));
+    if (!lead.skip.length) delete lead.skip;
+    schedChanged({ keepWindow: true });
+    reviewed();
+  }
+  /** After a tag's left out (or counted again, or Undo): the tags lit up again, and the count kept up — quietly. */
+  function reviewed() {
+    if (tagReview) drawTagReview();
+    recountQuiet();
+  }
+  async function recountQuiet() {
+    const c0 = scdCount, lead = c0 && !c0.busy && schedById(c0.sid);
+    if (!lead) return;
+    const ver = schedVer, c = await countsFor(lead);
+    if (!c || scdCount !== c0 || ver !== schedVer) return; // counted again meanwhile, or changed again (that one counts)
+    scdCount = { ...c0, ...c, done: c.pages.length, busy: false, ver };
+    if (!$('#schedules').hidden && leadOf(schedById(scdSel)) === lead) renderSchedules();
   }
   const COUNT_COLORS = ['#e53935', '#1e88e5', '#43a047', '#fb8c00', '#8e24aa', '#00897b', '#6d4c41', '#d81b60', '#3949ab', '#7cb342', '#f4511e', '#5e35b1'];
   /** Count markups from a schedule's tags: one for each of its tags on each sheet, a point at each — made again
@@ -14363,6 +14492,7 @@
           const e = (tagCountsOn(i) || new Map()).get(k);
           if (!e || !e.rows.some((x) => x.s === t)) continue;
           for (const b of e.boxes) {
+            if (leftOut(t, i, b)) continue; // you said it isn't one of its tags
             const pt = [r2(b.x + b.w / 2), r2(b.y + b.h / 2)], reachPt = Math.max(3, Math.max(b.w, b.h) * 1.5);
             const at = (x) => x.page === i && x.fromSched.id === t.id && x.fromSched.key === k && x.points.length === 1 && Math.hypot(x.points[0][0] - pt[0], x.points[0][1] - pt[1]) <= reachPt;
             const was = before.find((x) => !kept.has(x) && x.fromSched.auto && at(x));
@@ -14480,7 +14610,7 @@
     const cn = e.target.closest('[data-scd-cn]');
     if (cn) {
       const [pi, ...k] = cn.dataset.scdCn.split('|');
-      return showTagsOf(+pi, k.join('|'));
+      return showTagsOf(+pi, k.join('|'), leadOf(schedAt(cn)));
     }
     const s = schedAt(e.target);
     const dr = e.target.closest('[data-scd-delrow]');
@@ -14521,6 +14651,15 @@
       return renderSchedules();
     }
     if (!s) return;
+    if (act === 'unskip') {
+      // every one left out of its count: counted again
+      const l = leadOf(s);
+      if (!l.skip) return;
+      pushUndo();
+      delete l.skip;
+      schedChanged({ keepWindow: true });
+      return reviewed();
+    }
     if (act === 'joinpick') return chooseJoin(s);
     if (act === 'putpick') return choosePut(s);
     if (act === 'folderpick') return chooseFolder(s);
@@ -14586,15 +14725,19 @@
     }
   });
   $('#scd-back').addEventListener('click', (e) => {
+    if (e.target.closest('[data-scd="rvall"]')) return reviewAll();
     if (!e.target.closest('[data-scd="back"]')) return;
     $('#scd-back').hidden = true;
+    endTagReview();
     $$('.l-flash').forEach((g) => (g.innerHTML = ''));
     $('#schedules').hidden = false;
+    renderSchedules(); // its count as it is now
   });
   /** Where a schedule was read, on the drawing (Back to Schedules brings the window back). */
   function showSchedSpot(i, r) {
     const pg = state.pages[i];
     if (!pg) return;
+    endTagReview();
     $('#schedules').hidden = true;
     $('#scd-back').hidden = false;
     if (state.viewMode === 'single') goToPage(i, true);
@@ -14629,6 +14772,7 @@
     to.rows.push(...fresh.map((r) => to.cols.map((_, c) => r[c] || '')));
     to.parts.push(...s.parts);
     to.notes = [...new Set([...to.notes, ...s.notes])];
+    mergeSkip(s, leadOf(to));
     removeTable(s, to);
     schedTools(to);
     scdSel = to.id;
@@ -14650,7 +14794,10 @@
     if (!ok) return;
     pushUndo();
     const was = leadOf(s);
-    for (const t of moving) t.group = lead.id;
+    for (const t of moving) {
+      mergeSkip(t, lead);
+      t.group = lead.id;
+    }
     syncGroup(lead);
     if (was !== s) syncTools(was); // the schedule it was in: without its tools
     schedTools(lead);
@@ -14842,8 +14989,38 @@
     return m;
   }
   const inBoxTol = (pt, b, tol) => pt[0] >= b.x - tol && pt[0] <= b.x + b.w + tol && pt[1] >= b.y - tol && pt[1] <= b.y + b.h + tol;
-  /** A phrase's tag: the phrase itself (a key with a space in it), else a word of it with just its circuit, TYP… by it. */
-  function tagOfPhrase(ph, idx, pt, tol) {
+  /* a callout bubble's number — a detail's, a section's, an elevation's: 1 just over (or under) the number of a sheet of
+     the set (A-302). It's no tag. */
+  let calloutCache = { sig: null, idx: null };
+  function calloutSheets() {
+    const labels = allLabels(), sig = labels.join('\u0001');
+    if (calloutCache.sig !== sig) calloutCache = { sig, idx: sheetIndex(labels) };
+    return calloutCache.idx;
+  }
+  function isCalloutNo(pw, ph) {
+    if (!pw || ph.tokens.length !== 1 || !/^[A-Z0-9]{1,3}$/i.test(ph.text.trim()) || (ph.dir && Math.abs(ph.dir[1]) > 0.1)) return false;
+    const idx = calloutSheets();
+    if (!idx || !idx.size) return false;
+    const b = ph.box, cx = b.x + b.w / 2, h = b.h;
+    return pw.phrases.some((q) => {
+      if (q === ph || q.tokens.length > 2) return false;
+      const qb = q.box;
+      if (Math.abs(qb.x + qb.w / 2 - cx) > Math.max(qb.w / 2, h)) return false;
+      const under = qb.y - (b.y + b.h), over = b.y - (qb.y + qb.h);
+      if (!((under >= -h * 0.3 && under <= h * 1.5) || (over >= -h * 0.3 && over <= h * 1.5))) return false;
+      return q.tokens.some((tk) => targetOf(tk.t, idx) != null);
+    });
+  }
+  /** Where a word is on a sheet (its middle): how a schedule keeps the ones left out of its count. */
+  const tagSpot = (i, b) => `${i}|${r2(b.x + b.w / 2)}|${r2(b.y + b.h / 2)}`;
+  /** A word you left out of a schedule's count: it isn't one of its tags. */
+  const leftOut = (sc, i, b) => {
+    const l = leadOf(sc);
+    return !!(l && l.skip && l.skip.includes(tagSpot(i, b)));
+  };
+  /** A phrase's tag: the phrase itself (a key with a space in it), else a word of it with just its circuit, TYP… by it —
+   *  not a callout's number (given the sheet's words, pw). */
+  function tagOfPhrase(ph, idx, pt, tol, pw) {
     if (ph.tokens.length > 4) return null;
     if (ph.tokens.length > 1) {
       const kw = tagKey(ph.text);
@@ -14854,6 +15031,7 @@
       if (!rows) continue;
       if (ph.tokens.length > 1 && !ph.tokens.every((o) => o === tk || BESIDE_TAG.test(o.t))) continue;
       if (pt && !inBoxTol(pt, tk.box, tol)) continue;
+      if (ph.tokens.length === 1 && isCalloutNo(pw, ph)) return null;
       return { key: k, rows, box: tk.box };
     }
     return null;
@@ -14872,7 +15050,7 @@
     if (idx.size) {
       const own = (state.schedules || []).flatMap((x) => x.parts.filter((pt) => pt.page === i).map((pt) => pt.box));
       for (const ph of pg.words.phrases) {
-        const t = tagOfPhrase(ph, idx, null, 0);
+        const t = tagOfPhrase(ph, idx, null, 0, pg.words);
         if (!t) continue;
         const cx = t.box.x + t.box.w / 2, cy = t.box.y + t.box.h / 2;
         if (own.some((b) => cx >= b.x && cx <= b.x + b.w && cy >= b.y && cy <= b.y + b.h)) continue;
@@ -14886,7 +15064,7 @@
   /** How many of one schedule's tag there are on a sheet. */
   const countOn = (i, sc, key) => {
     const e = (tagCountsOn(i) || new Map()).get(key);
-    return e && e.rows.some((r) => r.s === sc) ? e.boxes.length : 0;
+    return e && e.rows.some((r) => r.s === sc) ? e.boxes.filter((b) => !leftOut(sc, i, b)).length : 0;
   };
   const wordsAsked = new WeakSet();
   /** A page's words read in the background (once): its tags can be found then. */
@@ -14908,8 +15086,9 @@
     }
     for (const ph of pg.words.phrases) {
       if (!inBoxTol(pt, ph.box, tol)) continue;
-      const hit = tagOfPhrase(ph, idx, pt, tol);
-      if (hit) return { ...hit, page: i };
+      const hit = tagOfPhrase(ph, idx, pt, tol, pg.words);
+      const rows = hit && hit.rows.filter((r) => !leftOut(r.s, i, hit.box)); // not for a schedule you left it out of
+      if (rows && rows.length) return { ...hit, rows, page: i };
     }
     return null;
   }
@@ -15052,8 +15231,8 @@
     if (g.dataset.v === String(schedVer)) return;
     let h = '';
     for (const ph of pg.words.phrases) {
-      const t = tagOfPhrase(ph, idx, null, 0);
-      if (!t) continue;
+      const t = tagOfPhrase(ph, idx, null, 0, pg.words);
+      if (!t || t.rows.every((r) => leftOut(r.s, i, t.box))) continue;
       const b = t.box, p = Math.max(1, b.h * 0.22);
       h += `<rect x="${r2(b.x - p)}" y="${r2(b.y - p)}" width="${r2(b.w + p * 2)}" height="${r2(b.h + p * 2)}" rx="${r2(p)}"/>`;
     }
