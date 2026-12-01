@@ -82,6 +82,7 @@ the program its version.
 | **Legends** | Like Bluebeam's Legend (**Markup › Legend** or **Measure › Legend**, Shift+L): a table of the markups on the sheet (or every sheet), each kind with its symbol, how many and how much, that keeps up as you mark up; see [Legends](#legends) |
 | **Compare** | Like Bluebeam's Overlay and Compare (**View › Compare**): lay this sheet over an older revision (another PDF, or another page). What changed shows red and blue, and **☁ Cloud the changes** puts revision clouds round it; see [Comparing revisions](#comparing-revisions) |
 | **Layers** | Like Bluebeam's Layers panel (**View › Layers**): show or hide the drawing's own layers (CAD layers in the PDF) and markup layers, make layers and put markups on them. Saved in the PDF, where Bluebeam and Acrobat show them; see [Layers](#layers) |
+| **Schedules and keynotes** | **View › Schedules**: a sheet's lighting fixture schedule, keynotes, doors, equipment… **Read Schedule** reads one from the drawing (drag a box around its table) — or pick its kind and type it in, its headings filled in. Then **hover a tag** on the plans (*A*, *3E*, *D101*) to see its row by it; on iPad, tap it. **Show Tags** outlines them. Edited in a grid, in Excel, kept in the PDF; see [Schedules and keynotes](#schedules-and-keynotes-what-the-tags-on-the-plans-mean) |
 | **Auto Sheets** | One click (**View › Sheets › Auto Sheets**) reads every sheet's number and name from its title block and every reference to another sheet. A **review** shows the index and the hyperlinks, with a picture of what was read, to check and fix. **Apply** then makes the **page labels** (*A-200.00 - North Elevation*), a **bookmark per sheet** named the same, and **links** from the details, sections, callouts, notes and the drawing index to their sheets. Tap a link to go there, **← Back** to come back. The links are the PDF's own, so Bluebeam follows them too. A record of each run is kept in the PDF: **View › Sheets › Index Report** shows it, with Excel and PDF exports. Each sheet's **discipline** and **floor** are read too: the **Sheets** view lists them by discipline, and **floor tabs** on a plan go to the other disciplines' sheets of the same floor at the same spot; see [Auto Sheets](#auto-sheets-labels-bookmarks-and-links-in-one-click) |
 | **Pages** | The left panel has three tabs: **Pages** (thumbnails), **Search** and **Bookmarks**. The files, the punch list and the space list open there from the ribbon (**Attachments**, **Punch List**, **Space List**), with a tab while they're open. Rotate, delete, insert a blank page, append another PDF. **Page labels** (sheet numbers such as A-101 instead of 1, 2, 3) and **bookmarks**, like Bluebeam's, saved in the PDF; see [Page labels and bookmarks](#page-labels-and-bookmarks) |
 | **Search** | Find text across the document with highlighted hits |
@@ -991,6 +992,68 @@ Studio**: the stamp as it'll look, and what to make it with.
 show it exactly as here. What it says (its checkboxes as `[X]` or `[ ]`) is its comment, which
 Bluebeam's markups list shows; its name is its subject. Opened here again, it's as it was: its
 lines and checkboxes still to change. Flattened, it's part of the drawing.
+
+## Schedules and keynotes: what the tags on the plans mean
+
+A plan tags each light fixture with its type (*A*, *B*, *3E*…), each door with its mark, each keyed note
+with its number. The schedule that says what each one is sits on another sheet. **View › Schedules**
+keeps those schedules with the drawing, and the plans show them: **hover a tag** with the mouse and its
+row shows by it — the fixture's manufacturer and catalog number, its description, location, lamp,
+dimming and wattage. On iPad, **tap the tag** (with Select or Pan); the card stays until you tap
+somewhere else, with **Open the schedule**. A click with the mouse keeps it the same way.
+
+**Read a schedule from the drawing** (the quick way): **View › Schedules › Read Schedule** (or **Read
+from the drawing…** in the window), then drag a box around the schedule on its sheet — its whole table,
+with its title and headings. On iPad, draw the box with a finger or the Pencil. PDFSmith reads its ruled
+lines and its words:
+
+- **its title** gives its name (*Lighting Fixture Schedule*) and its kind;
+- **its headings** become its columns, in Title Case, even written in two or three lines
+  (*MANUFACTURER/ CATALOGUE NUMBER*, *INPUT WATTAG E* cut by its cell's edge);
+- **its rows**, cell by cell, each cell's lines joined: a part number cut in two at the cell's edge
+  (*FV0511VFL1/FV051* + *1VFL1K*) back in one piece, a *)* or */WT* on its own line put back, the other
+  lines with a space;
+- **the next part of it** beside it (rows *K*–*N* with no headings of their own): read it the same way
+  and it asks **Add to Lighting Fixture Schedule?** — added, the rows it already had left out;
+- **a keynote list** (*1. PROVIDE…*, *2. …*, *3E. …*, no lines): a Key and a Note for each, its lines
+  joined.
+
+The window opens on what was read, with **As on the drawing** — that part of the sheet, sharp — above
+its grid, to check it against. Type in any box to fix it.
+
+**Or make one and type it in:** **New schedule…** and pick its kind. Its headings are filled in:
+
+| Kind | Headings |
+| --- | --- |
+| Lighting Fixture | Type, Manufacturer / Catalog No., Description, Location, Lamp, Dimming, Input Wattage, Voltage, Mounting, Notes |
+| Keynotes | Key, Note |
+| Plumbing Fixture | Mark, Fixture, Manufacturer / Model, Mounting, CW, HW, Waste, Vent, Remarks |
+| Door | Mark, Width, Height, Thickness, Door Type, Material, Finish, Frame, Hardware Set, Fire Rating, Remarks |
+| Window | Mark, Width, Height, Type, Material, Glazing, Remarks |
+| Finish | Code, Material, Manufacturer, Product / Color, Size, Location, Remarks |
+| Electrical Equipment | Tag, Description, Voltage, Amps, Phase, Mounting, Fed From, Remarks |
+| Mechanical Equipment | Tag, Equipment, Manufacturer / Model, Capacity, Airflow (CFM), Electrical (V/Ph/Hz), Weight, Remarks |
+| Other | your own headings |
+
+**In the window**, a tab for each schedule:
+
+- its **Name**, its **Kind**, **Its tags are in** (the column with the tags: Type, Mark, Key…);
+- **Tags shown on**: **its sheet** (keynotes: a sheet's keyed notes are its own), **the Electrical
+  sheets** (its discipline, as Auto Sheets or the sheet numbers tell it: a fixture schedule's *A* isn't
+  the architect's *A*), or **every sheet**;
+- every heading and box to type in; **+ Row**, **+ Column**, **✕** to take one out; **Delete this
+  schedule**. **Undo** puts back any of it;
+- **Show on the drawing**: where it was read, lit up (**↩ Back to Schedules**);
+- **Excel**: every schedule as a sheet of a workbook.
+
+**What counts as a tag:** a word on the sheet that is one of its schedules' tags, standing alone or with
+just its circuit, *TYP* or *(E)* by it — the *A* under a fixture, the *3E* in a hexagon. The *A* in
+*SHALL BE TYPE A UNLESS NOTED* isn't one. **View › Schedules › Show Tags** outlines every tag on the
+sheet, so you see which have a row. The schedules are kept in the PDF itself: open it on the iPad or the
+computer and they're there. Inserting or deleting pages keeps each with its sheets.
+
+A schedule whose lettering is drawn as lines (a scan, or SHX fonts) has no text to read: make it and type
+it in instead.
 
 ## Line ends, text alignment and numbered markups
 

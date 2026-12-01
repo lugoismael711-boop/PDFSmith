@@ -174,7 +174,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.84';
+  const APP_VERSION = '1.85';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -189,6 +189,8 @@
     tool: 'select',
     toolStyles: Object.fromEntries(Object.keys(DEFAULT_STYLES).map((k) => [k, { ...DEFAULT_STYLES[k], ...(savedStyles[k] || {}) }])),
     annots: [],
+    schedules: [], // the drawing's schedules and keynotes (View › Schedules): [{id, kind, name, cols, key, rows, scope…}]
+    schedulesWhen: null,
     sel: null,
     multi: null, // ids of the markups selected together (two or more); then sel is null
     layers: [], // [{name, visible, inPdf, own, was}]: the PDF's layers (optional content) and ones made here
@@ -549,6 +551,15 @@
     } catch (e) {
       fileSpaces = null;
     }
+    // the schedules and keynotes read or typed here (kept in the file itself)
+    let fileSchedules = null;
+    try {
+      const meta = await doc.getMetadata();
+      const js = meta && meta.info && meta.info.Custom && meta.info.Custom.IshSchedules;
+      if (js) fileSchedules = JSON.parse(js);
+    } catch (e) {
+      fileSchedules = null;
+    }
     // the record of the sheets Auto Sheets indexed (kept in the file itself)
     let fileIndex = null;
     try {
@@ -614,6 +625,13 @@
       const useFile = !!theirs && (!mine || String(theirs.when || '') > String(mine.when || ''));
       state.sheetIndex = (useFile ? theirs : mine) || null;
       state.sheetRuns = (useFile ? fileIndex.runs : saved && saved.sheetRuns) || [];
+      // the schedules: this device's, or the PDF's — whichever was changed last
+      const myS = saved && Array.isArray(saved.schedules) ? { when: saved.schedulesWhen || '', list: saved.schedules } : null;
+      const fileS = fileSchedules && Array.isArray(fileSchedules.list) ? fileSchedules : null;
+      const useFS = !!fileS && (!myS || String(fileS.when || '') > String(myS.when || ''));
+      state.schedules = ((useFS ? fileS.list : myS && myS.list) || []).map(normSchedule).filter(Boolean);
+      state.schedulesWhen = (useFS ? fileS.when : myS && myS.when) || null;
+      schedVer++;
       state.spaceTiers = (saved && saved.spaceTiers) || null;
       state.spaceLocFrom = saved && saved.spaceLocFrom != null ? saved.spaceLocFrom : null;
       // item details (specification, submittals, delivery): this device's, else the ones saved in the PDF
@@ -1262,6 +1280,7 @@
       if (en.isIntersecting) {
         visible.add(i);
         renderPage(i);
+        if (state.schedules.length) tagsInView(i);
       } else {
         visible.delete(i);
         releasePage(i);
@@ -1315,6 +1334,7 @@
 
   function applyScale() {
     closeInlineEditor(true);
+    if (tagCard.hit) hideTagCard();
     for (const pg of state.pages) {
       pg.el.style.width = pg.vp.width * state.scale + 'px';
       pg.el.style.height = pg.vp.height * state.scale + 'px';
@@ -2127,6 +2147,12 @@
       const r = G.rectFrom(mq.start, mq.end);
       add(mq.page, `<rect class="marquee" x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" fill="#1f6feb" fill-opacity="0.1" stroke="#1f6feb" stroke-width="${1.25 * k}" stroke-dasharray="${5 * k} ${3 * k}"/>`);
     }
+    // the box round a schedule being read
+    const sb = state.drag && state.drag.kind === 'schedbox' && state.drag.end ? state.drag : null;
+    if (sb) {
+      const r = G.rectFrom(sb.start, sb.end);
+      add(sb.page, `<rect class="schedbox" x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" fill="#00897b" fill-opacity="0.08" stroke="#00897b" stroke-width="${1.5 * k}" stroke-dasharray="${6 * k} ${3 * k}"/>`);
+    }
     for (const [i, s] of out) {
       const pg = state.pages[i];
       if (pg && pg.layers) pg.layers.sel.innerHTML = s;
@@ -2191,7 +2217,7 @@
 
   /* ---------------- history & persistence ---------------- */
   function snapshot() {
-    return JSON.stringify({ annots: state.annots, scales: state.scales, itemTypes: state.itemTypes || {}, phases: state.phases || null, labels: state.pageLabels || null, labelsEdited: !!state.labelsEdited, bookmarks: state.bookmarks || null, bookmarksEdited: !!state.bookmarksEdited, sheetIndex: state.sheetIndex || null, sheetRuns: state.sheetRuns || [] });
+    return JSON.stringify({ annots: state.annots, scales: state.scales, itemTypes: state.itemTypes || {}, phases: state.phases || null, labels: state.pageLabels || null, labelsEdited: !!state.labelsEdited, bookmarks: state.bookmarks || null, bookmarksEdited: !!state.bookmarksEdited, sheetIndex: state.sheetIndex || null, sheetRuns: state.sheetRuns || [], schedules: state.schedules || [] });
   }
   function pushUndo() {
     state.undo.push(snapshot());
@@ -2223,6 +2249,12 @@
     if ('sheetIndex' in o) {
       state.sheetIndex = o.sheetIndex || null; // the record of what Auto Sheets indexed goes back with it
       state.sheetRuns = o.sheetRuns || [];
+    }
+    if ('schedules' in o && JSON.stringify(o.schedules || []) !== JSON.stringify(state.schedules || [])) {
+      state.schedules = o.schedules || [];
+      state.schedulesWhen = new Date().toISOString();
+      schedVer++;
+      schedulesShown();
     }
     if (!selected()) state.sel = null;
     if (state.multi) {
@@ -2323,6 +2355,7 @@
       'show-spaces': state.showSpaces !== false,
       'show-materials': !!state.showMaterials,
       'show-links': state.showLinks !== false,
+      'show-tags': !!state.showTags,
       'floor-tabs': state.floorTabs !== false,
       'show-here': state.pickRoom === 'show' || Object.values(state.showIn || {}).some(Boolean),
       labels: !!(PE.ribbon && PE.ribbon.labels),
@@ -2344,7 +2377,7 @@
       if (!state.docKey) return;
       if (state.projectId) projectsDB.patch(state.projectId, state.cloud && state.dirty ? { markups: nMarkups(), unsynced: true } : { markups: nMarkups() });
       const docFiles = { added: state.docFilesAdded || [], removed: state.docFilesRemoved || [], edits: state.docFilesEdits || {} };
-      if (!store.set('pe:doc:' + state.docKey, { annots: state.annots, scales: state.scales, imported: state.importedIds || [], importVersion: IMPORT_VERSION, docFiles, spaceTiers: state.spaceTiers || null, spaceLocFrom: state.spaceLocFrom != null ? state.spaceLocFrom : null, itemTypes: state.itemTypes || {}, phases: normPhases(state.phases), matVis: state.matVis || {}, showIn: state.showIn || {}, layers: state.layers, layersDropped: state.layersDropped, activeLayer: state.activeLayer, labels: state.labelsEdited ? state.pageLabels || false : null, bookmarks: state.bookmarksEdited ? state.bookmarks || [] : null, sheetIndex: state.sheetIndex || null, sheetRuns: state.sheetRuns || [], name: state.fileName, t: Date.now() })) {
+      if (!store.set('pe:doc:' + state.docKey, { annots: state.annots, scales: state.scales, imported: state.importedIds || [], importVersion: IMPORT_VERSION, docFiles, spaceTiers: state.spaceTiers || null, spaceLocFrom: state.spaceLocFrom != null ? state.spaceLocFrom : null, itemTypes: state.itemTypes || {}, phases: normPhases(state.phases), matVis: state.matVis || {}, showIn: state.showIn || {}, layers: state.layers, layersDropped: state.layersDropped, activeLayer: state.activeLayer, labels: state.labelsEdited ? state.pageLabels || false : null, bookmarks: state.bookmarksEdited ? state.bookmarks || [] : null, sheetIndex: state.sheetIndex || null, sheetRuns: state.sheetRuns || [], schedules: state.schedules || [], schedulesWhen: state.schedulesWhen || null, name: state.fileName, t: Date.now() })) {
         toast('Browser storage is full — export your markups (.json) to keep them');
       }
     }, 400);
@@ -8242,6 +8275,8 @@
     if (!hit) {
       // a link there (a detail callout, a sheet in the drawing index): go to its sheet
       if (followLink(linkAt(i, p, reach(e, 3) / state.scale))) return;
+      // a tag (a fixture's type, a keynote): its row
+      if (pinTagAt(i, p, reach(e, 3) / state.scale)) return;
       if (state.sel || state.multi) select(null);
       return;
     }
@@ -8289,7 +8324,10 @@
       e.preventDefault();
       startPan(e);
       // a tap on a link (not a drag) goes to its sheet
-      if (state.tool === 'pan' && e.button === 0 && !state.spaceDown) state.drag.link = linkAt(i, pagePoint(e, i), reach(e, 2) / state.scale);
+      if (state.tool === 'pan' && e.button === 0 && !state.spaceDown) {
+        state.drag.link = linkAt(i, pagePoint(e, i), reach(e, 2) / state.scale);
+        state.drag.tag = state.drag.link ? null : tagAt(i, pagePoint(e, i), reach(e, 2) / state.scale);
+      }
       capture(svg, e.pointerId);
       return;
     }
@@ -8305,6 +8343,12 @@
     if (state.pickRoom) {
       capture(svg, e.pointerId);
       state.drag = { kind: 'pickroom', page: i, p, pointerId: e.pointerId, pointerType: e.pointerType, x: e.clientX, y: e.clientY };
+      return;
+    }
+    if (state.pickSchedule) {
+      // Read from the drawing: the box round the schedule
+      capture(svg, e.pointerId);
+      state.drag = { kind: 'schedbox', start: p, end: null, page: i, pointerId: e.pointerId, pointerType: e.pointerType, x: e.clientX, y: e.clientY };
       return;
     }
     const t = state.tool;
@@ -8417,6 +8461,7 @@
         select(null);
         startPan(e);
         state.drag.link = linkAt(i, p, reach(e, 2) / state.scale); // a tap on a link goes to its sheet
+        state.drag.tag = state.drag.link ? null : tagAt(i, p, reach(e, 2) / state.scale); // on a tag: its row
       }
       return;
     }
@@ -8621,6 +8666,11 @@
     }
     const dg = state.drag;
     if (dg && dg.pointerId != null && e.pointerId !== dg.pointerId) return;
+    if (!dg && e.pointerType === 'mouse' && !e.buttons && state.schedules.length) {
+      // a mouse on a tag (a fixture's type, a keynote…): a moment there shows its row
+      const hi = pageUnder(e);
+      hoverTag(hi, hi == null ? null : pagePoint(e, hi));
+    }
     if (dg && dg.kind === 'pan') {
       viewer.scrollLeft = dg.sl - (e.clientX - dg.x);
       viewer.scrollTop = dg.st - (e.clientY - dg.y);
@@ -8634,6 +8684,11 @@
 
     if (dg && dg.kind === 'erase') {
       for (const ev of coalesced(e)) eraseAt(dg.page, pagePoint(ev, dg.page), dg, dg.pointerType);
+      return;
+    }
+    if (dg && dg.kind === 'schedbox') {
+      dg.end = p;
+      renderSel();
       return;
     }
     if (dg && dg.kind === 'marquee') {
@@ -8800,6 +8855,19 @@
     // a quick tap on a link with Select or Pan (a mouse, a pen): go to its sheet
     if (dg.kind === 'pan' && dg.link && e.type === 'pointerup' && Math.hypot(e.clientX - dg.x, e.clientY - dg.y) < reach(e, 6) && performance.now() - dg.t0 < 700) {
       followLink(dg.link);
+      return;
+    }
+    // a quick click on a tag (a fixture's type, a keynote): its row, kept till you click elsewhere
+    if (dg.kind === 'pan' && dg.tag && e.type === 'pointerup' && Math.hypot(e.clientX - dg.x, e.clientY - dg.y) < reach(e, 6) && performance.now() - dg.t0 < 700) {
+      pinTagCard(dg.tag);
+      return;
+    }
+    if (dg.kind === 'schedbox') {
+      renderSel(); // the box goes
+      if (e.type !== 'pointerup' || !dg.end) return;
+      const r = G.rectFrom(dg.start, dg.end);
+      if (r.w * state.scale < 16 || r.h * state.scale < 16) return toast('Drag a box around the whole schedule — its table, with its headings', 3000);
+      readScheduleIn(dg.page, r);
       return;
     }
     if (dg.kind === 'pickroom') {
@@ -9264,6 +9332,7 @@
   viewer.addEventListener(
     'pointerdown',
     (e) => {
+      if (tagCard.hit) hideTagCard();
       if (e.pointerType === 'pen') {
         penDown.add(e.pointerId);
         notePen();
@@ -9307,6 +9376,7 @@
       const onPage = e.target.closest && e.target.closest('svg.overlay');
       // with a pen around, one finger scrolls — except on the selected markup's handles or a selected photo
       if (onPage && fingersScroll() && state.pages.length && fingerOnSelection(e)) return;
+      if (onPage && state.pickSchedule && state.pages.length) return; // reading a schedule: one finger draws its box
       if (!onPage || fingersScroll() || !state.pages.length) {
         e.stopPropagation();
         capture(viewer, e.pointerId);
@@ -11666,6 +11736,7 @@
   }
   /** The sheets' disciplines or floors changed (labels, the record): the panel and the tabs follow. */
   function sheetsChanged() {
+    schedVer++;
     renderSheetsPanel();
     updateFloorTabs();
   }
@@ -13050,6 +13121,914 @@
         ...(d.runs.length ? [{ title: `Indexing history (${d.runs.length})`, cols: [['When', 200], ['By', 200], ['Sheets', 100], ['Numbered', 110], ['Hyperlinks', 110]], rows: d.runs.map((r) => [whenText(r.when), r.by || '', String(r.sheets), String(r.numbered), String(r.links)]) }] : []),
       ],
     };
+  }
+  /* ---------------- schedules and keynotes: what the tags on the plans name ---------------- */
+  state.showTags = store.get('pe:showTags', false);
+  // the kinds, each with the headings its schedules start with (one read from the drawing keeps its own)
+  const SCHED_KINDS = [
+    { k: 'lighting', name: 'Lighting Fixture Schedule', cols: ['Type', 'Manufacturer / Catalog No.', 'Description', 'Location', 'Lamp', 'Dimming', 'Input Wattage', 'Voltage', 'Mounting', 'Notes'], re: /\b(LIGHT(ING)?|LUMINAIRES?)\b/i },
+    { k: 'keynotes', name: 'Keynotes', cols: ['Key', 'Note'], re: /\bKEY\s*(ED\s*)?NOTES?\b|\bSHEET\s+NOTES\b/i, sheet: true },
+    { k: 'plumbing', name: 'Plumbing Fixture Schedule', cols: ['Mark', 'Fixture', 'Manufacturer / Model', 'Mounting', 'CW', 'HW', 'Waste', 'Vent', 'Remarks'], re: /\bPLUMBING\b/i },
+    { k: 'door', name: 'Door Schedule', cols: ['Mark', 'Width', 'Height', 'Thickness', 'Door Type', 'Material', 'Finish', 'Frame', 'Hardware Set', 'Fire Rating', 'Remarks'], re: /\bDOORS?\b/i },
+    { k: 'window', name: 'Window Schedule', cols: ['Mark', 'Width', 'Height', 'Type', 'Material', 'Glazing', 'Remarks'], re: /\bWINDOWS?\b/i },
+    { k: 'finish', name: 'Finish Schedule', cols: ['Code', 'Material', 'Manufacturer', 'Product / Color', 'Size', 'Location', 'Remarks'], re: /\bFINISH(ES)?\b/i },
+    { k: 'electrical', name: 'Electrical Equipment Schedule', cols: ['Tag', 'Description', 'Voltage', 'Amps', 'Phase', 'Mounting', 'Fed From', 'Remarks'], re: /\b(PANEL(BOARD)?S?|ELECTRICAL\s+EQUIPMENT|SWITCHBOARDS?)\b/i },
+    { k: 'mechanical', name: 'Mechanical Equipment Schedule', cols: ['Tag', 'Equipment', 'Manufacturer / Model', 'Capacity', 'Airflow (CFM)', 'Electrical (V/Ph/Hz)', 'Weight', 'Remarks'], re: /\b(MECHANICAL|HVAC|EQUIPMENT|FANS?|AIR\s+HANDL\w*|UNITS?|DIFFUSERS?|GRILLES?|REGISTERS?)\b/i },
+    { k: 'custom', name: 'Schedule', cols: ['Key', 'Description'] },
+  ];
+  const kindOf = (k) => SCHED_KINDS.find((x) => x.k === k) || SCHED_KINDS[SCHED_KINDS.length - 1];
+  const kindLabel = (x) => (x.k === 'custom' ? 'Other (your own headings)' : x.name);
+  /** What kind a schedule is, from its title (else its headings). */
+  function kindFrom(title, cols) {
+    const hit = SCHED_KINDS.find((x) => x.re && x.re.test(title || ''));
+    if (hit) return hit.k;
+    const h = (cols || []).join(' ');
+    if (/\b(LAMP|LUMENS?|WATTAGE)\b/i.test(h)) return 'lighting';
+    if (/\b(HARDWARE|FRAME)\b/i.test(h)) return 'door';
+    return 'custom';
+  }
+  let schedVer = 0; // the schedules (or the sheets' disciplines) changed: the tags found again
+  const schedId = () => 'sc' + Math.random().toString(36).slice(2, 9);
+  /** A schedule as kept: its rows as wide as its headings, its tags in one of its columns. */
+  function normSchedule(s) {
+    if (!s || !Array.isArray(s.cols) || !Array.isArray(s.rows) || !s.cols.length) return null;
+    const cols = s.cols.map((c) => String(c == null ? '' : c));
+    const rows = s.rows.filter(Array.isArray).map((r) => cols.map((_, c) => String(r[c] == null ? '' : r[c])));
+    const kd = kindOf(s.kind);
+    return {
+      ...s, id: s.id || schedId(), kind: kd.k, name: String(s.name || kd.name), cols, rows, key: Math.max(0, Math.min(cols.length - 1, +s.key || 0)),
+      scope: ['all', 'disc', 'sheet'].includes(s.scope) ? s.scope : 'all', disc: s.disc || '', pages: Array.isArray(s.pages) ? s.pages.filter((i) => Number.isInteger(i)) : [],
+      parts: Array.isArray(s.parts) ? s.parts.filter((p) => p && Number.isInteger(p.page) && p.box) : [],
+    };
+  }
+  const discOfPage = (i) => {
+    const sg = sheetGroups();
+    return (sg[i] && sg[i].disc) || '';
+  };
+  /** Where a schedule's tags are looked for: its sheet, its discipline's sheets, or every sheet. */
+  const schedOn = (s, i, disc) => s.scope === 'all' || (s.scope === 'sheet' && s.pages.includes(i)) || (s.scope === 'disc' && !!s.disc && disc(i) === s.disc);
+  function scopeFor(kd, i) {
+    const d = discOfPage(i);
+    return kd.sheet ? { scope: 'sheet', pages: [i], disc: d } : d ? { scope: 'disc', disc: d, pages: [i] } : { scope: 'all', disc: '', pages: [i] };
+  }
+  /** Pages deleted or inserted: each schedule stays with its sheets. */
+  function shiftSchedules(at, delta) {
+    const fix = (p) => (delta < 0 && p === at ? null : p >= at ? p + delta : p);
+    for (const s of state.schedules || []) {
+      s.pages = s.pages.map(fix).filter((p) => p != null);
+      s.parts = s.parts.map((p) => ({ ...p, page: fix(p.page) })).filter((p) => p.page != null);
+    }
+    schedVer++;
+  }
+  /** After the schedules changed: kept with the drawing (and saved into the PDF), the tags as they are now. */
+  function schedChanged(opts) {
+    state.schedulesWhen = new Date().toISOString();
+    schedVer++;
+    state.dirty = true;
+    state.editVersion = (state.editVersion || 0) + 1;
+    schedulePrebuild();
+    updateTitle();
+    updateUndoButtons();
+    persist();
+    schedulesShown(opts);
+  }
+  function schedulesShown(opts) {
+    hideTagCard();
+    for (const i of visible) tagsInView(i);
+    if (!(opts && opts.keepWindow) && !$('#schedules').hidden) renderSchedules();
+  }
+
+  /* ---- reading a schedule from the drawing: its ruled lines (when it has them) and its words ---- */
+  const mergeSpans = (spans) => {
+    const out = [];
+    for (const p of spans.slice().sort((a, b) => a[0] - b[0])) {
+      const l = out[out.length - 1];
+      if (l && p[0] <= l[1] + 1) l[1] = Math.max(l[1], p[1]);
+      else out.push([p[0], p[1]]);
+    }
+    return out;
+  };
+  /** Lines at (about) one place as one — a thick one drawn as a thin box, or in strokes — with the stretches it covers. */
+  function lineGroups(list) {
+    list.sort((p, q) => p.at - q.at);
+    const out = [];
+    for (const l of list) {
+      const c = out[out.length - 1];
+      if (c && l.at - c.last <= 1.5) {
+        c.parts.push([l.a0, l.a1]);
+        c.last = l.at;
+        c.sum += l.at;
+        c.n++;
+      } else out.push({ parts: [[l.a0, l.a1]], last: l.at, sum: l.at, n: 1 });
+    }
+    return out.map((c) => {
+      const parts = mergeSpans(c.parts);
+      return { at: c.sum / c.n, parts, len: parts.reduce((t, p) => t + p[1] - p[0], 0) };
+    });
+  }
+  const coverOf = (ln, a, b) => ln.parts.reduce((t, p) => t + Math.max(0, Math.min(b, p[1]) - Math.max(a, p[0])), 0);
+  /** The ruled lines of a page inside a box: across (rows) and up and down (columns). */
+  async function ruledLinesIn(i, box) {
+    let ci = contentIndex.get(i);
+    if (!ci || !ci.ready) ci = await buildContentIndex(i);
+    const H = [], V = [];
+    if (ci && ci.S && ci.grid) {
+      const S = ci.S, seen = new Set();
+      const gx0 = Math.floor(box.x / CELL), gx1 = Math.floor((box.x + box.w) / CELL), gy0 = Math.floor(box.y / CELL), gy1 = Math.floor((box.y + box.h) / CELL);
+      for (let gx = gx0; gx <= gx1; gx++) {
+        for (let gy = gy0; gy <= gy1; gy++) {
+          const list = ci.grid.get(cellKey(gx, gy));
+          if (!list) continue;
+          for (const k of list) {
+            if (seen.has(k)) continue;
+            seen.add(k);
+            const x1 = S[4 * k], y1 = S[4 * k + 1], x2 = S[4 * k + 2], y2 = S[4 * k + 3];
+            if (Math.abs(y1 - y2) <= 0.6 && Math.abs(x1 - x2) > 2) {
+              const y = (y1 + y2) / 2, a0 = Math.max(box.x, Math.min(x1, x2)), a1 = Math.min(box.x + box.w, Math.max(x1, x2));
+              if (y >= box.y - 0.5 && y <= box.y + box.h + 0.5 && a1 - a0 > 1) H.push({ at: y, a0, a1 });
+            } else if (Math.abs(x1 - x2) <= 0.6 && Math.abs(y1 - y2) > 2) {
+              const x = (x1 + x2) / 2, a0 = Math.max(box.y, Math.min(y1, y2)), a1 = Math.min(box.y + box.h, Math.max(y1, y2));
+              if (x >= box.x - 0.5 && x <= box.x + box.w + 0.5 && a1 - a0 > 1) V.push({ at: x, a0, a1 });
+            }
+          }
+        }
+      }
+    }
+    return { hs: lineGroups(H), vs: lineGroups(V) };
+  }
+  /** The words inside a box, upright (as a schedule's are). */
+  function wordsIn(pw, box) {
+    const out = [];
+    for (const ph of pw.phrases) {
+      if (Math.abs(ph.dir[1]) > 0.17 || ph.dir[0] < 0) continue;
+      for (const tk of ph.tokens) {
+        const b = tk.box, cx = b.x + b.w / 2, cy = b.y + b.h / 2;
+        if (cx < box.x || cx > box.x + box.w || cy < box.y || cy > box.y + box.h) continue;
+        out.push({ t: tk.t, x0: b.x, x1: b.x + b.w, y0: b.y, y1: b.y + b.h, cx, cy, h: ph.h, ph });
+      }
+    }
+    return out;
+  }
+  /** Words as lines, top to bottom (each line's words left to right). */
+  function wordLines(ws) {
+    const lines = [];
+    for (const w of ws.slice().sort((a, b) => a.cy - b.cy || a.x0 - b.x0)) {
+      const L = lines.find((l) => Math.abs(l.cy - w.cy) < Math.max(l.h, w.h) * 0.45);
+      if (L) {
+        L.ws.push(w);
+        L.x0 = Math.min(L.x0, w.x0);
+        L.x1 = Math.max(L.x1, w.x1);
+      } else lines.push({ cy: w.cy, h: w.h, ws: [w], x0: w.x0, x1: w.x1, y0: w.y0, y1: w.y1 });
+    }
+    for (const L of lines) {
+      L.ws.sort((a, b) => a.x0 - b.x0);
+      L.y0 = Math.min(...L.ws.map((w) => w.y0));
+      L.y1 = Math.max(...L.ws.map((w) => w.y1));
+      L.text = L.ws.map((w) => w.t).join(' ');
+    }
+    return lines.sort((a, b) => a.cy - b.cy);
+  }
+  /** A cell's lines as one text: a word the cell's edge cut in two, or one broken at a / or before a ), joined up again;
+   *  the others with a space. A word was cut when its line, one word, fills the cell — as wide as the column's widest
+   *  line, to less than a letter (a word that wrapped leaves more room than that), and most of the cell's width. */
+  function linesText(lines, inner, cellW) {
+    let out = '', prev = null;
+    for (const L of lines) {
+      if (!prev) out = L.text;
+      else {
+        const pw = prev.x1 - prev.x0, nx = L.ws[0], letter = nx ? (nx.x1 - nx.x0) / Math.max(1, nx.t.length) : prev.h * 0.5;
+        const cut = prev.ws.length === 1 && inner > 0 && inner - pw < letter * 0.75 && (!cellW || pw >= cellW * 0.75) && /[A-Za-z0-9]$/.test(out) && /^[A-Za-z0-9]/.test(L.text);
+        const glue = cut || /^[)\]},.;:%/]/.test(L.text) || /\S[/(]$/.test(out);
+        out += (glue ? '' : ' ') + L.text;
+      }
+      prev = L;
+    }
+    return out.replace(/\s+/g, ' ').trim();
+  }
+  const HEADER_WORD = /\b(TYPE|MARK|TAG|KEY|NO\.?|SYMBOL|DESCRIPTION|MANUFACTURER|MODEL|CATALOG(UE)?|REMARKS|NOTES?|LOCATION|LAMPS?|VOLT(AGE|S)?|WATT(AGE|S)?|MOUNTING|FINISH|MATERIAL|WIDTH|HEIGHT|SIZE|QTY|QUANTITY|CAPACITY|HARDWARE|FRAME|RATING|COLOR|ITEM|DIMMING|FIXTURE|EQUIPMENT|PRODUCT)\b/i;
+  /** A row of headings: capitals (mostly), with words schedules head their columns with. */
+  function looksLikeHeader(vals) {
+    const f = vals.filter((v) => v && v.trim());
+    if (f.length < 2) return false;
+    const caps = f.filter((v) => !/[a-z]/.test(v)).length / f.length, named = f.filter((v) => HEADER_WORD.test(v)).length;
+    return (named >= 1 && caps >= 0.6) || named >= 2;
+  }
+  /** Rows of a table to its title, headings and rows: a band across the top is its title, its first row of headings
+   *  (two of them, as one) its columns; bands across further down (a part's heading, its notes) aren't rows. */
+  function tableParts(bands, nCols) {
+    let k = 0, title = '', header = null;
+    while (k < bands.length && bands[k].wide) {
+      if (!title) title = bands[k].text;
+      k++;
+    }
+    if (k < bands.length && looksLikeHeader(bands[k].vals)) {
+      header = bands[k].vals.slice();
+      k++;
+      if (k < bands.length && !bands[k].wide && looksLikeHeader(bands[k].vals) && !bands[k].vals.some((v) => /\d/.test(v))) {
+        header = header.map((h, c) => [h, bands[k].vals[c]].filter(Boolean).join(' '));
+        k++;
+      }
+    }
+    const data = [];
+    for (; k < bands.length; k++) if (!bands[k].wide && bands[k].vals.some(Boolean)) data.push(bands[k].vals.slice(0, nCols));
+    return { title, header, data, nCols };
+  }
+  /** A table read from its ruled lines: its rows between the lines across, its cells between the lines up and down
+   *  that are there in that row (a title's row has none inside). */
+  function latticeRead(words, hs, vs) {
+    const xsW = words.map((w) => [w.x0, w.x1]), wx0 = Math.min(...xsW.map((x) => x[0])), wx1 = Math.max(...xsW.map((x) => x[1]));
+    const wy0 = Math.min(...words.map((w) => w.y0)), wy1 = Math.max(...words.map((w) => w.y1));
+    const vx = vs.map((v) => v.at), W = Math.max(wx1, ...vx) - Math.min(wx0, ...vx);
+    const rowLines = hs.filter((h) => h.len >= W * 0.5).map((h) => h.at);
+    if (rowLines.length < 2) return null;
+    const top = Math.min(rowLines[0], wy0 - 0.5), bot = Math.max(rowLines[rowLines.length - 1], wy1 + 0.5);
+    const colLines = vs.filter((v) => v.len >= (bot - top) * 0.25);
+    if (colLines.length < 3) return null;
+    const gx = colLines.map((v) => v.at);
+    const lineAt = new Map(colLines.map((v) => [v.at, v]));
+    if (wx0 < gx[0] - 0.5) gx.unshift(wx0 - 0.5);
+    if (wx1 > gx[gx.length - 1] + 0.5) gx.push(wx1 + 0.5);
+    const nCols = gx.length - 1;
+    const ys = [top, ...rowLines, bot].sort((a, b) => a - b);
+    const raw = [];
+    for (let r = 0; r + 1 < ys.length; r++) {
+      const y0 = ys[r], y1 = ys[r + 1];
+      if (y1 - y0 < 2) continue;
+      const ws = words.filter((w) => w.cy > y0 && w.cy < y1);
+      if (!ws.length) continue;
+      const present = gx.map((x, k) => k === 0 || k === gx.length - 1 || !lineAt.has(x) || coverOf(lineAt.get(x), y0, y1) >= (y1 - y0) * 0.6);
+      const cells = [];
+      let c0 = 0;
+      for (let k = 1; k < gx.length; k++) {
+        if (!present[k]) continue;
+        cells.push({ c0, c1: k, lines: wordLines(ws.filter((w) => w.cx > gx[c0] && w.cx < gx[k])) });
+        c0 = k;
+      }
+      raw.push(cells);
+    }
+    // each column's widest line (a word cut by its edge is as wide), not counting one that runs out of its cell
+    const cellW = (c) => gx[c.c1] - gx[c.c0];
+    const full = new Array(nCols).fill(0);
+    for (const cells of raw) for (const c of cells) if (c.c1 - c.c0 === 1) for (const L of c.lines) if (L.x1 - L.x0 <= cellW(c) - 1) full[c.c0] = Math.max(full[c.c0], L.x1 - L.x0);
+    const bands = raw.map((cells) => {
+      const filled = cells.filter((c) => c.lines.length);
+      const vals = new Array(nCols).fill('');
+      for (const c of filled) vals[c.c0] = linesText(c.lines, c.c1 - c.c0 === 1 ? full[c.c0] : Math.max(...c.lines.map((L) => L.x1 - L.x0)), cellW(c));
+      const wide = filled.length === 1 && filled[0].c1 - filled[0].c0 >= Math.max(2, nCols * 0.6);
+      return { wide, vals, text: wide ? vals[filled[0].c0] : '' };
+    });
+    return tableParts(bands, nCols);
+  }
+  // a keynote's number at the start of its line: 1, 12, 3E, (4), 5.
+  const KEY_START = /^\(?(\d{1,3}[A-Z]?|[A-Z]\d{0,2})[.):]?$/;
+  /** A list of keynotes (1. PROVIDE…, 2. …): each from its number to the next. */
+  function listRead(words) {
+    const lines = wordLines(words);
+    const starts = lines.filter((L) => KEY_START.test(L.ws[0].t) && (L.ws.length > 1 || lines.some((o) => o !== L && Math.abs(o.cy - L.cy) < L.h)));
+    if (starts.length < 2) return null;
+    const x0 = Math.min(...starts.map((L) => L.ws[0].x0));
+    const keys = starts.filter((L) => L.ws[0].x0 <= x0 + Math.max(4, L.h * 1.5));
+    if (keys.length < 2) return null;
+    const data = [];
+    let title = '', cur = null;
+    for (const L of lines) {
+      if (keys.includes(L)) {
+        cur = [L.ws[0].t.replace(/^\(|[.):]+$/g, ''), [{ ...L, ws: L.ws.slice(1), text: L.ws.slice(1).map((w) => w.t).join(' '), x0: L.ws[1] ? L.ws[1].x0 : L.x1 }]];
+        data.push(cur);
+      } else if (cur) cur[1].push(L);
+      else title = title ? title : L.text;
+    }
+    const widest = Math.max(...data.flatMap((d) => d[1].map((L) => L.x1 - L.x0)), 0);
+    return { title, header: ['Key', 'Note'], data: data.map(([k, ls]) => [k, linesText(ls.filter((L) => L.text), widest)]), nCols: 2, list: true };
+  }
+  /** A table with no ruled lines: its columns where the text stands (the gaps no line crosses), its rows by the
+   *  first column's tags — each other column's lines, as a block, to the row it stands by. */
+  function streamRead(words) {
+    const lines = wordLines(words);
+    if (lines.length < 2) return null;
+    // phrases (text with a gap between, apart) as the pieces of a line in each column
+    const pieces = [];
+    for (const L of lines) {
+      let cur = null;
+      for (const w of L.ws) {
+        if (cur && w.x0 - cur.x1 <= w.h * 1.1) {
+          cur.ws.push(w);
+          cur.x1 = w.x1;
+        } else pieces.push((cur = { ws: [w], x0: w.x0, x1: w.x1, cy: L.cy, h: L.h, y0: L.y0, y1: L.y1 }));
+      }
+    }
+    const tableW = Math.max(...pieces.map((p) => p.x1)) - Math.min(...pieces.map((p) => p.x0));
+    const narrow = pieces.filter((p) => p.x1 - p.x0 < tableW * 0.5);
+    const cols = mergeSpans(narrow.map((p) => [p.x0 - p.h * 0.3, p.x1 + p.h * 0.3]));
+    if (cols.length < 2) return null;
+    const colOf = (p) => cols.findIndex((c) => (p.x0 + p.x1) / 2 >= c[0] && (p.x0 + p.x1) / 2 <= c[1]);
+    const anchors = pieces.filter((p) => colOf(p) === 0 && p.x1 - p.x0 < tableW * 0.5).sort((a, b) => a.cy - b.cy);
+    if (anchors.length < 2) return null;
+    const rows = anchors.map(() => cols.map(() => []));
+    for (let c = 1; c < cols.length; c++) {
+      // the column's lines as blocks (lines close together), a block cut where it stands by two rows
+      const ps = pieces.filter((p) => colOf(p) === c).sort((a, b) => a.cy - b.cy);
+      const blocks = [];
+      for (const p of ps) {
+        const b = blocks[blocks.length - 1];
+        if (b && p.y0 - b.y1 < p.h * 0.8) {
+          b.ps.push(p);
+          b.y1 = p.y1;
+        } else blocks.push({ ps: [p], y0: p.y0, y1: p.y1 });
+      }
+      for (const b of blocks) {
+        const inside = anchors.map((a, k) => (a.cy >= b.y0 - a.h * 0.2 && a.cy <= b.y1 + a.h * 0.2 ? k : -1)).filter((k) => k >= 0);
+        for (const p of b.ps) {
+          let k;
+          if (inside.length > 1) {
+            k = inside.reduce((best, j) => (Math.abs(anchors[j].cy - p.cy) < Math.abs(anchors[best].cy - p.cy) ? j : best), inside[0]);
+          } else if (inside.length === 1) k = inside[0];
+          else {
+            const mid = (b.y0 + b.y1) / 2;
+            k = anchors.reduce((best, a, j) => (Math.abs(a.cy - mid) < Math.abs(anchors[best].cy - mid) ? j : best), 0);
+          }
+          rows[k][c].push(p);
+        }
+      }
+    }
+    const asLine = (p) => ({ ws: p.ws, x0: p.x0, x1: p.x1, h: p.h, cy: p.cy, text: p.ws.map((w) => w.t).join(' ') });
+    const full = cols.map((_, c) => Math.max(0, ...pieces.filter((p) => colOf(p) === c).map((p) => p.x1 - p.x0)));
+    const bands = anchors.map((a, k) => {
+      const vals = cols.map((_, c) => (c === 0 ? a.ws.map((w) => w.t).join(' ') : linesText(rows[k][c].map(asLine), full[c])));
+      return { wide: false, vals, text: '' };
+    });
+    // above the first row: the title (a line across the top)
+    const firstY = anchors[0].y0, titleP = pieces.filter((p) => p.y1 < firstY && p.x1 - p.x0 >= tableW * 0.3);
+    if (titleP.length) bands.unshift({ wide: true, vals: [], text: titleP.map((p) => p.ws.map((w) => w.t).join(' ')).join(' ') });
+    return tableParts(bands, cols.length);
+  }
+  /** Read the schedule inside a box of a page (its table): its title, headings and rows. */
+  async function readTableAt(i, box) {
+    const pw = await pageWords(i);
+    const words = wordsIn(pw, box);
+    if (!words.length) return { error: 'notext' };
+    const { hs, vs } = await ruledLinesIn(i, box);
+    const t = latticeRead(words, hs, vs) || listRead(words) || streamRead(words);
+    if (!t || !t.data.length) return { error: 'norows' };
+    return t;
+  }
+
+  /* ---- Read from the drawing: drag a box around the schedule ---- */
+  function startReadSchedule() {
+    if (!state.doc) return toast('Open a PDF first');
+    if (!$('#schedules').hidden) closeSchedules();
+    hideTagCard();
+    if (state.draft) cancelDraft();
+    state.pickSchedule = true;
+    viewer.classList.add('picking-box');
+    $('#sched-bar').hidden = false;
+    setHint('Drag a box around the schedule — its whole table, with its headings');
+  }
+  function cancelReadSchedule() {
+    state.pickSchedule = false;
+    viewer.classList.remove('picking-box');
+    $('#sched-bar').hidden = true;
+    setHint(toolHint(state.tool));
+  }
+  /** The schedule inside the box: a new one, or more rows of one that's there (its next part, beside it). */
+  async function readScheduleIn(i, box) {
+    cancelReadSchedule();
+    toast('Reading the schedule…', 6000);
+    let t;
+    try {
+      t = await readTableAt(i, box);
+    } catch (e) {
+      console.error(e);
+      t = { error: 'fail' };
+    }
+    $('#toast').hidden = true;
+    if (t.error) {
+      const why = t.error === 'notext'
+        ? 'No text in that box: its lettering may be drawn as lines (a scan, or SHX fonts), so it can\'t be read — make the schedule and type it in instead (New schedule…)'
+        : t.error === 'norows' ? 'No rows found in that box — draw it round the whole table, its headings too' : 'Couldn\'t read that box';
+      toast(why, 6000);
+      return null;
+    }
+    const n = t.nCols;
+    let cols = t.header ? t.header.map((h) => titleCase(String(h || '').replace(/[:\s]+$/, '').trim())) : null;
+    const title = titleCase(String(t.title || '').replace(/[:\s]+$/, '').trim());
+    const where = state.pages[i] ? pageLabel(i) : `page ${i + 1}`;
+    const part = { page: i, box: { x: r2(box.x), y: r2(box.y), w: r2(box.w), h: r2(box.h) } };
+    // more of a schedule that's here: no headings of its own and as many columns, or its headings again
+    const same = (state.schedules || []).filter((s) => s.cols.length === n && (!cols || s.cols.every((c, k) => c.toLowerCase() === (cols[k] || '').toLowerCase())));
+    if (same.length && (!cols || !title || same.some((s) => s.name.toLowerCase() === title.toLowerCase()))) {
+      const s = same.find((x) => x.parts.some((p) => p.page === i)) || same[0];
+      const add = await dialog({
+        title: 'More of a schedule?',
+        html: `<p>${t.data.length} row${t.data.length === 1 ? '' : 's'} read on ${esc(where)}${cols ? '' : ', with no headings of their own'} — as many columns as <b>${esc(s.name)}</b>.</p><p class="muted small">Add them to it (the next part of the same schedule), or make a schedule of their own.</p>`,
+        ok: `Add to ${s.name}`,
+        cancel: 'A new schedule',
+      });
+      if (add) {
+        pushUndo();
+        const fresh = t.data.filter((r) => !s.rows.some((x) => tagKey(x[s.key]) && tagKey(x[s.key]) === tagKey(r[s.key])));
+        s.rows.push(...fresh.map((r) => s.cols.map((_, c) => r[c] || '')));
+        s.parts.push(part);
+        schedChanged();
+        openSchedules(s.id, { note: `${fresh.length} row${fresh.length === 1 ? '' : 's'} read on ${where} added to ${s.name}${fresh.length < t.data.length ? ` (${t.data.length - fresh.length} it had already)` : ''} — check them against the drawing.` });
+        return s;
+      }
+    }
+    if (!cols) cols = Array.from({ length: n }, (_, k) => (k === 0 ? 'Key' : `Column ${k + 1}`));
+    cols = cols.map((c, k) => c || `Column ${k + 1}`);
+    const kd = kindOf(kindFrom(title, cols));
+    const key = Math.max(0, cols.findIndex((c) => /^(type|mark|tag|key|no\.?|number|symbol|id|item|code|fixture type)\b/i.test(c.trim())));
+    const s = normSchedule({
+      id: schedId(), kind: kd.k, name: title || kd.name, cols, key, rows: t.data, ...scopeFor(kd, i), parts: [part], by: state.author, when: new Date().toISOString(),
+    });
+    pushUndo();
+    state.schedules = [...(state.schedules || []), s];
+    schedChanged();
+    openSchedules(s.id, { note: `Read from ${where}: ${s.rows.length} row${s.rows.length === 1 ? '' : 's'}, ${s.cols.length} columns. Check them against the drawing (As on the drawing, below) — type in any box to fix it.` });
+    return s;
+  }
+
+  /* ---- the Schedules window ---- */
+  let scdSel = null, scdNote = '', scdEditing = false;
+  function openSchedules(id, opts) {
+    if (!state.doc) return toast('Open a PDF first');
+    hideTagCard();
+    if (state.pickSchedule) cancelReadSchedule();
+    if (typeof id === 'string') scdSel = id;
+    scdNote = (opts && opts.note) || '';
+    $('#scd-back').hidden = true;
+    $$('.l-flash').forEach((g) => (g.innerHTML = ''));
+    $('#schedules').hidden = false;
+    renderSchedules();
+  }
+  function closeSchedules() {
+    $('#schedules').hidden = true;
+    $('#scd-back').hidden = true;
+    scdNote = '';
+    scdEditing = false;
+    $$('.l-flash').forEach((g) => (g.innerHTML = ''));
+  }
+  const scdSheet = (i) => (state.pages[i] ? pageLabel(i) : `page ${i + 1}`);
+  function scopeOptions(s) {
+    const home = (s.parts[0] && s.parts[0].page) != null ? s.parts[0].page : s.pages.length ? s.pages[0] : state.current;
+    const disc = s.disc || discOfPage(home);
+    const pages = s.pages.length ? s.pages : [home];
+    const opts = [
+      ['sheet', pages.length > 1 ? `Its sheets: ${pages.map(scdSheet).join(', ')}` : `Its sheet: ${scdSheet(pages[0])}`],
+      ...(disc ? [['disc', `The ${disc} sheets`]] : []),
+      ['all', 'Every sheet'],
+    ];
+    return opts.map(([v, l]) => `<option value="${v}"${v === s.scope ? ' selected' : ''}>${esc(l)}</option>`).join('');
+  }
+  function renderSchedules() {
+    const list = state.schedules || [];
+    $('#scd-sub').textContent = state.fileName || '';
+    if (!list.some((s) => s.id === scdSel)) scdSel = list.length ? list[0].id : null;
+    const s = list.find((x) => x.id === scdSel);
+    let h = '';
+    if (!s) {
+      h += '<div class="scd-empty"><h3>Schedules and keynotes</h3>' +
+        '<p>Keep a sheet\'s schedules here — lighting fixtures, keynotes, doors, equipment… Then <b>hover a tag on the plans</b> (A, 3E, D101…) to see its row: its manufacturer, description, lamp, wattage. On iPad, <b>tap</b> it.</p>' +
+        '<div class="scd-start"><button type="button" class="btn primary" data-scd="read"><b>Read one from its sheet</b><span>Drag a box around the schedule on the drawing — its table is read for you</span></button>' +
+        '<button type="button" class="btn" data-scd="new"><b>Make one and type it in</b><span>Pick its kind: its headings are filled in</span></button></div></div>';
+    } else {
+      h += `<div class="scd-tabs" role="tablist" aria-label="Schedules">${list.map((x) => `<button type="button" class="srp-tab${x.id === s.id ? ' on' : ''}" role="tab" aria-selected="${x.id === s.id}" data-scd-tab="${esc(x.id)}"><span class="scd-tn">${esc(x.name || 'Schedule')}</span> <span class="badge">${x.rows.length}</span></button>`).join('')}</div>`;
+      if (scdNote) h += `<p class="scd-note">${esc(scdNote)}</p>`;
+      h += '<div class="scd-meta">' +
+        `<label class="scd-f scd-fname">Name <input type="text" id="scd-name" value="${esc(s.name)}" autocomplete="off" /></label>` +
+        `<label class="scd-f">Kind <select id="scd-kind">${SCHED_KINDS.map((x) => `<option value="${x.k}"${x.k === s.kind ? ' selected' : ''}>${esc(x.k === 'custom' ? 'Other' : x.name.replace(/ Schedule$/, ''))}</option>`).join('')}</select></label>` +
+        `<label class="scd-f">Its tags are in <select id="scd-key">${s.cols.map((c, k) => `<option value="${k}"${k === s.key ? ' selected' : ''}>${esc(c || `Column ${k + 1}`)}</option>`).join('')}</select></label>` +
+        `<label class="scd-f">Tags shown on <select id="scd-scope">${scopeOptions(s)}</select></label>` +
+        '</div>';
+      const from = s.parts.filter((p) => state.pages[p.page]);
+      h += `<div class="scd-src">${from.length ? `<span class="muted small">Read from ${esc([...new Set(from.map((p) => scdSheet(p.page)))].join(', '))}</span> <button type="button" class="btn small" data-scd="show">Show on the drawing</button>` : '<span class="muted small">Typed in here</span>'}<span class="grow"></span><button type="button" class="btn small danger" data-scd="delete">Delete this schedule</button></div>`;
+      if (from.length) {
+        const p = from[0];
+        h += `<details class="scd-pic"${s.rows.length <= 40 ? ' open' : ''}><summary>As on the drawing${from.length > 1 ? ` <span class="muted small">(the first of its ${from.length} parts)</span>` : ''}</summary><div class="scd-picbox"><canvas class="scd-crop" data-region="${p.page}|${p.box.x}|${p.box.y}|${p.box.w}|${p.box.h}" aria-label="The schedule on the drawing"></canvas></div></details>`;
+      }
+      const colPx = (k) => (k === s.key ? 72 : Math.round(Math.min(340, Math.max(110, ...s.rows.map((r) => Math.sqrt(String(r[k] || '').length) * 30), String(s.cols[k] || '').length * 7.5))));
+      h += `<div class="scd-scroll"><table class="scd-grid"><thead><tr><th class="scd-rn"></th>${s.cols.map((c, k) => `<th class="${k === s.key ? 'key' : ''}" style="min-width:${colPx(k)}px"><div class="scd-hc"><input class="scd-h" data-c="${k}" value="${esc(c)}" placeholder="Heading" aria-label="Heading of column ${k + 1}" autocomplete="off" /><button type="button" class="mini scd-x" data-scd-delcol="${k}" title="Take this column out" aria-label="Take column ${k + 1} out">✕</button></div></th>`).join('')}<th class="scd-add"><button type="button" class="btn small" data-scd="addcol" title="Add a column">+ Column</button></th></tr></thead><tbody>`;
+      s.rows.forEach((r, ri) => {
+        h += `<tr><td class="scd-rn"><span>${ri + 1}</span><button type="button" class="mini scd-x" data-scd-delrow="${ri}" title="Take this row out" aria-label="Take row ${ri + 1} out">✕</button></td>${r.map((v, c) => `<td class="${c === s.key ? 'key' : ''}"><textarea class="scd-c" data-r="${ri}" data-c="${c}" rows="1" spellcheck="false" aria-label="${esc(s.cols[c] || `Column ${c + 1}`)}, row ${ri + 1}">${esc(v)}</textarea></td>`).join('')}<td></td></tr>`;
+      });
+      h += `</tbody></table></div><div class="scd-acts"><button type="button" class="btn small" data-scd="addrow">+ Row</button><span class="muted small">${s.rows.length} row${s.rows.length === 1 ? '' : 's'} · type in any box to change it (Undo puts it back) · hover its tags on the plans (tap them on iPad) to see each row</span></div>`;
+    }
+    const body = $('#scd-body'), st = body.scrollTop;
+    body.innerHTML = h;
+    body.scrollTop = st;
+    body.querySelectorAll('textarea.scd-c').forEach(fitCell);
+    const pic = body.querySelector('.scd-pic');
+    if (pic) {
+      const draw = () => pic.open && drawRegion(pic.querySelector('canvas')).catch(() => {});
+      pic.addEventListener('toggle', draw);
+      setTimeout(draw, 30);
+    }
+  }
+  /** A part of a sheet, drawn sharp at the width it's shown (up to three times the size it's printed). */
+  async function drawRegion(cv) {
+    if (!cv || !cv.isConnected || cv.dataset.drawn === cv.dataset.region) return;
+    const [page, x, y, w, h] = cv.dataset.region.split('|').map(Number), pg = state.pages[page];
+    if (!pg || !pg.pdfPage) return;
+    cv.dataset.drawn = cv.dataset.region;
+    const box = cv.parentElement, cssW = Math.min(box.clientWidth - 2 || 800, w * 2.2), cssH = (h * cssW) / w;
+    const dpr = Math.min(2, window.devicePixelRatio || 1), k = (cssW / w) * dpr;
+    cv.style.width = cssW + 'px';
+    cv.style.height = cssH + 'px';
+    cv.width = Math.round(w * k);
+    cv.height = Math.round(h * k);
+    const g = cv.getContext('2d');
+    g.fillStyle = '#fff';
+    g.fillRect(0, 0, cv.width, cv.height);
+    const vp = pg.pdfPage.getViewport({ scale: k }); // the page's points, as its markups are
+    try {
+      await pg.pdfPage.render({ ...renderParams(g, vp), transform: [1, 0, 0, 1, -x * k, -y * k] }).promise;
+    } catch (e) { /* the drawing changed meanwhile */ }
+  }
+  const fitCell = (ta) => {
+    ta.style.height = 'auto';
+    ta.style.height = Math.max(ta.scrollHeight, 22) + 'px';
+  };
+  const curSched = () => (state.schedules || []).find((x) => x.id === scdSel) || null;
+  /** A change typed in the window: one undo step for each box typed in. */
+  function scdTyped() {
+    if (!scdEditing) {
+      pushUndo();
+      scdEditing = true;
+    }
+  }
+  $('#scd-body').addEventListener('input', (e) => {
+    const s = curSched();
+    if (!s) return;
+    const t = e.target;
+    if (t.classList.contains('scd-c')) {
+      scdTyped();
+      s.rows[+t.dataset.r][+t.dataset.c] = t.value;
+      fitCell(t);
+    } else if (t.classList.contains('scd-h')) {
+      scdTyped();
+      s.cols[+t.dataset.c] = t.value;
+      const op = $(`#scd-key option[value="${t.dataset.c}"]`);
+      if (op) op.textContent = t.value || `Column ${+t.dataset.c + 1}`;
+    } else if (t.id === 'scd-name') {
+      scdTyped();
+      s.name = t.value;
+      const tn = $(`#scd-body [data-scd-tab="${s.id}"] .scd-tn`);
+      if (tn) tn.textContent = t.value || 'Schedule';
+    } else return;
+    schedChanged({ keepWindow: true });
+  });
+  $('#scd-body').addEventListener('focusout', () => (scdEditing = false));
+  $('#scd-body').addEventListener('change', (e) => {
+    const s = curSched(), t = e.target;
+    if (!s || !t.id || !['scd-kind', 'scd-key', 'scd-scope'].includes(t.id)) return;
+    pushUndo();
+    if (t.id === 'scd-kind') s.kind = t.value;
+    if (t.id === 'scd-key') s.key = +t.value;
+    if (t.id === 'scd-scope') {
+      const home = s.parts[0] ? s.parts[0].page : s.pages[0] != null ? s.pages[0] : state.current;
+      s.scope = t.value;
+      if (s.scope === 'sheet' && !s.pages.length) s.pages = [home];
+      if (s.scope === 'disc') s.disc = s.disc || discOfPage(home);
+    }
+    scdEditing = false;
+    schedChanged();
+  });
+  $('#schedules').addEventListener('click', async (e) => {
+    const tb = e.target.closest('[data-scd-tab]');
+    if (tb) {
+      scdSel = tb.dataset.scdTab;
+      scdNote = '';
+      return renderSchedules();
+    }
+    const nk = e.target.closest('[data-scd-new]');
+    if (nk) return newSchedule(nk.dataset.scdNew);
+    const s = curSched();
+    const dr = e.target.closest('[data-scd-delrow]');
+    if (dr && s) {
+      pushUndo();
+      s.rows.splice(+dr.dataset.scdDelrow, 1);
+      scdEditing = false;
+      return schedChanged();
+    }
+    const dc = e.target.closest('[data-scd-delcol]');
+    if (dc && s) {
+      if (s.cols.length < 2) return toast('A schedule needs a column');
+      const c = +dc.dataset.scdDelcol;
+      pushUndo();
+      s.cols.splice(c, 1);
+      s.rows.forEach((r) => r.splice(c, 1));
+      if (s.key === c) s.key = 0;
+      else if (s.key > c) s.key--;
+      scdEditing = false;
+      return schedChanged();
+    }
+    const b = e.target.closest('[data-scd]');
+    if (!b) return;
+    const act = b.dataset.scd;
+    if (act === 'close') return closeSchedules();
+    if (act === 'read') return startReadSchedule();
+    if (act === 'new') return newScheduleDialog();
+    if (act === 'excel') return exportSchedulesExcel();
+    if (!s) return;
+    if (act === 'addrow') {
+      pushUndo();
+      s.rows.push(s.cols.map(() => ''));
+      scdEditing = false;
+      schedChanged();
+      const ta = $(`#scd-body textarea[data-r="${s.rows.length - 1}"][data-c="${s.key}"]`);
+      if (ta) ta.focus();
+      return;
+    }
+    if (act === 'addcol') {
+      pushUndo();
+      s.cols.push('');
+      s.rows.forEach((r) => r.push(''));
+      scdEditing = false;
+      schedChanged();
+      const hi = $(`#scd-body input.scd-h[data-c="${s.cols.length - 1}"]`);
+      if (hi) hi.focus();
+      return;
+    }
+    if (act === 'show') {
+      const p = s.parts.find((x) => state.pages[x.page]);
+      return p && showSchedSpot(p.page, p.box);
+    }
+    if (act === 'delete') {
+      const ok = await dialog({ title: `Delete ${s.name || 'this schedule'}?`, html: `<p>Its ${s.rows.length} row${s.rows.length === 1 ? '' : 's'} go, and its tags on the plans show nothing. Undo brings it back.</p>`, ok: 'Delete it' });
+      if (!ok) return;
+      pushUndo();
+      state.schedules = state.schedules.filter((x) => x !== s);
+      scdNote = '';
+      return schedChanged();
+    }
+  });
+  $('#scd-back').addEventListener('click', (e) => {
+    if (!e.target.closest('[data-scd="back"]')) return;
+    $('#scd-back').hidden = true;
+    $$('.l-flash').forEach((g) => (g.innerHTML = ''));
+    $('#schedules').hidden = false;
+  });
+  /** Where a schedule was read, on the drawing (Back to Schedules brings the window back). */
+  function showSchedSpot(i, r) {
+    const pg = state.pages[i];
+    if (!pg) return;
+    $('#schedules').hidden = true;
+    $('#scd-back').hidden = false;
+    if (state.viewMode === 'single') goToPage(i, true);
+    else setCurrent(i);
+    setZoom(Math.min(4, Math.max(0.1, Math.min((viewer.clientWidth - 60) / r.w, (viewer.clientHeight - 60) / r.h))), null, true);
+    viewer.scrollLeft = pg.el.offsetLeft + (r.x + r.w / 2) * state.scale - viewer.clientWidth / 2;
+    viewer.scrollTop = pg.el.offsetTop + (r.y + r.h / 2) * state.scale - viewer.clientHeight / 2;
+    setCurrent(i);
+    flashSpot(i, r);
+  }
+  /** New schedule: pick its kind — its headings filled in. */
+  async function newScheduleDialog() {
+    const html = '<p class="muted small">Its headings are filled in for its kind — rename them, add or take out columns as the drawings have them, then type each row in. (Or Read from the drawing: the schedule on its sheet is read for you.)</p>' +
+      `<div class="scd-kinds">${SCHED_KINDS.map((x, k) => `<label class="scd-kind"><input type="radio" name="scdk" value="${x.k}"${k === 0 ? ' checked' : ''} /><span><b>${esc(kindLabel(x))}</b><span class="muted small">${esc(x.cols.join(' · '))}</span></span></label>`).join('')}</div>`;
+    const res = await dialog({ title: 'New schedule', html, ok: 'Make it', focus: false });
+    if (!res) return;
+    const ck = $('#dlg-body [name="scdk"]:checked');
+    newSchedule(ck ? ck.value : 'custom');
+  }
+  function newSchedule(k) {
+    const kd = kindOf(k), i = Math.max(0, state.current || 0);
+    pushUndo();
+    const s = normSchedule({ id: schedId(), kind: kd.k, name: kd.name, cols: kd.cols.slice(), key: 0, rows: Array.from({ length: 5 }, () => kd.cols.map(() => '')), ...scopeFor(kd, i), parts: [], by: state.author, when: new Date().toISOString() });
+    state.schedules = [...(state.schedules || []), s];
+    scdSel = s.id;
+    schedChanged();
+    openSchedules(s.id, { note: `${kd.name}: type each row in, its tag (${kd.cols[0]}) first — + Row adds more. Its tags show on ${s.scope === 'sheet' ? scdSheet(i) : s.scope === 'disc' ? `the ${s.disc} sheets` : 'every sheet'} (Tags shown on, to change).` });
+  }
+  /** Every schedule as a sheet of an Excel workbook. */
+  async function exportSchedulesExcel() {
+    const list = state.schedules || [];
+    if (!list.length) return toast('No schedules yet');
+    const S = PE.xlsx.ST, used = new Set();
+    const sheets = list.map((s) => {
+      const nm = String(s.name || 'Schedule').replace(/[[\]:*?/\\]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 28) || 'Schedule';
+      let name = nm, k = 2;
+      while (used.has(name.toLowerCase())) name = `${nm.slice(0, 24)} (${k++})`;
+      used.add(name.toLowerCase());
+      const from = s.parts.filter((p) => state.pages[p.page]).map((p) => scdSheet(p.page));
+      return {
+        name,
+        title: `${s.name} — ${state.fileName || 'Drawing'}${from.length ? ` (read from ${[...new Set(from)].join(', ')})` : ''}`,
+        columns: s.cols.map((c, k) => ({ header: c || `Column ${k + 1}`, width: Math.round(Math.min(60, Math.max(8, ...[c, ...s.rows.map((r) => r[k])].map((v) => String(v || '').length * 0.9)))), style: S.wrap })),
+        rows: s.rows,
+      };
+    });
+    const blob = PE.xlsx.workbook(sheets);
+    await deliverFile(blob, `${baseName().replace(/-(markup|flattened)$/i, '')}-schedules.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Schedules ready');
+  }
+
+  /* ---- the tags on the plans: hover one (a mouse), tap it (iPad) — its row ---- */
+  const tagKey = (s) => String(s == null ? '' : s).toUpperCase().replace(/\s+/g, ' ').trim().replace(/^[([{<"'‘“]+|[)\]}>"'’”.,;:]+$/g, '');
+  // what may stand by a tag on the plan: its circuit (#1, 12), TYP, (E) existing, EM…
+  const BESIDE_TAG = /^(#\d{1,3}[A-Z]?|\d{1,3}|TYP\.?|TYPICAL|\(?[ENRXD]\)?|EM|NL|WP|GFCI?)$/i;
+  let tagIdx = { ver: -1, by: new Map(), sg: null };
+  /** A page's tags: each key of the schedules there, with its rows. */
+  function tagIndexOn(i) {
+    if (tagIdx.ver !== schedVer) tagIdx = { ver: schedVer, by: new Map(), sg: null };
+    let m = tagIdx.by.get(i);
+    if (m) return m;
+    m = new Map();
+    const list = state.schedules || [];
+    if (list.length) {
+      if (!tagIdx.sg) tagIdx.sg = sheetGroups();
+      const disc = (k) => (tagIdx.sg[k] && tagIdx.sg[k].disc) || '';
+      for (const s of list) {
+        if (!schedOn(s, i, disc)) continue;
+        for (const row of s.rows) {
+          const k = tagKey(row[s.key]);
+          if (!k || k.length > 14) continue;
+          if (!m.has(k)) m.set(k, []);
+          if (!m.get(k).some((x) => x.s === s)) m.get(k).push({ s, row });
+        }
+      }
+    }
+    tagIdx.by.set(i, m);
+    return m;
+  }
+  const inBoxTol = (pt, b, tol) => pt[0] >= b.x - tol && pt[0] <= b.x + b.w + tol && pt[1] >= b.y - tol && pt[1] <= b.y + b.h + tol;
+  /** A phrase's tag: the phrase itself (a key with a space in it), else a word of it with just its circuit, TYP… by it. */
+  function tagOfPhrase(ph, idx, pt, tol) {
+    if (ph.tokens.length > 4) return null;
+    if (ph.tokens.length > 1) {
+      const kw = tagKey(ph.text);
+      if (idx.has(kw) && (!pt || inBoxTol(pt, ph.box, tol))) return { key: kw, rows: idx.get(kw), box: ph.box };
+    }
+    for (const tk of ph.tokens) {
+      const k = tagKey(tk.t), rows = idx.get(k);
+      if (!rows) continue;
+      if (ph.tokens.length > 1 && !ph.tokens.every((o) => o === tk || BESIDE_TAG.test(o.t))) continue;
+      if (pt && !inBoxTol(pt, tk.box, tol)) continue;
+      return { key: k, rows, box: tk.box };
+    }
+    return null;
+  }
+  const wordsAsked = new WeakSet();
+  /** A page's words read in the background (once): its tags can be found then. */
+  function wordsSoon(i) {
+    const pg = state.pages[i];
+    if (!pg || pg.words || wordsAsked.has(pg)) return;
+    wordsAsked.add(pg);
+    pageWords(i).then(() => state.showTags && renderTagMarks(i)).catch(() => {});
+  }
+  /** The tag at a spot of a page — a word there that a schedule for that sheet has. */
+  function tagAt(i, pt, tol) {
+    const pg = state.pages[i];
+    if (!pg || !pt || !(state.schedules && state.schedules.length)) return null;
+    const idx = tagIndexOn(i);
+    if (!idx.size) return null;
+    if (!pg.words) {
+      wordsSoon(i);
+      return null;
+    }
+    for (const ph of pg.words.phrases) {
+      if (!inBoxTol(pt, ph.box, tol)) continue;
+      const hit = tagOfPhrase(ph, idx, pt, tol);
+      if (hit) return { ...hit, page: i };
+    }
+    return null;
+  }
+  const tagCard = { hit: null, pinned: false, timer: 0, hoverKey: null };
+  function tagCardHTML(hit, pinned) {
+    const one = ({ s, row }) => {
+      const kv = s.cols.map((h, c) => [h, row[c], c]).filter(([, v, c]) => c !== s.key && String(v || '').trim());
+      return `<div class="tc-one"><div class="tc-head"><span class="tc-key">${esc(row[s.key])}</span><span class="tc-name">${esc(s.name)}</span></div>` +
+        (kv.length ? `<dl class="tc-kv">${kv.map(([h, v]) => `<dt>${esc(h || '—')}</dt><dd>${esc(v)}</dd>`).join('')}</dl>` : '<div class="muted small">Nothing in its row yet — type it in the schedule.</div>') +
+        (pinned ? `<div class="tc-foot"><button type="button" class="btn small" data-tc-open="${esc(s.id)}">Open the schedule</button></div>` : '') + '</div>';
+    };
+    return (pinned ? '<button type="button" class="tc-x" data-tc="close" title="Close (Esc)" aria-label="Close">✕</button>' : '') + hit.rows.map(one).join('');
+  }
+  /** The card of a tag, by it on the screen (under it, or over it when there's no room). */
+  function showTagCard(hit, pinned) {
+    const pg = state.pages[hit.page];
+    if (!pg || !pg.el) return;
+    const el = $('#tag-card');
+    el.innerHTML = tagCardHTML(hit, pinned);
+    el.classList.toggle('pinned', !!pinned);
+    el.hidden = false;
+    tagCard.hit = hit;
+    tagCard.pinned = !!pinned;
+    const r = pg.el.getBoundingClientRect(), k = state.scale, b = hit.box;
+    const t = { x: r.left + b.x * k, y: r.top + b.y * k, w: b.w * k, h: b.h * k };
+    const W = window.innerWidth, H = window.innerHeight, cw = el.offsetWidth, ch = el.offsetHeight;
+    const x = Math.min(Math.max(8, t.x - 6), W - cw - 8);
+    let y = t.y + t.h + 10;
+    if (y + ch > H - 8) y = t.y - ch - 10 >= 8 ? t.y - ch - 10 : Math.max(8, H - ch - 8);
+    el.style.left = x + 'px';
+    el.style.top = y + 'px';
+    markTag(hit);
+  }
+  function hideTagCard() {
+    clearTimeout(tagCard.timer);
+    tagCard.hoverKey = null;
+    viewer.classList.remove('on-tag');
+    if (!tagCard.hit) return;
+    tagCard.hit = null;
+    tagCard.pinned = false;
+    $('#tag-card').hidden = true;
+    markTag(null);
+  }
+  /** The tag the card is about, lit up on the drawing. */
+  function markTag(hit) {
+    $$('.l-tagon').forEach((g) => (g.innerHTML = ''));
+    if (!hit) return;
+    const pg = state.pages[hit.page];
+    if (!pg || !pg.svg) return;
+    let g = pg.svg.querySelector('.l-tagon');
+    if (!g) {
+      g = svgEl('g', { class: 'l-tagon' });
+      pg.svg.append(g);
+    }
+    const b = hit.box, p = Math.max(1.5, b.h * 0.3);
+    g.innerHTML = `<rect x="${b.x - p}" y="${b.y - p}" width="${b.w + p * 2}" height="${b.h + p * 2}" rx="${p}" fill="#ffb300" fill-opacity="0.25" stroke="#ff8f00" stroke-width="1.75" vector-effect="non-scaling-stroke"/>`;
+  }
+  /** A mouse over the drawing: a moment on a tag shows its card; off it, the card goes. */
+  const HOVER_TOOLS = new Set(['select', 'pan', 'selectbox', 'count', 'link']);
+  function hoverTag(i, p) {
+    if (tagCard.pinned) return;
+    const hit = i == null || !p || !HOVER_TOOLS.has(state.tool) || state.pickSchedule ? null : tagAt(i, p, 2 / state.scale);
+    const key = hit ? `${i}|${hit.key}|${r2(hit.box.x)}|${r2(hit.box.y)}` : null;
+    viewer.classList.toggle('on-tag', !!hit && (state.tool === 'select' || state.tool === 'pan'));
+    if (key === tagCard.hoverKey) return;
+    tagCard.hoverKey = key;
+    clearTimeout(tagCard.timer);
+    if (!hit) {
+      if (tagCard.hit) tagCard.timer = setTimeout(hideTagCard, 150);
+      return;
+    }
+    tagCard.timer = setTimeout(() => showTagCard(hit, false), tagCard.hit ? 60 : 300);
+  }
+  /** A tap (or click) on a tag: its card, kept till you tap elsewhere. */
+  function pinTagCard(hit) {
+    clearTimeout(tagCard.timer);
+    showTagCard(hit, true);
+    return true;
+  }
+  /** A tap at a spot: its tag's card — once the sheet's words are read, when they're still being read. */
+  function pinTagAt(i, p, tol) {
+    const tg = tagAt(i, p, tol);
+    if (tg) return pinTagCard(tg);
+    const pg = state.pages[i];
+    if (pg && !pg.words && state.schedules.length && tagIndexOn(i).size) {
+      pageWords(i).then(() => {
+        const t2 = tagAt(i, p, tol);
+        if (t2) pinTagCard(t2);
+      }).catch(() => {});
+    }
+    return false;
+  }
+  /** A sheet in view: its words read ahead (a tap on a tag shows its row at once), its tags outlined (Show Tags). */
+  function tagsInView(i) {
+    if (state.showTags) return renderTagMarks(i);
+    if (tagIndexOn(i).size) wordsSoon(i);
+  }
+  $('#tag-card').addEventListener('click', (e) => {
+    if (e.target.closest('[data-tc="close"]')) return hideTagCard();
+    const op = e.target.closest('[data-tc-open]');
+    if (op) openSchedules(op.dataset.tcOpen);
+  });
+  viewer.addEventListener('scroll', () => tagCard.hit && hideTagCard(), { passive: true });
+  viewer.addEventListener('pointerleave', (e) => e.pointerType === 'mouse' && !tagCard.pinned && hideTagCard());
+  /** Show Tags: every tag a schedule has, outlined on the sheets (as they come into view). */
+  function renderTagMarks(i) {
+    const pg = state.pages[i];
+    if (!pg || !pg.svg) return;
+    let g = pg.svg.querySelector('.l-tags');
+    const idx = state.showTags && state.schedules && state.schedules.length ? tagIndexOn(i) : null;
+    if (!idx || !idx.size) {
+      if (g) {
+        g.innerHTML = '';
+        delete g.dataset.v;
+      }
+      return;
+    }
+    if (!pg.words) return wordsSoon(i);
+    if (!g) {
+      g = svgEl('g', { class: 'l-tags' });
+      pg.svg.insertBefore(g, pg.layers.annots);
+    }
+    if (g.dataset.v === String(schedVer)) return;
+    let h = '';
+    for (const ph of pg.words.phrases) {
+      const t = tagOfPhrase(ph, idx, null, 0);
+      if (!t) continue;
+      const b = t.box, p = Math.max(1, b.h * 0.22);
+      h += `<rect x="${r2(b.x - p)}" y="${r2(b.y - p)}" width="${r2(b.w + p * 2)}" height="${r2(b.h + p * 2)}" rx="${r2(p)}"/>`;
+    }
+    g.innerHTML = h;
+    g.dataset.v = String(schedVer);
+  }
+  function toggleShowTags() {
+    if (!state.showTags && !(state.schedules && state.schedules.length)) return toast('No schedules yet — View › Schedules: read one from its sheet, or make one', 4500);
+    state.showTags = !state.showTags;
+    store.set('pe:showTags', state.showTags);
+    updateToggleButtons();
+    state.pages.forEach((_, i) => (visible.has(i) || !state.showTags) && renderTagMarks(i));
+    toast(state.showTags ? 'Tags shown: the ones a schedule has, outlined — hover one (tap it on iPad) to see its row' : 'Tags not outlined — hovering one (tapping it on iPad) still shows its row', 4000);
   }
   // what you do in the report
   $('#sheet-report').addEventListener('click', (e) => {
@@ -14604,7 +15583,9 @@
     const pageLabels = state.labelsEdited ? state.pageLabels || null : undefined;
     const bookmarks = state.bookmarksEdited ? state.bookmarks || [] : undefined;
     const sheetIndexJson = state.sheetIndex ? JSON.stringify({ v: 1, last: state.sheetIndex, runs: state.sheetRuns || [] }) : undefined;
-    return { ...pre, sheetIndexJson, media, docFiles: docFilesForSave(media), report: {}, layers: layersForSave(), spacesJson, spaceOf, punchWhere, detailsLineOf: markupDetailsLine, itemsJson, pageLabels, bookmarks, scaleViewports: viewportsForSave(), labelOf: pageLabel };
+    // the schedules (none: taken out of the file, should it have had some)
+    const schedulesJson = state.schedules && state.schedules.length ? JSON.stringify({ v: 1, when: state.schedulesWhen || new Date().toISOString(), list: state.schedules }) : null;
+    return { ...pre, sheetIndexJson, schedulesJson, media, docFiles: docFilesForSave(media), report: {}, layers: layersForSave(), spacesJson, spaceOf, punchWhere, detailsLineOf: markupDetailsLine, itemsJson, pageLabels, bookmarks, scaleViewports: viewportsForSave(), labelOf: pageLabel };
   }
   /** The layers for the file: names (renamed from what), shown or hidden, and the ones deleted here. */
   function layersForSave() {
@@ -15586,6 +16567,7 @@
   /** Page labels and bookmarks after a page is deleted (delta -1 at `at`) or inserted (+1 at `at`). */
   function pagesShifted(at, delta) {
     shiftSheetIndex(at, delta);
+    shiftSchedules(at, delta);
     // links go to the same sheets as before (a link to a deleted sheet goes with it)
     state.annots = state.annots.filter((a) => !(a.type === 'link' && a.link && delta < 0 && a.link.page === at));
     for (const a of state.annots) if (a.type === 'link' && a.link && a.link.page >= at) a.link = { ...a.link, page: a.link.page + delta };
@@ -15873,6 +16855,10 @@
     'bookmarks': () => activateTab('bookmarks'),
     'auto-sheets': () => autoSheets(),
     'sheet-report': () => openSheetReport(),
+    schedules: () => openSchedules(),
+    'read-schedule': () => startReadSchedule(),
+    'read-schedule-cancel': () => cancelReadSchedule(),
+    'show-tags': () => toggleShowTags(),
     'sheets-view': () => activateTab('sheets'),
     'floor-tabs': () => setFloorTabs(state.floorTabs === false),
     'auto-sheets-review': () => reviewSheets(),
@@ -16250,6 +17236,22 @@
       }
       return;
     }
+    if (!$('#schedules').hidden && !$('#dlg').open) {
+      // the Schedules window: Esc leaves a box (then closes it), Undo / Redo outside the boxes
+      if (e.key === 'Escape') {
+        const ae = document.activeElement;
+        e.preventDefault();
+        if (ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName) && ae.closest('#schedules')) return ae.blur();
+        return closeSchedules();
+      }
+      if (mod && (key === 'z' || key === 'y') && !/^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName)) {
+        e.preventDefault();
+        return key === 'y' || e.shiftKey ? redo() : undo();
+      }
+      return;
+    }
+    if (e.key === 'Escape' && tagCard.hit) return hideTagCard();
+    if (e.key === 'Escape' && state.pickSchedule) return cancelReadSchedule();
     if (!$('#as-review').hidden && !$('#dlg').open) {
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -16487,5 +17489,5 @@
   };
 
   // expose for debugging / automation
-  PE.app = { state, flushOutbox, showOutbox, openFromCloud, openBytes, openFile, save, saveAs, savePdf, buildPdf, sampleDrawing, setTool, setZoom, goToPage, exportCSV, exportExcel, activatePreset, select, selectMany, multiSel, flattenMarkups, unflattenOps, mediaStore, openCompletion, trackItems, activateTab, autoSheets, findSheets, pageWords, linkAt, followLink, goBack, titleCase, sheetNoOf, openSheetReport, sheetReportData, sheetGroups, floorOf, disciplineOf, stamps: { list: allStamps, mine: () => myStamps, use: useStamp, current: currentStamp, standard: STD_STAMPS } };
+  PE.app = { state, flushOutbox, showOutbox, openFromCloud, openBytes, openFile, save, saveAs, savePdf, buildPdf, sampleDrawing, setTool, setZoom, goToPage, exportCSV, exportExcel, activatePreset, select, selectMany, multiSel, flattenMarkups, unflattenOps, mediaStore, openCompletion, trackItems, activateTab, autoSheets, findSheets, pageWords, linkAt, followLink, goBack, titleCase, sheetNoOf, openSheetReport, sheetReportData, sheetGroups, floorOf, disciplineOf, schedules: { list: () => state.schedules, read: readScheduleIn, readTable: readTableAt, tagAt, open: openSchedules, startRead: startReadSchedule, kinds: SCHED_KINDS }, stamps: { list: allStamps, mine: () => myStamps, use: useStamp, current: currentStamp, standard: STD_STAMPS } };
 })();

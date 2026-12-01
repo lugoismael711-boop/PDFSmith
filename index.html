@@ -53,6 +53,7 @@
               <button data-action="compare">Compare with another revision…</button>
               <button data-action="auto-sheets">Auto Sheets: page labels, bookmarks and links from the title blocks</button>
               <button data-action="sheet-report">Index Report: the record of the indexed sheets and hyperlinks…</button>
+              <button data-action="schedules">Schedules and keynotes: what the tags on the plans name…</button>
               <button data-action="show-links">Show links on the drawing (on/off)</button>
               <button data-action="sheets-view">Sheets by discipline and floor</button>
               <button data-action="floor-tabs">Floor tabs on the drawing (on/off)</button>
@@ -214,6 +215,13 @@
         </div>
         <div id="srp-back" class="cm-back asr-back" hidden>
           <button class="btn small primary" data-srp="back">↩ Back to the Index Report</button>
+        </div>
+        <div id="scd-back" class="cm-back asr-back" hidden>
+          <button class="btn small primary" data-scd="back">↩ Back to Schedules</button>
+        </div>
+        <div id="sched-bar" class="draft-bar sched-bar" hidden>
+          <span>Drag a box around the schedule — its whole table, with its headings</span>
+          <button class="btn small" data-action="read-schedule-cancel" title="Stop (Esc)">Cancel</button>
         </div>
         <div id="asr-back" class="cm-back asr-back" hidden>
           <button class="btn small primary" data-asr="back">↩ Back to the Auto Sheets review</button>
@@ -727,6 +735,20 @@
     </div>
     <div class="srp-body" id="srp-body"></div>
   </div>
+
+  <div id="schedules" class="pp scd" role="dialog" aria-modal="true" aria-label="Schedules and keynotes" hidden>
+    <div class="pp-bar">
+      <b>Schedules</b>
+      <span class="muted small" id="scd-sub"></span>
+      <span class="grow"></span>
+      <button type="button" class="btn small primary" data-scd="read" title="Drag a box around a schedule on the drawing: its table is read for you">Read from the drawing…</button>
+      <button type="button" class="btn small" data-scd="new" title="A schedule of a kind (lighting fixtures, keynotes, doors…) with its headings filled in: type its rows in">New schedule…</button>
+      <button type="button" class="btn small" data-scd="excel" title="Every schedule as a sheet of an Excel workbook">Excel</button>
+      <button type="button" class="pv-x" data-scd="close" title="Close (Esc)" aria-label="Close">✕</button>
+    </div>
+    <div class="scd-body" id="scd-body"></div>
+  </div>
+  <div id="tag-card" class="tag-card" role="tooltip" hidden></div>
 
   <div id="compare" class="pp cmp" role="dialog" aria-modal="true" aria-label="Compare revisions" hidden>
     <div class="pp-bar">

@@ -965,6 +965,9 @@
     else if (opts.itemsJson === null) doc.getInfoDict().delete(PDFName.of('IshItems'));
     // and the record of the sheets Auto Sheets indexed (View › Sheets › Index Report)
     if (opts.sheetIndexJson) doc.getInfoDict().set(PDFName.of('IshSheetIndex'), txt(opts.sheetIndexJson));
+    // and the schedules and keynotes (View › Schedules): what the tags on the plans name
+    if (opts.schedulesJson) doc.getInfoDict().set(PDFName.of('IshSchedules'), txt(opts.schedulesJson));
+    else if (opts.schedulesJson === null) doc.getInfoDict().delete(PDFName.of('IshSchedules'));
     // page labels and bookmarks, when they were changed in PDFSmith (else the file's own stay as they are)
     if (opts.pageLabels !== undefined) setPageLabels(doc, opts.pageLabels);
     if (opts.bookmarks !== undefined) setOutlines(doc, opts.bookmarks);
