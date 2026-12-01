@@ -1041,7 +1041,14 @@ lines and its words:
   plumbing fixtures), becomes **another table of the same schedule** (see *Several tables in one
   schedule*, below);
 - **a keynote list** (*1. PROVIDE…*, *2. …*, *3E. …*, no lines): a Key and a Note for each, its lines
-  joined.
+  joined;
+- **column names written up the page** — turned on their side, as a lighting control narrative's devices
+  are (*LOCAL MANUAL 'ON/OFF' CONTROL*, *OCCUPANCY SENSOR*…): read as its headings, line by line, with what's
+  under them (*TAG*, *AREA*…) and a title over some of its columns as its name;
+- **a dot in a cell** (●) — the narrative's devices for each area — and a ring (○): read as its value;
+- **the shape its tags are drawn in** — a hexagon, a circle, a diamond…: on the plans, only the words drawn
+  in that shape are its tags (a *2* in a hexagon, not every *2*). Its page says it (**Tags drawn in**); pick
+  *Any shape* to count every word that's one.
 
 The window opens on what was read, with **As on the drawing** open — that part of the sheet, sharp —
 above its grid, to check it against: **every part of it** (*Part 1 of 2*, *Part 2 of 2*: the table and

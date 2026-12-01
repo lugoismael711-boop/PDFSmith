@@ -236,7 +236,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.95';
+  const APP_VERSION = '1.96';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -9124,8 +9124,33 @@
       const LIMIT = 4 * 500000;
       let cx = 0, cy = 0, sx = 0, sy = 0;
       const tp = (x, y) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
+      // small closed shapes (a tag's hexagon or circle, a dot in a schedule's cell): each subpath's corners and its box,
+      // kept when it's painted — filled, or stroked (a thick stroke round a small one: a dot drawn as a donut)
+      const shapes = [], gstack = [];
+      let fillDark = true, strokeDark = true, lw = 1, sub = null, pend = null;
+      const grow = (q) => {
+        if (!sub) return;
+        if (q[0] < sub.x0) sub.x0 = q[0];
+        if (q[0] > sub.x1) sub.x1 = q[0];
+        if (q[1] < sub.y0) sub.y0 = q[1];
+        if (q[1] > sub.y1) sub.y1 = q[1];
+      };
       const seg = (a, b) => {
         if (Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) > 0.05) segs.push(a[0], a[1], b[0], b[1]);
+        grow(a);
+        grow(b);
+      };
+      const startSub = (q) => {
+        sub = { pts: [q], lines: 0, curves: 0, closed: false, x0: q[0], y0: q[1], x1: q[0], y1: q[1] };
+        if (pend) pend.push(sub);
+      };
+      const dark = (r, g, b) => 0.299 * r + 0.587 * g + 0.114 * b < 140;
+      const keepShape = (sp, filled, stroked) => {
+        const w = sp.x1 - sp.x0, h = sp.y1 - sp.y0, P = sp.pts;
+        const closed = sp.closed || (P.length > 2 && Math.hypot(P[0][0] - P[P.length - 1][0], P[0][1] - P[P.length - 1][1]) <= Math.max(w, h) * 0.03);
+        if (shapes.length >= 60000 || !(closed || filled) || Math.max(w, h) > 80 || Math.min(w, h) < 1.2 || P.length + sp.curves < 4) return;
+        const thick = stroked && lw * Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])) >= Math.min(w, h) * 0.4;
+        shapes.push({ x0: sp.x0, y0: sp.y0, x1: sp.x1, y1: sp.y1, kind: shapeKind(sp, w, h), filled, stroked, solid: (filled && fillDark) || (thick && strokeDark), ring: stroked && !filled && !thick });
       };
       const bez = (p0, p1, p2, p3) => {
         let prev = p0;
@@ -9139,9 +9164,16 @@
       };
       for (let k = 0; k < ops.fnArray.length && segs.length < LIMIT; k++) {
         const fn = ops.fnArray[k], args = ops.argsArray[k];
-        if (fn === O.save) stack.push(m);
-        else if (fn === O.restore) m = stack.pop() || m;
-        else if (fn === O.transform) m = U.transform(m, args);
+        if (fn === O.save) {
+          stack.push(m);
+          gstack.push([fillDark, strokeDark, lw]);
+        } else if (fn === O.restore) {
+          m = stack.pop() || m;
+          if (gstack.length) [fillDark, strokeDark, lw] = gstack.pop();
+        } else if (fn === O.transform) m = U.transform(m, args);
+        else if (fn === O.setFillRGBColor) fillDark = dark(args[0], args[1], args[2]);
+        else if (fn === O.setStrokeRGBColor) strokeDark = dark(args[0], args[1], args[2]);
+        else if (fn === O.setLineWidth) lw = args[0];
         else if (fn === O.paintFormXObjectBegin) {
           stack.push(m);
           if (args && args[0]) m = U.transform(m, args[0]);
@@ -9149,42 +9181,70 @@
         else if (fn === O.constructPath) {
           const pops = args[0], c = args[1];
           let j = 0;
+          pend = [];
+          sub = null;
           for (const op of pops) {
             if (op === O.moveTo) {
               [cx, cy] = tp(c[j], c[j + 1]);
               sx = cx; sy = cy; j += 2;
+              startSub([cx, cy]);
             } else if (op === O.lineTo) {
               const q = tp(c[j], c[j + 1]);
               j += 2;
+              if (!sub) startSub([cx, cy]);
               seg([cx, cy], q);
+              sub.pts.push(q);
+              sub.lines++;
               [cx, cy] = q;
             } else if (op === O.curveTo) {
               const p1 = tp(c[j], c[j + 1]), p2 = tp(c[j + 2], c[j + 3]), p3 = tp(c[j + 4], c[j + 5]);
               j += 6;
+              if (!sub) startSub([cx, cy]);
               bez([cx, cy], p1, p2, p3);
+              sub.pts.push(p3);
+              sub.curves++;
               [cx, cy] = p3;
             } else if (op === O.curveTo2) {
               const p2 = tp(c[j], c[j + 1]), p3 = tp(c[j + 2], c[j + 3]);
               j += 4;
+              if (!sub) startSub([cx, cy]);
               bez([cx, cy], [cx, cy], p2, p3);
+              sub.pts.push(p3);
+              sub.curves++;
               [cx, cy] = p3;
             } else if (op === O.curveTo3) {
               const p1 = tp(c[j], c[j + 1]), p3 = tp(c[j + 2], c[j + 3]);
               j += 4;
+              if (!sub) startSub([cx, cy]);
               bez([cx, cy], p1, p3, p3);
+              sub.pts.push(p3);
+              sub.curves++;
               [cx, cy] = p3;
             } else if (op === O.closePath) {
               seg([cx, cy], [sx, sy]);
+              if (sub) sub.closed = true;
               cx = sx; cy = sy;
             } else if (op === O.rectangle) {
               const x = c[j], y = c[j + 1], w = c[j + 2], h = c[j + 3];
               j += 4;
               const a = tp(x, y), b = tp(x + w, y), d = tp(x + w, y + h), e2 = tp(x, y + h);
+              startSub(a);
               seg(a, b); seg(b, d); seg(d, e2); seg(e2, a);
+              sub.pts.push(b, d, e2);
+              sub.lines = 4;
+              sub.closed = true;
               [cx, cy] = a;
               sx = a[0]; sy = a[1];
             }
           }
+        } else if (pend && fn >= O.stroke && fn <= O.endPath) {
+          // the path just built, painted: filled, stroked (or a clip: neither)
+          if (fn !== O.endPath) {
+            const filled = fn >= O.fill && fn <= O.closeEOFillStroke, stroked = fn === O.stroke || fn === O.closeStroke || fn >= O.fillStroke && fn <= O.closeEOFillStroke;
+            for (const sp of pend) keepShape(sp, filled, stroked);
+          }
+          pend = null;
+          sub = null;
         }
       }
       const S = new Float32Array(segs);
@@ -9205,7 +9265,18 @@
           last = key;
         }
       }
-      Object.assign(entry, { ready: true, S, grid, n });
+      const sgrid = new Map();
+      shapes.forEach((sh, k) => {
+        for (let gx = Math.floor(sh.x0 / CELL); gx <= Math.floor(sh.x1 / CELL); gx++) {
+          for (let gy = Math.floor(sh.y0 / CELL); gy <= Math.floor(sh.y1 / CELL); gy++) {
+            const key = cellKey(gx, gy);
+            let a = sgrid.get(key);
+            if (!a) sgrid.set(key, (a = []));
+            a.push(k);
+          }
+        }
+      });
+      Object.assign(entry, { ready: true, S, grid, n, shapes, sgrid });
     } catch (e) {
       console.warn('Snap to drawing is not available on this page', e);
       entry.ready = true;
@@ -9213,6 +9284,98 @@
     return entry;
   }
 
+  /** What a small closed shape is: a circle (curves, or many short lines), else by its corners — a triangle, a diamond
+   *  or a square, a pentagon, a hexagon, an octagon. */
+  function shapeKind(sp, w, h) {
+    if (sp.curves >= 2 && sp.curves >= sp.lines) return Math.min(w, h) / Math.max(w, h) > 0.8 ? 'circle' : 'oval';
+    const tol = Math.max(w, h) * 0.03, near = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) <= tol;
+    let P = sp.pts.filter((q, k) => !k || !near(q, sp.pts[k - 1]));
+    if (P.length > 1 && near(P[0], P[P.length - 1])) P.pop();
+    // a corner hardly turned: no corner
+    for (let again = true; again && P.length > 3;) {
+      again = false;
+      for (let k = 0; k < P.length; k++) {
+        const a = P[(k + P.length - 1) % P.length], b = P[k], c = P[(k + 1) % P.length];
+        let t = Math.abs(Math.atan2(b[1] - a[1], b[0] - a[0]) - Math.atan2(c[1] - b[1], c[0] - b[0]));
+        if (t > Math.PI) t = 2 * Math.PI - t;
+        if (t < 0.15) {
+          P.splice(k, 1);
+          again = true;
+          break;
+        }
+      }
+    }
+    const n = P.length;
+    if (n === 3) return 'triangle';
+    if (n === 4) {
+      // a diamond's sides slant; a square's are level and upright
+      const slant = P.every((q, k) => { const r = P[(k + 1) % 4], dx = Math.abs(r[0] - q[0]), dy = Math.abs(r[1] - q[1]), L = Math.hypot(dx, dy); return dx > L * 0.3 && dy > L * 0.3; });
+      return slant ? 'diamond' : Math.min(w, h) / Math.max(w, h) > 0.85 ? 'square' : 'rectangle';
+    }
+    return n === 5 ? 'pentagon' : n === 6 ? 'hexagon' : n === 8 ? 'octagon' : n > 10 ? 'circle' : 'polygon';
+  }
+  /* ---- the shapes a drawing's tags are drawn in (a hexagon, a circle…); a dot drawn in a schedule's cell ---- */
+  const SHAPE_OPTS = [['', 'Any shape'], ['circle', 'A circle'], ['hexagon', 'A hexagon'], ['diamond', 'A diamond'], ['square', 'A square'], ['triangle', 'A triangle'], ['octagon', 'An octagon'], ['pentagon', 'A pentagon']];
+  /** One kind for a tag's shape: an oval's a circle, a rectangle a square. */
+  const shapeGroup = (k) => (k === 'oval' ? 'circle' : k === 'rectangle' ? 'square' : k || '');
+  /** The shape a table's tags are drawn in on the drawings: as you set it, else as read (its tag column's) — '' for any. */
+  const tagShapeOf = (t) => (t.tagShape === 'any' ? '' : shapeGroup(t.tagShape || (t.shapes && t.shapes[t.key]) || ''));
+  /** A page's small closed shapes whose box holds a point (its drawing read: its content index). */
+  function shapesAt(i, x, y) {
+    const ci = contentIndex.get(i);
+    if (!ci || !ci.ready || !ci.shapes) return [];
+    return (ci.sgrid.get(cellKey(Math.floor(x / CELL), Math.floor(y / CELL))) || []).map((k) => ci.shapes[k]).filter((sh) => x >= sh.x0 && x <= sh.x1 && y >= sh.y0 && y <= sh.y1);
+  }
+  /** The shape a word is drawn in — its tag's hexagon, circle, diamond…: the smallest one round it, not much bigger. */
+  function shapeAround(i, b) {
+    const cx = b.x + b.w / 2, cy = b.y + b.h / 2, lim = Math.max(b.h * 4.5, b.w * 2.2);
+    let best = null;
+    for (const sh of shapesAt(i, cx, cy)) {
+      const w = sh.x1 - sh.x0, h = sh.y1 - sh.y0;
+      if (sh.solid || w < b.w * 1.05 || h < b.h * 1.05 || Math.max(w, h) > lim) continue;
+      if (!best || w * h < (best.x1 - best.x0) * (best.y1 - best.y0)) best = sh;
+    }
+    return best ? best.kind : '';
+  }
+  /** What's drawn in a cell with no text: a dot (solid) — ●, a ring — ○. */
+  function markIn(i, c) {
+    const ci = contentIndex.get(i);
+    if (!ci || !ci.ready || !ci.shapes) return '';
+    const seen = new Set(), m = Math.min(c.w, c.h);
+    let mark = '';
+    for (let gx = Math.floor(c.x / CELL); gx <= Math.floor((c.x + c.w) / CELL); gx++) {
+      for (let gy = Math.floor(c.y / CELL); gy <= Math.floor((c.y + c.h) / CELL); gy++) {
+        for (const k of ci.sgrid.get(cellKey(gx, gy)) || []) {
+          if (seen.has(k)) continue;
+          seen.add(k);
+          const sh = ci.shapes[k], w = sh.x1 - sh.x0, h = sh.y1 - sh.y0;
+          if (sh.x0 < c.x - 0.5 || sh.x1 > c.x + c.w + 0.5 || sh.y0 < c.y - 0.5 || sh.y1 > c.y + c.h + 0.5) continue;
+          if (Math.max(w, h) < m * 0.15 || Math.max(w, h) > m * 0.95 || shapeGroup(sh.kind) !== 'circle') continue;
+          if (sh.solid) return '●';
+          if (sh.ring) mark = '○';
+        }
+      }
+    }
+    return mark;
+  }
+  /** A page's drawing read for its shapes — false while it's being read (asked for once; its tags found again then). */
+  function shapesReady(i) {
+    const ci = contentIndex.get(i);
+    if (ci && ci.ready) return true;
+    if (!ci && state.pages[i]) {
+      buildContentIndex(i).then(() => {
+        tagCountCache.by.delete(i);
+        const pg = state.pages[i], g = pg && pg.svg && pg.svg.querySelector('.l-tags');
+        if (g) delete g.dataset.v;
+        if (state.showTags) renderTagMarks(i);
+      }).catch(() => {});
+    }
+    return false;
+  }
+  async function readShapes(i) {
+    const ci = contentIndex.get(i);
+    if (!ci || !ci.ready) await buildContentIndex(i);
+  }
   /** Line segments (and points, as zero-length segments) other points can snap to on a markup. */
   function markupSnapSegs(a) {
     const P = a.points || [];
@@ -11362,6 +11525,18 @@
     s = String(s || '');
     if (/[a-z]/.test(s)) return s; // written in its own case: kept as it is
     let start = true;
+    const word = (w, first) => {
+      const lead = /^[‘'“"]+/.exec(w);
+      if (lead) return lead[0] + word(w.slice(lead[0].length), true); // 'ON/OFF': what's quoted starts there
+      const core = w.replace(/[.'’"”]+$/, '');
+      if (TC_KEEP.has(core) || TC_ROMAN.test(core)) return w;
+      const ord = /^(\d+)(ST|ND|RD|TH)(\W*)$/.exec(w);
+      if (ord) return ord[1] + ord[2].toLowerCase() + ord[3];
+      if (/\d/.test(w) || core.length === 1) return w; // B1, #2, A-501, a letter (BUILDING A)
+      if (!/[AEIOUY]/.test(core) && core.length <= 4) return w; // RCP, MDF, BLDG
+      if (!first && TC_SMALL.has(core)) return w.toLowerCase();
+      return w.charAt(0) + w.slice(1).toLowerCase();
+    };
     return s.split(/(\s+|[-–—(),:;/&+])/).map((w) => {
       if (!w) return w;
       if (/^(\s+|[-–—(),:;/&+])$/.test(w)) {
@@ -11370,15 +11545,8 @@
       }
       const first = start;
       start = false;
-      const core = w.replace(/[.'’]+$/, '');
-      if (TC_KEEP.has(core) || TC_ROMAN.test(core)) return w;
-      const ord = /^(\d+)(ST|ND|RD|TH)(\W*)$/.exec(w);
-      if (ord) return ord[1] + ord[2].toLowerCase() + ord[3];
-      if (/\d/.test(w) || core.length === 1) return w; // B1, #2, A-501, a letter (BUILDING A)
-      if (!/[AEIOUY]/.test(core) && core.length <= 4) return w; // RCP, MDF, BLDG
-      if (!first && TC_SMALL.has(core)) return w.toLowerCase();
-      return w.charAt(0) + w.slice(1).toLowerCase();
-    }).join('');
+      return word(w, first);
+    }).join('').replace(/(\w)\(S\)/g, '$1(s)'); // DEVICE(S): Device(s)
   }
   /** How Auto Sheets names things, as last chosen in Review…: labels with the name or the number alone, Title Case, groups. */
   const autoPrefs = () => ({ format: 'both', titleCase: true, group: false, ...(store.get('pe:autoSheets', null) || {}) });
@@ -13351,6 +13519,10 @@
     if (!(typeof o.group === 'string' && o.group && o.group !== o.id)) delete o.group; // the schedule it's a table of
     if (typeof o.folder === 'string' && o.folder.trim()) o.folder = o.folder.trim(); // the folder you filed it in
     else delete o.folder;
+    // the shape each column's words were drawn in (its tags': a hexagon), and the one you set for its tags
+    if (Array.isArray(o.shapes) && o.shapes.some(Boolean)) o.shapes = cols.map((_, c) => (typeof o.shapes[c] === 'string' ? o.shapes[c] : ''));
+    else delete o.shapes;
+    if (typeof o.tagShape !== 'string' || !o.tagShape) delete o.tagShape;
     // the words on the plans you said aren't its tags (left out of its count): page|x|y of each
     if (Array.isArray(o.skip) && o.skip.length) o.skip = [...new Set(o.skip.filter((x) => typeof x === 'string'))];
     else delete o.skip;
@@ -13477,6 +13649,29 @@
     }
     return out;
   }
+  /** The lines written up (or down) the page inside a box — a schedule's column names turned on their side: each with
+   *  its text, where it stands, its place among the lines (the next line of upward text is to its right; of downward,
+   *  to its left) and along its line. */
+  function verticalIn(pw, box) {
+    const out = [];
+    for (const ph of pw.phrases) {
+      if (!ph.dir || Math.abs(ph.dir[0]) > 0.17 || !ph.text.trim()) continue;
+      const b = ph.box, cx = b.x + b.w / 2, cy = b.y + b.h / 2, up = ph.dir[1] < 0;
+      if (cx < box.x || cx > box.x + box.w || cy < box.y || cy > box.y + box.h) continue;
+      out.push({ text: ph.text.trim(), x0: b.x, x1: b.x + b.w, y0: b.y, y1: b.y + b.h, cx, cy, h: ph.h, order: up ? cx : -cx, along: up ? -cy : cy });
+    }
+    return out;
+  }
+  /** A cell's lines written up (or down) it, as one text: line by line, each line's pieces in order. */
+  function vertText(vl) {
+    const lines = [];
+    for (const l of vl.slice().sort((a, b) => a.order - b.order)) {
+      const L = lines[lines.length - 1];
+      if (L && Math.abs(l.order - L.order) < Math.max(l.h, L.h) * 0.5) L.ps.push(l);
+      else lines.push({ order: l.order, ps: [l] });
+    }
+    return lines.map((L) => L.ps.sort((a, b) => a.along - b.along).map((x) => x.text).join(' ')).join(' ').replace(/\s+/g, ' ').trim();
+  }
   /** Words as lines, top to bottom (each line's words left to right). */
   function wordLines(ws) {
     const lines = [];
@@ -13520,10 +13715,17 @@
   function looksLikeHeader(vals) {
     const f = vals.map((v) => String(v || '').trim()).filter(Boolean);
     if (f.length < 2) return false;
-    const heading = (v) => v.length <= 40 && v.split(/\s+/).length <= 5 && !/\d/.test(v) && (HEADER_WORD.test(v) || !/[a-z]/.test(v));
-    // (a sentence ends in a word and a stop — not an abbreviation: DOOR No., MODEL No.)
-    const value = (v) => /\d/.test(v) || v.length > 40 || /[a-z]{3,}\.(\s|$)/.test(v);
+    const heading = (v) => v.length <= 40 && v.split(/\s+/).length <= 5 && !/\d/.test(v) && !/^[●○]$/.test(v) && (HEADER_WORD.test(v) || !/[a-z]/.test(v));
+    // (a sentence ends in a word and a stop — not an abbreviation: DOOR No., MODEL No.; a dot in a cell is a value)
+    const value = (v) => /\d/.test(v) || v.length > 40 || /[a-z]{3,}\.(\s|$)/.test(v) || /^[●○]$/.test(v);
     return f.filter(heading).length >= f.length * 0.6 && f.filter(value).length <= f.length * 0.25;
+  }
+  /** A band of more headings under headings: names (no numbers, in capitals, a few words) — one naming its column as
+   *  schedules do (TAG, DESCRIPTION), or a title over several columns. */
+  function headish(b) {
+    const f = b.vals.map((v) => String(v || '').trim()).filter(Boolean);
+    if (!f.length || b.wide || !f.every((v) => v.length <= 40 && v.split(/\s+/).length <= 5 && !/\d/.test(v) && !/[a-z]/.test(v) && !/^[●○]$/.test(v))) return false;
+    return b.span >= 2 || f.some((v) => HEADER_WORD.test(v));
   }
   /** Rows of a table to its title, headings and rows: a band across the top is its title, its first row of headings
    *  (two of them, as one) its columns; bands across further down (a part's heading, its notes) aren't rows. */
@@ -13533,11 +13735,20 @@
       if (!title) title = bands[k].text;
       k++;
     }
-    if (k < bands.length && looksLikeHeader(bands[k].vals)) {
+    // its headings: names written up the columns are (a narrative's devices), else a row that looks like them
+    if (k < bands.length && (bands[k].vert || looksLikeHeader(bands[k].vals))) {
       header = bands[k].vals.slice();
       k++;
       if (k < bands.length && !bands[k].wide && looksLikeHeader(bands[k].vals) && !bands[k].vals.some((v) => /\d/.test(v))) {
         header = header.map((h, c) => [h, bands[k].vals[c]].filter(Boolean).join(' '));
+        k++;
+      }
+      // more headings under them while some columns have none: a title over some of the columns (the table's own,
+      // when it has none), or TAG, AREA… under names written up the columns
+      while (k < bands.length && header.some((h) => !h) && headish(bands[k])) {
+        const b = bands[k];
+        if (b.span >= 2) title = title || b.vals.find(Boolean);
+        else header = header.map((h, c) => [h, b.vals[c]].filter(Boolean).join(' '));
         k++;
       }
     }
@@ -13548,15 +13759,19 @@
     const med = median(rest.filter((b) => !b.wide).map(filled));
     let end = rest.length;
     while (end > 0 && (rest[end - 1].wide || (med >= 4 && filled(rest[end - 1]) <= Math.max(2, med * 0.4)))) end--;
-    const data = rest.slice(0, end).filter((b) => !b.wide).map((b) => b.vals.slice(0, nCols));
+    const rows = rest.slice(0, end).filter((b) => !b.wide);
+    const data = rows.map((b) => b.vals.slice(0, nCols));
+    const shapes = rows.map((b) => (b.shapes || []).slice(0, nCols)); // the shape each short word's drawn in (a tag's)
     const notes = rest.slice(end).map((b) => (b.wide ? b.text : b.vals.filter(Boolean).join(' '))).map((t) => String(t || '').trim()).filter((t) => t && !/^notes?\s*:?$/i.test(t));
-    return { title, header, data, nCols, notes };
+    return { title, header, data, nCols, notes, shapes };
   }
   /** A table read from its ruled lines: its rows between the lines across, its cells between the lines up and down
-   *  that are there in that row (a title's row has none inside). */
-  function latticeRead(words, hs, vs) {
-    const xsW = words.map((w) => [w.x0, w.x1]), wx0 = Math.min(...xsW.map((x) => x[0])), wx1 = Math.max(...xsW.map((x) => x[1]));
-    const wy0 = Math.min(...words.map((w) => w.y0)), wy1 = Math.max(...words.map((w) => w.y1));
+   *  that are there in that row (a title's row has none inside). opts: the lines written up the page there (vlines:
+   *  column names on their side), what's drawn in a cell with no text (markIn: a dot), a tag's shape (shapeAround). */
+  function latticeRead(words, hs, vs, opts) {
+    const o = opts || {}, vls = o.vlines || [], ext = [...words, ...vls];
+    const wx0 = Math.min(...ext.map((w) => w.x0)), wx1 = Math.max(...ext.map((w) => w.x1));
+    const wy0 = Math.min(...ext.map((w) => w.y0)), wy1 = Math.max(...ext.map((w) => w.y1));
     const vx = vs.map((v) => v.at), W = Math.max(wx1, ...vx) - Math.min(wx0, ...vx);
     const rowLines = hs.filter((h) => h.len >= W * 0.5).map((h) => h.at);
     if (rowLines.length < 2) return null;
@@ -13573,14 +13788,15 @@
     for (let r = 0; r + 1 < ys.length; r++) {
       const y0 = ys[r], y1 = ys[r + 1];
       if (y1 - y0 < 2) continue;
-      const ws = words.filter((w) => w.cy > y0 && w.cy < y1);
-      if (!ws.length) continue;
+      const ws = words.filter((w) => w.cy > y0 && w.cy < y1), vl = vls.filter((l) => l.cy > y0 && l.cy < y1);
+      if (!ws.length && !vl.length) continue;
       const present = gx.map((x, k) => k === 0 || k === gx.length - 1 || !lineAt.has(x) || coverOf(lineAt.get(x), y0, y1) >= (y1 - y0) * 0.6);
       const cells = [];
       let c0 = 0;
       for (let k = 1; k < gx.length; k++) {
         if (!present[k]) continue;
-        cells.push({ c0, c1: k, lines: wordLines(ws.filter((w) => w.cx > gx[c0] && w.cx < gx[k])) });
+        const inX = (w) => w.cx > gx[c0] && w.cx < gx[k];
+        cells.push({ c0, c1: k, lines: wordLines(ws.filter(inX)), vert: vl.filter(inX), box: { x: gx[c0], y: y0, w: gx[k] - gx[c0], h: y1 - y0 } });
         c0 = k;
       }
       raw.push(cells);
@@ -13590,11 +13806,23 @@
     const full = new Array(nCols).fill(0);
     for (const cells of raw) for (const c of cells) if (c.c1 - c.c0 === 1) for (const L of c.lines) if (L.x1 - L.x0 <= cellW(c) - 1) full[c.c0] = Math.max(full[c.c0], L.x1 - L.x0);
     const bands = raw.map((cells) => {
-      const filled = cells.filter((c) => c.lines.length);
-      const vals = new Array(nCols).fill('');
-      for (const c of filled) vals[c.c0] = linesText(c.lines, c.c1 - c.c0 === 1 ? full[c.c0] : Math.max(...c.lines.map((L) => L.x1 - L.x0)), cellW(c));
+      // a cell with no text: a dot drawn in it (●), a ring (○)
+      if (o.markIn) for (const c of cells) if (!c.lines.length && !c.vert.length && c.c1 - c.c0 === 1) c.mark = o.markIn(c.box);
+      const filled = cells.filter((c) => c.lines.length || c.vert.length || c.mark);
+      const vals = new Array(nCols).fill(''), shapes = new Array(nCols).fill('');
+      for (const c of filled) {
+        const up = c.lines.length ? linesText(c.lines, c.c1 - c.c0 === 1 ? full[c.c0] : Math.max(...c.lines.map((L) => L.x1 - L.x0)), cellW(c)) : '';
+        const side = c.vert.length ? vertText(c.vert) : '';
+        vals[c.c0] = [up, side].filter(Boolean).join(' ') || c.mark || '';
+        // a short word alone in its cell (a tag): the shape it's drawn in — its hexagon, its circle
+        if (o.shapeAround && c.lines.length === 1 && !side && up.length <= 5) {
+          const L = c.lines[0];
+          shapes[c.c0] = o.shapeAround({ x: L.x0, y: L.y0, w: L.x1 - L.x0, h: L.y1 - L.y0 });
+        }
+      }
       const wide = filled.length === 1 && filled[0].c1 - filled[0].c0 >= Math.max(2, nCols * 0.6);
-      return { wide, vals, text: wide ? vals[filled[0].c0] : '' };
+      const vert = filled.length > 0 && filled.filter((c) => c.vert.length).length * 2 >= filled.length; // names on their side
+      return { wide, vals, text: wide ? vals[filled[0].c0] : '', shapes, vert, span: filled.length === 1 ? filled[0].c1 - filled[0].c0 : 0 };
     });
     return tableParts(bands, nCols);
   }
@@ -13726,25 +13954,27 @@
   }
   /** Several tables in the box: each read on its own, in reading order. The next ones with no headings of their own
    *  (or the same headings) and as many columns go on as more rows of the first; any other is a schedule of its own. */
-  function readRegions(words, hs, vs, regions) {
+  function readRegions(words, hs, vs, regions, opts) {
     const order = regions.slice().sort((a, b) => (a.y < b.y + b.h && b.y < a.y + a.h ? a.x - b.x : a.y - b.y));
     const tables = [];
     for (const r of order) {
       const x0 = r.x - 1.5, x1 = r.x + r.w + 1.5, y0 = r.y - 1.5, y1 = r.y + r.h + 1.5;
       const ws = words.filter((w) => w.cx >= x0 && w.cx <= x1 && w.cy >= y0 && w.cy <= y1);
       if (!ws.length) continue;
-      const t = latticeRead(ws, clipLines(hs, x0, x1, y0, y1), clipLines(vs, y0, y1, x0, x1));
+      const vl = ((opts && opts.vlines) || []).filter((l) => l.cx >= x0 && l.cx <= x1 && l.cy >= y0 && l.cy <= y1);
+      const t = latticeRead(ws, clipLines(hs, x0, x1, y0, y1), clipLines(vs, y0, y1, x0, x1), { ...opts, vlines: vl });
       if (t && t.data.length) tables.push({ ...t, box: { x: r.x, y: r.y, w: r.w, h: r.h } });
     }
     if (!tables.length) return null;
-    const base = { ...tables[0], data: tables[0].data.slice(), notes: (tables[0].notes || []).slice(), joined: 1, extra: [], boxes: [tables[0].box] };
+    const base = { ...tables[0], data: tables[0].data.slice(), shapes: (tables[0].shapes || []).slice(), notes: (tables[0].notes || []).slice(), joined: 1, extra: [], boxes: [tables[0].box] };
     const same = (a, b) => String(a || '').toLowerCase() === String(b || '').toLowerCase();
     for (let t of tables.slice(1)) {
       // as many columns as the first, but other headings: its first row is a line item (its next part has no
       // headings of its own: the first's go on)
-      if (t.nCols === base.nCols && t.header && base.header && !t.header.every((h, k) => same(h, base.header[k]))) t = { ...t, data: [t.header, ...t.data], header: null };
+      if (t.nCols === base.nCols && t.header && base.header && !t.header.every((h, k) => same(h, base.header[k]))) t = { ...t, data: [t.header, ...t.data], shapes: [[], ...(t.shapes || [])], header: null };
       if (t.nCols === base.nCols && (!t.header || !base.header || t.header.every((h, k) => same(h, base.header[k])))) {
         base.data.push(...t.data);
+        base.shapes.push(...(t.shapes || t.data.map(() => [])));
         base.notes.push(...(t.notes || []));
         base.boxes.push(t.box);
         base.joined++;
@@ -13758,9 +13988,11 @@
     const words = wordsIn(pw, box);
     if (!words.length) return { error: 'notext' };
     const { hs, vs } = await ruledLinesIn(i, box);
+    // (its drawing read for that: names written up the columns, what's drawn in a cell — a dot — and a tag's shape)
+    const opts = { vlines: verticalIn(pw, box), markIn: (c) => markIn(i, c), shapeAround: (b) => shapeAround(i, b) };
     const regions = tableRegions(hs, vs);
-    let t = regions.length > 1 ? readRegions(words, hs, vs, regions) : null;
-    if (!t) t = latticeRead(words, hs, vs);
+    let t = regions.length > 1 ? readRegions(words, hs, vs, regions, opts) : null;
+    if (!t) t = latticeRead(words, hs, vs, opts);
     // a list of notes (1. …, 2. …) — not in a ruled table of columns (a box round it is fine)
     if (!t && !regions.some((r) => r.nv >= 3)) t = listRead(words);
     if (!t) t = streamRead(words);
@@ -13877,8 +14109,16 @@
     cols = cols.map((c, k) => c || `Column ${k + 1}`);
     const kd = kindOf(kindFrom(title, cols));
     const key = Math.max(0, cols.findIndex((c) => /^(type|mark|tag|key|no\.?|number|symbol|id|item|code|fixture type)\b/i.test(c.trim())));
+    // the shape each column's words are drawn in, when almost all of its rows' are: its tags' (a hexagon)
+    const shapes = cols.map((_, c) => {
+      const ks = (t.shapes || []).map((r) => shapeGroup(r && r[c])).filter(Boolean), n = t.data.filter((r) => String(r[c] || '').trim()).length;
+      if (ks.length < 2 || ks.length < n * 0.6) return '';
+      const top = [...new Set(ks)].sort((a, b) => ks.filter((x) => x === b).length - ks.filter((x) => x === a).length)[0];
+      return ks.filter((x) => x === top).length >= ks.length * 0.8 ? top : '';
+    });
     return normSchedule({
       id: schedId(), kind: kd.k, name: freeName(title || kd.name), cols, key, rows: t.data, notes: t.notes || [], ...scopeFor(kd, i), parts: Array.isArray(parts) ? parts : [parts], by: state.author, when: new Date().toISOString(),
+      ...(shapes.some(Boolean) ? { shapes } : {}),
     });
   }
 
@@ -14124,6 +14364,7 @@
       `<label class="scd-f">Kind <select class="scd-kind"${id('scd-kind')}>${SCHED_KINDS.map((x) => `<option value="${x.k}"${x.k === t.kind ? ' selected' : ''}>${esc(x.k === 'custom' ? 'Other' : x.name.replace(/ Schedule$/, ''))}</option>`).join('')}</select></label>` +
       `<label class="scd-f">Tags in <select class="scd-key"${id('scd-key')}>${t.cols.map((c, k) => `<option value="${k}"${k === t.key ? ' selected' : ''}>${esc(c || `Column ${k + 1}`)}</option>`).join('')}</select></label>` +
       (first ? `<label class="scd-f">Tags shown on <select class="scd-scope" id="scd-scope">${scopeOptions(t)}</select></label>` : '') +
+      `<label class="scd-f">Tags drawn in <select class="scd-shape"${id('scd-shape')} title="On the drawings, its tags are the words drawn in this shape (as in its tag column) — Any shape: every word that's one">${SHAPE_OPTS.map(([v, l]) => `<option value="${v}"${v === tagShapeOf(t) ? ' selected' : ''}>${l}</option>`).join('')}</select></label>` +
       `<span class="scd-f scd-ro">Read from <b${from.length ? ` title="${esc([...new Set(from.map((p) => scdSheet(p.page)))].join(', '))}"` : ''}>${from.length ? esc([...new Set(from.map((p) => sheetShort(p.page)))].join(', ')) : 'Typed in here'}</b></span>` +
       (first && t.layer ? `<span class="scd-f scd-ro">Layer <b>${esc(t.layer)}</b></span>` : '') +
       '</div>';
@@ -14201,8 +14442,10 @@
     const tables = tablesOf(s), sg = sheetGroups(), disc = (k) => (sg[k] && sg[k].disc) || '';
     const pages = state.pages.map((_, i) => i).filter((i) => tables.some((t) => schedOn(t, i, disc)));
     const n = new Map(), out = new Map(); // counted; left out by you
+    const shaped = (state.schedules || []).some((x) => tagShapeOf(x));
     for (const i of pages) {
       await pageWords(i);
+      if (shaped) await readShapes(i);
       const m = tagCountsOn(i) || new Map();
       for (const t of tables) {
         if (!schedOn(t, i, disc)) continue;
@@ -14210,7 +14453,7 @@
           const k = tagKey(r[t.key]);
           if (!k) continue;
           const K = `${t.id}|${k}`, e = m.get(k);
-          const here = e && e.rows.some((x) => x.s === t) ? e.boxes : [], lo = here.filter((b) => leftOut(t, i, b)).length;
+          const here = e ? e.boxes.filter((b) => b.ss.includes(t)) : [], lo = here.filter((b) => leftOut(t, i, b)).length;
           if (!n.has(K)) n.set(K, new Map());
           n.get(K).set(i, here.length - lo);
           if (lo) {
@@ -14246,7 +14489,7 @@
   function reviewSpots(r) {
     const lead = r && schedById(r.sid), e = r && (tagCountsOn(r.page) || new Map()).get(r.key);
     if (!lead || !e) return { lead, inn: [], out: [] };
-    const ts = tablesOf(lead), mine = e.rows.some((x) => ts.includes(x.s)) ? e.boxes : [];
+    const ts = tablesOf(lead), mine = e.boxes.filter((b) => b.ss.some((x) => ts.includes(x)));
     const out = mine.filter((b) => leftOut(lead, r.page, b));
     return { lead, inn: mine.filter((b) => !out.includes(b)), out };
   }
@@ -14490,9 +14733,9 @@
         const tool = tools.get(`${t.id}|${k}`);
         for (const i of c.pages) {
           const e = (tagCountsOn(i) || new Map()).get(k);
-          if (!e || !e.rows.some((x) => x.s === t)) continue;
+          if (!e) continue;
           for (const b of e.boxes) {
-            if (leftOut(t, i, b)) continue; // you said it isn't one of its tags
+            if (!b.ss.includes(t) || leftOut(t, i, b)) continue; // not its tag (its shape), or you said it isn't
             const pt = [r2(b.x + b.w / 2), r2(b.y + b.h / 2)], reachPt = Math.max(3, Math.max(b.w, b.h) * 1.5);
             const at = (x) => x.page === i && x.fromSched.id === t.id && x.fromSched.key === k && x.points.length === 1 && Math.hypot(x.points[0][0] - pt[0], x.points[0][1] - pt[1]) <= reachPt;
             const was = before.find((x) => !kept.has(x) && x.fromSched.auto && at(x));
@@ -14568,11 +14811,12 @@
   $('#scd-body').addEventListener('change', (e) => {
     const t = e.target, s = schedAt(t);
     if (!s) return;
-    const which = ['scd-kind', 'scd-key', 'scd-scope'].find((c) => t.classList.contains(c));
+    const which = ['scd-kind', 'scd-key', 'scd-scope', 'scd-shape'].find((c) => t.classList.contains(c));
     if (!which) return;
     pushUndo();
     if (which === 'scd-kind') s.kind = t.value;
     if (which === 'scd-key') s.key = +t.value;
+    if (which === 'scd-shape') s.tagShape = t.value || 'any';
     if (which === 'scd-scope') {
       const home = s.parts[0] ? s.parts[0].page : s.pages[0] != null ? s.pages[0] : state.current;
       s.scope = t.value;
@@ -14627,6 +14871,7 @@
       pushUndo();
       s.cols.splice(c, 1);
       s.rows.forEach((r) => r.splice(c, 1));
+      if (s.shapes) s.shapes.splice(c, 1);
       if (s.key === c) s.key = 0;
       else if (s.key > c) s.key--;
       scdEditing = false;
@@ -14677,6 +14922,7 @@
       pushUndo();
       s.cols.push('');
       s.rows.forEach((r) => r.push(''));
+      if (s.shapes) s.shapes.push('');
       scdEditing = false;
       schedChanged();
       const hi = $(`#scd-body .scd-table[data-sid="${CSS.escape(s.id)}"] input.scd-h[data-c="${s.cols.length - 1}"]`);
@@ -15013,6 +15259,11 @@
   }
   /** Where a word is on a sheet (its middle): how a schedule keeps the ones left out of its count. */
   const tagSpot = (i, b) => `${i}|${r2(b.x + b.w / 2)}|${r2(b.y + b.h / 2)}`;
+  /** A word on a sheet as a schedule's tag: in the shape its tags are drawn in (a hexagon), when they're drawn in one. */
+  const shapeOk = (sc, i, b) => {
+    const need = tagShapeOf(sc);
+    return !need || (shapesReady(i) && shapeGroup(shapeAround(i, b)) === need);
+  };
   /** A word you left out of a schedule's count: it isn't one of its tags. */
   const leftOut = (sc, i, b) => {
     const l = leadOf(sc);
@@ -15048,14 +15299,18 @@
     out = new Map();
     const idx = tagIndexOn(i);
     if (idx.size) {
+      // tags drawn in a shape (a hexagon): the drawing's shapes read first
+      if ([...idx.values()].some((rows) => rows.some((r) => tagShapeOf(r.s))) && !shapesReady(i)) return null;
       const own = (state.schedules || []).flatMap((x) => x.parts.filter((pt) => pt.page === i).map((pt) => pt.box));
       for (const ph of pg.words.phrases) {
         const t = tagOfPhrase(ph, idx, null, 0, pg.words);
         if (!t) continue;
         const cx = t.box.x + t.box.w / 2, cy = t.box.y + t.box.h / 2;
         if (own.some((b) => cx >= b.x && cx <= b.x + b.w && cy >= b.y && cy <= b.y + b.h)) continue;
+        const ss = t.rows.filter((r) => shapeOk(r.s, i, t.box)).map((r) => r.s); // the schedules it's a tag of (their shape)
+        if (!ss.length) continue;
         if (!out.has(t.key)) out.set(t.key, { rows: t.rows, boxes: [] });
-        out.get(t.key).boxes.push(t.box);
+        out.get(t.key).boxes.push({ x: t.box.x, y: t.box.y, w: t.box.w, h: t.box.h, ss });
       }
     }
     tagCountCache.by.set(i, out);
@@ -15064,7 +15319,7 @@
   /** How many of one schedule's tag there are on a sheet. */
   const countOn = (i, sc, key) => {
     const e = (tagCountsOn(i) || new Map()).get(key);
-    return e && e.rows.some((r) => r.s === sc) ? e.boxes.filter((b) => !leftOut(sc, i, b)).length : 0;
+    return e ? e.boxes.filter((b) => b.ss.includes(sc) && !leftOut(sc, i, b)).length : 0;
   };
   const wordsAsked = new WeakSet();
   /** A page's words read in the background (once): its tags can be found then. */
@@ -15087,7 +15342,7 @@
     for (const ph of pg.words.phrases) {
       if (!inBoxTol(pt, ph.box, tol)) continue;
       const hit = tagOfPhrase(ph, idx, pt, tol, pg.words);
-      const rows = hit && hit.rows.filter((r) => !leftOut(r.s, i, hit.box)); // not for a schedule you left it out of
+      const rows = hit && hit.rows.filter((r) => shapeOk(r.s, i, hit.box) && !leftOut(r.s, i, hit.box)); // in its shape, not left out
       if (rows && rows.length) return { ...hit, rows, page: i };
     }
     return null;
@@ -15232,7 +15487,7 @@
     let h = '';
     for (const ph of pg.words.phrases) {
       const t = tagOfPhrase(ph, idx, null, 0, pg.words);
-      if (!t || t.rows.every((r) => leftOut(r.s, i, t.box))) continue;
+      if (!t || t.rows.every((r) => !shapeOk(r.s, i, t.box) || leftOut(r.s, i, t.box))) continue;
       const b = t.box, p = Math.max(1, b.h * 0.22);
       h += `<rect x="${r2(b.x - p)}" y="${r2(b.y - p)}" width="${r2(b.w + p * 2)}" height="${r2(b.h + p * 2)}" rx="${r2(p)}"/>`;
     }
