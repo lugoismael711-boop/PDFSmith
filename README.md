@@ -92,14 +92,22 @@ the program its version.
 ## Working offline
 
 PDFSmith works without a connection. The app, your projects and your markups are all on the
-device, and markups save automatically as you work.
+device, and your work is kept on it as you go — a moment after each change, and at once when you
+switch to another app or close it — in the device's own database (room for big sets: a browser
+storage full of other things doesn't stop it), and the browser is asked to keep it. Close the app
+offline, open it again: it's all there. **Nothing goes to the shared drive (OneDrive, SharePoint)
+until you say** — Save, or Upload now for a save made offline. If the device ever can't keep your
+latest changes (its storage full), PDFSmith says so and keeps trying with each change: save the PDF
+then.
 
 - **Save without a connection:** PDFSmith builds the marked-up PDF and keeps it on the device,
   even if you close the app. The bottom bar shows **⏳ save waiting** and an **Offline** badge, and
   the project card says *Save waiting for a connection*.
-- **PDFs opened from OneDrive inside PDFSmith:** when the connection returns, the waiting save
-  uploads into the same file by itself. If someone changed the file meanwhile, PDFSmith asks
-  whether to overwrite it or upload yours as a copy.
+- **PDFs opened from OneDrive inside PDFSmith:** when the connection returns, a bar says the save
+  is waiting — **Upload now** puts it in the same file, when you choose; it never uploads by itself
+  (not when the connection returns, not when you come back to the app). **Later** hides the bar;
+  the save stays on the device. If someone changed the file meanwhile, PDFSmith asks whether to
+  overwrite it or upload yours as a copy.
 - **PDFs opened from the Files app:** when the connection returns, a bar appears. Tap **Save to
   Files** to finish; iPad needs that tap. Then swap the files as described above.
 - **Details:** tap **⏳** to see what's waiting, upload it now, or discard it.

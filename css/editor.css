@@ -511,6 +511,7 @@ dialog ol.steps li { margin: 4px 0; }
 :root[data-theme='dark'] .st-pill.offline { background: #4a1f1c; color: #ffb4ab; }
 :root[data-theme='dark'] .st-pill.waiting { background: #4a3a10; color: #ffd98a; }
 .outbox-bar { top: auto; bottom: 64px; flex-wrap: wrap; max-width: calc(100vw - 32px); }
+.update-bar .btn:not(.primary) { background: transparent; color: #fff; border-color: rgba(255, 255, 255, 0.5); } /* Later: readable on the dark bar */
 .outbox-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 0; border-top: 1px solid var(--border); flex-wrap: wrap; }
 .outbox-row .row.gap { margin-top: 0; }
 .proj-wait { font-size: 11px; color: #8a5a00; font-weight: 600; }

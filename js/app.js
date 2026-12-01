@@ -34,6 +34,68 @@
     },
   };
 
+  /** Each drawing's work as you go (its markups, scales, schedules…), kept on this device, offline or not: in its
+   *  database — room for big sets (localStorage holds about 5 MB, for everything) — else in localStorage. */
+  const docStore = {
+    ls: (k) => 'pe:doc:' + k,
+    async get(k) {
+      let db = null;
+      try {
+        const rec = await projectsDB.run(['docs'], 'readonly', (t) => t.objectStore('docs').get(k));
+        db = rec && rec.json ? JSON.parse(rec.json) : null;
+      } catch (e) {
+        db = null;
+      }
+      const ls = store.get(this.ls(k), null);
+      // the newer of the two (an older PDFSmith kept it in localStorage: it moves over with the next change)
+      return db && (!ls || (db.t || 0) >= (ls.t || 0)) ? db : ls || db;
+    },
+    /** Kept: 'db' (the database), 'ls' (localStorage, the database couldn't), '' (neither could). */
+    async set(k, data) {
+      let json;
+      try {
+        json = JSON.stringify(data);
+      } catch (e) {
+        return '';
+      }
+      const ok = await projectsDB.run(['docs'], 'readwrite', (t) => t.objectStore('docs').put({ id: k, json, t: data.t || Date.now() }));
+      if (ok) {
+        store.del(this.ls(k)); // in the database now: localStorage's room left for the rest
+        return 'db';
+      }
+      try {
+        localStorage.setItem(this.ls(k), json);
+        return 'ls';
+      } catch (e) {
+        return '';
+      }
+    },
+    async del(k) {
+      store.del(this.ls(k));
+      await projectsDB.run(['docs'], 'readwrite', (t) => t.objectStore('docs').delete(k));
+    },
+    /** Every drawing's work kept here (for which photos are still used) — null when it can't be read. */
+    async all() {
+      const recs = await projectsDB.run(['docs'], 'readonly', (t) => t.objectStore('docs').getAll());
+      if (!Array.isArray(recs)) return null;
+      const out = [];
+      for (const r of recs) {
+        try {
+          out.push(JSON.parse(r.json));
+        } catch (e) { /* a broken one: skipped */ }
+      }
+      try {
+        for (let i = 0; i < localStorage.length; i++) {
+          const key = localStorage.key(i);
+          if (key && key.startsWith('pe:doc:')) out.push(store.get(key, null));
+        }
+      } catch (e) {
+        return null;
+      }
+      return out.filter(Boolean);
+    },
+  };
+
   /* ---------------- tools & defaults ---------------- */
   const DEFAULT_STYLES = {
     pen: { stroke: '#e53935', width: 2, opacity: 1, pressure: true },
@@ -174,7 +236,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.89';
+  const APP_VERSION = '1.90';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -457,6 +519,7 @@
   let importVps = null; // the file's viewports, while its markups are read
   async function openBytes(bytes, name, opts) {
     opts = opts || {};
+    if (saveTimer) await persistNow(); // the drawing open now: its last changes kept first
     let doc, work = bytes, imported = null, fileVps = null;
     try {
       doc = await loadPdfJs(bytes);
@@ -601,7 +664,9 @@
     if (!opts.keepAnnots) {
       state.docKey = hashBytes(bytes);
       state.scaleAsked = new Set(); // a new drawing: its sheets haven't been asked about their scale
-      const saved = store.get('pe:doc:' + state.docKey, null);
+      docLoading = true;
+      const saved = await docStore.get(state.docKey).catch(() => null);
+      docLoading = false;
       state.annots = (saved && saved.annots) || [];
       state.scales = (saved && saved.scales) || { all: G.DEFAULT_SCALE, pages: {} };
       state.importedIds = (saved && saved.imported) || [];
@@ -2374,16 +2439,30 @@
   }
 
   let saveTimer = null;
+  let persisting = Promise.resolve(), persistFailed = false, docLoading = false;
   function persist() {
     clearTimeout(saveTimer);
-    saveTimer = setTimeout(() => {
-      if (!state.docKey) return;
-      if (state.projectId) projectsDB.patch(state.projectId, state.cloud && state.dirty ? { markups: nMarkups(), unsynced: true } : { markups: nMarkups() });
-      const docFiles = { added: state.docFilesAdded || [], removed: state.docFilesRemoved || [], edits: state.docFilesEdits || {} };
-      if (!store.set('pe:doc:' + state.docKey, { annots: state.annots, scales: state.scales, imported: state.importedIds || [], importVersion: IMPORT_VERSION, docFiles, spaceTiers: state.spaceTiers || null, spaceLocFrom: state.spaceLocFrom != null ? state.spaceLocFrom : null, itemTypes: state.itemTypes || {}, phases: normPhases(state.phases), matVis: state.matVis || {}, showIn: state.showIn || {}, layers: state.layers, layersDropped: state.layersDropped, activeLayer: state.activeLayer, labels: state.labelsEdited ? state.pageLabels || false : null, bookmarks: state.bookmarksEdited ? state.bookmarks || [] : null, sheetIndex: state.sheetIndex || null, sheetRuns: state.sheetRuns || [], schedules: state.schedules || [], schedulesWhen: state.schedulesWhen || null, name: state.fileName, t: Date.now() })) {
-        toast('Browser storage is full — export your markups (.json) to keep them');
+    saveTimer = setTimeout(persistNow, 400);
+  }
+  /** This drawing's work kept on this device (offline or not): a moment after each change, and at once when the app is
+   *  left. Never lost quietly: when the device can't keep it, it says so and tries again with the next change. */
+  function persistNow() {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+    if (!state.docKey || docLoading) return persisting;
+    if (state.projectId) projectsDB.patch(state.projectId, state.cloud && state.dirty ? { markups: nMarkups(), unsynced: true } : { markups: nMarkups() });
+    const docFiles = { added: state.docFilesAdded || [], removed: state.docFilesRemoved || [], edits: state.docFilesEdits || {} };
+    const key = state.docKey, data = { annots: state.annots, scales: state.scales, imported: state.importedIds || [], importVersion: IMPORT_VERSION, docFiles, spaceTiers: state.spaceTiers || null, spaceLocFrom: state.spaceLocFrom != null ? state.spaceLocFrom : null, itemTypes: state.itemTypes || {}, phases: normPhases(state.phases), matVis: state.matVis || {}, showIn: state.showIn || {}, layers: state.layers, layersDropped: state.layersDropped, activeLayer: state.activeLayer, labels: state.labelsEdited ? state.pageLabels || false : null, bookmarks: state.bookmarksEdited ? state.bookmarks || [] : null, sheetIndex: state.sheetIndex || null, sheetRuns: state.sheetRuns || [], schedules: state.schedules || [], schedulesWhen: state.schedulesWhen || null, name: state.fileName, t: Date.now() };
+    persisting = persisting.then(() => docStore.set(key, data)).then((where) => {
+      if (where) {
+        if (persistFailed) toast('Your changes are kept on this device again', 4000);
+        persistFailed = false;
+        return;
       }
-    }, 400);
+      persistFailed = true;
+      toast("Couldn't keep your latest changes on this device — its storage is full. Save the PDF now (or Save a copy); PDFSmith tries again with each change.", 10000);
+    }).catch(() => {});
+    return persisting;
   }
 
   /** Call after any markup/scale mutation. */
@@ -15512,13 +15591,14 @@
     },
     connect() {
       return new Promise((res, rej) => {
-        const r = indexedDB.open('ish-pdf-markup', 4);
+        const r = indexedDB.open('ish-pdf-markup', 5);
         r.onupgradeneeded = () => {
           const db = r.result;
           if (!db.objectStoreNames.contains('projects')) db.createObjectStore('projects', { keyPath: 'id' });
           if (!db.objectStoreNames.contains('files')) db.createObjectStore('files', { keyPath: 'id' });
           if (!db.objectStoreNames.contains('outbox')) db.createObjectStore('outbox', { keyPath: 'id' });
           if (!db.objectStoreNames.contains('media')) db.createObjectStore('media', { keyPath: 'id' });
+          if (!db.objectStoreNames.contains('docs')) db.createObjectStore('docs', { keyPath: 'id' }); // each drawing's work
         };
         r.onsuccess = () => {
           const db = r.result;
@@ -15733,14 +15813,9 @@
       }
       for (const f of (o.docFiles && o.docFiles.added) || []) used.add(f.media);
     };
-    try {
-      for (let i = 0; i < localStorage.length; i++) {
-        const k = localStorage.key(i);
-        if (k && k.startsWith('pe:doc:')) note(store.get(k, null));
-      }
-    } catch (e) {
-      return;
-    }
+    const docs = await docStore.all();
+    if (!docs) return; // not sure what's kept: nothing goes
+    docs.forEach(note);
     note({ annots: state.annots, docFiles: { added: state.docFilesAdded } });
     for (const u of [...state.undo, ...state.redo]) {
       try { note(JSON.parse(typeof u === 'string' ? u : u.snap)); } catch (e) { /* ignore */ }
@@ -15791,7 +15866,7 @@
     await refreshOutboxUI();
     renderProjects();
     toast(cloud
-      ? `No connection — ${entry.name} is saved on this device and will upload to ${cloud.where} by itself when you're back online.`
+      ? `No connection — ${entry.name} is saved on this device. It goes to ${cloud.where} only when you tap Upload now, once you're back online.`
       : `No connection — ${entry.name} is saved on this device. When you're back on Wi-Fi, PDFSmith will ask you to finish saving it.`, 8000);
     return true;
   }
@@ -15804,13 +15879,24 @@
     const pill = $('#st-outbox');
     pill.hidden = !items.length;
     pill.textContent = items.length === 1 ? '⏳ 1 save waiting' : `⏳ ${items.length} saves waiting`;
-    pill.title = navigator.onLine ? 'Saves waiting to finish — tap for details' : 'Saved on this device — they finish when you are back online';
-    const files = items.filter((i) => i.kind === 'files');
-    const bar = $('#outbox-bar');
-    if (navigator.onLine && files.length && !outboxSnoozed && canShareFiles()) {
+    pill.title = navigator.onLine ? 'Saved on this device, waiting for you to upload — tap for details' : 'Saved on this device — upload when you are back online (tap for details)';
+    const files = items.filter((i) => i.kind === 'files'), clouds = items.filter((i) => i.kind === 'cloud');
+    const bar = $('#outbox-bar'), go = $('#outbox-go');
+    if (navigator.onLine && clouds.length && !outboxSnoozed) {
+      // the shared drive: only when you say — never by itself
+      $('#outbox-msg').textContent = `${clouds[0].name}${clouds.length > 1 ? ` (and ${clouds.length - 1} more)` : ''} saved on this device, waiting for ${clouds[0].ref.where} — it uploads only when you tap Upload now.`;
+      go.textContent = 'Upload now';
+      delete go.dataset.outboxShare;
+      go.dataset.outboxUpload = '1';
+      go.hidden = false;
+      $('#outbox-signin').hidden = true;
+      bar.hidden = false;
+    } else if (navigator.onLine && files.length && !outboxSnoozed && canShareFiles()) {
       $('#outbox-msg').textContent = `You're back online — finish saving ${files[0].name}${files.length > 1 ? ` (and ${files.length - 1} more)` : ''} to OneDrive.`;
-      $('#outbox-go').dataset.outboxShare = files[0].id;
-      $('#outbox-go').hidden = false;
+      go.textContent = 'Save to Files';
+      delete go.dataset.outboxUpload;
+      go.dataset.outboxShare = files[0].id;
+      go.hidden = false;
       $('#outbox-signin').hidden = true;
       bar.hidden = false;
     } else if (!bar.dataset.signin) bar.hidden = true;
@@ -15829,7 +15915,7 @@
     $('#st-net').hidden = navigator.onLine;
   }
 
-  /** Back online: upload waiting OneDrive saves; remind about Files saves. */
+  /** Upload the saves waiting for OneDrive / SharePoint — when you tap Upload now (never by itself). */
   async function flushOutbox() {
     if (flushing || !navigator.onLine) return;
     flushing = true;
@@ -15932,7 +16018,7 @@
     await dialog({
       title: 'Saves waiting for a connection',
       html: `<p class="muted small">${navigator.onLine ? 'You are online.' : 'You are offline.'} These are kept safely on this device until they're finished.</p>` +
-        items.map((it) => `<div class="outbox-row"><div><b>${esc(it.name)}</b><br><span class="muted small">${it.kind === 'cloud' ? `Uploads to ${esc(it.ref.where)} automatically` : 'Finish with Save to Files'} · saved ${esc(when(it.queuedAt))}</span></div>` +
+        items.map((it) => `<div class="outbox-row"><div><b>${esc(it.name)}</b><br><span class="muted small">${it.kind === 'cloud' ? `Waiting for ${esc(it.ref.where)} — uploads when you tap Upload now` : 'Finish with Save to Files'} · saved ${esc(when(it.queuedAt))}</span></div>` +
           `<div class="row gap">${it.kind === 'cloud' ? '<button type="button" class="btn small" data-outbox-upload="1">Upload now</button>' : `<button type="button" class="btn small primary" data-outbox-share="${esc(it.id)}">Save to Files</button>`}` +
           `<button type="button" class="btn small danger" data-outbox-discard="${esc(it.id)}">Discard</button></div></div>`).join(''),
       ok: 'Close',
@@ -16090,7 +16176,7 @@
     const st = $('#st-file');
     st.textContent = state.doc ? name : 'No document';
     st.classList.toggle('unsaved', !!(state.doc && state.dirty));
-    st.title = state.doc ? (state.dirty ? 'Unsaved changes (Ctrl+S to save)' : state.cloud ? `Saved in ${state.cloud.where}` : state.fileHandle ? 'Saved' : '') : '';
+    st.title = state.doc ? (state.dirty ? 'Changes kept on this device — not saved into the file yet (Save when you choose: Ctrl+S)' : state.cloud ? `Saved in ${state.cloud.where}` : state.fileHandle ? 'Saved' : '') : '';
     st.classList.toggle('cloud', !!(state.doc && state.cloud));
     st.dataset.where = state.cloud ? state.cloud.where : '';
   }
@@ -17608,7 +17694,10 @@
       if (!state.doc) return toast('Open a PDF first');
       if (!confirm('Reload the markups saved in this PDF, exactly as they were drawn (for example in Bluebeam)?\n\nChanges made in PDFSmith since you opened it — and markups added here — will be discarded.')) return;
       const handle = state.fileHandle;
-      store.del('pe:doc:' + state.docKey);
+      clearTimeout(saveTimer);
+      saveTimer = null;
+      await persisting;
+      await docStore.del(state.docKey);
       state.dirty = false;
       const ok = await openBytes(state.origBytes || state.bytes, state.fileName, { keepPage: state.current });
       if (ok) {
@@ -17701,7 +17790,7 @@
     }
     if (e.target.closest('[data-outbox-upload]')) {
       $('#dlg').close();
-      return navigator.onLine ? flushOutbox() : toast("You're offline — it uploads by itself once you're connected");
+      return navigator.onLine ? flushOutbox() : toast("You're offline — it stays saved on this device; tap Upload now once you're connected", 5000);
     }
     const od = e.target.closest('[data-outbox-discard]');
     if (od) {
@@ -18049,20 +18138,26 @@
     if (p.action === 'browse') openFromCloud();
   });
   updateNetUI();
-  refreshOutboxUI().then(() => flushOutbox());
+  // saves waiting for the shared drive go when you tap Upload now — not at start, not back online, not by themselves
+  refreshOutboxUI();
   window.addEventListener('online', () => {
     updateNetUI();
     outboxSnoozed = false;
-    toast('Back online', 2500);
-    flushOutbox();
+    refreshOutboxUI().then((items) => toast((items || []).some((i) => i.kind === 'cloud') ? 'Back online — your waiting save stays on this device until you tap Upload now' : 'Back online', 4000));
   });
   window.addEventListener('offline', () => {
     updateNetUI();
     refreshOutboxUI();
-    toast("You're offline — keep working; saves wait on this device until you're connected", 5000);
+    toast("You're offline — keep working: your changes are kept on this device. You save to the shared drive when you choose.", 5000);
   });
-  document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && outboxCount && flushOutbox());
-  setInterval(() => outboxCount && navigator.onLine && flushOutbox(), 60000);
+  document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && outboxCount && refreshOutboxUI());
+  // leaving the app (another app, the Home screen, closing it): this drawing's last changes kept on the device now
+  document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && saveTimer && persistNow());
+  window.addEventListener('pagehide', () => saveTimer && persistNow());
+  // and the browser asked to keep this device's work (not cleared to make room for other sites)
+  try {
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persisted().then((on) => on || navigator.storage.persist()).catch(() => {});
+  } catch (e) { /* not in this browser */ }
   updateFingerMenu();
   refreshAll();
   updateTitle();
@@ -18114,5 +18209,5 @@
   };
 
   // expose for debugging / automation
-  PE.app = { state, flushOutbox, showOutbox, openFromCloud, openBytes, openFile, save, saveAs, savePdf, buildPdf, sampleDrawing, setTool, setZoom, goToPage, exportCSV, exportExcel, activatePreset, select, selectMany, multiSel, flattenMarkups, unflattenOps, mediaStore, openCompletion, trackItems, activateTab, autoSheets, findSheets, pageWords, linkAt, followLink, goBack, titleCase, sheetNoOf, openSheetReport, sheetReportData, sheetGroups, floorOf, disciplineOf, schedules: { list: () => state.schedules, read: readScheduleIn, readTable: readTableAt, tagAt, open: openSchedules, startRead: startReadSchedule, kinds: SCHED_KINDS, tables: (id) => tablesOf(schedById(id)).map((t) => t.id) }, stamps: { list: allStamps, mine: () => myStamps, use: useStamp, current: currentStamp, standard: STD_STAMPS } };
+  PE.app = { state, docSaved: () => docStore.get(state.docKey), keepNow: () => persistNow(), flushOutbox, showOutbox, openFromCloud, openBytes, openFile, save, saveAs, savePdf, buildPdf, sampleDrawing, setTool, setZoom, goToPage, exportCSV, exportExcel, activatePreset, select, selectMany, multiSel, flattenMarkups, unflattenOps, mediaStore, openCompletion, trackItems, activateTab, autoSheets, findSheets, pageWords, linkAt, followLink, goBack, titleCase, sheetNoOf, openSheetReport, sheetReportData, sheetGroups, floorOf, disciplineOf, schedules: { list: () => state.schedules, read: readScheduleIn, readTable: readTableAt, tagAt, open: openSchedules, startRead: startReadSchedule, kinds: SCHED_KINDS, tables: (id) => tablesOf(schedById(id)).map((t) => t.id) }, stamps: { list: allStamps, mine: () => myStamps, use: useStamp, current: currentStamp, standard: STD_STAMPS } };
 })();
