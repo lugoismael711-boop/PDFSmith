@@ -765,6 +765,12 @@
         state.importedIds = [...seen, ...fromFile.map((a) => a.id)].filter((v, i, arr) => arr.indexOf(v) === i);
         persist();
       }
+      // fixtures from a schedule joined by type (before 1.88): one markup each
+      const split = splitSchedCounts();
+      if (split) {
+        persist();
+        setTimeout(() => toast(`${split} fixtures marked from a schedule are one markup each now (they were joined by type) — tap one for its row`, 6000), 1200);
+      }
       // the file's viewports (a detail with its own scale, as Bluebeam and Acrobat keep them); one over the
       // whole page is that page's scale
       if (fileVps && fileVps.length) {
@@ -8358,7 +8364,7 @@
     }
     const bh = badgeHit(i, p, e);
     if (bh) return openMarkupPhotos(bh, firstPhotoIndex(bh));
-    const hit = hitAt(i, p, reach(e, 5) / state.scale);
+    const hit = keepPhoto(i, p, hitAt(i, p, reach(e, 5) / state.scale));
     if (!hit) {
       // a link there (a detail callout, a sheet in the drawing index): go to its sheet
       if (followLink(linkAt(i, p, reach(e, 3) / state.scale))) return;
@@ -8376,6 +8382,15 @@
     }
     if (state.tool !== 'select') setTool('select');
     select(hit.id);
+  }
+
+  /** A tap inside the selected photo stays with it: a fixture's marker (or any markup) drawn over it doesn't take it —
+   *  so resizing or moving the photo isn't cut short by picking what's on it. */
+  function keepPhoto(i, p, hit) {
+    const a = selected();
+    if (!a || a.type !== 'image' || a.page !== i || (hit && hit.id === a.id)) return hit;
+    const r = G.rectFrom(a.points[0], a.points[1] || a.points[0]), t = 2 / state.scale;
+    return p[0] >= r.x - t && p[0] <= r.x + r.w + t && p[1] >= r.y - t && p[1] <= r.y + r.h + t ? a : hit;
   }
 
   function hitAt(i, p, tolerance, opts) {
@@ -8534,7 +8549,7 @@
         state.drag = { kind: 'badge', a: bh, page: i, pointerId: e.pointerId, pointerType: e.pointerType, x: e.clientX, y: e.clientY };
         return;
       }
-      const hit = hitAt(i, p, reach(e, 5) / state.scale);
+      const hit = keepPhoto(i, p, hitAt(i, p, reach(e, 5) / state.scale));
       if (hit) {
         const wasSelected = state.sel === hit.id;
         select(hit.id);
@@ -14140,6 +14155,34 @@
     persistChest();
     renderChest();
     return new Map(items.map((it) => [`${it.sched.id}|${it.sched.key}`, it]));
+  }
+  /** Fixtures marked from a schedule before 1.88: one count markup for each type, a point at each of its tags (picked, a
+   *  dashed box across the sheet round them all; its row lumped into its comment) — made one markup for each fixture, as
+   *  1.88 makes them: its row shown by heading in Properties, each its own status. Counts you made yourself: as they are. */
+  function splitSchedCounts() {
+    let n = 0;
+    const out = [];
+    const lumped = (c) => /^[^:·\n]{1,80}: [^·\n]*( · [^:·\n]{1,80}: [^·\n]*)*$/.test(String(c || '').trim()); // "Heading: value · …"
+    for (const a of state.annots) {
+      if (a.type !== 'count' || !a.fromSched || a.fromSched.tool || a.points.length < 2) {
+        out.push(a);
+        continue;
+      }
+      a.points.forEach((pt, k) => {
+        const one = { ...clone(a), id: k ? uid() : a.id, points: [pt], comment: lumped(a.comment) ? '' : a.comment || '', fromSched: { ...a.fromSched, auto: true } };
+        delete one.donePts;
+        delete one.donePtsBy;
+        if (a.donePts && a.donePts[k]) {
+          one.donePts = { 0: a.donePts[k] };
+          if (a.donePtsBy && a.donePtsBy[k]) one.donePtsBy = { 0: a.donePtsBy[k] };
+        }
+        if (k) delete one.photos; // its photos stay with the first
+        out.push(one);
+      });
+      n += a.points.length;
+    }
+    if (n) state.annots = out;
+    return n;
   }
   /** Count markups from a schedule's tags: a markup at each tag — one fixture each — of its type (Type A, its catalog
    *  number, its color as its tool's), linked to its row. Made again, the ones made before stay where their tag is

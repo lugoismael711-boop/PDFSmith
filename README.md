@@ -121,7 +121,9 @@ then.
   proportions (hold Shift to stretch it). You can also use **Photo size − / +** in Properties.
   A photo stays on its sheet: a corner dragged — or the photo moved — past the sheet's edge stops
   there. A photo already hanging off its sheet (made with an earlier version) has its corner beyond
-  the edge grabbed all the same: drag it back in.
+  the edge grabbed all the same: drag it back in. With a photo selected, a tap or a drag anywhere on
+  it stays with the photo — a fixture's marker or another markup drawn over it isn't picked instead
+  (tap off the photo first to pick what's on it).
 - **Deleting a photo:** open it, and tap **🗑 Delete** at the top of the photo viewer.
   - A photo on the drawing comes off the drawing.
   - A photo attached to a markup or punch item comes off that markup or item, and the rest stay.
@@ -1095,7 +1097,10 @@ markups** puts a count markup at each tag — **one for each fixture**, each its
 all the A's): *Type A*, with its catalog number as its label — so they're in the markups list, its
 totals and its Excel, like a Bluebeam count; made again, they're made over (not twice; older markups
 that joined a type's fixtures into one are replaced by one for each; fixtures you marked with its tools
-stay), and Undo takes them off.
+stay), and Undo takes them off. A drawing with fixtures marked that older way (one markup for each
+type, a dashed box across the sheet round its fixtures when picked) gets one markup for each fixture
+when it's opened — each keeping its completion, the row lumped into its comment cleared (it shows in
+Properties); counts you made yourself stay as they are.
 **Excel** has the counts too, a sheet for each schedule. It counts tags: one tag that names several
 fixtures (*TYP*, a leader to each) counts once, and a fixture with no tag isn't counted.
 
