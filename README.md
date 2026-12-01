@@ -82,7 +82,7 @@ the program its version.
 | **Legends** | Like Bluebeam's Legend (**Markup › Legend** or **Measure › Legend**, Shift+L): a table of the markups on the sheet (or every sheet), each kind with its symbol, how many and how much, that keeps up as you mark up; see [Legends](#legends) |
 | **Compare** | Like Bluebeam's Overlay and Compare (**View › Compare**): lay this sheet over an older revision (another PDF, or another page). What changed shows red and blue, and **☁ Cloud the changes** puts revision clouds round it; see [Comparing revisions](#comparing-revisions) |
 | **Layers** | Like Bluebeam's Layers panel (**View › Layers**): show or hide the drawing's own layers (CAD layers in the PDF) and markup layers, make layers and put markups on them. Saved in the PDF, where Bluebeam and Acrobat show them; see [Layers](#layers) |
-| **Schedules and keynotes** | **View › Schedules**: a sheet's lighting fixture schedule, keynotes, doors, equipment… **Read Schedule** reads one from the drawing (drag a box around its table, every part of it shown as on the drawing; a discipline's tables can be one schedule) — or pick its kind and type it in, its headings filled in. Then **hover a tag** on the plans (*A*, *3E*, *D101*) to see its row by it; on iPad, tap it. **Show Tags** outlines them. **How many** of each type on each sheet, and **count markups** from them for the takeoff — one for each fixture, its row in Properties heading by heading, a Tool Chest set of its types. Edited in a grid, in Excel, kept in the PDF; see [Schedules and keynotes](#schedules-and-keynotes-what-the-tags-on-the-plans-mean) |
+| **Schedules and keynotes** | **View › Schedules**: a sheet's lighting fixture schedule, keynotes, doors, equipment… — filed in a folder for each discipline, a line each with its details (items, sheet, marked, layer), a click for its page. **Read Schedule** reads one from the drawing (drag a box around its table, every part of it shown as on the drawing; a discipline's tables can be one schedule) — or pick its kind and type it in, its headings filled in. Then **hover a tag** on the plans (*A*, *3E*, *D101*) to see its row by it; on iPad, tap it. **Show Tags** outlines them. **How many** of each type on each sheet, and **count markups** from them for the takeoff — one for each fixture, its row in Properties heading by heading, a Tool Chest set of its types. Edited in a grid, in Excel, kept in the PDF; see [Schedules and keynotes](#schedules-and-keynotes-what-the-tags-on-the-plans-mean) |
 | **Auto Sheets** | One click (**View › Sheets › Auto Sheets**) reads every sheet's number and name from its title block and every reference to another sheet. A **review** shows the index and the hyperlinks, with a picture of what was read, to check and fix. **Apply** then makes the **page labels** (*A-200.00 - North Elevation*), a **bookmark per sheet** named the same, and **links** from the details, sections, callouts, notes and the drawing index to their sheets. Tap a link to go there, **← Back** to come back. The links are the PDF's own, so Bluebeam follows them too. A record of each run is kept in the PDF: **View › Sheets › Index Report** shows it, with Excel and PDF exports. Each sheet's **discipline** and **floor** are read too: the **Sheets** view lists them by discipline, and **floor tabs** on a plan go to the other disciplines' sheets of the same floor at the same spot; see [Auto Sheets](#auto-sheets-labels-bookmarks-and-links-in-one-click) |
 | **Pages** | The left panel has three tabs: **Pages** (thumbnails), **Search** and **Bookmarks**. The files, the punch list and the space list open there from the ribbon (**Attachments**, **Punch List**, **Space List**), with a tab while they're open. Rotate, delete, insert a blank page, append another PDF. **Page labels** (sheet numbers such as A-101 instead of 1, 2, 3) and **bookmarks**, like Bluebeam's, saved in the PDF; see [Page labels and bookmarks](#page-labels-and-bookmarks) |
 | **Search** | Find text across the document with highlighted hits |
@@ -1036,10 +1036,10 @@ lines and its words:
 - **a keynote list** (*1. PROVIDE…*, *2. …*, *3E. …*, no lines): a Key and a Note for each, its lines
   joined.
 
-The window opens on what was read, with **As on the drawing** — that part of the sheet, sharp — above
-its grid, to check it against: **every part of it** (*Part 1 of 2*, *Part 2 of 2*: the table and its
-next part, read in one box or one after the other), each as it is on its sheet. Type in any box to fix
-it.
+The window opens on what was read, with **As on the drawing** open — that part of the sheet, sharp —
+above its grid, to check it against: **every part of it** (*Part 1 of 2*, *Part 2 of 2*: the table and
+its next part, read in one box or one after the other), each as it is on its sheet. Type in any box to
+fix it. (Opened another time, it's shut: a click on **As on the drawing** shows it.)
 
 **Or make one and type it in:** **New schedule…** and pick its kind. Its headings are filled in:
 
@@ -1055,38 +1055,63 @@ it.
 | Mechanical Equipment | Tag, Equipment, Manufacturer / Model, Capacity, Airflow (CFM), Electrical (V/Ph/Hz), Weight, Remarks |
 | Other | your own headings |
 
-**In the window**, a tab for each schedule:
+**The window opens on all of them, filed in folders** (**All schedules**): a folder for each discipline
+— *Architectural*, *Plumbing*, *Electrical*… (the discipline of the sheet it was read from, else of its
+kind: a door schedule typed in goes in Architectural) — and in it **a line for each schedule**, by name,
+with its details as in a file list:
 
-- its **Name**, its **Kind**, **Its tags are in** (the column with the tags: Type, Mark, Key…);
-- **Tags shown on**: **its sheet** (keynotes: a sheet's keyed notes are its own), **the Electrical
-  sheets** (its discipline, as Auto Sheets or the sheet numbers tell it: a fixture schedule's *A* isn't
-  the architect's *A*), or **every sheet**;
-- every heading and box to type in; **+ Row**, **+ Column**, **✕** to take one out; **Delete this
-  schedule**. **Undo** puts back any of it;
-- **Headings are a row**: when a table's first row was taken as its headings (a schedule's next part,
-  *K* on top), it goes down into its rows, under the headings of the schedule with as many columns;
-  **Join to…** then puts its rows with that schedule's, as more of its rows, and this one goes;
+| Column | What it says |
+| --- | --- |
+| Name | the schedule (*Plumbing Fixture Schedule* · *3 tables*) |
+| Kind | Lighting Fixture, Keynotes, Door… |
+| Items | its rows (all its tables') |
+| Read from | the sheets it was read from (*E-003.00*), or *Typed in* |
+| Tags shown on | *Electrical sheets*, its own sheet (*E-101.00*), or *Every sheet* |
+| Marked | how many of its fixtures are marked on the drawings (its count markups) |
+| Layer | the layer its fixtures are on |
+
+A click on a folder shuts it (it stays shut till you open it again); a click on a line opens **the
+schedule's page**. On an iPad the lines are big enough to tap, and the narrower screen keeps Name, Items,
+Read from, Marked and Layer. **⋯ › Move to folder…** files a schedule in another folder: a discipline's,
+or **a new folder** of your own (*Sheet Notes*).
+
+**A schedule's page:** where you are along its top — **All schedules › Electrical › Lighting Fixture
+Schedule** (a click on *All schedules*, or on its folder, goes back) — then its name as its title (type
+to rename it), **Show on the drawing**, and **⋯** for what's done less often:
+
+- its details: its **Kind**; **Tags in** (the column with the tags: Type, Mark, Key…); **Tags shown on**
+  — **its sheet** (keynotes: a sheet's keyed notes are its own), **the Electrical sheets** (its
+  discipline, as Auto Sheets or the sheet numbers tell it: a fixture schedule's *A* isn't the
+  architect's *A*) or **every sheet**; where it was **Read from**; its **Layer**;
+- every heading and box to type in; **+ Row**, **+ Column**, **✕** to take one out. **Undo** puts back
+  any of it;
+- **⋯ › Headings are a row**: when a table's first row was taken as its headings (a schedule's next
+  part, *K* on top), it goes down into its rows, under the headings of the schedule with as many
+  columns; **⋯ › Join to another schedule…** then asks which, and puts its rows with that one's, as more
+  of its rows — and this one goes;
+- **⋯ › Delete this schedule…** (asked first; Undo brings it back);
 - **its notes** (*1. All lamps to be 3000 K…*, read at its foot) under its grid — notes, not rows — and
   in its Excel;
 - **Show on the drawing**: where it was read — every part of it — lit up (**↩ Back to Schedules**);
   parts on more than one sheet: again for the next sheet's;
-- **Excel**: every schedule as a sheet of a workbook.
+- **Excel** (along the window's top): every schedule as a sheet of a workbook.
 
 **Several tables in one schedule:** a discipline's tables — the plumbing fixtures, the gas fired water
-heaters, the boilers — can be one schedule: one tab (*Plumbing Fixture Schedule · 3 tables*), each table
+heaters, the boilers — can be one schedule: one line (*Plumbing Fixture Schedule · 3 tables*), each table
 under its own name, kind and headings (*Table 2 of 3*), one under another. To put them together:
 
 - draw **one box round them all** on their sheet: one schedule, its tables;
 - **+ A table from the drawing…** (under the schedule's tables): drag a box round another table, on any
   sheet — read in as the schedule's next table (its rows added to one of its tables instead when it's
   more of that table: no headings of its own, or the same headings);
-- **Put in…** on a schedule that's on its own: it goes in the one you pick, as a table of it (a schedule
-  with tables: all of them). **Take out** makes a table a schedule of its own again.
+- **⋯ › Put in another schedule…** on a schedule that's on its own: it asks which, and it goes in that
+  one as a table of it (a schedule with tables: all of them). **⋯ › Take out** makes a table a schedule
+  of its own again, in the same folder.
 
 Their tags are counted together — **How many** lists each table's under its name, **Make count markups**
 marks all of them — their tools are one **Tool Chest** set, **Tags shown on** is one for the schedule,
 and **Excel** has one sheet for it (its tables one under another, each with its name and headings) and
-one count sheet (each tag with its table). **Delete this table** takes just that one; its other tables
+one count sheet (each tag with its table). **⋯ › Delete this table…** takes just that one; its other tables
 stay (the next one heads the schedule). Kept in the PDF, as the schedules are.
 
 **How many of each:** the card says how many there are on its sheet (*3 on this sheet*). In the window,

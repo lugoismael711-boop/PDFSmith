@@ -236,7 +236,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.92';
+  const APP_VERSION = '1.93';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -13316,6 +13316,8 @@
       notes: Array.isArray(s.notes) ? s.notes.map((n) => String(n || '').trim()).filter(Boolean) : [],
     };
     if (!(typeof o.group === 'string' && o.group && o.group !== o.id)) delete o.group; // the schedule it's a table of
+    if (typeof o.folder === 'string' && o.folder.trim()) o.folder = o.folder.trim(); // the folder you filed it in
+    else delete o.folder;
     return o;
   }
   /** A name no other schedule has: Lighting Fixture Schedule (2)… */
@@ -13808,7 +13810,7 @@
         syncTools(home);
         schedChanged();
         scdJump = tablesOf(home).length > 1 ? s.id : null;
-        openSchedules(s.id, { note: `${fresh.length} row${fresh.length === 1 ? '' : 's'} read on ${where} added to ${s.name}${fresh.length < t.data.length ? ` (${t.data.length - fresh.length} it had already)` : ''} — check them against the drawing.${tablesNote(more, home)}` });
+        openSchedules(s.id, { fresh: [s.id, ...more.map((x) => x.id)], note: `${fresh.length} row${fresh.length === 1 ? '' : 's'} read on ${where} added to ${s.name}${fresh.length < t.data.length ? ` (${t.data.length - fresh.length} it had already)` : ''} — check them against the drawing.${tablesNote(more, home)}` });
         return s;
       }
     }
@@ -13823,7 +13825,7 @@
     const joined = t.joined > 1 ? ` — its ${t.joined} tables side by side read as one` : '';
     const inIt = lead ? ` — in ${lead.name} as table ${ts.indexOf(s) + 1} of ${ts.length}, its own headings` : '';
     scdJump = lead ? s.id : null;
-    openSchedules(s.id, { note: `Read from ${where}: ${s.rows.length} row${s.rows.length === 1 ? '' : 's'}, ${s.cols.length} columns${joined}${inIt}. Check them against the drawing (As on the drawing, below) — type in any box to fix it.${tablesNote(more, home)}` });
+    openSchedules(s.id, { fresh: [s.id, ...more.map((x) => x.id)], note: `Read from ${where}: ${s.rows.length} row${s.rows.length === 1 ? '' : 's'}, ${s.cols.length} columns${joined}${inIt}. Check them against the drawing (As on the drawing, below) — type in any box to fix it.${tablesNote(more, home)}` });
     return s;
   }
   /** A table read from the drawing as a schedule: its headings (or Key, Column 2… with none), its kind from its title,
@@ -13840,6 +13842,11 @@
 
   /* ---- the Schedules window ---- */
   let scdSel = null, scdNote = '', scdEditing = false, scdJump = null;
+  // the landing page ('home': every schedule, a line each, filed in folders) or a schedule's page ('sched')
+  let scdView = 'home', scdShown = '', scdHomeTop = 0, scdFocusFold = null;
+  let scdFresh = []; // tables just read: As on the drawing open, to check them against it
+  const scdFolds = new Set(store.get('pe:scdFolds', [])); // the landing page's folders closed
+  const scdPicOpen = new Set(); // the tables with As on the drawing open (on the page shown)
   /* ---- a schedule's tables: one put in another is a table of it (its own headings) — one tab, counted together ---- */
   function schedById(id) {
     return (id && (state.schedules || []).find((x) => x.id === id)) || null;
@@ -13894,8 +13901,13 @@
     if (!state.doc) return toast('Open a PDF first');
     hideTagCard();
     if (state.pickSchedule) cancelReadSchedule();
-    if (typeof id === 'string') scdSel = id;
+    // a schedule named: its page; else the landing page, every schedule in its folder
+    if (typeof id === 'string') {
+      scdSel = id;
+      scdView = 'sched';
+    } else scdView = 'home';
     scdNote = (opts && opts.note) || '';
+    scdFresh = (opts && opts.fresh) || [];
     $('#scd-back').hidden = true;
     $$('.l-flash').forEach((g) => (g.innerHTML = ''));
     $('#schedules').hidden = false;
@@ -13910,6 +13922,11 @@
     $$('.l-flash').forEach((g) => (g.innerHTML = ''));
   }
   const scdSheet = (i) => (state.pages[i] ? pageLabel(i) : `page ${i + 1}`);
+  /** A sheet by its number (E-101.00), else its label, else Page 3. */
+  const sheetShort = (i) => {
+    const l = state.pages[i] && state.pageLabels && state.pageLabels[i];
+    return l ? sheetNoOf(String(l)) || String(l) : `Page ${i + 1}`;
+  };
   function scopeOptions(s) {
     const home = (s.parts[0] && s.parts[0].page) != null ? s.parts[0].page : s.pages.length ? s.pages[0] : state.current;
     const disc = s.disc || discOfPage(home);
@@ -13921,72 +13938,147 @@
     ];
     return opts.map(([v, l]) => `<option value="${v}"${v === s.scope ? ' selected' : ''}>${esc(l)}</option>`).join('');
   }
+  /* ---- where a schedule is filed: its discipline's folder (its sheet's, else its kind's), or one of your own ---- */
+  const KIND_DISC = { lighting: 'Electrical', electrical: 'Electrical', plumbing: 'Plumbing', mechanical: 'Mechanical', door: 'Architectural', window: 'Architectural', finish: 'Architectural' };
+  function folderAuto(s) {
+    const p = tablesOf(s).flatMap((t) => t.parts).find((x) => state.pages[x.page]);
+    return (p && discOfPage(p.page)) || KIND_DISC[s.kind] || s.disc || 'Other';
+  }
+  const schedFolder = (s) => (s.folder && String(s.folder).trim()) || folderAuto(s);
+  const folderRank = (f) => (f === 'Other' ? 1e5 : discRank(f));
+  const kindName = (k) => {
+    const x = kindOf(k);
+    return x.k === 'custom' ? 'Other' : x.name.replace(/ Schedule$/, '');
+  };
+  /** Where a schedule's tables were read: their sheets' numbers. */
+  const schedSheets = (ts) => [...new Set(ts.flatMap((t) => t.parts).filter((p) => state.pages[p.page]).map((p) => p.page))].map(sheetShort).join(', ');
+  const scopeShort = (s) => (s.scope === 'sheet' ? (s.pages.length ? s.pages.map(sheetShort).join(', ') : 'Its sheet') : s.scope === 'disc' ? `${s.disc || 'Its'} sheets` : 'Every sheet');
+  /** How many of a schedule's fixtures are marked on the drawings (its count markups). */
+  const markedOf = (ts) => {
+    const ids = new Set(ts.map((t) => t.id));
+    return state.annots.filter((a) => a.type === 'count' && a.fromSched && ids.has(a.fromSched.id)).reduce((n, a) => n + Math.max(1, (a.points || []).length), 0);
+  };
   function renderSchedules() {
     const list = state.schedules || [];
     $('#scd-sub').textContent = state.fileName || '';
     const leads = list.filter((x) => leadOf(x) === x);
-    if (!schedById(scdSel)) scdSel = leads.length ? leads[0].id : null;
-    const s = leadOf(schedById(scdSel));
+    if (scdView === 'sched' && !schedById(scdSel)) scdView = 'home'; // gone (deleted): every schedule
+    const lead = scdView === 'sched' ? leadOf(schedById(scdSel)) : null;
+    const shown = lead ? `sched|${lead.id}` : 'home';
+    if (shown !== scdShown) scdPicOpen.clear(); // another page: As on the drawing shut
+    scdFresh.forEach((id) => scdPicOpen.add(id));
+    scdFresh = [];
     let h = '';
-    if (!s) {
+    if (!leads.length) {
       h += '<div class="scd-empty"><h3>Schedules and keynotes</h3>' +
         '<p>Keep a sheet\'s schedules here — lighting fixtures, keynotes, doors, equipment… Then <b>hover a tag on the plans</b> (A, 3E, D101…) to see its row: its manufacturer, description, lamp, wattage. On iPad, <b>tap</b> it.</p>' +
         '<div class="scd-start"><button type="button" class="btn primary" data-scd="read"><b>Read one from its sheet</b><span>Drag a box around the schedule on the drawing — its table is read for you</span></button>' +
         '<button type="button" class="btn" data-scd="new"><b>Make one and type it in</b><span>Pick its kind: its headings are filled in</span></button></div></div>';
-    } else {
-      const tables = tablesOf(s);
-      h += `<div class="scd-tabs" role="tablist" aria-label="Schedules">${leads.map((x) => {
-        const ts = tablesOf(x);
-        return `<button type="button" class="srp-tab${x === s ? ' on' : ''}" role="tab" aria-selected="${x === s}" data-scd-tab="${esc(x.id)}"><span class="scd-tn">${esc(x.name || 'Schedule')}</span>${ts.length > 1 ? ` <span class="scd-tt">${ts.length} tables</span>` : ''} <span class="badge">${ts.reduce((a, t) => a + t.rows.length, 0)}</span></button>`;
-      }).join('')}</div>`;
-      if (scdNote) h += `<p class="scd-note">${esc(scdNote)}</p>`;
-      tables.forEach((t, k) => (h += scdTableHTML(t, k, tables, leads)));
-      h += `<div class="scd-more" data-sid="${esc(s.id)}"><button type="button" class="btn small" data-scd="readinto" title="Read another table of this schedule from the drawing — its own headings — on any sheet">+ A table from the drawing…</button><span class="muted small">${tables.length > 1 ? `its ${tables.length} tables: one schedule, one tab — their tags counted together, their tools in one Tool Chest set` : 'another table in it, with its own headings (the water heaters with the plumbing fixtures) — or Put in… on a schedule of its own'}</span></div>`;
-      h += countHTML(s);
-    }
+    } else h += lead ? scdPageHTML(lead) : scdHomeHTML(leads);
     const body = $('#scd-body'), st = body.scrollTop;
+    if (scdShown === 'home' && shown !== 'home') scdHomeTop = st; // the landing page left: where it was
     body.innerHTML = h;
-    body.scrollTop = st;
+    // the same page: where it was; back on the landing page: where you left it; another: its top
+    body.scrollTop = shown === scdShown ? st : shown === 'home' ? scdHomeTop : 0;
+    scdShown = shown;
+    PE.icons.hydrate(body);
     body.querySelectorAll('textarea.scd-c').forEach(fitCell);
     body.querySelectorAll('.scd-pic').forEach((pic) => {
       const draw = () => pic.open && pic.querySelectorAll('canvas').forEach((cv) => drawRegion(cv).catch(() => {}));
-      pic.addEventListener('toggle', draw);
+      pic.addEventListener('toggle', () => {
+        const sid = pic.closest('[data-sid]').dataset.sid;
+        if (pic.open) scdPicOpen.add(sid);
+        else scdPicOpen.delete(sid);
+        draw();
+      });
       setTimeout(draw, 30);
     });
+    const bar = body.querySelector('.scd-crumbs'), barH = bar ? bar.offsetHeight : 0;
+    const toTop = (el) => (body.scrollTop += el.getBoundingClientRect().top - body.getBoundingClientRect().top - barH - 6);
     // a table just put in it (or read into it): in view
     const jump = scdJump && body.querySelector(`.scd-table[data-sid="${CSS.escape(scdJump)}"]`);
     scdJump = null;
-    if (jump) {
-      const tabs = body.querySelector('.scd-tabs');
-      body.scrollTop += jump.getBoundingClientRect().top - body.getBoundingClientRect().top - (tabs ? tabs.offsetHeight : 0) - 6;
+    if (jump) toTop(jump);
+    // back to its folder (the folder in where you are): it, lit up a moment
+    const fold = scdFocusFold != null && body.querySelector(`tr.scd-folder[data-scd-fold="${CSS.escape(scdFocusFold)}"]`);
+    scdFocusFold = null;
+    if (fold) {
+      toTop(fold);
+      fold.classList.add('scd-hl');
+      setTimeout(() => fold.classList.remove('scd-hl'), 1200);
     }
   }
-  /** One table of a schedule in the window: its name, kind and tag column, where it was read (each part as on the
-   *  drawing), its grid and notes. */
-  function scdTableHTML(t, ti, tables, leads) {
+  /** The landing page: a folder for each discipline (or one of your own), a line for each schedule in it — as the
+   *  details of files in a folder: its kind, items, where it was read, where its tags show, how many marked, its layer. */
+  function scdHomeHTML(leads) {
+    const folders = new Map();
+    for (const x of leads) {
+      const f = schedFolder(x);
+      if (!folders.has(f)) folders.set(f, []);
+      folders.get(f).push(x);
+    }
+    const names = [...folders.keys()].sort((a, b) => folderRank(a) - folderRank(b) || a.localeCompare(b));
+    const n = leads.length, byName = (a, b) => String(a.name).localeCompare(String(b.name), undefined, { numeric: true });
+    let h = `<div class="scd-home"><nav class="scd-crumbs" aria-label="Where you are"><span class="scd-crumb here"><i data-icon="folderopen"></i>All schedules</span><span class="grow"></span><span class="scd-ccount">${n} schedule${n === 1 ? '' : 's'} · ${names.length} folder${names.length === 1 ? '' : 's'}</span></nav>`;
+    if (scdNote) h += `<p class="scd-note">${esc(scdNote)}</p>`;
+    h += '<div class="scd-files-box"><table class="scd-files"><thead><tr><th class="c-name">Name</th><th class="c-kind">Kind</th><th class="c-num">Items</th><th class="c-from">Read from</th><th class="c-on">Tags shown on</th><th class="c-num c-mk">Marked</th><th class="c-layer">Layer</th></tr></thead><tbody>';
+    for (const f of names) {
+      const open = !scdFolds.has(f), ss = folders.get(f).sort(byName);
+      h += `<tr class="scd-folder${open ? ' open' : ''}" data-scd-fold="${esc(f)}"><td colspan="7"><button type="button" class="scd-frow" aria-expanded="${open}"><span class="scd-tw" aria-hidden="true">${open ? '▾' : '▸'}</span><i data-icon="${open ? 'folderopen' : 'folder'}"></i><b class="scd-fname">${esc(f)}</b><span class="scd-fcount">${ss.length} schedule${ss.length === 1 ? '' : 's'}</span></button></td></tr>`;
+      if (!open) continue;
+      for (const x of ss) {
+        const ts = tablesOf(x), rows = ts.reduce((a, t) => a + t.rows.length, 0), mk = markedOf(ts), from = schedSheets(ts);
+        h += `<tr class="scd-file" data-scd-open="${esc(x.id)}"><td class="c-name"><button type="button" class="scd-frow" title="Open ${esc(x.name)}"><i data-icon="schedules"></i><span class="scd-fn">${esc(x.name || 'Schedule')}</span>${ts.length > 1 ? `<span class="scd-tt">${ts.length} tables</span>` : ''}</button></td>` +
+          `<td class="c-kind">${esc(kindName(x.kind))}</td><td class="c-num c-items">${rows}</td><td class="c-from">${esc(from || 'Typed in')}</td><td class="c-on">${esc(scopeShort(x))}</td>` +
+          `<td class="c-num c-mk">${mk || '<span class="muted">—</span>'}</td><td class="c-layer">${x.layer ? esc(x.layer) : '<span class="muted">—</span>'}</td></tr>`;
+      }
+    }
+    return h + '</tbody></table></div></div>';
+  }
+  /** A schedule's page: where it's filed (All schedules › its folder › it), its tables, how many of each. */
+  function scdPageHTML(lead) {
+    const tables = tablesOf(lead), folder = schedFolder(lead);
+    let h = `<nav class="scd-crumbs" aria-label="Where you are"><button type="button" class="scd-crumb" data-scd="home"><i data-icon="folderopen"></i>All schedules</button><span class="scd-sep" aria-hidden="true">›</span>` +
+      `<button type="button" class="scd-crumb" data-scd="home" data-scd-folder="${esc(folder)}"><i data-icon="folder"></i>${esc(folder)}</button><span class="scd-sep" aria-hidden="true">›</span>` +
+      `<span class="scd-crumb here" aria-current="page"><i data-icon="schedules"></i><span class="scd-hn">${esc(lead.name || 'Schedule')}</span></span></nav>`;
+    if (scdNote) h += `<p class="scd-note">${esc(scdNote)}</p>`;
+    tables.forEach((t, k) => (h += scdTableHTML(t, k, tables)));
+    h += `<div class="scd-more" data-sid="${esc(lead.id)}"><button type="button" class="btn small" data-scd="readinto" title="Read another table of this schedule from the drawing — its own headings — on any sheet">+ A table from the drawing…</button><span class="muted small">${tables.length > 1 ? `its ${tables.length} tables: one schedule — their tags counted together, their tools in one Tool Chest set` : 'another table in it, with its own headings (the water heaters with the plumbing fixtures)'}</span></div>`;
+    return h + countHTML(lead);
+  }
+  /** One table of a schedule: its name (the schedule's, for its first), its details (kind, its tags' column, where they
+   *  show, where it was read, its layer), its parts as on the drawing, its grid and notes — what's done less often in
+   *  its ⋯ menu. */
+  function scdTableHTML(t, ti, tables) {
     const list = state.schedules || [], first = ti === 0, many = tables.length > 1;
     const id = (x) => (first ? ` id="${x}"` : '');
-    let h = `<section class="scd-table${many ? ' scd-many' : ''}" data-sid="${esc(t.id)}">`;
-    if (many) h += `<div class="scd-thead">Table ${ti + 1} of ${tables.length}</div>`;
-    h += '<div class="scd-meta">' +
-      `<label class="scd-f scd-fname">Name <input type="text" class="scd-name"${id('scd-name')} value="${esc(t.name)}" autocomplete="off" /></label>` +
-      `<label class="scd-f">Kind <select class="scd-kind"${id('scd-kind')}>${SCHED_KINDS.map((x) => `<option value="${x.k}"${x.k === t.kind ? ' selected' : ''}>${esc(x.k === 'custom' ? 'Other' : x.name.replace(/ Schedule$/, ''))}</option>`).join('')}</select></label>` +
-      `<label class="scd-f">Its tags are in <select class="scd-key"${id('scd-key')}>${t.cols.map((c, k) => `<option value="${k}"${k === t.key ? ' selected' : ''}>${esc(c || `Column ${k + 1}`)}</option>`).join('')}</select></label>` +
-      (first ? `<label class="scd-f">Tags shown on <select class="scd-scope" id="scd-scope">${scopeOptions(t)}</select></label>` : '') +
-      '</div>';
     const from = t.parts.filter((p) => state.pages[p.page]);
     const joinable = list.filter((x) => x !== t && x.cols.length === t.cols.length);
-    const others = leads.filter((x) => x !== tables[0]);
-    h += `<div class="scd-src">${from.length ? `<span class="muted small">Read from ${esc([...new Set(from.map((p) => scdSheet(p.page)))].join(', '))}</span> <button type="button" class="btn small" data-scd="show">Show on the drawing</button>` : '<span class="muted small">Typed in here</span>'}` +
-      '<span class="grow"></span>' +
-      `<button type="button" class="btn small" data-scd="hdrrow" title="Its headings are really its first row (a line item, as a schedule's next part has no headings of its own): down into its rows">Headings are a row</button>` +
-      (joinable.length ? `<select class="scd-join"${id('scd-join')} aria-label="Join it to another schedule" title="Its rows go on as more rows of another schedule with as many columns (its next part); this one goes"><option value="">Join to…</option>${joinable.map((x) => `<option value="${esc(x.id)}">${esc(x.name)} (${x.rows.length})</option>`).join('')}</select>` : '') +
-      (others.length ? `<select class="scd-put" aria-label="Put it in another schedule" title="${first && many ? 'Put this schedule — all its tables — in another one, as more tables of it' : 'Put it in another schedule as a table of its own (its own headings): one tab for them, its tags counted with theirs'}"><option value="">Put in…</option>${others.map((x) => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('')}</select>` : '') +
-      (first ? '' : '<button type="button" class="btn small" data-scd="takeout" title="A schedule of its own again — its own tab">Take out</button>') +
-      `<button type="button" class="btn small danger" data-scd="delete">${many ? 'Delete this table' : 'Delete this schedule'}</button></div>`;
+    const others = list.filter((x) => leadOf(x) === x && x !== tables[0]);
+    const menu = `scd-${t.id}`, what = many ? 'table' : 'schedule';
+    let h = `<section class="scd-table${many ? ' scd-many' : ''}" data-sid="${esc(t.id)}"><div class="scd-thead2"><div class="scd-tleft">` +
+      (many ? `<div class="scd-thead">Table ${ti + 1} of ${tables.length}</div>` : '') +
+      `<input type="text" class="scd-name scd-titlein"${id('scd-name')} value="${esc(t.name)}" aria-label="${many ? 'The table\'s name' : 'The schedule\'s name'}" title="Its name — type to change it" autocomplete="off" spellcheck="false" /></div>` +
+      `<div class="scd-tacts">${from.length ? '<button type="button" class="btn small" data-scd="show" title="Where it was read — every part of it — lit up on the drawing">Show on the drawing</button>' : ''}` +
+      `<div class="menu-wrap"><button type="button" class="btn small scd-morebtn" data-menu="${esc(menu)}" aria-haspopup="true" aria-label="More for ${esc(t.name)}" title="More: its headings, join it, put it in another schedule, file it, delete it">⋯</button>` +
+      `<div class="menu right scd-menu" id="menu-${esc(menu)}" role="menu" hidden>` +
+      '<button type="button" role="menuitem" data-scd="hdrrow" title="Its headings are really its first row (a line item, as a schedule\'s next part has no headings of its own): down into its rows">Headings are a row</button>' +
+      (joinable.length ? '<button type="button" role="menuitem" data-scd="joinpick" title="Its rows go on as more rows of another schedule with as many columns (its next part); this one goes">Join to another schedule…</button>' : '') +
+      (others.length ? `<button type="button" role="menuitem" data-scd="putpick" title="${first && many ? 'This schedule — all its tables — in another one, as more tables of it' : 'In another schedule as a table of its own (its own headings): its tags counted with theirs'}">${first && many ? 'Put this schedule in another…' : 'Put in another schedule…'}</button>` : '') +
+      (first ? '' : '<button type="button" role="menuitem" data-scd="takeout" title="A schedule of its own again — its own line in Schedules">Take out: a schedule of its own</button>') +
+      (first ? '<button type="button" role="menuitem" data-scd="folderpick" title="The folder it\'s filed in on the Schedules page">Move to folder…</button>' : '') +
+      `<hr /><button type="button" role="menuitem" class="danger" data-scd="delete">Delete this ${what}…</button></div></div></div></div>`;
+    // its details, as a document's properties
+    h += '<div class="scd-meta">' +
+      `<label class="scd-f">Kind <select class="scd-kind"${id('scd-kind')}>${SCHED_KINDS.map((x) => `<option value="${x.k}"${x.k === t.kind ? ' selected' : ''}>${esc(x.k === 'custom' ? 'Other' : x.name.replace(/ Schedule$/, ''))}</option>`).join('')}</select></label>` +
+      `<label class="scd-f">Tags in <select class="scd-key"${id('scd-key')}>${t.cols.map((c, k) => `<option value="${k}"${k === t.key ? ' selected' : ''}>${esc(c || `Column ${k + 1}`)}</option>`).join('')}</select></label>` +
+      (first ? `<label class="scd-f">Tags shown on <select class="scd-scope" id="scd-scope">${scopeOptions(t)}</select></label>` : '') +
+      `<span class="scd-f scd-ro">Read from <b${from.length ? ` title="${esc([...new Set(from.map((p) => scdSheet(p.page)))].join(', '))}"` : ''}>${from.length ? esc([...new Set(from.map((p) => sheetShort(p.page)))].join(', ')) : 'Typed in here'}</b></span>` +
+      (first && t.layer ? `<span class="scd-f scd-ro">Layer <b>${esc(t.layer)}</b></span>` : '') +
+      '</div>';
     if (from.length) {
-      // every part read (the table and its next parts), each as it is on the drawing
-      h += `<details class="scd-pic"${t.rows.length <= 40 ? ' open' : ''}><summary>As on the drawing${from.length > 1 ? ` <span class="muted small">(its ${from.length} parts)</span>` : ''}</summary><div class="scd-picbox">${from.map((p, k) => `${from.length > 1 ? `<div class="scd-picpart">Part ${k + 1} of ${from.length} · ${esc(scdSheet(p.page))}</div>` : ''}<canvas class="scd-crop" data-region="${p.page}|${p.box.x}|${p.box.y}|${p.box.w}|${p.box.h}" aria-label="${from.length > 1 ? `Part ${k + 1} of the schedule` : 'The schedule'} on the drawing"></canvas>`).join('')}</div></details>`;
+      // every part read (the table and its next parts), each as on the drawing — open just after it's read
+      h += `<details class="scd-pic"${scdPicOpen.has(t.id) ? ' open' : ''}><summary>As on the drawing${from.length > 1 ? ` <span class="muted small">(its ${from.length} parts)</span>` : ''}</summary><div class="scd-picbox">${from.map((p, k) => `${from.length > 1 ? `<div class="scd-picpart">Part ${k + 1} of ${from.length} · ${esc(scdSheet(p.page))}</div>` : ''}<canvas class="scd-crop" data-region="${p.page}|${p.box.x}|${p.box.y}|${p.box.w}|${p.box.h}" aria-label="${from.length > 1 ? `Part ${k + 1} of the schedule` : 'The schedule'} on the drawing"></canvas>`).join('')}</div></details>`;
     }
     const colPx = (k) => (k === t.key ? 72 : Math.round(Math.min(340, Math.max(110, ...t.rows.map((r) => Math.sqrt(String(r[k] || '').length) * 30), String(t.cols[k] || '').length * 7.5))));
     h += `<div class="scd-scroll"><table class="scd-grid"><thead><tr><th class="scd-rn"></th>${t.cols.map((c, k) => `<th class="${k === t.key ? 'key' : ''}" style="min-width:${colPx(k)}px"><div class="scd-hc"><input class="scd-h" data-c="${k}" value="${esc(c)}" placeholder="Heading" aria-label="Heading of column ${k + 1}" autocomplete="off" /><button type="button" class="mini scd-x" data-scd-delcol="${k}" title="Take this column out" aria-label="Take column ${k + 1} out">✕</button></div></th>`).join('')}<th class="scd-add"><button type="button" class="btn small" data-scd="addcol" title="Add a column">+ Column</button></th></tr></thead><tbody>`;
@@ -14210,7 +14302,7 @@
       { value: '', label: 'No layer' },
     ];
     const cur = lead.layer != null && (lead.layer === '' || layerOf(lead.layer)) ? lead.layer : null;
-    const r = await dialog({
+    const asked = dialog({
       title: `${lead.name}: which layer?`,
       html: `<p class="muted small">Its fixtures go on a layer: shown or hidden together (View › Layers), in Bluebeam too. The ones you mark with its tools in the Tool Chest go there as well.</p>`,
       fields: [
@@ -14219,6 +14311,8 @@
       ],
       ok: ok || 'OK',
     });
+    newNameField('ly', 'nm');
+    const r = await asked;
     if (!r) return null;
     return r.ly === '\u0001new' ? String(r.nm || '').trim() || suggest : r.ly;
   }
@@ -14320,8 +14414,8 @@
     } else if (t.classList.contains('scd-name')) {
       scdTyped();
       s.name = t.value;
-      const tn = $(`#scd-body [data-scd-tab="${s.id}"] .scd-tn`);
-      if (tn) tn.textContent = t.value || 'Schedule';
+      const hn = leadOf(s) === s && $('#scd-body .scd-crumbs .scd-hn');
+      if (hn) hn.textContent = t.value || 'Schedule';
     } else return;
     schedChanged({ keepWindow: true });
   });
@@ -14329,12 +14423,6 @@
   $('#scd-body').addEventListener('change', (e) => {
     const t = e.target, s = schedAt(t);
     if (!s) return;
-    if ((t.classList.contains('scd-put') || t.classList.contains('scd-join')) && t.value) {
-      const to = schedById(t.value), put = t.classList.contains('scd-put');
-      t.value = '';
-      if (to) (put ? putInSchedule : joinSchedule)(s, to);
-      return;
-    }
     const which = ['scd-kind', 'scd-key', 'scd-scope'].find((c) => t.classList.contains(c));
     if (!which) return;
     pushUndo();
@@ -14351,10 +14439,25 @@
     schedChanged();
   });
   $('#schedules').addEventListener('click', async (e) => {
-    const tb = e.target.closest('[data-scd-tab]');
-    if (tb) {
-      scdSel = tb.dataset.scdTab;
+    const mb = e.target.closest('[data-menu]');
+    if (mb) {
+      // a table's ⋯: the others' shut
+      $$('#scd-body .scd-menu').forEach((m) => m.id !== `menu-${mb.dataset.menu}` && (m.hidden = true));
+      return;
+    }
+    const op = e.target.closest('[data-scd-open]');
+    if (op) {
+      scdSel = op.dataset.scdOpen;
+      scdView = 'sched';
       scdNote = '';
+      return renderSchedules();
+    }
+    const fo = e.target.closest('[data-scd-fold]');
+    if (fo) {
+      const f = fo.dataset.scdFold;
+      if (scdFolds.has(f)) scdFolds.delete(f);
+      else scdFolds.add(f);
+      store.set('pe:scdFolds', [...scdFolds]);
       return renderSchedules();
     }
     const nk = e.target.closest('[data-scd-new]');
@@ -14391,7 +14494,21 @@
     if (act === 'read') return startReadSchedule();
     if (act === 'new') return newScheduleDialog();
     if (act === 'excel') return exportSchedulesExcel();
+    if (act === 'home') {
+      // back to every schedule — to its folder (open), from the folder in where you are
+      scdView = 'home';
+      scdNote = '';
+      const f = b.dataset.scdFolder;
+      if (f != null) {
+        if (scdFolds.delete(f)) store.set('pe:scdFolds', [...scdFolds]);
+        scdFocusFold = f;
+      }
+      return renderSchedules();
+    }
     if (!s) return;
+    if (act === 'joinpick') return chooseJoin(s);
+    if (act === 'putpick') return choosePut(s);
+    if (act === 'folderpick') return chooseFolder(s);
     if (act === 'readinto') return startReadSchedule(leadOf(s).id);
     if (act === 'addrow') {
       pushUndo();
@@ -14421,7 +14538,7 @@
       s.rows.unshift(s.cols.slice());
       s.cols = like ? like.cols.slice() : kd.cols.length === s.cols.length ? kd.cols.slice() : s.cols.map((_, k) => (k === 0 ? 'Key' : `Column ${k + 1}`));
       if (like) s.key = like.key;
-      scdNote = `Its headings are its first row now (${s.rows[0][s.key] || s.rows[0][0]}), its headings ${like ? `${like.name}'s` : 'its kind\'s'}${like ? ` — Join to… ${like.name} puts its rows with it` : ''}.`;
+      scdNote = `Its headings are its first row now (${s.rows[0][s.key] || s.rows[0][0]}), its headings ${like ? `${like.name}'s` : 'its kind\'s'}${like ? ` — ⋯ › Join to another schedule… puts them in ${like.name}` : ''}.`;
       scdEditing = false;
       return schedChanged();
     }
@@ -14435,8 +14552,10 @@
       const had = state.chest.some((x) => x.sched === lead.id);
       syncTools(lead);
       if (had) schedTools(s); // its own set, as the schedule had one
+      const was = schedFolder(lead);
+      if (schedFolder(s) !== was) s.folder = was; // in the folder it was in
       scdSel = s.id;
-      scdNote = `${s.name} is a schedule of its own again (its own tab) — Put in… puts it back in ${lead.name}.`;
+      scdNote = `${s.name} is a schedule of its own again (its own line in Schedules, in ${was}) — ⋯ › Put in another schedule… puts it back in ${lead.name}.`;
       scdEditing = false;
       return schedChanged();
     }
@@ -14486,8 +14605,8 @@
   }
   /** Join a schedule to another with as many columns (its next part): its rows go on as more of the other's (those it
    *  has already left out), with where it was read and its notes; then it goes. */
-  async function joinSchedule(s, to) {
-    const ok = await dialog({ title: `Join to ${to.name}?`, html: `<p>Its ${s.rows.length} row${s.rows.length === 1 ? '' : 's'} go on as more rows of <b>${esc(to.name)}</b> (under its headings), and this schedule goes. Undo puts it back.</p>`, ok: 'Join them' });
+  async function joinSchedule(s, to, asked) {
+    const ok = asked || await dialog({ title: `Join to ${to.name}?`, html: `<p>Its ${s.rows.length} row${s.rows.length === 1 ? '' : 's'} go on as more rows of <b>${esc(to.name)}</b> (under its headings), and this schedule goes. Undo puts it back.</p>`, ok: 'Join them' });
     if (!ok) return;
     pushUndo();
     const has = new Set(to.rows.map((r) => tagKey(r[to.key])).filter(Boolean));
@@ -14504,11 +14623,11 @@
   }
   /** Put a table in another schedule as a table of its own (its own headings): one tab for them, counted together, their
    *  tools in one Tool Chest set, one sheet in Excel. A schedule with tables of its own: all of them go. */
-  async function putInSchedule(s, to) {
+  async function putInSchedule(s, to, asked) {
     const lead = leadOf(to);
     if (!lead || leadOf(s) === lead) return;
     const moving = leadOf(s) === s ? tablesOf(s) : [s], more = moving.length - 1;
-    const ok = await dialog({
+    const ok = asked || await dialog({
       title: `Put it in ${lead.name}?`,
       html: `<p><b>${esc(s.name)}</b>${more ? ` and its ${more} other table${more === 1 ? '' : 's'} go` : ' goes'} in <b>${esc(lead.name)}</b> as ${more ? 'tables' : 'a table'} of ${more ? 'their' : 'its'} own — ${more ? 'each its' : 'its'} own headings. One tab for them: their tags counted together, their tools in one Tool Chest set, one sheet in Excel.</p><p class="muted small">Take out puts it back on its own; Undo too.</p>`,
       ok: 'Put it in',
@@ -14527,6 +14646,72 @@
     scdEditing = false;
     schedChanged();
   }
+  /** ⋯ › Join to another schedule…: which one (as many columns) — its rows go on as more of that one's. */
+  async function chooseJoin(s) {
+    const can = (state.schedules || []).filter((x) => x !== s && x.cols.length === s.cols.length);
+    if (!can.length) return toast('No other schedule has as many columns');
+    const r = await dialog({
+      title: `Join ${s.name} to…`,
+      html: `<p class="muted small">Its ${s.rows.length} row${s.rows.length === 1 ? '' : 's'} go on as more rows of the schedule you pick, under its headings (its next part), with where it was read and its notes — and this one goes. Undo puts it back.</p>`,
+      fields: [{ name: 'to', label: 'Join it to', type: 'select', value: can[0].id, options: can.map((x) => ({ value: x.id, label: `${x.name} (${x.rows.length})` })) }],
+      ok: 'Join them',
+    });
+    const to = r && schedById(r.to);
+    if (to) joinSchedule(s, to, true);
+  }
+  /** ⋯ › Put in another schedule…: which one — a table of it, its own headings. */
+  async function choosePut(s) {
+    const lead = leadOf(s), can = (state.schedules || []).filter((x) => leadOf(x) === x && x !== lead);
+    if (!can.length) return toast('There is no other schedule to put it in');
+    const all = lead === s && tablesOf(s).length > 1, more = all ? tablesOf(s).length - 1 : 0;
+    const r = await dialog({
+      title: `Put ${s.name} in…`,
+      html: `<p class="muted small">${all ? `It and its ${more} other table${more === 1 ? '' : 's'} go` : 'It goes'} in the schedule you pick as ${all ? 'tables' : 'a table'} of ${all ? 'their' : 'its'} own — ${all ? 'each its' : 'its'} own headings. One schedule then: their tags counted together, their tools in one Tool Chest set, one sheet in Excel. Take out puts it back on its own; Undo too.</p>`,
+      fields: [{ name: 'to', label: 'Put it in', type: 'select', value: can[0].id, options: can.map((x) => ({ value: x.id, label: x.name })) }],
+      ok: 'Put it in',
+    });
+    const to = r && schedById(r.to);
+    if (to) putInSchedule(s, to, true);
+  }
+  /** ⋯ › Move to folder…: where it's filed on the Schedules page — a discipline's folder or one of your own. */
+  async function chooseFolder(s) {
+    const lead = leadOf(s), cur = schedFolder(lead);
+    const used = (state.schedules || []).filter((x) => leadOf(x) === x).map(schedFolder);
+    const inSet = state.pages.map((_, i) => discOfPage(i)).filter(Boolean);
+    const names = [...new Set([...used, ...inSet, cur])].sort((a, b) => folderRank(a) - folderRank(b) || a.localeCompare(b));
+    const asked = dialog({
+      title: `Move ${lead.name} to…`,
+      html: '<p class="muted small">The folder it\'s filed in on the Schedules page: its discipline\'s, or one of your own. Only where it\'s listed — its tags, tools and count stay as they are.</p>',
+      fields: [
+        { name: 'f', label: 'Folder', type: 'select', value: cur, options: [...names.map((n) => ({ value: n, label: n })), { value: '\u0001new', label: 'A new folder…' }] },
+        { name: 'nm', label: 'The new folder\'s name', value: '' },
+      ],
+      ok: 'Move it',
+    });
+    newNameField('f', 'nm');
+    const r = await asked;
+    if (!r) return;
+    const f = (r.f === '\u0001new' ? String(r.nm || '') : r.f).trim();
+    if (!f || f === cur) return;
+    pushUndo();
+    lead.folder = f;
+    if (folderAuto(lead) === f) delete lead.folder; // its own again: filed by its sheet
+    scdNote = `${lead.name} is in the ${f} folder now.`;
+    scdEditing = false;
+    schedChanged();
+  }
+  /** A window's name box for a new one (a layer, a folder): shown only when A new… is picked. */
+  function newNameField(pick, name) {
+    const sel = $(`#dlg-body select[name="${pick}"]`), nm = $(`#dlg-body input[name="${name}"]`);
+    if (!sel || !nm) return;
+    const sync = () => {
+      const on = sel.value === '\u0001new';
+      nm.closest('label').hidden = !on;
+      if (on && document.activeElement === sel) setTimeout(() => nm.focus(), 0);
+    };
+    sel.addEventListener('change', sync);
+    sync();
+  }
   /** New schedule: pick its kind — its headings filled in. */
   async function newScheduleDialog() {
     const html = '<p class="muted small">Its headings are filled in for its kind — rename them, add or take out columns as the drawings have them, then type each row in. (Or Read from the drawing: the schedule on its sheet is read for you.)</p>' +
@@ -14539,7 +14724,8 @@
   function newSchedule(k) {
     const kd = kindOf(k), i = Math.max(0, state.current || 0);
     pushUndo();
-    const s = normSchedule({ id: schedId(), kind: kd.k, name: kd.name, cols: kd.cols.slice(), key: 0, rows: Array.from({ length: 5 }, () => kd.cols.map(() => '')), ...scopeFor(kd, i), parts: [], by: state.author, when: new Date().toISOString() });
+    const kdd = !kd.sheet && KIND_DISC[kd.k], sc = kdd && state.pages.some((_, k) => discOfPage(k) === kdd) ? { scope: 'disc', disc: kdd, pages: [i] } : scopeFor(kd, i);
+    const s = normSchedule({ id: schedId(), kind: kd.k, name: kd.name, cols: kd.cols.slice(), key: 0, rows: Array.from({ length: 5 }, () => kd.cols.map(() => '')), ...sc, parts: [], by: state.author, when: new Date().toISOString() });
     state.schedules = [...(state.schedules || []), s];
     scdSel = s.id;
     schedChanged();
