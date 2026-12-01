@@ -236,7 +236,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.90';
+  const APP_VERSION = '1.91';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -8837,8 +8837,16 @@
         renderSel();
         return;
       }
-      dg.a.points = dg.orig.map((q) => [q[0] + dx, q[1] + dy, ...q.slice(2)]);
-      if (dg.origHoles) dg.a.holes = dg.origHoles.map((h) => h.map((q) => [q[0] + dx, q[1] + dy]));
+      let mx = dx, my = dy;
+      if (dg.a.type === 'image') {
+        // a photo stays on its sheet (beyond its edge, its corners couldn't be grabbed); one hanging off it moves freely
+        const pg = state.pages[dg.a.page], xs = dg.orig.map((q) => q[0]), ys = dg.orig.map((q) => q[1]);
+        const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+        if (pg && pg.vp && x0 >= 0 && x1 <= pg.vp.width) mx = Math.max(-x0, Math.min(pg.vp.width - x1, dx));
+        if (pg && pg.vp && y0 >= 0 && y1 <= pg.vp.height) my = Math.max(-y0, Math.min(pg.vp.height - y1, dy));
+      }
+      dg.a.points = dg.orig.map((q) => [q[0] + mx, q[1] + my, ...q.slice(2)]);
+      if (dg.origHoles) dg.a.holes = dg.origHoles.map((h) => h.map((q) => [q[0] + mx, q[1] + my]));
       renderAnnots(dg.a.page);
       renderSel();
       return;
@@ -8857,6 +8865,16 @@
           const sx = Math.sign(q[0] - o[0]) || 1, sy = Math.sign(q[1] - o[1]) || 1;
           const ar = dg.aspect && !e.shiftKey ? dg.aspect : 1;
           q = ar >= 1 ? [o[0] + sx * min * ar, o[1] + sy * min] : [o[0] + sx * min, o[1] + sy * (min / ar)];
+        }
+        // its corner kept on its sheet (beyond the edge it couldn't be grabbed again): as big as fits there, its shape kept
+        const pg = state.pages[a.page], W = pg && pg.vp ? pg.vp.width : 0, H = pg && pg.vp ? pg.vp.height : 0;
+        if (W && o[0] >= 0 && o[0] <= W && o[1] >= 0 && o[1] <= H && (q[0] < 0 || q[0] > W || q[1] < 0 || q[1] > H)) {
+          if (dg.aspect && !e.shiftKey) {
+            const fx = q[0] < 0 ? o[0] / (o[0] - q[0]) : q[0] > W ? (W - o[0]) / (q[0] - o[0]) : 1;
+            const fy = q[1] < 0 ? o[1] / (o[1] - q[1]) : q[1] > H ? (H - o[1]) / (q[1] - o[1]) : 1;
+            const f = Math.max(0, Math.min(1, fx, fy));
+            q = [o[0] + (q[0] - o[0]) * f, o[1] + (q[1] - o[1]) * f];
+          } else q = [Math.max(0, Math.min(W, q[0])), Math.max(0, Math.min(H, q[1]))];
         }
         a.points = [[Math.min(o[0], q[0]), Math.min(o[1], q[1])], [Math.max(o[0], q[0]), Math.max(o[1], q[1])]];
         renderAnnots(a.page);
@@ -9420,11 +9438,34 @@
     if (dg.kind === 'marquee') renderSel();
   }
 
+  /** A handle of the selected markup beyond its sheet's edge (a photo hanging off it), under the pointer: its sheet. */
+  function offPageHandle(e) {
+    const a = selected();
+    if (!a || a.locked || state.tool !== 'select' || (e.pointerType === 'mouse' && e.button !== 0)) return null;
+    if (e.target && e.target.closest && e.target.closest('svg.overlay')) return null; // on a sheet: its own handler
+    const pg = state.pages[a.page];
+    if (!pg || !pg.el || !pg.svg) return null;
+    const p = pagePoint(e, a.page);
+    return handlePoints(a).some((h) => G.dist(h, p) <= reach(e, 7) / state.scale) ? a.page : null;
+  }
+
   // Runs before the page handlers: palm rejection, finger scrolling and two-finger pinch zoom.
   viewer.addEventListener(
     'pointerdown',
     (e) => {
       if (tagCard.hit) hideTagCard();
+      // the selected markup's handle beyond its sheet's edge: grabbed (a mouse, the Pencil, one finger) as on the sheet
+      const off = e.pointerType === 'touch' && touches.size ? null : offPageHandle(e);
+      if (off != null) {
+        if (e.pointerType === 'pen') {
+          penDown.add(e.pointerId);
+          notePen();
+        }
+        if (e.pointerType === 'touch') touches.set(e.pointerId, [e.clientX, e.clientY]);
+        e.stopPropagation();
+        onPointerDown(e, off);
+        return;
+      }
       if (e.pointerType === 'pen') {
         penDown.add(e.pointerId);
         notePen();
@@ -9483,10 +9524,12 @@
   function fingerOnSelection(e) {
     const a = selected();
     if (!a || a.locked || (state.tool !== 'select' && !(state.tool === 'link' && a.type === 'link')) || touches.size > 1) return false;
-    const i = pageUnder(e);
-    if (i == null || i !== a.page) return false;
+    // its own sheet's point (not the sheet under the finger: a handle beyond the sheet's edge — a photo hanging off it — counts)
+    const i = a.page;
+    if (!state.pages[i] || !state.pages[i].svg) return false;
     const p = pagePoint(e, i);
     if (handlePoints(a).some((h) => G.dist(h, p) <= reach(e, 7) / state.scale)) return true;
+    if (pageUnder(e) !== i) return false; // its body (moving a photo): on its sheet
     if (midpointHit(a, p, e) >= 0) return true;
     if (a.type !== 'image' && a.type !== 'attachment' && a.type !== 'link') return false;
     const g = geo(a);

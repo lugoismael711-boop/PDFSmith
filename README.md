@@ -119,6 +119,9 @@ then.
   selected, with a handle on each corner.
 - **Resizing a photo:** drag any corner handle, with a finger or the pen. The photo keeps its
   proportions (hold Shift to stretch it). You can also use **Photo size − / +** in Properties.
+  A photo stays on its sheet: a corner dragged — or the photo moved — past the sheet's edge stops
+  there. A photo already hanging off its sheet (made with an earlier version) has its corner beyond
+  the edge grabbed all the same: drag it back in.
 - **Deleting a photo:** open it, and tap **🗑 Delete** at the top of the photo viewer.
   - A photo on the drawing comes off the drawing.
   - A photo attached to a markup or punch item comes off that markup or item, and the rest stay.

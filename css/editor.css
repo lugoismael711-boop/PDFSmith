@@ -93,6 +93,8 @@ i[data-icon] { display: inline-grid; place-items: center; font-style: normal; }
 .menu {
   position: absolute; top: 36px; left: 0; z-index: 50; min-width: 250px; padding: 4px;
   background: var(--panel); border: 1px solid var(--border); border-radius: 8px; box-shadow: var(--shadow);
+  /* a long menu (the ⋯ one) scrolls inside the screen: its last items within reach on an iPad, landscape too */
+  max-height: calc(100vh - 80px); max-height: calc(100dvh - 80px); overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
 }
 .menu button { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 7px 10px; border-radius: 5px; cursor: pointer; }
 .menu button:hover { background: var(--tool-hover); }
