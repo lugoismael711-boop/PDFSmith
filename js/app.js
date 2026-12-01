@@ -174,7 +174,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.87';
+  const APP_VERSION = '1.88';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -693,6 +693,9 @@
           if (have.has(a.id) || seen.has(a.id)) continue;
           state.annots.push(a);
           added++;
+          // a fixture marked from a schedule: shown here too, as where it was marked (unless hidden here)
+          const mk = a.fromSched ? markupTypeKey(a) : null;
+          if (mk && state.matVis[mk] == null) state.matVis = { ...state.matVis, [mk]: true };
         }
         state.importedIds = [...seen, ...fromFile.map((a) => a.id)].filter((v, i, arr) => arr.indexOf(v) === i);
         persist();
@@ -2682,6 +2685,11 @@
     if (d.text != null) a.text = d.text;
     if (d.subtext != null) a.subtext = d.subtext;
     if (d.stamp != null) a.stamp = d.stamp;
+    // made with a schedule's tool (Type A): linked to its row
+    if (preset && preset.sched) {
+      a.fromSched = { id: preset.sched.id, key: preset.sched.key, tool: true }; // marked by hand: Make count markups leaves it
+      state.matVis = { ...(state.matVis || {}), [markupTypeKey(a)]: true }; // a type of its own: shown
+    }
     // numbered as it's made (Properties › Number them): the next number of its format in the set
     const sq = seqOk(state.tool) && seqOk(d.type) ? state.seqs[state.tool] : null;
     if (sq && sq.on) a.seq = makeSeq(sq);
@@ -8623,6 +8631,11 @@
       }
       state.draft = { type: t, page: i, points: t === 'count' ? [p] : [p, p.slice()], style: draftStyle(t) };
       lastPointTap = { t: now, x: e.clientX, y: e.clientY };
+      // a schedule's tool (Type A): one fixture a tap, each its own markup
+      if (t === 'count' && state.preset && state.preset.single && state.preset.tool === 'count') {
+        lastPointTap = null;
+        return finishDraft();
+      }
     }
     renderDraft();
   }
@@ -9766,7 +9779,7 @@
     grid.hidden = !tgt || tgt.type === 'link'; // a link has nothing to style
     const a = tgt && tgt.a;
     const many = (tgt && tgt.many) || null;
-    $('#props-title').textContent = many ? `${many.length} markups selected` : a && a.type === 'viewport' ? `${(a.vp && a.vp.name) || 'Viewport'} — viewport` : a && a.type === 'link' ? `Link to ${a.link && state.pages[a.link.page] ? pageLabel(a.link.page) : '?'}` : a ? `${a.subject || G.TYPE_NAMES[a.type]} — selected` : tgt && tgt.item ? `${tgt.item.subject} — ${TOOL_LABELS[tgt.type]}` : tgt ? `${TOOL_LABELS[tgt.type]} tool` : state.tool === 'select' ? 'Nothing selected' : TOOL_LABELS[state.tool];
+    $('#props-title').textContent = many ? `${many.length} markups selected` : a && a.type === 'viewport' ? `${(a.vp && a.vp.name) || 'Viewport'} — viewport` : a && a.type === 'link' ? `Link to ${a.link && state.pages[a.link.page] ? pageLabel(a.link.page) : '?'}` : a ? `${a.subject || G.TYPE_NAMES[a.type]} — selected` : tgt && tgt.item ? `${tgt.item.subject} — ${TOOL_LABELS[tgt.type]}` : tgt && state.preset && state.preset.sched && state.preset.tool === tgt.type ? `${state.preset.name} — ${TOOL_LABELS[tgt.type]} tool` : tgt ? `${TOOL_LABELS[tgt.type]} tool` : state.tool === 'select' ? 'Nothing selected' : TOOL_LABELS[state.tool];
     renderMultiProps(many);
     if (tgt) {
       const s = tgt.style;
@@ -9892,6 +9905,7 @@
     if (av >= 0) $('#p-vertex-info').textContent = `Corner ${av + 1} of ${a.points.length}`;
     $('#p-reshape').hidden = !(a && VERTEX_TYPES.has(a.type) && !a.locked);
     renderSeqProps();
+    renderSchedProps(many ? null : a || (state.preset && state.preset.sched && state.tool === state.preset.tool ? { fromSched: state.preset.sched } : null));
     const stampOn = state.tool === 'stamp' || (a && a.type === 'stamp');
     $('#stamp-box').hidden = !stampOn;
     if (stampOn) renderStampProps(a && a.type === 'stamp' ? a : null);
@@ -13634,6 +13648,7 @@
     // any other table in the box: a schedule of its own
     const more = (t.extra || []).map((x) => scheduleOf(x, i, part, x.header ? x.header.map((h) => titleCase(String(h || '').replace(/[:\s]+$/, '').trim())) : null, titleCase(String(x.title || '').replace(/[:\s]+$/, '').trim())));
     state.schedules = [...(state.schedules || []), s, ...more];
+    [s, ...more].forEach(schedTools);
     schedChanged();
     const joined = t.joined > 1 ? ` — its ${t.joined} tables side by side read as one` : '';
     const others = more.length ? ` ${more.length} more table${more.length === 1 ? '' : 's'} in the box: ${more.map((x) => x.name).join(', ')} (its tab${more.length === 1 ? '' : 's'}).` : '';
@@ -13666,6 +13681,7 @@
     renderSchedules();
   }
   function closeSchedules() {
+    for (const sc of state.schedules || []) if (state.chest.some((x) => x.sched === sc.id)) schedTools(sc);
     $('#schedules').hidden = true;
     $('#scd-back').hidden = true;
     scdNote = '';
@@ -13835,50 +13851,97 @@
   const COUNT_COLORS = ['#e53935', '#1e88e5', '#43a047', '#fb8c00', '#8e24aa', '#00897b', '#6d4c41', '#d81b60', '#3949ab', '#7cb342', '#f4511e', '#5e35b1'];
   /** Count markups from a schedule's tags: one for each of its tags on each sheet, a point at each — made again
    *  (not twice) when counted again. */
+  /** A schedule row's label for its markups: its catalog number (else its description, else its first value). */
+  function schedLabel(sc, row) {
+    const by = (re) => sc.cols.findIndex((h, k) => k !== sc.key && re.test(h) && String(row[k] || '').trim());
+    const k = [by(/manufactur|catalog|model|product/i), by(/descr/i), sc.cols.findIndex((_, j) => j !== sc.key && String(row[j] || '').trim())].find((x) => x >= 0);
+    const v = k >= 0 ? String(row[k]) : '';
+    return v.length > 90 ? v.slice(0, 88) + '…' : v;
+  }
+  /** The schedule row a markup is of (made from its tag, or with its tool): live from the schedule. */
+  function schedRowOf(a) {
+    const f = a && a.fromSched;
+    if (!f) return null;
+    const sc = (state.schedules || []).find((x) => x.id === f.id);
+    const row = sc && sc.rows.find((r) => tagKey(r[sc.key]) === f.key);
+    return row ? { s: sc, row } : null;
+  }
+  /** A schedule's tools in the Tool Chest: a set named for it, a tool for each of its types — its color, Type A, its
+   *  catalog number, its row — that puts one fixture where you tap. Made with it, kept up to date with it (a color
+   *  you change on a tool stays); keynotes have none. */
+  function schedTools(sc) {
+    if (!sc || sc.kind === 'keynotes') return new Map();
+    let set = state.chest.find((x) => x.sched === sc.id);
+    if (!set) state.chest.push((set = { name: sc.name, items: [], sched: sc.id }));
+    set.name = sc.name || 'Schedule';
+    const seen = new Set();
+    const items = [];
+    sc.rows.forEach((row, ri) => {
+      const k = tagKey(row[sc.key]);
+      if (!k || seen.has(k)) return;
+      seen.add(k);
+      const old = set.items.find((x) => x.sched && x.sched.key === k);
+      const subject = `${sc.cols[sc.key] || 'Type'} ${row[sc.key]}`.trim();
+      const fresh = { name: subject, subject, label: schedLabel(sc, row) };
+      const it = old || { style: { ...clone(DEFAULT_STYLES.count), stroke: COUNT_COLORS[ri % COUNT_COLORS.length] } };
+      // what you've changed on its tool (its name, the subject or label it gives) stays; the rest keeps up with the row
+      for (const f of ['name', 'subject', 'label']) if (!old || !it.auto || it[f] === it.auto[f]) it[f] = fresh[f];
+      items.push(Object.assign(it, { tool: 'count', sched: { id: sc.id, key: k }, single: true, auto: fresh }));
+    });
+    set.items = items;
+    persistChest();
+    renderChest();
+    return new Map(items.map((it) => [it.sched.key, it]));
+  }
+  /** Count markups from a schedule's tags: a markup at each tag — one fixture each — of its type (Type A, its catalog
+   *  number, its color as its tool's), linked to its row. Made again, the ones made before stay where their tag is
+   *  (with what you've set on them), new tags get theirs, and those whose tag is gone go. */
   function makeCountMarkups(s) {
     const c = scdCount && scdCount.sid === s.id && !scdCount.busy ? scdCount : null;
     if (!c) return;
+    const tools = schedTools(s);
     pushUndo();
-    const pages = new Set();
-    let n = 0, kinds = 0;
-    const label = (row) => {
-      const by = (re) => s.cols.findIndex((h, k) => k !== s.key && re.test(h) && String(row[k] || '').trim());
-      const k = [by(/manufactur|catalog|model|product/i), by(/descr/i), s.cols.findIndex((_, j) => j !== s.key && String(row[j] || '').trim())].find((x) => x >= 0);
-      const v = k >= 0 ? String(row[k]) : '';
-      return v.length > 90 ? v.slice(0, 88) + '…' : v;
-    };
+    // made here before: one at each tag (and, before 1.88, one for each type, a point at each of its tags, its row in
+    // its comment: made over, one for each). Fixtures marked by hand with its tools stay — one at a tag stands for it.
+    const ofHere = (x) => x.type === 'count' && x.fromSched && x.fromSched.id === s.id && c.pages.includes(x.page);
+    const before = state.annots.filter((x) => ofHere(x) && !x.fromSched.tool), byHand = state.annots.filter((x) => ofHere(x) && x.fromSched.tool);
+    const kept = new Set(), made = [], pages = new Set(), kinds = new Set();
+    let covered = 0;
+    const now = new Date().toISOString();
     const seen = new Set();
-    s.rows.forEach((row, ri) => {
+    for (const row of s.rows) {
       const k = tagKey(row[s.key]);
-      if (!k || seen.has(k)) return;
+      if (!k || seen.has(k)) continue;
       seen.add(k);
-      let any = false;
+      const tool = tools.get(k);
       for (const i of c.pages) {
         const e = (tagCountsOn(i) || new Map()).get(k);
-        const pts = e && e.rows.some((x) => x.s === s) ? e.boxes.map((b) => [r2(b.x + b.w / 2), r2(b.y + b.h / 2)]) : [];
-        let a = state.annots.find((x) => x.type === 'count' && x.page === i && x.fromSched && x.fromSched.id === s.id && x.fromSched.key === k);
-        if (!pts.length) {
-          if (a) state.annots = state.annots.filter((x) => x !== a);
-          continue;
+        if (!e || !e.rows.some((x) => x.s === s)) continue;
+        for (const b of e.boxes) {
+          const pt = [r2(b.x + b.w / 2), r2(b.y + b.h / 2)], reachPt = Math.max(3, Math.max(b.w, b.h) * 1.5);
+          const at = (x) => x.page === i && x.fromSched.key === k && x.points.length === 1 && Math.hypot(x.points[0][0] - pt[0], x.points[0][1] - pt[1]) <= reachPt;
+          const was = before.find((x) => !kept.has(x) && x.fromSched.auto && at(x));
+          if (was) kept.add(was);
+          else if (byHand.some(at)) covered++;
+          else {
+            made.push({
+              id: uid(), type: 'count', page: i, points: [pt], style: clone(tool ? tool.style : { ...DEFAULT_STYLES.count }), subject: tool ? tool.subject : `${s.cols[s.key] || 'Type'} ${row[s.key]}`.trim(),
+              label: tool ? tool.label : schedLabel(s, row), author: state.author, created: now, comment: '', status: '', fromSched: { id: s.id, key: k, auto: true },
+            });
+          }
+          pages.add(i);
+          kinds.add(k);
         }
-        if (!a) {
-          a = {
-            id: uid(), type: 'count', page: i, points: pts, style: { ...clone(state.toolStyles.count || DEFAULT_STYLES.count), stroke: COUNT_COLORS[ri % COUNT_COLORS.length] },
-            subject: `${s.cols[s.key] || 'Type'} ${row[s.key]}`.trim(), label: label(row), author: state.author, created: new Date().toISOString(),
-            comment: s.cols.map((h, j) => (j !== s.key && String(row[j] || '').trim() ? `${h}: ${row[j]}` : '')).filter(Boolean).join(' · '), status: '', fromSched: { id: s.id, key: k },
-          };
-          state.annots.push(a);
-        } else a.points = pts;
-        // a type of its own (Type A): shown on the drawing (as its eye in the completion matrix does)
-        state.matVis = { ...(state.matVis || {}), [markupTypeKey(a)]: true };
-        pages.add(i);
-        n += pts.length;
-        any = true;
       }
-      if (any) kinds++;
-    });
+    }
+    const gone = before.filter((x) => !kept.has(x));
+    gone.forEach((x) => pages.add(x.page));
+    state.annots = state.annots.filter((x) => !gone.includes(x)).concat(made);
+    // each type (Type A) shown on the drawing (as its eye in the completion matrix does)
+    for (const a of made) state.matVis = { ...(state.matVis || {}), [markupTypeKey(a)]: true };
     changed([...pages]);
-    toast(`${n} counted on ${pages.size} sheet${pages.size === 1 ? '' : 's'}: a count markup for each of its ${kinds} tag${kinds === 1 ? '' : 's'} — in the markups list and its Excel (Undo takes them off)`, 5000);
+    const n = made.length + kept.size + covered;
+    toast(`${n} fixture${n === 1 ? '' : 's'} marked on ${pages.size} sheet${pages.size === 1 ? '' : 's'}: a count markup at each (${kinds.size} type${kinds.size === 1 ? '' : 's'}) — tap one for its row; its tools in the Tool Chest (${s.name}); Undo takes them off`, 6000);
   }
   const fitCell = (ta) => {
     ta.style.height = 'auto';
@@ -14019,6 +14082,9 @@
       if (!ok) return;
       pushUndo();
       state.schedules = state.schedules.filter((x) => x !== s);
+      state.chest = state.chest.filter((x) => x.sched !== s.id);
+      persistChest();
+      renderChest();
       scdNote = '';
       return schedChanged();
     }
@@ -14055,6 +14121,8 @@
     to.parts.push(...s.parts);
     to.notes = [...new Set([...to.notes, ...s.notes])];
     state.schedules = state.schedules.filter((x) => x !== s);
+    state.chest = state.chest.filter((x) => x.sched !== s.id);
+    schedTools(to);
     scdSel = to.id;
     scdNote = `${fresh.length} row${fresh.length === 1 ? '' : 's'} joined to ${to.name}${fresh.length < s.rows.length ? ` (${s.rows.length - fresh.length} it had already)` : ''}.`;
     scdEditing = false;
@@ -14290,6 +14358,22 @@
     }
     tagCard.timer = setTimeout(() => showTagCard(hit, false), tagCard.hit ? 60 : 300);
   }
+  /** Properties: a fixture's row (a markup made from its schedule, or the tool of its type), heading by heading. */
+  function renderSchedProps(a) {
+    const box = $('#p-sched');
+    const sr = a ? schedRowOf(a) : null;
+    box.hidden = !sr;
+    if (!sr) return;
+    const { s: sc, row } = sr;
+    const kv = sc.cols.map((h, c) => [h, row[c], c]).filter(([, v, c]) => c !== sc.key && String(v || '').trim());
+    box.innerHTML = `<div class="ps-head"><span class="tc-key">${esc(row[sc.key])}</span><span class="ps-name">${esc(sc.name)}</span></div>` +
+      (kv.length ? `<dl class="tc-kv">${kv.map(([h, v]) => `<dt>${esc(h || '—')}</dt><dd>${esc(v)}</dd>`).join('')}</dl>` : '<div class="muted small">Nothing in its row yet.</div>') +
+      `<button type="button" class="linkish small" data-ps-open="${esc(sc.id)}">Open the schedule</button>`;
+  }
+  $('#p-sched').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-ps-open]');
+    if (b) openSchedules(b.dataset.psOpen);
+  });
   /** A tap (or click) on a tag: its card, kept till you tap elsewhere. */
   function pinTagCard(hit) {
     clearTimeout(tagCard.timer);
@@ -14868,6 +14952,9 @@
     const tiers = hasSpaces ? tierList() : [];
     const withDetails = state.annots.some((a) => holdsDetails(a) && hasDetails(detailsOf(a)));
     const withPh = state.annots.some((a) => isTracked(a) && phaseOf(markupTypeKey(a)));
+    // a fixture's row (a markup made from a schedule): its schedule's headings as columns of their own
+    const schedCols = [...new Set(rows.flatMap((r) => { const sr = schedRowOf(r.a); return sr ? sr.s.cols.filter((h, k) => k !== sr.s.key && String(h || '').trim()) : []; }))];
+    const schedCells = (a) => { const sr = schedRowOf(a); return schedCols.map((h) => { const k = sr ? sr.s.cols.indexOf(h) : -1; return k >= 0 && k !== sr.s.key ? sr.row[k] || '' : ''; }); };
     const n4 = (v) => (v == null || !isFinite(v) ? null : Math.round(v * 10000) / 10000);
 
     // --- Markups (one row per markup) ---
@@ -14876,7 +14963,7 @@
       ['Length', 11], ['Length Unit', 8], ['Perimeter', 11], ['Area', 11], ['Area Unit', 8], ['Depth', 9], ['Volume', 11], ['Volume Unit', 9],
       ['Count', 8, S.int], ['Angle (°)', 9], ['Scale', 18], ['Color', 9], ['Author', 16], ['Date', 17, S.date], ['Status', 11], ['Comments', 40, S.wrap], ['Text', 30, S.wrap],
       ['Photos', 8, S.int], ['Photo Files', 34, S.wrap], ['Photo Descriptions', 50, S.wrap],
-    ].map(([header, width, style]) => ({ header, width, style })).concat(withDetails ? DETAIL_COLS(S) : []);
+    ].map(([header, width, style]) => ({ header, width, style })).concat(withDetails ? DETAIL_COLS(S) : []).concat(schedCols.map((h) => ({ header: h, width: 26, style: S.wrap })));
     const mRows = rows.map((r) => {
       const a = r.a, m = r.m, raw = (m && m.raw) || {}, U = m && G.UNITS[m.unit];
       const linear = ['length', 'polylength', 'perimeter', 'diameter'].includes(a.type);
@@ -14894,6 +14981,7 @@
         a.type === 'text' || a.type === 'callout' || a.type === 'stamp' || a.type === 'dimension' ? a.text || '' : '',
         r.photos || null, r.photoNames, r.photoDescs,
         ...(withDetails ? detailCells(holdsDetails(a) ? detailsOf(a) : {}) : []),
+        ...schedCells(a),
       ];
     });
 
@@ -14971,6 +15059,7 @@
     setTool(item.tool);
     state.preset = item;
     highlightChest();
+    if (item.sched) refreshProps(); // a fixture's tool: its row in Properties
     setHint(`${item.name} — ${toolHint(item.tool)}`);
   }
 
@@ -15017,8 +15106,8 @@
         const b = document.createElement('button');
         b.className = 'chest-item';
         b.dataset.key = `${si}:${ii}`;
-        b.innerHTML = `<i data-icon="${c.tool}"></i><span class="sw" style="background:${esc(c.style.fill || c.style.stroke)}"></span><span class="grow">${esc(c.name)}</span>`;
-        b.title = `${TOOL_LABELS[c.tool]}${c.subject ? ` · subject "${c.subject}"` : ''} — right-click to edit or remove`;
+        b.innerHTML = `<i data-icon="${c.tool}"></i><span class="sw" style="background:${esc(c.style.fill || c.style.stroke)}"></span><span class="grow">${esc(c.name)}${c.sched && c.label ? `<small class="ci-sub">${esc(c.label)}</small>` : ''}</span>`;
+        b.title = c.sched ? `${c.name}${c.label ? ` — ${c.label}` : ''} (${set.name}): each tap marks one fixture, its row in Properties — right-click to edit or remove` : `${TOOL_LABELS[c.tool]}${c.subject ? ` · subject "${c.subject}"` : ''} — right-click to edit or remove`;
         b.addEventListener('click', () => activatePreset(c));
         b.addEventListener('contextmenu', async (e) => {
           e.preventDefault();

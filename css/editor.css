@@ -235,6 +235,8 @@ label.block input, label.block select, label.block textarea { display: block; wi
 .chest-item { display: flex; align-items: center; gap: 8px; padding: 6px; border: 1px solid var(--border); border-radius: 6px; cursor: pointer; background: var(--panel-2); text-align: left; }
 .chest-item:hover { border-color: var(--accent); }
 .chest-item .sw { width: 14px; height: 14px; border-radius: 3px; flex: none; border: 1px solid rgba(0, 0, 0, 0.2); }
+.chest-item .grow { min-width: 0; }
+.chest-item .ci-sub { display: block; font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* ---------- markups list ---------- */
 .markups { background: var(--panel); border-top: 1px solid var(--border); display: flex; flex-direction: column; height: 190px; }
@@ -1350,3 +1352,13 @@ canvas.asr-crop.block.sm { height: 150px; margin: 6px 0; }
 .scd-notes li { margin: 2px 0; line-height: 1.4; }
 .scd-join { font-size: 13px; min-height: 30px; padding: 2px 6px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); color: var(--text); }
 @media (pointer: coarse) { .scd-join { min-height: 38px; } }
+/* Properties: a fixture's schedule row, heading by heading */
+.p-sched { margin: 4px 0 10px; padding: 9px 11px; border: 1px solid rgba(0, 137, 123, 0.35); border-left: 3px solid #00897b; border-radius: 8px; background: rgba(0, 137, 123, 0.06); font-size: 12.5px; }
+.p-sched[hidden] { display: none; }
+.ps-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 6px; }
+.ps-name { font-weight: 600; color: var(--muted); font-size: 12px; }
+.p-sched .tc-kv { display: block; margin: 0; }
+.p-sched .tc-kv dt { margin: 7px 0 1px; font-size: 11px; color: var(--muted); }
+.p-sched .tc-kv dt:first-child { margin-top: 0; }
+.p-sched .tc-kv dd { margin: 0; overflow-wrap: anywhere; }
+.p-sched .linkish { margin-top: 6px; }
