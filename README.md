@@ -1013,8 +1013,10 @@ lines and its words:
 - **its rows**, cell by cell, each cell's lines joined: a part number cut in two at the cell's edge
   (*FV0511VFL1/FV051* + *1VFL1K*) back in one piece, a *)* or */WT* on its own line put back, the other
   lines with a space;
-- **the next part of it** beside it (rows *K*–*N* with no headings of their own): read it the same way
-  and it asks **Add to Lighting Fixture Schedule?** — added, the rows it already had left out;
+- **the next part of it** beside it (rows *K*–*N* with no headings of their own): put both in the same
+  box and they're read as one schedule, each table on its own (*its 2 tables side by side read as one*);
+  or read it by itself afterwards and it asks **Add to Lighting Fixture Schedule?** — added, the rows it
+  already had left out. Another table in the box (a different schedule) becomes a schedule of its own;
 - **a keynote list** (*1. PROVIDE…*, *2. …*, *3E. …*, no lines): a Key and a Note for each, its lines
   joined.
 

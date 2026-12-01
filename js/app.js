@@ -174,7 +174,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.85';
+  const APP_VERSION = '1.86';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -13384,8 +13384,9 @@
   /** A list of keynotes (1. PROVIDE…, 2. …): each from its number to the next. */
   function listRead(words) {
     const lines = wordLines(words);
-    const starts = lines.filter((L) => KEY_START.test(L.ws[0].t) && (L.ws.length > 1 || lines.some((o) => o !== L && Math.abs(o.cy - L.cy) < L.h)));
-    if (starts.length < 2) return null;
+    // a note's text starts just after its number, on its line (in a table, the next column's is far off)
+    const starts = lines.filter((L) => KEY_START.test(L.ws[0].t) && L.ws.length > 1 && L.ws[1].x0 - L.ws[0].x1 <= L.h * 3.5);
+    if (starts.length < 2 || starts.length < lines.filter((L) => KEY_START.test(L.ws[0].t)).length * 0.6) return null;
     const x0 = Math.min(...starts.map((L) => L.ws[0].x0));
     const keys = starts.filter((L) => L.ws[0].x0 <= x0 + Math.max(4, L.h * 1.5));
     if (keys.length < 2) return null;
@@ -13462,13 +13463,83 @@
     if (titleP.length) bands.unshift({ wide: true, vals: [], text: titleP.map((p) => p.ws.map((w) => w.t).join(' ')).join(' ') });
     return tableParts(bands, cols.length);
   }
+  /** The ruled tables inside a box: the lines that meet one another, each set a table of its own — two side by side
+   *  (a schedule and its next part), or one under another. Each with how many lines across and up and down it has. */
+  function tableRegions(hs, vs) {
+    const parts = [];
+    for (const h of hs) for (const [a0, a1] of h.parts) if (a1 - a0 >= 6) parts.push({ x0: a0, x1: a1, y0: h.at, y1: h.at, h: true });
+    for (const v of vs) for (const [a0, a1] of v.parts) if (a1 - a0 >= 6) parts.push({ x0: v.at, x1: v.at, y0: a0, y1: a1, h: false });
+    if (parts.length > 4000) return []; // a box round a whole drawing's linework: not a table
+    const up = parts.map((_, k) => k);
+    const root = (k) => (up[k] === k ? k : (up[k] = root(up[k])));
+    const tol = 2;
+    for (let a = 0; a < parts.length; a++) {
+      const p = parts[a];
+      for (let b = a + 1; b < parts.length; b++) {
+        const q = parts[b];
+        if (p.h === q.h || p.x0 - tol > q.x1 || q.x0 - tol > p.x1 || p.y0 - tol > q.y1 || q.y0 - tol > p.y1) continue;
+        const ra = root(a), rb = root(b);
+        if (ra !== rb) up[ra] = rb;
+      }
+    }
+    const sets = new Map();
+    parts.forEach((p, k) => {
+      const r = root(k), t = sets.get(r) || { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity, nh: 0, nv: 0 };
+      t.x0 = Math.min(t.x0, p.x0);
+      t.y0 = Math.min(t.y0, p.y0);
+      t.x1 = Math.max(t.x1, p.x1);
+      t.y1 = Math.max(t.y1, p.y1);
+      if (p.h) t.nh++;
+      else t.nv++;
+      sets.set(r, t);
+    });
+    return [...sets.values()].filter((t) => t.nh >= 2 && t.nv >= 2 && t.x1 - t.x0 > 20 && t.y1 - t.y0 > 10).map((t) => ({ x: t.x0, y: t.y0, w: t.x1 - t.x0, h: t.y1 - t.y0, nh: t.nh, nv: t.nv }));
+  }
+  /** The ruled lines inside a stretch: those at between b0 and b1, their parts cut to a0–a1. */
+  function clipLines(groups, a0, a1, b0, b1) {
+    const out = [];
+    for (const g of groups) {
+      if (g.at < b0 || g.at > b1) continue;
+      const parts = g.parts.map(([p, q]) => [Math.max(p, a0), Math.min(q, a1)]).filter(([p, q]) => q - p > 1);
+      if (parts.length) out.push({ at: g.at, parts, len: parts.reduce((t, p) => t + p[1] - p[0], 0) });
+    }
+    return out;
+  }
+  /** Several tables in the box: each read on its own, in reading order. The next ones with no headings of their own
+   *  (or the same headings) and as many columns go on as more rows of the first; any other is a schedule of its own. */
+  function readRegions(words, hs, vs, regions) {
+    const order = regions.slice().sort((a, b) => (a.y < b.y + b.h && b.y < a.y + a.h ? a.x - b.x : a.y - b.y));
+    const tables = [];
+    for (const r of order) {
+      const x0 = r.x - 1.5, x1 = r.x + r.w + 1.5, y0 = r.y - 1.5, y1 = r.y + r.h + 1.5;
+      const ws = words.filter((w) => w.cx >= x0 && w.cx <= x1 && w.cy >= y0 && w.cy <= y1);
+      if (!ws.length) continue;
+      const t = latticeRead(ws, clipLines(hs, x0, x1, y0, y1), clipLines(vs, y0, y1, x0, x1));
+      if (t && t.data.length) tables.push(t);
+    }
+    if (!tables.length) return null;
+    const base = { ...tables[0], data: tables[0].data.slice(), joined: 1, extra: [] };
+    const same = (a, b) => String(a || '').toLowerCase() === String(b || '').toLowerCase();
+    for (const t of tables.slice(1)) {
+      if (t.nCols === base.nCols && (!t.header || !base.header || t.header.every((h, k) => same(h, base.header[k])))) {
+        base.data.push(...t.data);
+        base.joined++;
+      } else base.extra.push(t);
+    }
+    return base;
+  }
   /** Read the schedule inside a box of a page (its table): its title, headings and rows. */
   async function readTableAt(i, box) {
     const pw = await pageWords(i);
     const words = wordsIn(pw, box);
     if (!words.length) return { error: 'notext' };
     const { hs, vs } = await ruledLinesIn(i, box);
-    const t = latticeRead(words, hs, vs) || listRead(words) || streamRead(words);
+    const regions = tableRegions(hs, vs);
+    let t = regions.length > 1 ? readRegions(words, hs, vs, regions) : null;
+    if (!t) t = latticeRead(words, hs, vs);
+    // a list of notes (1. …, 2. …) — not in a ruled table of columns (a box round it is fine)
+    if (!t && !regions.some((r) => r.nv >= 3)) t = listRead(words);
+    if (!t) t = streamRead(words);
     if (!t || !t.data.length) return { error: 'norows' };
     return t;
   }
@@ -13534,18 +13605,27 @@
         return s;
       }
     }
-    if (!cols) cols = Array.from({ length: n }, (_, k) => (k === 0 ? 'Key' : `Column ${k + 1}`));
+    pushUndo();
+    const s = scheduleOf(t, i, part, cols, title);
+    // any other table in the box: a schedule of its own
+    const more = (t.extra || []).map((x) => scheduleOf(x, i, part, x.header ? x.header.map((h) => titleCase(String(h || '').replace(/[:\s]+$/, '').trim())) : null, titleCase(String(x.title || '').replace(/[:\s]+$/, '').trim())));
+    state.schedules = [...(state.schedules || []), s, ...more];
+    schedChanged();
+    const joined = t.joined > 1 ? ` — its ${t.joined} tables side by side read as one` : '';
+    const others = more.length ? ` ${more.length} more table${more.length === 1 ? '' : 's'} in the box: ${more.map((x) => x.name).join(', ')} (its tab${more.length === 1 ? '' : 's'}).` : '';
+    openSchedules(s.id, { note: `Read from ${where}: ${s.rows.length} row${s.rows.length === 1 ? '' : 's'}, ${s.cols.length} columns${joined}. Check them against the drawing (As on the drawing, below) — type in any box to fix it.${others}` });
+    return s;
+  }
+  /** A table read from the drawing as a schedule: its headings (or Key, Column 2… with none), its kind from its title,
+   *  its tags in its Type / Mark / Tag column (else its first). */
+  function scheduleOf(t, i, part, cols, title) {
+    if (!cols) cols = Array.from({ length: t.nCols }, (_, k) => (k === 0 ? 'Key' : `Column ${k + 1}`));
     cols = cols.map((c, k) => c || `Column ${k + 1}`);
     const kd = kindOf(kindFrom(title, cols));
     const key = Math.max(0, cols.findIndex((c) => /^(type|mark|tag|key|no\.?|number|symbol|id|item|code|fixture type)\b/i.test(c.trim())));
-    const s = normSchedule({
+    return normSchedule({
       id: schedId(), kind: kd.k, name: title || kd.name, cols, key, rows: t.data, ...scopeFor(kd, i), parts: [part], by: state.author, when: new Date().toISOString(),
     });
-    pushUndo();
-    state.schedules = [...(state.schedules || []), s];
-    schedChanged();
-    openSchedules(s.id, { note: `Read from ${where}: ${s.rows.length} row${s.rows.length === 1 ? '' : 's'}, ${s.cols.length} columns. Check them against the drawing (As on the drawing, below) — type in any box to fix it.` });
-    return s;
   }
 
   /* ---- the Schedules window ---- */
