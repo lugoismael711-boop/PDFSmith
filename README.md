@@ -1274,13 +1274,22 @@ Markup tabs, or **W**) gives you a pad to write on instead:
    how it will look there.
    - **Undo** takes back a stroke and **Clear** starts over.
    - The page gives you new lines as you go: it grows a line under what you've written, and when
-     you pause on the last line in view it scrolls on. **Enter** goes to the next line at once.
-     With Apple Pencil, a finger scrolls the page.
+     you've written the last line in view to its end and rest the Pencil a moment, it scrolls on (a
+     pause mid-line leaves it where it is, so your next word goes where you write it). **Enter** goes
+     to the next line at once. With Apple Pencil, a finger scrolls the page.
+   - **✨ Tidy** (on unless you turn it off; remembered): on the drawing, each word is set straight on
+     its line, its size is evened a little with the others', the spaces between words are evened and
+     the lines start at one margin. The letters are still your own; only where they sit changes. The
+     preview on the drawing shows it as you write; turn Tidy off to place it just as written.
    - **Size** is the font size on the sheet, 6 to 72 pt (**A−** / **A+** step through them). Handwriting
      is placed as if written in that size, and the color is yours to pick.
-   - Once you've used Apple Pencil, a hand resting on the pad doesn't write. Writing never selects
-     words on the screen, so the iPad's Copy / Look Up menu stays away (from version 1.42: see the
-     bottom of the **⋯** menu).
+   - Once you've used Apple Pencil, a hand resting on the pad doesn't write — and never stops the
+     Pencil: if the hand touched first, the Pencil still writes and the hand is let go. A hand resting
+     on the pad while you write doesn't scroll the page under the Pencil either (move a finger on
+     purpose, with the Pencil up, to scroll). Every stroke is kept: a quick dot (an *i*, a period) the
+     iPad cuts short, and a stroke whose lift it never reported. Writing never selects words on the
+     screen, so the iPad's Copy / Look Up menu stays away (from version 1.42: see the bottom of the
+     **⋯** menu).
 3. **✓ Place** puts it on the drawing, small and neat. The strokes are smoothed and drawn with an
    even line, in proportion to their size. The note is one markup: select it, move it or delete it
    as a whole. In the PDF it's one Bluebeam pen markup holding all its strokes.

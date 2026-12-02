@@ -717,6 +717,8 @@ dialog ol.steps li { margin: 4px 0; }
 .hw-pad, .hw-text { --rule: #c9d6ea; position: relative; box-sizing: border-box; width: 100%; height: calc(var(--hw-l, 64px) * var(--hw-n, 4)); border: 1px solid var(--border); border-radius: 10px; background-color: #fffef7;
   background-image: linear-gradient(90deg, transparent 40px, #f0b9b9 40px, #f0b9b9 41px, transparent 41px), repeating-linear-gradient(to bottom, transparent 0, transparent calc(var(--hw-l, 64px) - 1px), var(--rule) calc(var(--hw-l, 64px) - 1px), var(--rule) var(--hw-l, 64px)); }
 .hw-pad { touch-action: none; overflow: hidden; cursor: crosshair; }
+/* ✨ Tidy, on: handwriting set straight on its lines when it's placed */
+.hw-tidy[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 600; }
 .hw-pad[hidden], .hw-text[hidden] { display: none; }
 /* the lined page scrolls: the handwriting page grows as you write; the text box keeps blank lines under the cursor */
 .hw-pad { overflow-x: hidden; overflow-y: auto; background-attachment: local; }

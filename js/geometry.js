@@ -1064,6 +1064,98 @@
     return d;
   }
 
+  /** Handwriting tidied, in its own hand: each word set on the ruled line it's written on (lines L apart, y down) and
+   *  straightened, its size evened a little with the others', the gaps between words evened, and the lines started at
+   *  one margin. Its letters' shapes are its own. Strokes: arrays of [x, y]; the same strokes come back, moved. */
+  function tidyInk(strokes, L) {
+    const out = strokes.map((s) => s.slice());
+    if (!(L > 0)) return out;
+    const items = strokes.map((s, k) => ({ k, s, b: bbox(s) })).filter((it) => it.s.length);
+    if (!items.length) return out;
+    const med = (a) => {
+      const v = a.slice().sort((x, y) => x - y);
+      return v.length ? v[Math.floor((v.length - 1) / 2)] : 0;
+    };
+    // its lines: the ruled line under each stroke's upper part (a descender's lower); its words: strokes close together
+    const lines = new Map();
+    for (const it of items) {
+      const n = Math.max(0, Math.floor((it.b.y + it.b.h * 0.35) / L));
+      if (!lines.has(n)) lines.set(n, []);
+      lines.get(n).push(it);
+    }
+    const byLine = [...lines.entries()].sort((a, b) => a[0] - b[0]).map(([n, its]) => {
+      its.sort((a, b) => a.b.x - b.b.x);
+      const ws = [];
+      for (const it of its) {
+        const w = ws[ws.length - 1];
+        if (w && it.b.x <= w.x1 + L * 0.28) {
+          w.items.push(it);
+          w.x1 = Math.max(w.x1, it.b.x + it.b.w);
+        } else ws.push({ items: [it], x0: it.b.x, x1: it.b.x + it.b.w });
+      }
+      return { n, ws };
+    });
+    // each word: where it stands — the lowest point of each slice across it (a descender's is lower: not counted) —,
+    // the slope those points run at, and its height over them
+    const sw = L * 0.18;
+    for (const { ws } of byLine) {
+      for (const w of ws) {
+        const sl = new Map();
+        for (const it of w.items) {
+          for (const [x, y] of it.s) {
+            const k = Math.floor((x - w.x0) / sw), v = sl.get(k);
+            if (!v) sl.set(k, { x, lo: y, top: y });
+            else {
+              if (y > v.lo) {
+                v.lo = y;
+                v.x = x;
+              }
+              if (y < v.top) v.top = y;
+            }
+          }
+        }
+        const P = [...sl.values()];
+        let slope = 0;
+        if (P.length >= 4 && w.x1 - w.x0 >= L * 0.8) {
+          const ss = [];
+          for (let a = 0; a < P.length; a++) for (let b = a + 1; b < P.length; b++) if (Math.abs(P[b].x - P[a].x) >= sw) ss.push((P[b].lo - P[a].lo) / (P[b].x - P[a].x));
+          if (ss.length) slope = Math.max(-0.27, Math.min(0.27, med(ss)));
+        }
+        const res = P.map((q) => q.lo - slope * (q.x - w.x0)).sort((a, b) => a - b);
+        w.slope = slope;
+        w.base = res[Math.floor((res.length - 1) * 0.4)];
+        w.h = med(P.map((q) => w.base + slope * (q.x - w.x0) - q.top).filter((h) => h > L * 0.05));
+        w.big = P.length >= 5 && w.x1 - w.x0 >= L * 0.9 && w.h > 0;
+      }
+    }
+    // the size most words are written at (each a little nearer it); the gap between words, evened (a wide one — a column
+    // — kept); the margin the first line starts at (a line started near it starts there too)
+    const T = med(byLine.flatMap((l) => l.ws).filter((w) => w.big).map((w) => w.h));
+    const gaps = byLine.flatMap(({ ws }) => ws.slice(1).map((w, k) => w.x0 - ws[k].x1));
+    const gap = Math.max(L * 0.3, Math.min(L * 0.55, gaps.length ? med(gaps) : L * 0.4));
+    const margin = Math.min(...byLine.map((l) => l.ws[0].x0));
+    for (const { n, ws } of byLine) {
+      let x = ws[0].x0 - margin <= L * 0.6 ? margin : ws[0].x0, right = x;
+      ws.forEach((w, k) => {
+        if (k) {
+          const gk = w.x0 - ws[k - 1].x1;
+          x = right + (gk > L * 1.2 ? gk : gap);
+        }
+        const f = w.big && T ? Math.max(0.82, Math.min(1.22, T / w.h)) : 1;
+        const th = -Math.atan(w.slope), c = Math.cos(th), s = Math.sin(th), ax = w.x0, ay = w.base, by = (n + 1) * L;
+        right = x;
+        for (const it of w.items) {
+          out[it.k] = it.s.map(([px, py]) => {
+            const dx = px - ax, dy = py - ay, q = [x + (dx * c - dy * s) * f, by + (dx * s + dy * c) * f];
+            if (q[0] > right) right = q[0];
+            return q;
+          });
+        }
+      });
+    }
+    return out;
+  }
+
   const TYPE_NAMES = {
     pen: 'Pen', highlight: 'Highlight', line: 'Line', arrow: 'Arrow', rect: 'Rectangle', ellipse: 'Ellipse',
     cloud: 'Cloud', polycloud: 'Cloud+', polyline: 'Polyline', polygon: 'Polygon', text: 'Text Box',
@@ -1073,7 +1165,7 @@
   };
 
   PE.geo = {
-    dist, bbox, rectFrom, polyLength, polyArea, centroid, distToSeg, pointInPoly, textWidth, wrapText, simplify, strokesOf, fontCss, faceOf,
+    dist, bbox, rectFrom, polyLength, polyArea, centroid, distToSeg, pointInPoly, textWidth, wrapText, simplify, strokesOf, fontCss, faceOf, tidyInk,
     shapeOps, markupBBox, hitTest, cmdsToD, flatten, measure, attachmentIcon, leaderExt, labelReach, PUNCH_COLORS, fmtLength, fmtArea, fmtVolume, fmtFtIn, parseLength, netArea,
     UNITS, SCALE_PRESETS, DEFAULT_SCALE, MEASURE_TYPES, TYPE_NAMES, stampLayout, STAMP_SIZES, headsOf, END_TYPES, HEADS, NO_SEQ, textX0,
   };

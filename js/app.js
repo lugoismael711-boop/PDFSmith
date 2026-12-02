@@ -236,7 +236,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.96';
+  const APP_VERSION = '1.97';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -5458,7 +5458,8 @@
    * Handwriting: the strokes become one pen markup (several strokes), scaled so a ruled line is the size picked, with an
    * even line. Text: handwriting in the box becomes typed text (iPad Scribble), or type / dictate; placed as a text box.
    * Convert to text: the same, for a pen markup already on the drawing (it's replaced by the text). */
-  const HW = { open: false, mode: 'ink', page: 0, p: [0, 0], strokes: [], cur: null, ref: null, L: 64, N: 4, raf: 0, lines: 4, kbd: false, scrollT: 0 };
+  const HW = { open: false, mode: 'ink', page: 0, p: [0, 0], strokes: [], cur: null, ref: null, L: 64, N: 4, raf: 0, lines: 4, kbd: false, scrollT: 0, penT: 0 };
+  HW.tidy = store.get('pe:hwTidy', true); // handwriting set straight on its lines when it's placed
   /** Font sizes (points). Handwriting goes on the drawing as if written in that size: a ruled line = size / 0.72. */
   const HW_FONTS = [...$('#hw-size').options].map((o) => +o.value);
   const nearestFont = (v) => HW_FONTS.reduce((best, s) => (Math.abs(s - v) < Math.abs(best - v) ? s : best), 10);
@@ -5603,6 +5604,8 @@
     if (HW.mode === 'text') padTextMetrics();
     else $('#hw-caret').hidden = true;
     $('#hw-undo').hidden = HW.mode !== 'ink';
+    $('#hw-tidy').hidden = HW.mode !== 'ink';
+    setPressed($('#hw-tidy'), HW.tidy);
     // text: its own row (font, lists, keys); handwriting: Next line
     $('#hw-tbar').hidden = HW.mode !== 'text';
     $('#hw-next').hidden = HW.mode !== 'ink';
@@ -5665,19 +5668,35 @@
     g.lineTo(pts[pts.length - 1][0], pts[pts.length - 1][1]);
     g.stroke();
   }
+  // the strokes written, drawn once; each frame, only the one being written goes over them (however long the note)
+  const hwBase = document.createElement('canvas');
+  let hwBaseOf = null;
   function drawPad() {
     HW.raf = 0;
-    const g = hwCanvas.getContext('2d');
+    const g = hwCanvas.getContext('2d'), dpr = window.devicePixelRatio || 1, n = HW.strokes.length;
+    const pen = (c) => {
+      c.lineCap = c.lineJoin = 'round';
+      c.lineWidth = hwWidth();
+      c.strokeStyle = c.fillStyle = hwColor();
+    };
+    const of = hwBaseOf;
+    if (!of || of.arr !== HW.strokes || of.n !== n || of.last !== HW.strokes[n - 1] || of.color !== hwColor() || of.w !== hwCanvas.width || of.h !== hwCanvas.height) {
+      hwBase.width = hwCanvas.width;
+      hwBase.height = hwCanvas.height;
+      const b = hwBase.getContext('2d');
+      b.setTransform(dpr, 0, 0, dpr, 0, 0);
+      pen(b);
+      for (const st of HW.strokes) strokeOnPad(b, st);
+      hwBaseOf = { arr: HW.strokes, n, last: HW.strokes[n - 1], color: hwColor(), w: hwCanvas.width, h: hwCanvas.height };
+    }
     g.save();
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.clearRect(0, 0, hwCanvas.width, hwCanvas.height);
+    g.drawImage(hwBase, 0, 0);
     g.restore();
-    g.lineCap = g.lineJoin = 'round';
-    g.lineWidth = hwWidth();
-    g.strokeStyle = g.fillStyle = hwColor();
-    for (const s of HW.strokes) strokeOnPad(g, s);
+    pen(g);
     if (HW.cur) strokeOnPad(g, HW.cur.pts);
-    $('#hw-undo').disabled = !HW.strokes.length;
+    $('#hw-undo').disabled = !n;
   }
   const padDraw = () => HW.raf || (HW.raf = requestAnimationFrame(drawPad));
   const padPt = (e) => {
@@ -5685,47 +5704,83 @@
     return [Math.round((e.clientX - r.left) * 10) / 10, Math.round((e.clientY - r.top) * 10) / 10];
   };
   hwCanvas.addEventListener('pointerdown', (e) => {
-    if (!HW.open || HW.mode !== 'ink' || HW.cur) return;
+    if (!HW.open || HW.mode !== 'ink') return;
+    const now = performance.now();
+    if (e.pointerType === 'pen') {
+      notePen();
+      HW.penT = now;
+    }
+    if (HW.cur) {
+      // the pen down while a hand resting on the pad was taken for writing: the hand's let go, the pen writes;
+      // a stroke whose lift never came (another pointer, or a pause): kept as it is, and this one starts
+      if (e.pointerType === 'pen' && HW.cur.type !== 'pen') HW.cur = null;
+      else if (e.pointerId !== HW.cur.id || now - HW.cur.t > 400) endStroke(e);
+      else return;
+    }
     // with a pen around, a resting hand doesn't write: its touch is swallowed whole
     if (e.pointerType === 'touch' && fingersScroll()) {
       e.preventDefault();
-      HW.fscroll = { id: e.pointerId, y: e.clientY, top: $('#hw-pad').scrollTop };
+      HW.fscroll = { id: e.pointerId, y: e.clientY, top: $('#hw-pad').scrollTop, on: false };
       return;
     }
-    if (e.pointerType === 'pen') notePen();
     clearTimeout(HW.scrollT);
     e.preventDefault();
     try { hwCanvas.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
-    HW.cur = { id: e.pointerId, pts: [padPt(e)] };
+    HW.cur = { id: e.pointerId, type: e.pointerType, t: now, pts: [padPt(e)] };
     padDraw();
   });
   hwCanvas.addEventListener('pointermove', (e) => {
     const fs = HW.fscroll;
     if (fs && e.pointerId === fs.id) {
+      // a hand on the pad while the pen writes (or just has): the page stays put under it; moved on purpose, it scrolls
+      if (HW.cur || performance.now() - HW.penT < 800) {
+        fs.y = e.clientY;
+        fs.top = $('#hw-pad').scrollTop;
+        return;
+      }
+      if (!fs.on && Math.abs(e.clientY - fs.y) < 10) return;
+      fs.on = true;
       $('#hw-pad').scrollTop = fs.top - (e.clientY - fs.y);
       return;
     }
+    // the Pencil held over the pad (hovering): it's still writing — the page doesn't scroll on yet
+    if (e.pointerType === 'pen' && !e.buttons) HW.penT = performance.now();
     if (!HW.cur || e.pointerId !== HW.cur.id) return;
     e.preventDefault();
+    HW.cur.t = performance.now();
+    if (HW.cur.type === 'pen') HW.penT = HW.cur.t;
     const evs = (e.getCoalescedEvents && e.getCoalescedEvents()) || [];
     for (const ev of evs.length ? evs : [e]) HW.cur.pts.push(padPt(ev));
     padDraw();
   });
-  const padUp = (e) => {
-    if (!HW.cur || e.pointerId !== HW.cur.id) return;
-    const pts = HW.cur.pts;
+  /** A stroke ended — lifted, or its lift lost: kept (a pen's dot too, cancelled or not); a finger's cancelled, not. */
+  function endStroke(e) {
+    const c = HW.cur;
+    if (!c) return;
     HW.cur = null;
-    if (e.type !== 'pointercancel' || pts.length > 2) HW.strokes.push(G.simplify(pts, 0.35));
-    // the page grows under what's written; after a pause on the last line in view, it scrolls on
-    const used = padGrow();
-    const pad = $('#hw-pad');
+    if (c.type === 'pen') HW.penT = performance.now();
+    if (!(e && e.type === 'pointercancel') || c.type === 'pen' || c.pts.length > 2) HW.strokes.push(G.simplify(c.pts, 0.35));
+    // the page grows under what's written; a line written to its end, and the pen at rest a moment: it scrolls on
+    const used = padGrow(), pad = $('#hw-pad'), last = HW.strokes[HW.strokes.length - 1];
     clearTimeout(HW.scrollT);
-    if (used && used * HW.L > pad.scrollTop + pad.clientHeight - HW.L) HW.scrollT = setTimeout(() => HW.open && !HW.cur && padScrollTo(used, true), 1100);
+    if (used && used * HW.L > pad.scrollTop + pad.clientHeight - HW.L && last && Math.max(...last.map((q) => q[0])) > pad.clientWidth * 0.55) HW.scrollT = setTimeout(scrollOnSoon, 1300);
     padDraw();
     showPadTarget();
+  }
+  function scrollOnSoon() {
+    if (!HW.open || HW.cur) return;
+    if (performance.now() - HW.penT < 1200) {
+      HW.scrollT = setTimeout(scrollOnSoon, 400); // the pen's still over the pad
+      return;
+    }
+    padScrollTo(padGrow(), true);
+  }
+  const padUp = (e) => {
+    if (HW.cur && e.pointerId === HW.cur.id) endStroke(e);
   };
   hwCanvas.addEventListener('pointerup', padUp);
   hwCanvas.addEventListener('pointercancel', padUp);
+  hwCanvas.addEventListener('lostpointercapture', padUp);
   for (const t of ['pointerup', 'pointercancel']) hwCanvas.addEventListener(t, (e) => HW.fscroll && e.pointerId === HW.fscroll.id && (HW.fscroll = null));
   // Safari: a Pencil (or finger) on the pad draws — no text selection, Copy / Look Up menu, loupe or zoom
   for (const t of ['touchstart', 'touchmove']) hwCanvas.addEventListener(t, (e) => HW.open && HW.mode === 'ink' && e.preventDefault(), { passive: false });
@@ -5760,8 +5815,9 @@
   }
   /** The handwriting as a pen markup: a ruled line of the pad becomes the size picked (in points on the sheet). */
   function padInkMarkup() {
-    const strokes = HW.strokes.filter((s) => s.length);
-    if (!strokes.length) return null;
+    const written = HW.strokes.filter((s) => s.length);
+    if (!written.length) return null;
+    const strokes = HW.tidy ? G.tidyInk(written, HW.L) : written; // set straight on its lines, in its own hand
     const F = padFont(), H = F / 0.72, k = H / HW.L, w = hwWidth();
     const b = G.bbox(strokes.flat());
     const x0 = b.x - w / 2, y0 = b.y - w / 2;
@@ -6200,6 +6256,13 @@
   });
   // writing (Scribble), typing or pasting: the markers and numbers follow
   hwTa.addEventListener('input', (e) => !e.isComposing && listTidy());
+  $('#hw-tidy').addEventListener('click', () => {
+    HW.tidy = !HW.tidy;
+    store.set('pe:hwTidy', HW.tidy);
+    setPressed($('#hw-tidy'), HW.tidy);
+    showPadTarget(true);
+    toast(HW.tidy ? 'Tidy: on the drawing, each word straight on its line, sizes and spaces evened — in your hand' : 'Tidy off: placed just as written', 3500);
+  });
   $('#hw-color').addEventListener('input', () => {
     if (!HW.edit) store.set('pe:hwColor', hwColor());
     padDraw();
