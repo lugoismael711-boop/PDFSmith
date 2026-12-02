@@ -120,9 +120,9 @@ then.
   - Each photo appears as a thumbnail along the bottom; its **✕** leaves it out. **Library** adds
     photos you've already taken (several at once), or takes one with the iPad's own camera. **Flip**
     switches to the front camera. **Cancel** asks first if you've taken any.
-  - **Later:** tap the pin (with Select) and its photos are listed in Properties. Tap it again to see
-    them full screen, where you can give each photo its own description (**✎**) and mark it up
-    (**✏️ Markup**). **📷 Add photo** there opens the camera to add more; so does tapping the pin
+  - **Later:** tap the pin (with Select) and its photos are listed at the top of Properties, each with
+    **Add a description…**. Tap the pin again to see them full screen, where you can give each photo
+    its own description (**✎**) and mark it up (**✏️ Markup**). **📷 Add photo** there opens the camera to add more; so does tapping the pin
     with the Photo Pin tool.
   - Drag a pin to move it; **Font size** in Properties sets its size. Deleting a pin's last photo
     deletes the pin (**Undo** brings it back).

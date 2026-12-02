@@ -238,7 +238,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.99';
+  const APP_VERSION = '1.99.1';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -4464,7 +4464,7 @@
    * (floor, wall, base, ceiling) and one column per subject of the markups in it. The same space on several sheets
    * is one row. Done = Bluebeam's own "Completed" review status; a count is one item per point (a point
    * per grab bar…); finishes are checked off on the space itself. */
-  const CM_SKIP_TYPES = new Set(['space', 'calibrate', 'punch', 'image', 'attachment', 'viewport', 'legend', 'link']);
+  const CM_SKIP_TYPES = new Set(['space', 'calibrate', 'punch', 'photopin', 'image', 'attachment', 'viewport', 'legend', 'link']);
   // markups still named after their tool (Pen, Text Box, Length…) are notes and measurements: their columns start hidden
   const CM_QUIET_TYPES = ['pen', 'highlight', 'text', 'callout', 'dimension', 'length', 'polylength', 'perimeter', 'area', 'volume', 'diameter', 'angle', 'line', 'arrow', 'polyline'];
   /** What every room (a space with no spaces inside it) is expected to have. */
@@ -10718,9 +10718,15 @@
   $('#p-punch-trade').addEventListener('change', (e) => rememberTrade(e.target.value.trim()));
   $('#p-punch-loc').addEventListener('input', (e) => applyProp((s2, a) => a && a.punch && (a.punch.loc = typedLoc(a, e.target.value))));
 
-  /** Photos section of Properties: thumbnails (tap to view) and Add photo. */
+  /** Photos section of Properties: thumbnails (tap to view) and Add photo. A Photo Pin's photos come first (they're what
+   *  it is), right under its title; any other markup's, below its details. */
+  const photosHome = document.createComment('photos');
+  $('#p-photos').before(photosHome);
   function renderPhotoStrip(a) {
     const box = $('#p-photos');
+    if (a && a.type === 'photopin') {
+      if (box.nextElementSibling !== $('#props')) $('#props').before(box);
+    } else if (box.previousSibling !== photosHome) photosHome.after(box);
     if (!a) {
       box.hidden = true;
       return;
