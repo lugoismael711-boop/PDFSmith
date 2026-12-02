@@ -42,6 +42,9 @@
               <button data-action="export-json">Export markups (.json)</button>
               <button data-action="import-json">Import markups (.json)</button>
               <hr />
+              <button data-action="backup-all">Back up everything on this device…</button>
+              <button data-action="restore-backup">Restore a backup…</button>
+              <hr />
               <button data-action="attachments">Attachments: photos &amp; files in this PDF</button>
               <button data-action="ask-photo-desc">Ask for photo descriptions (on/off)</button>
               <button data-action="ask-scale">Ask for the scale when measuring (on/off)</button>
@@ -575,6 +578,7 @@
   <input type="file" id="stp-import" accept="application/json,.json" hidden />
   <input type="file" id="sts-logo-in" accept="image/*" hidden />
   <input type="file" id="photo-input" accept="image/*" multiple hidden />
+  <input type="file" id="backup-input" hidden />
   <input type="file" id="attach-input" multiple hidden />
   <datalist id="punch-trades"></datalist>
   <datalist id="phase-names"></datalist>
@@ -908,6 +912,7 @@
 
   <div id="toast" class="toast" hidden></div>
   <div id="outbox-bar" class="update-bar outbox-bar" hidden><span id="outbox-msg"></span> <button class="btn small primary" id="outbox-go" data-outbox-share="">Save to Files</button><button class="btn small primary" id="outbox-signin" data-action="outbox-signin" hidden>Sign in</button><button class="btn small" data-action="outbox-later">Later</button></div>
+  <div id="moved-bar" class="update-bar moved-bar" hidden>PDFSmith isn't at this web address any more. Your work is still on this device: back it up, then restore it in PDFSmith at its new address. <button class="btn small primary" data-action="backup-all">Back up everything</button></div>
   <div id="update-bar" class="update-bar" hidden>A new version of PDFSmith is ready. <button class="btn small primary" data-action="reload-app">Reload</button></div>
 
   <script src="vendor/pdf.min.js"></script>

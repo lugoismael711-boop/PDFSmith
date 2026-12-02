@@ -238,7 +238,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.99.2';
+  const APP_VERSION = '1.99.3';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -17030,6 +17030,145 @@
     });
   }
 
+  /* ---------------- everything on this device in one file: a backup, and putting it back ----------------
+     For another iPad, the app at another address (each keeps its own), or Safari and the Home Screen app. The file:
+     a line "PDFSMITH-BACKUP 1 <n>", n bytes of JSON (every record of the app's database, its settings), then the
+     photos and PDFs the JSON points at (offset, size). */
+  const BACKUP_STORES = ['projects', 'files', 'docs', 'media', 'outbox'];
+  async function backupBlob() {
+    const parts = [];
+    let off = 0;
+    const pack = (v) => {
+      if (v == null || typeof v !== 'object') return typeof v === 'function' ? undefined : v;
+      if (v instanceof Blob || v instanceof ArrayBuffer || ArrayBuffer.isView(v)) {
+        const b = v instanceof Blob ? v : new Blob([v]);
+        const kind = v instanceof Blob ? 'blob' : v instanceof ArrayBuffer ? 'ab' : v.constructor.name;
+        const ref = { $bin: [off, b.size, kind, v instanceof Blob ? v.type || '' : '', v instanceof File ? v.name : ''] };
+        parts.push(b);
+        off += b.size;
+        return ref;
+      }
+      if (v instanceof Date) return { $date: v.toISOString() };
+      if (typeof v.getFile === 'function' || typeof v.queryPermission === 'function') return undefined; // a file's place on a computer: stays there
+      if (Array.isArray(v)) return v.map(pack);
+      const o = {};
+      for (const [k, x] of Object.entries(v)) {
+        const y = pack(x);
+        if (y !== undefined) o[k] = y;
+      }
+      return o;
+    };
+    if (saveTimer) await persistNow(); // the drawing open now: its last changes in too
+    const stores = {};
+    for (const name of BACKUP_STORES) stores[name] = ((await projectsDB.run([name], 'readonly', (t) => t.objectStore(name).getAll())) || []).map(pack);
+    const local = {};
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (/^pe:/.test(k)) local[k] = localStorage.getItem(k);
+    }
+    const head = new TextEncoder().encode(JSON.stringify({ app: 'PDFSmith', backup: 1, version: APP_VERSION, made: new Date().toISOString(), from: location.origin + location.pathname, stores, local }));
+    const counts = Object.fromEntries(BACKUP_STORES.map((k) => [k, stores[k].length]));
+    return { blob: new Blob([new TextEncoder().encode(`PDFSMITH-BACKUP 1 ${head.length}\n`), head, ...parts], { type: 'application/octet-stream' }), counts };
+  }
+  async function readBackup(file) {
+    const first = new Uint8Array(await file.slice(0, 80).arrayBuffer()), nl = first.indexOf(10);
+    const m = nl > 0 && /^PDFSMITH-BACKUP 1 (\d+)$/.exec(new TextDecoder().decode(first.subarray(0, nl)));
+    if (!m) throw new Error('not a PDFSmith backup');
+    const start = nl + 1, base = start + +m[1];
+    const index = JSON.parse(new TextDecoder().decode(await file.slice(start, base).arrayBuffer()));
+    if (!index || index.app !== 'PDFSmith' || !index.stores) throw new Error('not a PDFSmith backup');
+    const unpack = async (v) => {
+      if (v == null || typeof v !== 'object') return v;
+      if (Array.isArray(v)) {
+        const out = [];
+        for (const x of v) out.push(await unpack(x));
+        return out;
+      }
+      if (v.$bin) {
+        const [o, size, kind, type, name] = v.$bin, part = file.slice(base + o, base + o + size, type || '');
+        if (kind === 'blob') return name ? new File([part], name, { type: type || '' }) : new Blob([part], { type: type || '' });
+        const buf = await part.arrayBuffer();
+        if (kind === 'ab') return buf;
+        const Ctor = typeof globalThis[kind] === 'function' && /Array$/.test(kind) ? globalThis[kind] : Uint8Array;
+        return new Ctor(buf);
+      }
+      if (v.$date) return new Date(v.$date);
+      const o = {};
+      for (const [k, x] of Object.entries(v)) o[k] = await unpack(x);
+      return o;
+    };
+    return { index, unpack };
+  }
+  const backupDay = (iso) => {
+    const d = new Date(iso);
+    return isNaN(d) ? '' : d.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+  };
+  /** ⋯ › Back up everything: one file — Files, OneDrive, AirDrop (iPad), or Downloads. */
+  async function backupAll() {
+    toast('Packing everything on this device…', 60000);
+    let b;
+    try {
+      b = await backupBlob();
+    } catch (e) {
+      console.warn(e);
+      return toast("Couldn't make the backup — try again", 5000);
+    }
+    const d = new Date(), z = (v) => String(v).padStart(2, '0');
+    const name = `PDFSmith backup ${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())} ${z(d.getHours())}.${z(d.getMinutes())}.pdfsmith`;
+    toast(`Backup ready: the work of ${b.counts.docs} drawing${b.counts.docs === 1 ? '' : 's'}, ${b.counts.media} photo${b.counts.media === 1 ? '' : 's'} and your settings — keep it in Files or OneDrive`, 7000);
+    await deliverFile(b.blob, name, 'application/octet-stream', 'PDFSmith backup');
+  }
+  /** ⋯ › Restore a backup: what's in it put on this device (the newer work kept where both have it), then the app opens again. */
+  async function restoreBackup(file) {
+    let b;
+    try {
+      b = await readBackup(file);
+    } catch (e) {
+      return toast("That isn't a PDFSmith backup — pick the .pdfsmith file made with Back up everything", 5000);
+    }
+    const S = b.index.stores, n = (k) => (S[k] || []).length, pl = (k, one) => `${n(k)} ${one}${n(k) === 1 ? '' : 's'}`;
+    const r = await dialog({
+      title: 'Restore this backup?',
+      html: `<p>Made ${esc(backupDay(b.index.made))} with PDFSmith ${esc(b.index.version || '')}: the work of ${pl('docs', 'drawing')}, ${pl('projects', 'recent file')}, ${pl('media', 'photo')}${n('outbox') ? `, ${pl('outbox', 'save')} still to go to the shared drive` : ''}, and your settings (Tool Chest, stamps, preferences).</p>` +
+        '<p class="muted small">What\'s already on this device stays; where both have the same drawing, the newer work is kept. PDFSmith opens again when it\'s done.</p>',
+      ok: 'Restore',
+    });
+    if (!r) return;
+    if (saveTimer) await persistNow();
+    toast('Restoring…', 120000);
+    const newer = { docs: 't', projects: 'opened' }, projTaken = new Set();
+    let put = 0;
+    for (const name of BACKUP_STORES) {
+      const rows = S[name] || [];
+      if (!rows.length) continue;
+      const have = new Map(((await projectsDB.run([name], 'readonly', (t) => t.objectStore(name).getAll())) || []).map((x) => [x.id, x]));
+      const take = [];
+      for (const row of rows) {
+        const cur = have.get(row.id), k = newer[name];
+        // here already, and as new (a recent file's PDF goes with it)
+        if (cur && !(k && (+row[k] || 0) > (+cur[k] || 0)) && !(name === 'files' && projTaken.has(row.id))) continue;
+        if (name === 'projects') projTaken.add(row.id);
+        take.push(await b.unpack(row));
+      }
+      if (!take.length) continue;
+      const ok = await projectsDB.run([name], 'readwrite', (t) => take.forEach((x) => t.objectStore(name).put(x)));
+      if (!ok) return toast("Couldn't restore everything — the iPad may be short of space", 6000);
+      put += take.length;
+    }
+    for (const [k, v] of Object.entries(b.index.local || {})) {
+      try {
+        localStorage.setItem(k, v);
+      } catch (e) { /* no room: that setting stays as it is */ }
+    }
+    toast(`Restored${put ? '' : ' (it was all here already)'} — opening again…`, 4000);
+    setTimeout(() => location.reload(), 900);
+  }
+  $('#backup-input').addEventListener('change', (e) => {
+    const f = e.target.files && e.target.files[0];
+    e.target.value = '';
+    if (f) restoreBackup(f);
+  });
+
   /* ---------------- saves waiting for a connection (outbox) ---------------- */
   const outbox = {
     async list() {
@@ -18869,6 +19008,12 @@
     },
     'outbox-signin': () => PE.cloud.signIn({ action: 'flush' }),
     'cloud-open': openFromCloud,
+    'backup-all': () => backupAll(),
+    'restore-backup': () => {
+      const i = $('#backup-input');
+      i.value = '';
+      i.click();
+    },
     'cloud-setup': cloudSetup,
     'cloud-signout': () => (PE.cloud.configured() ? PE.cloud.signOut() : toast('Not signed in to Microsoft')),
     home: () => showStart(true),
@@ -19394,6 +19539,11 @@
         location.reload();
       } else $('#update-bar').hidden = false;
     });
+  }
+  // the app gone from this address (moved to another): the work kept on this device is still here — a bar says to
+  // back it up, to restore in the app at its new address
+  if (/^https?:$/.test(location.protocol) && navigator.onLine) {
+    fetch(`index.html?net=${Date.now()}`, { cache: 'no-store' }).then((r) => r.status === 404 && ($('#moved-bar').hidden = false)).catch(() => {});
   }
   ACTIONS['reload-app'] = () => {
     if (state.dirty && state.annots.length && !confirm('Reload PDFSmith now? Your markups are kept in this browser, but unsaved changes are not in the PDF yet.')) return;

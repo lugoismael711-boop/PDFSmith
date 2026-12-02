@@ -860,6 +860,19 @@ stored in the app's storage on your device, so this works on iPad too. Nothing i
 the list without touching the file itself. The app keeps up to 15 projects (about 400 MB), dropping
 the oldest first.
 
+**Backing up everything, and moving to another device:**
+
+- **⋯ › Back up everything on this device…** puts all of PDFSmith's work on this device in one
+  `.pdfsmith` file: the recent projects and their PDFs, each drawing's markups, the photos, saves
+  still waiting to go to the shared drive, and your settings (Tool Chest, stamps, preferences). On
+  iPad, save it to Files or OneDrive.
+- **⋯ › Restore a backup…** puts it all back: on another iPad, in PDFSmith at a new web address, or
+  in Safari when you used the Home Screen app (each keeps its own storage). It first shows what's in
+  the file. What's already there stays; where both have the same drawing, the newer work is kept.
+  PDFSmith then opens again, with everything in **Projects**.
+- If PDFSmith moves to another web address, the copy on your device still opens at the old one, with
+  a bar that offers **Back up everything**: restore that file in PDFSmith at its new address.
+
 ## Ribbon, snapping and repeat
 
 - **Ribbon:** tools sit on Office-style tabs (**Home, Markup, Measure, Spaces, Photos & Punch,

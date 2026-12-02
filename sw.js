@@ -1,7 +1,7 @@
 // Offline support: the app keeps working without internet once it has been opened.
 // Libraries in vendor/ never change for a given version, so they are served from cache first;
 // everything else is fetched fresh when online and falls back to the cached copy offline.
-const CACHE = 'pdfsmith-v99-2';
+const CACHE = 'pdfsmith-v99-3';
 const SHELL = [
   './', './index.html', './manifest.webmanifest', './css/editor.css',
   './js/icons.js', './js/config.js', './js/cloud.js', './js/ribbon.js', './js/geometry.js', './js/export.js', './js/xlsx.js', './js/app.js',
@@ -25,6 +25,7 @@ self.addEventListener('fetch', (e) => {
   const req = e.request;
   const url = new URL(req.url);
   if (req.method !== 'GET' || url.origin !== location.origin) return;
+  if (url.searchParams.has('net')) return; // the app asking the website itself (is it still here?)
   if (url.pathname.includes('/vendor/')) {
     e.respondWith(caches.match(req).then((hit) => hit || fetch(req).then((res) => {
       const copy = res.clone();
@@ -40,8 +41,14 @@ self.addEventListener('fetch', (e) => {
         if (res.ok) {
           const copy = res.clone();
           caches.open(CACHE).then((c) => c.put(req, copy));
+          return res;
         }
-        return res;
+        // not found here (the app moved to another address, or a hiccup): the copy kept on this device, so the work
+        // kept here can still be opened and backed up
+        if (res.status !== 404) return res;
+        return caches.match(req, { ignoreSearch: true })
+          .then((hit) => hit || (req.mode === 'navigate' ? caches.match('./index.html') : null))
+          .then((hit) => hit || res);
       })
       .catch(() => caches.match(req, { ignoreSearch: true }).then((hit) => hit || caches.match('./index.html'))),
   );
