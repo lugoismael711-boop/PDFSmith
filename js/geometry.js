@@ -411,7 +411,7 @@
     }
   }
   /* ---------- a markup's number (Properties › Number them): a tag off its start, or at its top-left corner ---------- */
-  const NO_SEQ = new Set(['punch', 'count', 'space', 'spacerect', 'viewport', 'link', 'legend', 'calibrate', 'image', 'attachment', 'region', 'cutout']);
+  const NO_SEQ = new Set(['punch', 'photopin', 'count', 'space', 'spacerect', 'viewport', 'link', 'legend', 'calibrate', 'image', 'attachment', 'region', 'cutout']);
   const LINE_SEQ = new Set(['line', 'arrow', 'polyline', 'dimension', 'length', 'polylength', 'angle']);
   function seqTag(a, s, paths, texts) {
     const txt = String((a.seq && a.seq.text) || '').trim(), p = a.points;
@@ -688,8 +688,8 @@
     else if (LINES.has(t)) {
       paths.push({ ...base, cmds: [['M', x, mid], ['L', x + w, mid]] });
       if (t === 'arrow' || t === 'dimension') paths.push({ ...base, dash: null, fill: stroke, fillOpacity: o, cmds: arrowCmds([x + w, mid], [x, mid], Math.max(3, h * 0.5)) });
-    } else if (t === 'count' || t === 'punch') {
-      paths.push({ ...base, dash: null, fill: fill || (t === 'punch' ? stroke : null), fillOpacity: fill ? fo : o, cmds: circleCmds([x + w / 2, mid], Math.min(w, h) / 2) });
+    } else if (t === 'count' || t === 'punch' || t === 'photopin') {
+      paths.push({ ...base, dash: null, fill: fill || (t === 'count' ? null : stroke), fillOpacity: fill ? fo : o, cmds: circleCmds([x + w / 2, mid], Math.min(w, h) / 2) });
     } else if (t === 'ellipse' || t === 'diameter') paths.push({ ...base, fill, fillOpacity: fo, cmds: ellipseCmds(r) });
     else if (t === 'cloud' || t === 'polycloud') paths.push({ ...base, fill, fillOpacity: fo, cmds: cloudCmds(rectPts(r), Math.max(2, h / 3)) });
     else paths.push({ ...base, fill, fillOpacity: fo, cmds: rectCmds(r) });
@@ -877,6 +877,30 @@
         paths.push({ stroke: null, width: 0, opacity, fill: col, fillOpacity: opacity, cmds: circleCmds(c, r) });
         const no = String((a.punch && a.punch.no) || '?');
         texts.push({ x: c[0], y: c[1] + r * 0.36, text: no, size: r * (no.length > 2 ? 0.78 : 1), color: '#ffffff', bold: true, align: 'center', opacity });
+        break;
+      }
+      case 'photopin': {
+        // photos taken at a spot: a pin (its point on the spot) with a camera, and how many there are
+        const c = p[0], R = Math.max(4, fs * 0.8), hc = [c[0], c[1] - R * 2];
+        const n = (a.photos || []).length;
+        // the pin: its head, and its sides down to the point (tangent to the head)
+        const head = [];
+        for (let k = 0; k <= 16; k++) {
+          const t = ((30 - (240 * k) / 16) * Math.PI) / 180;
+          head.push([hc[0] + R * Math.cos(t), hc[1] + R * Math.sin(t)]);
+        }
+        paths.push({ stroke: '#ffffff', width: R * 0.16, opacity, fill: stroke, fillOpacity: opacity, dash: null, cap: 'round', cmds: polyCmds([c, ...head], true) });
+        // a camera on it
+        const wb = R * 1.16, hb = R * 0.74, bx = hc[0] - wb / 2, by = hc[1] - hb / 2 + R * 0.1;
+        paths.push({ stroke: null, width: 0, opacity, fill: '#ffffff', fillOpacity: opacity, cmds: rectCmds({ x: bx, y: by, w: wb, h: hb }) });
+        paths.push({ stroke: null, width: 0, opacity, fill: '#ffffff', fillOpacity: opacity, cmds: rectCmds({ x: hc[0] - R * 0.26, y: by - R * 0.18, w: R * 0.44, h: R * 0.2 }) });
+        paths.push({ stroke: null, width: 0, opacity, fill: stroke, fillOpacity: opacity, cmds: circleCmds([hc[0], by + hb / 2], R * 0.25) });
+        // how many photos (when more than one)
+        if (n > 1) {
+          const br = R * 0.56, bc = [hc[0] + R * 0.86, hc[1] - R * 0.86], t = String(n), ts = br * (t.length > 1 ? 1.05 : 1.3);
+          paths.push({ stroke, width: R * 0.1, opacity, fill: '#ffffff', fillOpacity: opacity, dash: null, cap: 'round', cmds: circleCmds(bc, br) });
+          texts.push({ x: bc[0], y: bc[1] + ts * 0.36, text: t, size: ts, color: stroke, bold: true, align: 'center', opacity });
+        }
         break;
       }
       case 'image': {
@@ -1283,7 +1307,7 @@
     cloud: 'Cloud', polycloud: 'Cloud+', polyline: 'Polyline', polygon: 'Polygon', text: 'Text Box',
     callout: 'Callout', stamp: 'Stamp', length: 'Length', polylength: 'Polylength', perimeter: 'Perimeter',
     area: 'Area', count: 'Count', volume: 'Volume', diameter: 'Diameter', angle: 'Angle', dimension: 'Dimension',
-    image: 'Photo', attachment: 'Attachment', punch: 'Punch', space: 'Space', viewport: 'Viewport', legend: 'Legend', link: 'Link',
+    image: 'Photo', attachment: 'Attachment', punch: 'Punch', photopin: 'Photo Pin', space: 'Space', viewport: 'Viewport', legend: 'Legend', link: 'Link',
   };
 
   PE.geo = {

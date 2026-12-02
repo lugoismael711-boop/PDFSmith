@@ -114,6 +114,21 @@ then.
 
 ## Photos and attachments
 
+- **📷 Photo Pin: several photos at one spot.** Pick **Photo Pin** (**Photos & Punch** tab) and tap the
+  spot on the drawing. The camera opens and stays open: tap the round shutter for each photo, as many
+  as you like, then **✓ Done**. They're all pinned there, on a blue camera pin that shows how many.
+  - Each photo appears as a thumbnail along the bottom; its **✕** leaves it out. **Library** adds
+    photos you've already taken (several at once), or takes one with the iPad's own camera. **Flip**
+    switches to the front camera. **Cancel** asks first if you've taken any.
+  - **Later:** tap the pin (with Select) and its photos are listed in Properties. Tap it again to see
+    them full screen, where you can give each photo its own description (**✎**) and mark it up
+    (**✏️ Markup**). **📷 Add photo** there opens the camera to add more; so does tapping the pin
+    with the Photo Pin tool.
+  - Drag a pin to move it; **Font size** in Properties sets its size. Deleting a pin's last photo
+    deletes the pin (**Undo** brings it back).
+  - The first time, iPad asks to let PDFSmith use the camera. If the camera isn't allowed, or there
+    isn't one, **Take or choose photos** picks them instead.
+  - On a keyboard: **Space** takes a photo, **Enter** is Done, **Esc** cancels.
 - **Photo on the drawing:** pick the **Photo** tool (**Photos & Punch** tab, or Shift+P) and tap where
   the photo goes. On iPad you choose **Take Photo** or **Photo Library**. The new photo comes in
   selected, with a handle on each corner.
@@ -154,6 +169,9 @@ then.
 
 - A photo placed on the drawing is an image markup: it shows on the sheet and can be moved,
   resized or deleted there.
+- A Photo Pin is a stamp of the pin (its comment says how many photos it has). Each of its photos is a
+  camera icon beside it that opens the photo, with the photo's description as its comment. It comes
+  back into PDFSmith as the same pin with all its photos.
 - Each photo attached to a markup is saved as a small camera icon right beside that markup. It
   is a standard PDF file attachment: double-click it in Bluebeam to open the photo. Its
   description is the icon's comment in Bluebeam's markups list, followed by a line such as

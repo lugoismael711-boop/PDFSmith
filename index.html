@@ -593,6 +593,28 @@
     </form>
   </dialog>
 
+  <div id="cam" class="cam" role="dialog" aria-modal="true" aria-label="Camera" hidden>
+    <div class="cam-bar">
+      <button class="btn" id="cam-cancel" title="Close the camera (Esc)">Cancel</button>
+      <div class="cam-title"><b id="cam-title">Photos</b><span id="cam-where"></span></div>
+      <button class="btn primary" id="cam-done" title="Pin the photos taken (Enter)" disabled>✓ Done</button>
+    </div>
+    <div class="cam-stage">
+      <video id="cam-video" playsinline muted autoplay></video>
+      <div class="cam-flash" id="cam-flash"></div>
+      <div class="cam-none" id="cam-none" hidden>
+        <p id="cam-none-why"></p>
+        <button class="btn primary" id="cam-pick">📷 Take or choose photos</button>
+      </div>
+    </div>
+    <div class="cam-strip" id="cam-strip" hidden></div>
+    <div class="cam-controls">
+      <button class="cam-side" id="cam-lib" title="Choose photos from the library, several at once — or take one with the iPad's own camera"><span class="cam-ic">🖼</span><span>Library</span></button>
+      <button class="cam-shutter" id="cam-shutter" title="Take a photo (Space) — as many as you like" aria-label="Take a photo" disabled></button>
+      <button class="cam-side" id="cam-flip" title="Switch between the back and the front camera" hidden><span class="cam-ic">🔄</span><span>Flip</span></button>
+    </div>
+    <input type="file" id="cam-file" accept="image/*" multiple hidden />
+  </div>
   <div id="photo-viewer" class="pv" role="dialog" aria-modal="true" aria-label="Photo" hidden>
     <div class="pv-bar">
       <div class="pv-title"><b id="pv-name"></b><span id="pv-sub"></span></div>

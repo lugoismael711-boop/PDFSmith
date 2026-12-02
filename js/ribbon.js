@@ -28,6 +28,7 @@
     text: ['text', 'Text Box', 'Text box (T)'],
     callout: ['callout', 'Callout', 'Callout (Q) — drag from arrow tip to box'],
     stamp: ['stamp', 'Stamp', 'Stamp (S) — standard stamps and your own; Create stamp opens the Stamp Studio'],
+    photopin: ['camerapin', 'Photo Pin', 'Photo Pin — tap a spot, take as many photos as you like, ✓ Done: they\'re pinned there (tap a pin to add more)'],
     image: ['camera', 'Photo', 'Photo (Shift+P) — tap the drawing, then take a photo or choose one'],
     punch: ['pin', 'Punch', 'Punch item (Shift+O) — tap the spot, then take a photo and describe it'],
     space: ['space', 'Space', 'Space (Shift+S) — tap the corners of a floor, apartment, room or closet; markups inside take its name'],
@@ -142,7 +143,7 @@
     // photos on the drawing and on markups, attachments, and the punch list
     photos: [
       G('Select', ['select', 'selectbox', 'pan']),
-      G('Photos', ['image', 'action:add-photo', 'action:attachments']),
+      G('Photos', ['photopin', 'image', 'action:add-photo', 'action:attachments']),
       G('Punch', ['punch', 'action:punch-list', 'action:export-punch', 'action:punch-pdf']),
     ],
     view: [
@@ -162,7 +163,7 @@
   // compact (icons only) bar: every tool once, like the classic toolbar
   const COMPACT = [
     G('', ['select', 'selectbox', 'pan']),
-    G('', ['pen', 'write', 'highlight', 'eraser', 'line', 'arrow', 'rect', 'ellipse', 'cloud', 'polycloud', 'polyline', 'polygon', 'text', 'callout', 'stamp', 'legend', 'image', 'action:add-photo', 'punch', 'space', 'link', 'action:flatten']),
+    G('', ['pen', 'write', 'highlight', 'eraser', 'line', 'arrow', 'rect', 'ellipse', 'cloud', 'polycloud', 'polyline', 'polygon', 'text', 'callout', 'stamp', 'legend', 'photopin', 'image', 'action:add-photo', 'punch', 'space', 'link', 'action:flatten']),
     G('', ['dimension', 'calibrate', 'viewport', 'length', 'polylength', 'perimeter', 'area', 'arearect', 'volume', 'diameter', 'angle', 'count']),
     G('', ['action:snap-markup', 'action:snap-drawing', 'action:repeat-tool']),
     G('', ['action:auto-sheets', 'action:view-mode', 'action:zoom-out', 'zoom', 'action:zoom-in']),

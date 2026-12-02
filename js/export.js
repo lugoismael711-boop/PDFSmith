@@ -423,6 +423,7 @@
     polylength: 'PolyLine', perimeter: 'PolyLine', text: 'FreeText', callout: 'FreeText', stamp: 'Stamp', count: 'Circle',
     volume: 'Polygon', diameter: 'Circle', angle: 'PolyLine', dimension: 'Line', image: 'Stamp', attachment: 'FileAttachment',
     punch: 'Stamp', // a stamp keeps the numbered pin exactly as drawn in Bluebeam
+    photopin: 'Stamp', // the pin as drawn; its photos beside it, each a camera icon Bluebeam opens
     legend: 'Stamp', // the table as drawn; it comes back here as a legend that keeps up
   };
   /** First line of a punch item's comment in Bluebeam: "Punch #12 · Open · Trade: Drywall · Location: Room 401 Bedroom Closet · Floor: 4th floor". */
@@ -880,6 +881,12 @@
             d.C = rgbArr((PE.geo.PUNCH_COLORS || {})[(a.punch && a.punch.status) || 'Open'] || s.stroke || '#d32f2f');
             contents = a.comment || '';
             break;
+          case 'photopin': {
+            d.Name = 'PhotoPin';
+            const n = (a.photos || []).length;
+            contents = [a.comment, `${n} photo${n === 1 ? '' : 's'} here`].filter(Boolean).join('\n');
+            break;
+          }
           case 'attachment':
             // Bluebeam / Acrobat open the file on double-click and list it in their Attachments panel
             d.Name = 'Paperclip';

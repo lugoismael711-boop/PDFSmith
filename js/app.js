@@ -126,6 +126,7 @@
     cutout: { stroke: '#d32f2f', width: 1, opacity: 1, dash: true },
     image: { stroke: '#1f6feb', width: 0, opacity: 1 },
     punch: { stroke: '#d32f2f', width: 1, opacity: 1, fontSize: 14 },
+    photopin: { stroke: '#1f6feb', width: 1, opacity: 1, fontSize: 14 },
     space: { stroke: '#1565c0', width: 1.5, opacity: 0.9, fill: '#1565c0', fillOpacity: 0.07, dash: true, fontSize: 11 },
     spacerect: { stroke: '#1565c0', width: 1.5, opacity: 0.9, fill: '#1565c0', fillOpacity: 0.07, dash: true, fontSize: 11 },
     viewport: { stroke: '#00838f', width: 1.25, opacity: 0.95, dash: true, fontSize: 10 },
@@ -138,7 +139,7 @@
   const LINE_TOOLS = new Set(['line', 'arrow', 'length', 'calibrate', 'diameter', 'dimension']);
   const BOX_TOOLS = new Set(['rect', 'ellipse', 'cloud', 'text', 'arearect', 'spacerect', 'viewport', 'link']);
   const FILL_TYPES = new Set(['rect', 'ellipse', 'cloud', 'polycloud', 'polygon', 'text', 'callout', 'stamp', 'area', 'count', 'arearect', 'volume', 'diameter', 'space', 'spacerect', 'legend']);
-  const FONT_TYPES = new Set(['dimension', 'text', 'callout', 'stamp', 'length', 'polylength', 'perimeter', 'area', 'count', 'arearect', 'volume', 'diameter', 'angle', 'punch', 'space', 'spacerect', 'viewport', 'legend']);
+  const FONT_TYPES = new Set(['dimension', 'text', 'callout', 'stamp', 'length', 'polylength', 'perimeter', 'area', 'count', 'arearect', 'volume', 'diameter', 'angle', 'punch', 'photopin', 'space', 'spacerect', 'viewport', 'legend']);
   /** Not markups in the lists and exports: spaces (rooms…), viewports (a detail's scale) and links to other sheets. */
   const listed = (a) => a.type !== 'space' && a.type !== 'viewport' && a.type !== 'link';
   /** How many markups a project has, for its card (links to sheets aren't counted). */
@@ -165,6 +166,7 @@
     eraser: 'Drag over markups to erase them · the eraser end of a pen works with any tool',
     image: 'Tap where the photo goes, then take a photo or choose one · to attach photos to a markup, select it and tap Add photo',
     punch: 'Punch: tap the spot that needs fixing, then take a photo and describe it',
+    photopin: 'Photo Pin: tap the spot — take as many photos as you like, then ✓ Done · tap a pin to add more to it',
     space: 'Space: tap each corner like a polyline · tap the first corner, double-tap or ✓ Done to finish · it snaps to the walls',
     spacerect: 'Space: drag a rectangle over the room or area',
     viewport: 'Viewport: drag a box around a detail drawn at its own scale — measurements you start inside it use that scale',
@@ -236,7 +238,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.98';
+  const APP_VERSION = '1.99';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -468,7 +470,7 @@
   function geo(a) {
     const sc = scaleFor(a.page, a);
     // everything the drawing depends on (a pin's colour and number come from its punch status)
-    const sig = JSON.stringify([a.type, a.points, a.breaks || 0, a.holes, a.style, a.text, a.subtext, a.importedText, sc.unitsPerPt, sc.unit, a.type === 'punch' && a.punch ? [a.punch.no, a.punch.status] : 0, a.mime || 0, a.space ? [a.space.name, a.space.tier] : 0, a.vp ? [a.vp.name, sc.name] : 0, a.offset || 0, a.labelAt == null ? 0 : a.labelAt, a.legend || 0, a.seq || 0]);
+    const sig = JSON.stringify([a.type, a.points, a.breaks || 0, a.holes, a.style, a.text, a.subtext, a.importedText, sc.unitsPerPt, sc.unit, a.type === 'punch' && a.punch ? [a.punch.no, a.punch.status] : 0, a.type === 'photopin' ? (a.photos || []).length : 0, a.mime || 0, a.space ? [a.space.name, a.space.tier] : 0, a.vp ? [a.vp.name, sc.name] : 0, a.offset || 0, a.labelAt == null ? 0 : a.labelAt, a.legend || 0, a.seq || 0]);
     let c = geoCache.get(a);
     if (!c || c.sig !== sig) {
       const ctx = { scale: sc };
@@ -1079,6 +1081,7 @@
             ? m.holes.map((h) => h.map((q) => [q[0] + points[0][0] - m.points[0][0], q[1] + points[0][1] - m.points[0][1]]))
             : m.holes;
           if (m.type === 'punch') points = (() => { const r = it.rect; const c = pg.vp.convertToViewportPoint((r[0] + r[2]) / 2, (r[1] + r[3]) / 2); return [c.map(r2)]; })();
+          if (m.type === 'photopin' && m.points && m.points[0]) points = (() => { const r = it.rect, c = pg.vp.convertToViewportPoint((r[0] + r[2]) / 2, (r[1] + r[3]) / 2), b = geo(m).bbox; return [[m.points[0][0] + c[0] - (b.x + b.w / 2), m.points[0][1] + c[1] - (b.y + b.h / 2)].map(r2)]; })();
           if (m.type === 'legend') points = (() => { const r = it.rect; const a = pg.vp.convertToViewportPoint(r[0], r[1]), b = pg.vp.convertToViewportPoint(r[2], r[3]); return [[Math.min(a[0], b[0]), Math.min(a[1], b[1])].map(r2)]; })();
           if (m.type === 'stamp' || m.type === 'image' || m.type === 'attachment') points = (() => { const r = it.rect; const a = pg.vp.convertToViewportPoint(r[0], r[1]), b = pg.vp.convertToViewportPoint(r[2], r[3]); return [[Math.min(a[0], b[0]), Math.min(a[1], b[1])], [Math.max(a[0], b[0]), Math.max(a[1], b[1])]].map((p) => p.map(r2)); })();
           const comment = MEASURE_SET.has(m.type) ? (it.contents || '').split('\n').slice(1).join('\n') : m.type === 'text' || m.type === 'callout' || m.type === 'stamp' ? m.comment
@@ -1802,7 +1805,7 @@
   }
   /** Photos, a punch number, or ✓ done: something drawn over the markup. */
   function hasBadge(a) {
-    if ((a.photos && a.photos.length) || (a.punch && a.type !== 'punch')) return true;
+    if ((a.photos && a.photos.length && a.type !== 'photopin') || (a.punch && a.type !== 'punch')) return true; // (a Photo Pin shows its own count)
     if (!isTracked(a)) return false;
     return a.status === 'Completed' || (a.type === 'count' && !!a.donePts && Object.keys(a.donePts).length > 0);
   }
@@ -2184,7 +2187,7 @@
   function handlePoints(a) {
     if (a.type === 'pen' || a.type === 'highlight' || a.type === 'legend') return [];
     if (a.type === 'image' || a.type === 'viewport' || a.type === 'link') return photoCorners(a);
-    if (a.type === 'punch') return [];
+    if (a.type === 'punch' || a.type === 'photopin') return [];
     return a.points;
   }
   /** A photo's corners: top-left, top-right, bottom-right, bottom-left. */
@@ -3734,6 +3737,195 @@
     return made;
   }
 
+  /* ---------------- the camera: several photos in a row ---------------- */
+  // The iPad's own Take Photo gives one photo at a time. Here the camera stays open: tap the shutter for each photo,
+  // ✓ Done when you have them all. Library chooses several at once (or takes one with the iPad's own camera); with no
+  // camera to use, that's how photos come in.
+  const cam = { open: false, stream: null, shots: [], resolve: null, facing: 'environment', n: 0 };
+  /** The camera, full screen: resolves with the photos taken (stored, like any photo), or none if cancelled. */
+  function takePhotos(opts) {
+    if (cam.open) return Promise.resolve([]);
+    return new Promise((resolve) => {
+      Object.assign(cam, { open: true, shots: [], resolve, n: 0 });
+      $('#cam-title').textContent = (opts && opts.title) || 'Photos';
+      $('#cam-where').textContent = (opts && opts.where) || '';
+      $('#cam').hidden = false;
+      document.body.classList.add('cam-on'); // notes show at the top, clear of the shutter
+      renderCamShots();
+      startCamera();
+    });
+  }
+  async function startCamera() {
+    const v = $('#cam-video');
+    stopCamera();
+    $('#cam-shutter').disabled = true;
+    $('#cam-none').hidden = true;
+    v.hidden = false;
+    const md = navigator.mediaDevices;
+    if (!md || !md.getUserMedia) return camNone('The camera can\'t be opened here — take or choose photos instead.');
+    try {
+      const stream = await md.getUserMedia({ audio: false, video: { facingMode: { ideal: cam.facing }, width: { ideal: 4032 }, height: { ideal: 3024 } } });
+      if (!cam.open) return stream.getTracks().forEach((t) => t.stop()); // closed meanwhile
+      cam.stream = stream;
+      v.srcObject = stream;
+      await v.play().catch(() => {});
+      $('#cam-shutter').disabled = false;
+      // a back and a front camera: the flip button
+      md.enumerateDevices().then((ds) => ($('#cam-flip').hidden = ds.filter((d) => d.kind === 'videoinput').length < 2)).catch(() => {});
+    } catch (err) {
+      console.warn(err);
+      camNone(err && (err.name === 'NotAllowedError' || err.name === 'SecurityError')
+        ? 'PDFSmith isn\'t allowed to use the camera. Allow it (on iPad: Settings › Safari › Camera, or tap aA in the address bar) — or take or choose photos instead.'
+        : 'No camera could be opened — take or choose photos instead.');
+    }
+  }
+  function camNone(why) {
+    $('#cam-video').hidden = true;
+    $('#cam-none-why').textContent = why;
+    $('#cam-none').hidden = false;
+    $('#cam-flip').hidden = true;
+  }
+  function stopCamera() {
+    if (cam.stream) cam.stream.getTracks().forEach((t) => t.stop());
+    cam.stream = null;
+    $('#cam-video').srcObject = null;
+  }
+  const camName = (n) => {
+    const d = new Date(), z = (v) => String(v).padStart(2, '0');
+    return `Photo ${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())} ${z(d.getHours())}.${z(d.getMinutes())}.${z(d.getSeconds())}${n > 1 ? ` (${n})` : ''}.jpg`;
+  };
+  /** The shutter: the picture now (a flash, its thumbnail at once); stored while you take the next. */
+  function camShoot() {
+    const v = $('#cam-video');
+    if (!cam.stream || !v.videoWidth) return;
+    const k = Math.min(1, PHOTO_MAX / Math.max(v.videoWidth, v.videoHeight));
+    const c = document.createElement('canvas');
+    c.width = Math.round(v.videoWidth * k);
+    c.height = Math.round(v.videoHeight * k);
+    c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+    const f = $('#cam-flash');
+    f.classList.remove('on');
+    void f.offsetWidth;
+    f.classList.add('on');
+    const t = document.createElement('canvas'), tk = 160 / Math.max(c.width, c.height);
+    t.width = Math.max(1, Math.round(c.width * tk));
+    t.height = Math.max(1, Math.round(c.height * tk));
+    t.getContext('2d').drawImage(c, 0, 0, t.width, t.height);
+    const n = ++cam.n, shot = { thumb: t.toDataURL('image/jpeg', 0.7), rec: null };
+    shot.done = new Promise((res) => c.toBlob(res, 'image/jpeg', 0.92))
+      .then((blob) => photoFromFile(new File([blob], camName(n), { type: 'image/jpeg', lastModified: Date.now() })))
+      .then((rec) => (shot.rec = rec))
+      .catch((err) => {
+        console.warn(err);
+        shot.failed = true;
+      })
+      .finally(renderCamShots);
+    cam.shots.push(shot);
+    renderCamShots();
+  }
+  function renderCamShots() {
+    if (!cam.open) return;
+    const n = cam.shots.filter((x) => !x.failed).length, strip = $('#cam-strip');
+    strip.innerHTML = cam.shots.map((x, k) => (x.failed ? '' : `<div class="cam-shot${x.rec ? '' : ' wait'}">${x.thumb ? `<img src="${x.thumb}" alt="">` : ''}<button type="button" class="cam-del" data-cam-del="${k}" aria-label="Leave this photo out" title="Leave this photo out">✕</button></div>`)).join('');
+    strip.hidden = !n;
+    strip.scrollLeft = strip.scrollWidth; // the newest in view
+    $('#cam-done').disabled = !n;
+    $('#cam-done').textContent = n ? `✓ Done (${n})` : '✓ Done';
+  }
+  async function camDone() {
+    if (!cam.open || !cam.shots.some((x) => !x.failed)) return;
+    $('#cam-done').disabled = true;
+    $('#cam-done').textContent = 'Saving…';
+    $('#cam-shutter').disabled = true;
+    await Promise.all(cam.shots.map((x) => x.done));
+    closeCamera(cam.shots.filter((x) => x.rec).map((x) => x.rec));
+  }
+  async function camCancel() {
+    const n = cam.shots.filter((x) => !x.failed).length;
+    if (n && !(await dialog({ title: `Leave ${n > 1 ? `these ${n} photos` : 'this photo'} out?`, html: '<p>They aren\'t pinned yet. Tap ✓ Done to keep them.</p>', ok: 'Leave them out' }))) return;
+    closeCamera([]);
+  }
+  function closeCamera(recs) {
+    stopCamera();
+    cam.open = false;
+    $('#cam').hidden = true;
+    document.body.classList.remove('cam-on');
+    const done = cam.resolve;
+    cam.resolve = null;
+    cam.shots = [];
+    if (done) done(recs);
+  }
+  $('#cam-shutter').addEventListener('click', camShoot);
+  $('#cam-done').addEventListener('click', camDone);
+  $('#cam-cancel').addEventListener('click', camCancel);
+  $('#cam-flip').addEventListener('click', () => {
+    cam.facing = cam.facing === 'environment' ? 'user' : 'environment';
+    startCamera();
+  });
+  const camPick = () => {
+    const inp = $('#cam-file');
+    inp.value = '';
+    inp.click();
+  };
+  $('#cam-lib').addEventListener('click', camPick);
+  $('#cam-pick').addEventListener('click', camPick);
+  $('#cam-file').addEventListener('change', (e) => {
+    const files = [...e.target.files];
+    e.target.value = '';
+    for (const file of files) {
+      const shot = { thumb: null, rec: null };
+      shot.done = photoFromFile(file)
+        .then(async (rec) => {
+          shot.rec = rec;
+          shot.thumb = await mediaStore.thumbUrl(rec.id);
+        })
+        .catch((err) => {
+          console.warn(err);
+          shot.failed = true;
+          toast("Couldn't read that photo — try a JPEG or PNG", 4000);
+        })
+        .finally(renderCamShots);
+      cam.shots.push(shot);
+    }
+    renderCamShots();
+  });
+  $('#cam-strip').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-cam-del]');
+    if (!b) return;
+    cam.shots.splice(+b.dataset.camDel, 1);
+    renderCamShots();
+  });
+  // back from another app: the camera on again
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible' || !cam.open || !$('#cam-none').hidden) return;
+    if (!cam.stream || cam.stream.getVideoTracks().every((t) => t.readyState === 'ended')) startCamera();
+  });
+
+  /* ---------------- Photo Pins: the photos taken at a spot, pinned there ---------------- */
+  /** Photo Pin tool: tap a spot — the camera opens, and the photos taken are pinned there; a tap on a pin adds to it. */
+  async function photoPinAt(page, p, tol) {
+    if (!state.doc || !state.pages[page]) return;
+    const hit = hitAt(page, p, tol);
+    if (hit && hit.type === 'photopin') return addPinPhotos(hit);
+    const recs = await takePhotos({ title: 'Photos for this spot', where: [spaceText(spacePathAt(page, p)), `page ${pageLabel(page)}`].filter(Boolean).join(' · ') });
+    const pg = state.pages[page];
+    if (!recs.length || !pg) return;
+    const style = clone(state.toolStyles.photopin);
+    // pins big enough to spot on the whole sheet (unless the tool's size was changed)
+    if (+state.toolStyles.photopin.fontSize === DEFAULT_STYLES.photopin.fontSize) style.fontSize = Math.max(14, Math.min(40, Math.round(Math.min(pg.vp.width, pg.vp.height) * 0.018)));
+    const a = newMarkup({ type: 'photopin', page, points: [p], style });
+    a.photos = recs.map((r) => ({ id: r.id, name: r.name, added: r.added }));
+    place(a);
+    toast(`📷 ${recs.length > 1 ? recs.length + ' photos' : 'Photo'} pinned here — tap the pin to see ${recs.length > 1 ? 'them' : 'it'}, mark ${recs.length > 1 ? 'them' : 'it'} up or add descriptions`, 5000);
+  }
+  /** More photos on a pin: the camera again. */
+  async function addPinPhotos(a) {
+    if (a.locked) return lockedNote();
+    const n = (a.photos || []).length;
+    const recs = await takePhotos({ title: `More photos for this pin (${n} so far)`, where: [spaceOf(a), `page ${pageLabel(a.page)}`].filter(Boolean).join(' · ') });
+    if (recs.length && state.annots.includes(a)) attachPhotos(a.id, recs);
+  }
+
   /** Properties − / +: resize the selected photo around its centre. */
   function resizePhoto(f) {
     const a = selected();
@@ -3778,7 +3970,15 @@
     if (!a || !a.photos) return;
     pushUndo();
     a.photos = a.photos.filter((ph) => ph.id !== mediaId);
-    if (!a.photos.length) delete a.photos;
+    if (!a.photos.length) {
+      delete a.photos;
+      // a Photo Pin's last photo: the pin goes too (the same undo step)
+      if (a.type === 'photopin') {
+        state.annots = state.annots.filter((x) => x !== a);
+        if (state.sel === a.id) state.sel = null;
+        renderSel();
+      }
+    }
     changed([a.page]);
     setTimeout(() => refreshViewerFor(a.id), 0);
   }
@@ -3946,7 +4146,7 @@
   }
   /** The point that decides which space a markup is in. */
   function anchorOf(a) {
-    if (a.type === 'punch' || a.type === 'count') return a.points[0];
+    if (a.type === 'punch' || a.type === 'photopin' || a.type === 'count') return a.points[0];
     if (a.points && a.points.length > 2 && ['area', 'polygon', 'volume', 'polycloud', 'space', 'perimeter'].includes(a.type)) {
       const c = G.centroid(a.points);
       if (G.pointInPoly(c, a.points)) return c;
@@ -7563,6 +7763,7 @@
   // more photos for this item, right from the viewer (the picker opens straight from the tap)
   const viewerAddPhoto = () => {
     const a = viewerMarkup();
+    if (a && a.type === 'photopin') return addPinPhotos(a);
     if (a) pickPhotos({ kind: 'markup', id: a.id });
   };
   $('#pv-add').addEventListener('click', viewerAddPhoto);
@@ -7630,9 +7831,10 @@
     if (!it || !it.remove) return;
     const doc = !it.markupId, file = it.own && it.caption && !/^On the drawing/.test(it.caption);
     const what = doc ? `${it.name} from this PDF` : file ? 'this file from the drawing' : it.own ? 'this photo from the drawing' : 'this photo';
+    const on = it.markupId && state.annots.find((x) => x.id === it.markupId), pinLast = !!on && on.type === 'photopin' && (on.photos || []).length === 1;
     const r = await dialog({
       title: doc ? 'Remove the file?' : file ? 'Delete the file?' : 'Delete the photo?',
-      html: `<p>Delete ${esc(what)}?${it.own && it.extra ? ` The ${it.extra} photo${it.extra > 1 ? 's' : ''} attached to it go${it.extra > 1 ? '' : 'es'} too.` : ''}</p><p class="muted small">Undo brings it back.</p>`,
+      html: `<p>Delete ${esc(what)}?${it.own && it.extra ? ` The ${it.extra} photo${it.extra > 1 ? 's' : ''} attached to it go${it.extra > 1 ? '' : 'es'} too.` : ''}${pinLast ? ' It\'s the pin\'s only photo: the pin goes too.' : ''}</p><p class="muted small">Undo brings it back.</p>`,
       ok: doc ? 'Remove' : 'Delete',
     });
     if (!r) return;
@@ -8507,7 +8709,7 @@
       // tap a selected markup again to edit its text (or see its photo)
       if (hit.type === 'dimension') return openInlineEditor(hit, false);
       if (TEXT_TYPES.has(hit.type)) return editText(hit);
-      if (hit.type === 'image' || hit.type === 'attachment' || (hit.type === 'punch' && hit.photos)) return openMarkupPhotos(hit, 0);
+      if (hit.type === 'image' || hit.type === 'attachment' || ((hit.type === 'punch' || hit.type === 'photopin') && hit.photos)) return openMarkupPhotos(hit, 0);
     }
     if (state.tool !== 'select') setTool('select');
     select(hit.id);
@@ -8719,7 +8921,7 @@
       placeLegend(i, p);
       return;
     }
-    if (t === 'image' || t === 'punch' || t === 'write') {
+    if (t === 'image' || t === 'punch' || t === 'photopin' || t === 'write') {
       // acts when the tap ends (the iPad photo picker only opens then)
       state.drag = { kind: 'photo', tool: t, page: i, p, pointerId: e.pointerId, pointerType: e.pointerType, x: e.clientX, y: e.clientY };
       return;
@@ -9168,7 +9370,7 @@
     }
     if (dg.kind === 'photo' || dg.kind === 'badge') {
       if (e.type !== 'pointerup' || Math.hypot(e.clientX - dg.x, e.clientY - dg.y) > reach(e, 10)) return;
-      if (dg.kind === 'photo') return dg.tool === 'write' ? writeTap(dg.page, dg.p, reach(e, 5) / state.scale) : dg.tool === 'punch' ? newPunchAt(dg.page, dg.p) : pickPhotos({ kind: 'place', page: dg.page, p: dg.p });
+      if (dg.kind === 'photo') return dg.tool === 'write' ? writeTap(dg.page, dg.p, reach(e, 5) / state.scale) : dg.tool === 'punch' ? newPunchAt(dg.page, dg.p) : dg.tool === 'photopin' ? photoPinAt(dg.page, dg.p, reach(e, 5) / state.scale) : pickPhotos({ kind: 'place', page: dg.page, p: dg.p });
       return openMarkupPhotos(dg.a, firstPhotoIndex(dg.a));
     }
     if (dg.kind === 'erase') {
@@ -9208,7 +9410,7 @@
       // tap a selected markup again to edit its text (or see its photo)
       if (dg.a.type === 'dimension') return openInlineEditor(dg.a, false);
       if (TEXT_TYPES.has(dg.a.type)) return editText(dg.a);
-      if (dg.a.type === 'image' || dg.a.type === 'attachment' || (dg.a.type === 'punch' && dg.a.photos)) return openMarkupPhotos(dg.a, 0);
+      if (dg.a.type === 'image' || dg.a.type === 'attachment' || ((dg.a.type === 'punch' || dg.a.type === 'photopin') && dg.a.photos)) return openMarkupPhotos(dg.a, 0);
     }
     if (dg.kind === 'handle' && VERTEX_TYPES.has(dg.a.type)) {
       state.activeVertex = { id: dg.a.id, k: dg.k };
@@ -9240,7 +9442,7 @@
   state.snap = store.get('pe:snap', { markup: true, drawing: true });
   state.repeatTool = store.get('pe:repeat', true);
   const SNAP_PX = 10;
-  const NO_SNAP_TOOLS = new Set(['pen', 'highlight', 'eraser', 'count', 'stamp', 'text', 'select', 'selectbox', 'pan', 'image', 'punch']);
+  const NO_SNAP_TOOLS = new Set(['pen', 'highlight', 'eraser', 'count', 'stamp', 'text', 'select', 'selectbox', 'pan', 'image', 'punch', 'photopin']);
   const CELL = 16;
   const cellKey = (gx, gy) => (gx + 4096) * 8192 + (gy + 4096);
   const contentIndex = new Map(); // page -> line segments of the PDF drawing, bucketed in a grid
@@ -9921,7 +10123,7 @@
     const hit = hitAt(i, pagePoint(e, i));
     if (hit && hit.type === 'dimension') openInlineEditor(hit, false);
     else if (hit && TEXT_TYPES.has(hit.type)) editText(hit);
-    else if (hit && (hit.type === 'image' || hit.type === 'attachment' || (hit.type === 'punch' && hit.photos))) openMarkupPhotos(hit, 0);
+    else if (hit && (hit.type === 'image' || hit.type === 'attachment' || ((hit.type === 'punch' || hit.type === 'photopin') && hit.photos))) openMarkupPhotos(hit, 0);
   }
 
   async function editText(a) {
@@ -10205,12 +10407,12 @@
   const STYLE_FOR = {
     stroke: (t) => t !== 'punch', // a pin's colour is its status
     fill: (t) => FILL_TYPES.has(t),
-    width: (t) => t !== 'calibrate' && t !== 'punch',
+    width: (t) => t !== 'calibrate' && t !== 'punch' && t !== 'photopin',
     font: (t) => FONT_TYPES.has(t),
     face: (t) => t === 'text' || t === 'callout',
     align: (t) => t === 'text' || t === 'callout',
     ends: (t) => G.END_TYPES.has(t),
-    dash: (t) => !['text', 'stamp', 'count', 'highlight', 'punch'].includes(t),
+    dash: (t) => !['text', 'stamp', 'count', 'highlight', 'punch', 'photopin'].includes(t),
     pressure: (t) => t === 'pen',
     depth: (t) => t === 'volume',
   };
@@ -18472,6 +18674,7 @@
     'add-photo': () => {
       const a = selected();
       if (!a) return toast('Select a markup first, then tap Add photo — or use the Photo tool to put a photo on the drawing', 4500);
+      if (a.type === 'photopin') return addPinPhotos(a);
       pickPhotos({ kind: 'markup', id: a.id });
     },
     'view-photos': () => {
@@ -18845,6 +19048,16 @@
 
   const inFieldNow = () => /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
   document.addEventListener('keydown', (e) => {
+    // the camera: Space takes a photo, Enter is Done, Esc cancels — nothing else meanwhile
+    if (cam.open) {
+      if ($('#dlg').open) return;
+      if (e.key === 'Escape') camCancel();
+      else if (e.key === ' ' && !$('#cam-shutter').disabled) camShoot();
+      else if (e.key === 'Enter' && !$('#cam-done').disabled) camDone();
+      else return;
+      e.preventDefault();
+      return;
+    }
     if (!$('#stamp-studio').hidden || !$('#stamps').hidden) {
       if (e.key === 'Escape' && !$('#dlg').open) {
         e.preventDefault();
