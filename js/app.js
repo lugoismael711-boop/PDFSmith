@@ -238,7 +238,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.99.1';
+  const APP_VERSION = '1.99.2';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -3663,9 +3663,12 @@
 
   /* ---------------- photos: take or choose, put on the drawing or on a markup ---------------- */
   let photoTarget = null;
-  /** Opens the camera / photo library (iPad only allows this straight from a tap). */
+  /** Opens the camera / photo library (iPad only allows this straight from a tap). On a tablet or a phone with a camera,
+   *  photos for the drawing or a markup come from the camera here — several in a row (its Library for ones already taken);
+   *  on a computer, from its files. */
   function pickPhotos(target) {
     if (!state.doc) return toast('Open a PDF first');
+    if ((target.kind === 'place' || target.kind === 'markup') && camFirst()) return photosByCamera(target);
     photoTarget = target;
     const inp = $('#photo-input');
     inp.value = '';
@@ -3693,6 +3696,11 @@
       }
     }
     if (!recs.length) return toast(asPhotos ? "Couldn't read that photo — try a JPEG or PNG" : "Couldn't read that file", 5000);
+    if (failed) setTimeout(() => toast(`${failed} ${noun}${failed > 1 ? 's' : ''} could not be read`, 4000), 2700);
+    await addRecs(recs, target, asPhotos);
+  }
+  /** Photos (or files) in: on the drawing, on a markup, or on the PDF itself — one asks for its description. */
+  async function addRecs(recs, target, asPhotos) {
     let item = null; // the one new photo/file, to describe right away
     if (target.kind === 'place') {
       const made = placePhotos(target.page, target.p, recs);
@@ -3704,24 +3712,38 @@
       const f = addDocFiles(recs);
       if (f && recs.length === 1) item = docFileItems().find((x) => x.media === recs[0].id);
     }
-    if (failed) setTimeout(() => toast(`${failed} ${noun}${failed > 1 ? 's' : ''} could not be read`, 4000), 2700);
     if (item && asPhotos) await askDescription(recs[0], item);
     else if (recs.length > 1 && asPhotos) setTimeout(() => toast('Tap a photo to add its description', 4000), 2700);
   }
 
-  /** Photo tool: the picture goes on the drawing, centred where you tapped. */
+  /** Photo tool: the picture goes on the drawing, centred where you tapped; several side by side, three to a row. */
   function placePhotos(page, p, recs) {
     const pg = state.pages[page];
     if (!pg) return;
     pushUndo();
     const W = pg.vp.width, H = pg.vp.height;
     const long = Math.max(36, Math.min(Math.min(W, H) * 0.5, 240 / state.scale));
-    const off = 18 / state.scale;
-    const made = recs.map((r, i) => {
+    const gap = 8 / state.scale;
+    const sizes = recs.map((r) => {
       const k = long / Math.max(r.w || 4, r.h || 3);
-      const w = (r.w || 4) * k, h = (r.h || 3) * k;
-      const x0 = Math.max(0, Math.min(W - w, p[0] - w / 2 + i * off));
-      const y0 = Math.max(0, Math.min(H - h, p[1] - h / 2 + i * off));
+      return [(r.w || 4) * k, (r.h || 3) * k];
+    });
+    const cols = Math.min(recs.length, 3), rows = Math.ceil(recs.length / cols);
+    let cw = Math.max(...sizes.map((z) => z[0])), ch = Math.max(...sizes.map((z) => z[1]));
+    // several: smaller, so together they take no more than about 60% of the sheet
+    const fit = Math.min(1, (W * 0.6 - (cols - 1) * gap) / (cols * cw), (H * 0.6 - (rows - 1) * gap) / (rows * ch));
+    if (recs.length > 1 && fit < 1) {
+      sizes.forEach((z) => ((z[0] *= fit), (z[1] *= fit)));
+      cw *= fit;
+      ch *= fit;
+    }
+    const gw = cols * cw + (cols - 1) * gap, gh = rows * ch + (rows - 1) * gap;
+    const gx = Math.max(0, Math.min(W - gw, p[0] - gw / 2)), gy = Math.max(0, Math.min(H - gh, p[1] - gh / 2));
+    const made = recs.map((r, i) => {
+      const [w, h] = sizes[i];
+      const cx = gx + (i % cols) * (cw + gap) + cw / 2, cy = gy + Math.floor(i / cols) * (ch + gap) + ch / 2;
+      const x0 = Math.max(0, Math.min(W - w, cx - w / 2));
+      const y0 = Math.max(0, Math.min(H - h, cy - h / 2));
       const a = newMarkup({ type: 'image', page, points: [[x0, y0], [x0 + w, y0 + h]], style: clone(state.toolStyles.image) });
       a.media = r.id;
       a.fileName = r.name;
@@ -3733,7 +3755,7 @@
     setTool('select');
     select(made[made.length - 1].id);
     noteSpace(made[made.length - 1]);
-    toast(made.length > 1 ? `Placed ${made.length} photos — drag a corner to resize` : 'Photo placed — drag a corner to resize it, or drag the photo to move it', 4500);
+    toast(made.length > 1 ? `Placed ${made.length} photos side by side — drag a corner to resize one, or drag it to move it` : 'Photo placed — drag a corner to resize it, or drag the photo to move it', 4500);
     return made;
   }
 
@@ -3742,6 +3764,29 @@
   // ✓ Done when you have them all. Library chooses several at once (or takes one with the iPad's own camera); with no
   // camera to use, that's how photos come in.
   const cam = { open: false, stream: null, shots: [], resolve: null, facing: 'environment', n: 0 };
+  // is there a camera here? (null: not known yet — a tablet or a phone is taken to have one)
+  let camSeen = null;
+  function camCheck() {
+    const md = navigator.mediaDevices;
+    if (!md || !md.enumerateDevices) return void (camSeen = false);
+    md.enumerateDevices().then((ds) => (camSeen = ds.some((d) => d.kind === 'videoinput'))).catch(() => {});
+  }
+  camCheck();
+  if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) navigator.mediaDevices.addEventListener('devicechange', camCheck);
+  /** Photos from the camera here (several in a row) rather than the device's photo picker: a tablet or a phone with a camera. */
+  // (an iPad with a trackpad keyboard still is one: iPadOS calls itself a Mac with a touch screen)
+  const tablet = () => matchMedia('(pointer: coarse)').matches || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+  const camFirst = () => !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia) && camSeen !== false && tablet();
+  /** The Photo tool and Attach Photo on a tablet: the camera, then the photos on the drawing (side by side) or on the markup. */
+  async function photosByCamera(target) {
+    const a = target.kind === 'markup' ? state.annots.find((x) => x.id === target.id) : null;
+    if (target.kind === 'markup' && !a) return toast('That markup is gone');
+    const page = a ? a.page : target.page;
+    const what = a ? (a.punch ? `punch item #${a.punch.no}` : a.subject || G.TYPE_NAMES[a.type]) : '';
+    const sp = a ? spaceOf(a) : spaceText(spacePathAt(page, target.p));
+    const recs = await takePhotos({ title: a ? `Photos for ${what}` : 'Photos for the drawing', where: [sp, `page ${pageLabel(page)}`].filter(Boolean).join(' · ') });
+    if (recs.length && (!a || state.annots.includes(a))) await addRecs(recs, target, true);
+  }
   /** The camera, full screen: resolves with the photos taken (stored, like any photo), or none if cancelled. */
   function takePhotos(opts) {
     if (cam.open) return Promise.resolve([]);
@@ -3767,6 +3812,7 @@
       const stream = await md.getUserMedia({ audio: false, video: { facingMode: { ideal: cam.facing }, width: { ideal: 4032 }, height: { ideal: 3024 } } });
       if (!cam.open) return stream.getTracks().forEach((t) => t.stop()); // closed meanwhile
       cam.stream = stream;
+      camSeen = true;
       v.srcObject = stream;
       await v.play().catch(() => {});
       $('#cam-shutter').disabled = false;
@@ -8677,6 +8723,7 @@
       return;
     }
     if (state.tool === 'image') return pickPhotos({ kind: 'place', page: i, p });
+    if (state.tool === 'photopin') return photoPinAt(i, p, reach(e, 5) / state.scale);
     if (state.tool === 'punch') return newPunchAt(i, p);
     if (state.tool === 'write') return writeTap(i, p, reach(e, 5) / state.scale);
     if (state.tool === 'stamp') return placeStamp(i, p);

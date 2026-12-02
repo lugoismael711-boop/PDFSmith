@@ -130,8 +130,10 @@ then.
     isn't one, **Take or choose photos** picks them instead.
   - On a keyboard: **Space** takes a photo, **Enter** is Done, **Esc** cancels.
 - **Photo on the drawing:** pick the **Photo** tool (**Photos & Punch** tab, or Shift+P) and tap where
-  the photo goes. On iPad you choose **Take Photo** or **Photo Library**. The new photo comes in
-  selected, with a handle on each corner.
+  the photo goes. On iPad the camera opens and stays open, as for a Photo Pin: take as many photos as
+  you like and tap **✓ Done** (its **Library** chooses ones you've already taken). On a computer you
+  choose the photo files. Several photos are placed side by side around where you tapped. The new
+  photo comes in selected, with a handle on each corner.
 - **Resizing a photo:** drag any corner handle, with a finger or the pen. The photo keeps its
   proportions (hold Shift to stretch it). You can also use **Photo size − / +** in Properties.
   A photo stays on its sheet: a corner dragged — or the photo moved — past the sheet's edge stops
@@ -148,7 +150,9 @@ then.
   when one finger otherwise scrolls the drawing. Photos lie underneath your other markups, so
   clouds and arrows drawn over a photo stay visible.
 - **Photos on a markup:** select any markup (a cloud, a count, a Bluebeam rectangle…) and tap
-  **📷 Add photo** in Properties, or **Attach Photo** in the ribbon. You can pick several at once. A
+  **📷 Add photo** in Properties, or **Attach Photo** in the ribbon. On iPad the camera opens, so you
+  can take several in a row (its **Library** chooses ones already taken); on a computer you pick the
+  files, several at once. A
   blue camera badge appears on the markup; tap it to see its photos. The **Photos** column of the
   markups list and the Excel/CSV export show how many photos each markup has, and their names.
 - **Viewing:** photos open full screen. Pinch or double-tap to zoom in, drag to look around, and
