@@ -1064,22 +1064,29 @@
     return d;
   }
 
-  /** Handwriting tidied, in its own hand: each word set on the ruled line it's written on (lines L apart, y down) and
-   *  straightened, its size evened a little with the others', the gaps between words evened, and the lines started at
-   *  one margin. Its letters' shapes are its own. Strokes: arrays of [x, y]; the same strokes come back, moved. */
-  function tidyInk(strokes, L) {
+  const median = (a) => {
+    const v = a.slice().sort((x, y) => x - y);
+    return v.length ? v[Math.floor((v.length - 1) / 2)] : 0;
+  };
+
+  /** Handwriting tidied, in its own hand: each word set on the line it's written on and straightened, its size evened a
+   *  little with the others', the gaps between words evened, and the lines started at one margin. Its letters' shapes
+   *  are its own. Strokes: arrays of [x, y] (or [x, y, pressure]); the same strokes come back, moved.
+   *  On the pad the lines are ruled, L apart (y down): a line's words go on its rule. Written freehand (opts.lines: the
+   *  line of each stroke, from inkLines; L its size as a pad's pitch), the first line stays where its first word stands
+   *  and the lines after it are evened apart. */
+  function tidyInk(strokes, L, opts) {
+    const free = !!(opts && opts.lines);
     const out = strokes.map((s) => s.slice());
     if (!(L > 0)) return out;
     const items = strokes.map((s, k) => ({ k, s, b: bbox(s) })).filter((it) => it.s.length);
     if (!items.length) return out;
-    const med = (a) => {
-      const v = a.slice().sort((x, y) => x - y);
-      return v.length ? v[Math.floor((v.length - 1) / 2)] : 0;
-    };
+    const med = median;
     // its lines: the ruled line under each stroke's upper part (a descender's lower); its words: strokes close together
     const lines = new Map();
     for (const it of items) {
-      const n = Math.max(0, Math.floor((it.b.y + it.b.h * 0.35) / L));
+      if (free && opts.lines[it.k] < 0) continue; // not writing (a circle round something, an arrow): as drawn
+      const n = free ? opts.lines[it.k] || 0 : Math.max(0, Math.floor((it.b.y + it.b.h * 0.35) / L));
       if (!lines.has(n)) lines.set(n, []);
       lines.get(n).push(it);
     }
@@ -1095,8 +1102,10 @@
       }
       return { n, ws };
     });
-    // each word: where it stands — the lowest point of each slice across it (a descender's is lower: not counted) —,
-    // the slope those points run at, and its height over them
+    if (!byLine.length) return out;
+    // each word: where it stands — the lowest point of each slice across it; where its letters touch the line, the
+    // slices lower than those beside them (a round letter's sides aren't; a descender's is lower: not counted) —, the
+    // slope those run at, and its height over them
     const sw = L * 0.18;
     for (const { ws } of byLine) {
       for (const w of ws) {
@@ -1104,7 +1113,7 @@
         for (const it of w.items) {
           for (const [x, y] of it.s) {
             const k = Math.floor((x - w.x0) / sw), v = sl.get(k);
-            if (!v) sl.set(k, { x, lo: y, top: y });
+            if (!v) sl.set(k, { k, x, lo: y, top: y });
             else {
               if (y > v.lo) {
                 v.lo = y;
@@ -1114,15 +1123,33 @@
             }
           }
         }
-        const P = [...sl.values()];
-        let slope = 0;
-        if (P.length >= 4 && w.x1 - w.x0 >= L * 0.8) {
+        const P = [...sl.values()].sort((a, b) => a.k - b.k);
+        // the slope points run at (the median of the slopes between them), if there are enough of them, spread out
+        const fit = (Q, n) => {
+          if (Q.length < n || Q[Q.length - 1].x - Q[0].x < L * 0.8) return null;
           const ss = [];
-          for (let a = 0; a < P.length; a++) for (let b = a + 1; b < P.length; b++) if (Math.abs(P[b].x - P[a].x) >= sw) ss.push((P[b].lo - P[a].lo) / (P[b].x - P[a].x));
-          if (ss.length) slope = Math.max(-0.27, Math.min(0.27, med(ss)));
+          for (let a = 0; a < Q.length; a++) for (let b = a + 1; b < Q.length; b++) if (Math.abs(Q[b].x - Q[a].x) >= sw) ss.push((Q[b].lo - Q[a].lo) / (Q[b].x - Q[a].x));
+          return ss.length ? Math.max(-0.27, Math.min(0.27, med(ss))) : null;
+        };
+        // where its letters touch the line, along a slope: the slices lower than those beside them
+        const touch = (m) => P.filter((q, i) => {
+          const r = (v) => v.lo - m * (v.x - w.x0), rq = r(q);
+          return !((i && P[i - 1].k === q.k - 1 && r(P[i - 1]) > rq) || (i < P.length - 1 && P[i + 1].k === q.k + 1 && r(P[i + 1]) > rq));
+        });
+        // the slope of all its lowest points first, then (twice) of where its letters touch the line along it
+        let slope = fit(P, 4) || 0, sure = null;
+        for (let n = 0; n < 2; n++) {
+          sure = fit(touch(slope), 3);
+          slope = sure || 0;
         }
-        const res = P.map((q) => q.lo - slope * (q.x - w.x0)).sort((a, b) => a - b);
-        w.slope = slope;
+        Object.assign(w, { P, touch, slope: sure });
+      }
+      // a word too short to tell (too few places its letters touch the line): tilted as its line's longer words are
+      const known = ws.filter((w) => w.slope != null).map((w) => w.slope), ls = known.length ? med(known) : 0;
+      for (const w of ws) {
+        if (w.slope == null) w.slope = ls;
+        const { P } = w, slope = w.slope, C = w.touch(slope);
+        const res = (C.length ? C : P).map((q) => q.lo - slope * (q.x - w.x0)).sort((a, b) => a - b);
         w.base = res[Math.floor((res.length - 1) * 0.4)];
         w.h = med(P.map((q) => w.base + slope * (q.x - w.x0) - q.top).filter((h) => h > L * 0.05));
         w.big = P.length >= 5 && w.x1 - w.x0 >= L * 0.9 && w.h > 0;
@@ -1134,7 +1161,15 @@
     const gaps = byLine.flatMap(({ ws }) => ws.slice(1).map((w, k) => w.x0 - ws[k].x1));
     const gap = Math.max(L * 0.3, Math.min(L * 0.55, gaps.length ? med(gaps) : L * 0.4));
     const margin = Math.min(...byLine.map((l) => l.ws[0].x0));
-    for (const { n, ws } of byLine) {
+    // where each line's words go: its ruled line; freehand, the first line where it was written, the others evened
+    // apart (a much wider space — a new paragraph — kept)
+    const at = byLine.map((l) => (l.n + 1) * L);
+    if (free) {
+      const firsts = byLine.map((l) => l.ws[0].base), ds = firsts.slice(1).map((y, k) => y - firsts[k]), P = med(ds);
+      at[0] = firsts[0];
+      ds.forEach((d, k) => (at[k + 1] = at[k] + (d > P * 1.8 || d < P * 0.5 ? d : P)));
+    }
+    byLine.forEach(({ ws }, li) => {
       let x = ws[0].x0 - margin <= L * 0.6 ? margin : ws[0].x0, right = x;
       ws.forEach((w, k) => {
         if (k) {
@@ -1142,18 +1177,105 @@
           x = right + (gk > L * 1.2 ? gk : gap);
         }
         const f = w.big && T ? Math.max(0.82, Math.min(1.22, T / w.h)) : 1;
-        const th = -Math.atan(w.slope), c = Math.cos(th), s = Math.sin(th), ax = w.x0, ay = w.base, by = (n + 1) * L;
+        const th = -Math.atan(w.slope), c = Math.cos(th), s = Math.sin(th), ax = w.x0, ay = w.base, by = at[li];
         right = x;
         for (const it of w.items) {
-          out[it.k] = it.s.map(([px, py]) => {
-            const dx = px - ax, dy = py - ay, q = [x + (dx * c - dy * s) * f, by + (dx * s + dy * c) * f];
+          out[it.k] = it.s.map((p) => {
+            const dx = p[0] - ax, dy = p[1] - ay, q = [x + (dx * c - dy * s) * f, by + (dx * s + dy * c) * f];
+            if (p.length > 2) q.push(p[2]); // its pressure
             if (q[0] > right) right = q[0];
             return q;
           });
         }
       });
-    }
+    });
     return out;
+  }
+
+  /** Handwriting written freehand (no ruled lines under it): the line each stroke is on — each stroke chained to the one
+   *  before it along its line at about the same height, so a sloping line is followed; a dot, a bar or a speck goes with
+   *  the letter it's over, under or beside; a shape that isn't writing (a circle round something, an arrow, a long line)
+   *  on none (-1) — and the size it's written at, as a pad's line pitch L (for tidyInk). */
+  function inkLines(strokes) {
+    const lines = strokes.map(() => 0);
+    const its = strokes.map((s, k) => ({ k, b: bbox(s) })).filter((it) => strokes[it.k].length);
+    if (!its.length) return { lines, L: 0 };
+    const H = its.map((it) => it.b.h).sort((x, y) => x - y), hMax = H[Math.floor((H.length - 1) * 0.9)];
+    let main = its.filter((it) => it.b.h > 0 && it.b.h >= hMax * 0.3).sort((a, b) => a.b.x - b.b.x);
+    const s = main.length ? median(main.map((it) => it.b.h)) : Math.max(hMax, its.reduce((m, it) => Math.max(m, it.b.w), 0), 1);
+    const run = (st) => st.reduce((m, q, i) => m + (i ? Math.hypot(q[0] - st[i - 1][0], q[1] - st[i - 1][1]) : 0), 0);
+    const shape = new Set(its.filter((it) => it.b.h > s * 3.5 || run(strokes[it.k]) > s * 25).map((it) => it.k));
+    shape.forEach((k) => (lines[k] = -1));
+    main = main.filter((it) => !shape.has(it.k));
+    const cy = (it) => it.b.y + it.b.h / 2;
+    const up = new Map(main.map((it) => [it, it]));
+    const root = (it) => {
+      while (up.get(it) !== it) it = up.get(it);
+      return it;
+    };
+    // along each line: the nearest stroke before it at about its height, not too far back
+    main.forEach((A, i) => {
+      let best = null, bc = Infinity;
+      for (let j = i - 1; j >= 0; j--) {
+        const B = main[j], gap = A.b.x - (B.b.x + B.b.w), dy = Math.abs(cy(A) - cy(B));
+        const ov = Math.min(A.b.y + A.b.h, B.b.y + B.b.h) - Math.max(A.b.y, B.b.y);
+        if (gap > s * 2.5 || dy > s * 0.75 || ov < Math.min(A.b.h, B.b.h) * 0.25) continue;
+        const c = dy + Math.max(0, gap) * 0.3;
+        if (c < bc) {
+          bc = c;
+          best = B;
+        }
+      }
+      if (best) {
+        const ra = root(A), rb = root(best);
+        if (ra !== rb) up.set(ra, rb);
+      }
+    });
+    // the parts of one line further apart (a wide gap): one line, if at its height
+    const groups = new Map();
+    for (const it of main) {
+      const r = root(it);
+      if (!groups.has(r)) groups.set(r, []);
+      groups.get(r).push(it);
+    }
+    let G = [...groups.values()].map((g) => ({ its: g, x0: g[0].b.x, x1: Math.max(...g.map((it) => it.b.x + it.b.w)), first: g[0], last: g.reduce((m, it) => (it.b.x + it.b.w > m.b.x + m.b.w ? it : m), g[0]) }));
+    for (let joined = true; joined; ) {
+      joined = false;
+      G.sort((a, b) => a.x0 - b.x0);
+      for (let i = 0; i < G.length && !joined; i++) {
+        for (let j = i + 1; j < G.length && !joined; j++) {
+          const A = G[i], B = G[j];
+          if (B.x0 < A.x1 - s * 0.5 || Math.abs(cy(B.first) - cy(A.last)) > s * 0.6) continue;
+          A.its.push(...B.its);
+          A.x1 = Math.max(A.x1, B.x1);
+          if (B.x1 >= A.x1) A.last = B.last;
+          G.splice(j, 1);
+          joined = true;
+        }
+      }
+    }
+    // top to bottom
+    G.sort((a, b) => median(a.its.map(cy)) - median(b.its.map(cy)));
+    G.forEach((g, n) => g.its.forEach((it) => (lines[it.k] = n)));
+    // the rest (dots, bars, specks): with the letter they're over (an i's dot) — rather than the one they're under —,
+    // or beside (a full stop)
+    const inMain = new Set(main.map((it) => it.k));
+    for (const t of its) {
+      if (inMain.has(t.k) || shape.has(t.k) || !main.length) continue;
+      const tx = t.b.x + t.b.w / 2, ty = cy(t);
+      let best = null, bc = Infinity;
+      for (const m of main) {
+        const dx = Math.max(0, m.b.x - tx, tx - (m.b.x + m.b.w));
+        const dy = ty < m.b.y ? (m.b.y - ty) * 0.7 : ty > m.b.y + m.b.h ? (ty - m.b.y - m.b.h) * 1.3 : 0;
+        const c = dy + dx * 0.5;
+        if (c < bc) {
+          bc = c;
+          best = m;
+        }
+      }
+      lines[t.k] = lines[best.k];
+    }
+    return { lines, L: s / 0.55 };
   }
 
   const TYPE_NAMES = {
@@ -1165,7 +1287,7 @@
   };
 
   PE.geo = {
-    dist, bbox, rectFrom, polyLength, polyArea, centroid, distToSeg, pointInPoly, textWidth, wrapText, simplify, strokesOf, fontCss, faceOf, tidyInk,
+    dist, bbox, rectFrom, polyLength, polyArea, centroid, distToSeg, pointInPoly, textWidth, wrapText, simplify, strokesOf, fontCss, faceOf, tidyInk, inkLines,
     shapeOps, markupBBox, hitTest, cmdsToD, flatten, measure, attachmentIcon, leaderExt, labelReach, PUNCH_COLORS, fmtLength, fmtArea, fmtVolume, fmtFtIn, parseLength, netArea,
     UNITS, SCALE_PRESETS, DEFAULT_SCALE, MEASURE_TYPES, TYPE_NAMES, stampLayout, STAMP_SIZES, headsOf, END_TYPES, HEADS, NO_SEQ, textX0,
   };

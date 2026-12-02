@@ -236,7 +236,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.97';
+  const APP_VERSION = '1.98';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -2519,6 +2519,7 @@
 
   function setTool(t) {
     const wasTool = state.tool, wasItem = state.preset && state.preset.item;
+    if (t !== 'pen') penRun = { page: -1, ids: [] };
     if (state.draft && state.draft.type !== t) finishDraft();
     if (t !== 'dimension') closeInlineEditor(true);
     renderSnap(null);
@@ -2809,6 +2810,64 @@
     spaceNoteTimer = setTimeout(() => setHint(toolHint(state.tool)), 5000);
   }
 
+  /** A pen or highlighter stroke still open when another pointer comes down (or the Pencil is seen above the screen):
+   *  its lift never came — what it drew is kept (dropTouch: one a finger drew is let go). */
+  function closeOpenStroke(dropTouch, onlyType) {
+    const dg = state.drag, d = state.draft;
+    if (!dg || dg.kind !== 'draw' || !d || d.clickMode || (d.type !== 'pen' && d.type !== 'highlight')) return;
+    if (onlyType && dg.pointerType !== onlyType) return;
+    state.drag = null;
+    state.draft = null;
+    renderDraft();
+    renderSnap(null);
+    if (!(dropTouch && dg.pointerType === 'touch')) finishDrag(d, d.points[d.points.length - 1]);
+  }
+
+  /* ✨ Tidy writing: handwriting written with the Pen set straight on its lines, its sizes and the gaps between its
+     words evened, its lines started at one margin — in its own hand (its strokes moved, not redrawn). */
+  let penRun = { page: -1, ids: [] }; // what the Pen has written since it was picked
+  function notePenRun(a) {
+    if (!a || a.type !== 'pen' || state.tool !== 'pen') return;
+    if (penRun.page !== a.page) penRun = { page: a.page, ids: [] };
+    penRun.ids.push(a.id);
+    if (penRun.ids.length === 1) refreshProps();
+  }
+  const penRunList = () => penRun.ids.map((id) => state.annots.find((x) => x.id === id)).filter((a) => a && a.type === 'pen');
+  function tidyWriting(list) {
+    const pens = (list || []).filter((a) => a && a.type === 'pen' && !a.locked);
+    if (!pens.length) return toast((list || []).some((a) => a && a.type === 'pen') ? '🔒 Locked: unlock it to tidy it' : 'Select the handwriting first (its pen strokes)', 3500);
+    const plan = [];
+    for (const pg of new Set(pens.map((a) => a.page))) {
+      const on = pens.filter((a) => a.page === pg), strokes = [], own = [];
+      on.forEach((a, j) => G.strokesOf(a).forEach((st) => {
+        strokes.push(st);
+        own.push(j);
+      }));
+      const { lines, L } = G.inkLines(strokes);
+      const out = G.tidyInk(strokes, L, { lines });
+      on.forEach((a, j) => {
+        const pts = [], br = [];
+        out.forEach((st, k) => {
+          if (own[k] !== j || !st.length) return;
+          if (pts.length) br.push(pts.length);
+          // (a stroke left as it is — a circle round the writing — comes back as it was)
+          for (const q of st) pts.push(strokes[k].includes(q) ? q : q.length > 2 ? [r2(q[0]), r2(q[1]), q[2]] : [r2(q[0]), r2(q[1])]);
+        });
+        if (pts.length && JSON.stringify(pts) !== JSON.stringify(a.points)) plan.push([a, pts, br]);
+      });
+    }
+    if (!plan.length) return toast('✨ It\'s tidy already', 2500);
+    pushUndo();
+    for (const [a, pts, br] of plan) {
+      a.points = pts;
+      if (br.length) a.breaks = br;
+      else delete a.breaks;
+    }
+    changed([...new Set(plan.map(([a]) => a.page))]);
+    renderSel();
+    toast('✨ Tidied — straight on its lines, sizes and spacing evened · Undo puts it back as written', 4000);
+  }
+
   /** A markup just drawn with a tool: with Repeat Tool off, go back to Select (like Bluebeam). */
   function place(a) {
     commit(a);
@@ -2854,7 +2913,7 @@
   async function finishDrag(d, p) {
     const tiny = G.dist(d.points[0], p) < 3 / state.scale;
     if (d.type === 'pen' || d.type === 'highlight') {
-      place(newMarkup(d));
+      notePenRun(place(newMarkup(d)));
       return;
     }
     if (d.type === 'text') {
@@ -8489,6 +8548,9 @@
     // no emulated mouse events afterwards: on iPad they would steal focus from the value box
     e.preventDefault();
     const svg = state.pages[i].svg;
+    // the stroke before this one still open — its lift never came (the iPad can lose one): what it drew is kept (a
+    // finger's, under a hand that rested on the screen before the Pencil came down, is let go)
+    closeOpenStroke(e.pointerType !== 'touch');
     // a count being checked: a tap (a click, the Pencil, a finger) on a tag lit up leaves it out, or counts it again —
     // when it's let go (a drag from it scrolls)
     if (tagReview && e.button === 0) {
@@ -8843,11 +8905,21 @@
   });
 
   function onPointerMove(e) {
+    if (e.pointerType === 'pen') {
+      penT = performance.now();
+      if (e.buttons) penC = penT;
+      // the Pencil above the screen (hovering): it's up — a lift the iPad lost shows here
+      if (!e.buttons && penDown.size) {
+        penDown.clear();
+        closeOpenStroke(false, 'pen');
+      }
+    }
     if (e.pointerType === 'touch' && touches.has(e.pointerId)) {
       touches.set(e.pointerId, [e.clientX, e.clientY]);
       const st0 = multiTap && multiTap.start.get(e.pointerId);
       if (st0) multiTap.moved = Math.max(multiTap.moved, Math.hypot(e.clientX - st0[0], e.clientY - st0[1]));
-      if (state.gesture) return pinchMove();
+      // a hand resting on the screen while the Pencil writes (or just after) doesn't zoom — moved on purpose after, it does
+      if (state.gesture) return penBusy() ? startPinch() : pinchMove();
     }
     const dg = state.drag;
     if (dg && dg.pointerId != null && e.pointerId !== dg.pointerId) return;
@@ -8857,6 +8929,12 @@
       hoverTag(hi, hi == null ? null : pagePoint(e, hi));
     }
     if (dg && dg.kind === 'pan') {
+      if (dg.pointerType === 'touch' && penBusy()) {
+        // a hand resting on the screen while the Pencil writes (or just after): the page stays put — moved on purpose
+        // after, it scrolls from there
+        Object.assign(dg, { x: e.clientX, y: e.clientY, sl: viewer.scrollLeft, st: viewer.scrollTop });
+        return;
+      }
       viewer.scrollLeft = dg.sl - (e.clientX - dg.x);
       viewer.scrollTop = dg.st - (e.clientY - dg.y);
       return;
@@ -9031,14 +9109,18 @@
       state.pendingEditor = null;
       if (a) openInlineEditor(a, true);
     }
-    if (e.pointerType === 'pen') penDown.delete(e.pointerId);
+    if (e.pointerType === 'pen') {
+      penDown.delete(e.pointerId);
+      penT = penC = performance.now();
+    }
     if (e.pointerType === 'touch') {
       touches.delete(e.pointerId);
       if (state.gesture && touches.size < 2) state.gesture = null;
       if (!touches.size && multiTap) {
         const t = multiTap;
         multiTap = null;
-        if (t.n >= 2 && e.type === 'pointerup' && performance.now() - t.t0 < 450 && t.moved < 14) return multiFingerTap(t);
+        // (a hand resting on the screen while the Pencil wrote isn't a two-finger tap: nothing undone)
+        if (t.n >= 2 && e.type === 'pointerup' && performance.now() - t.t0 < 450 && t.moved < 14 && !palmTouch(t.t0)) return multiFingerTap(t);
       }
     }
     const dg = state.drag;
@@ -9056,8 +9138,10 @@
       reviewTapAt(dg.review.i, dg.review.p, dg.review.tol);
       return;
     }
-    // a quick finger tap that didn't scroll selects the markup under it
+    // a quick finger tap that didn't scroll selects the markup under it (a hand resting on the screen while the Pencil
+    // wrote doesn't)
     if (dg.kind === 'pan' && dg.pointerType === 'touch' && e.type === 'pointerup' && Math.hypot(e.clientX - dg.x, e.clientY - dg.y) < 10 && performance.now() - dg.t0 < 600) {
+      if (palmTouch(dg.t0)) return;
       return fingerTap(e);
     }
     // a quick tap on a link with Select or Pan (a mouse, a pen): go to its sheet
@@ -9570,6 +9654,21 @@
   // Fingers: 'auto' = draw until a pen is used, then scroll; 'scroll' = always scroll; 'draw' = always draw.
   const touches = new Map();
   const penDown = new Set();
+  let penT = -1e9, penC = -1e9; // when the Pencil was last over the screen (or on it); on it
+  /** Is the Pencil writing, or was it a moment ago (or is it hovering)? Fingers moving then are a hand resting on the screen. */
+  const penBusy = () => penDown.size > 0 || performance.now() - penT < 800;
+  /** A touch while the Pencil was on the screen, or just before: a hand resting on it, not a tap (the Pencil only hovering
+   *  near doesn't stop a two-finger tap). */
+  const palmTouch = (t0) => penDown.size > 0 || penC > t0 - 300;
+  /** The Pencil touching the screen: only one can be — one still counted as down lost its lift. A pinch going on is a
+   *  hand resting on the screen: it stops. */
+  function penLanded(e) {
+    penDown.clear();
+    penDown.add(e.pointerId);
+    penT = penC = performance.now();
+    notePen();
+    state.gesture = null;
+  }
   state.fingerMode = store.get('pe:fingers', 'auto');
   state.penSeen = store.get('pe:penSeen', false);
   const fingersScroll = () => state.fingerMode === 'scroll' || (state.fingerMode === 'auto' && state.penSeen);
@@ -9718,18 +9817,14 @@
       // the selected markup's handle beyond its sheet's edge: grabbed (a mouse, the Pencil, one finger) as on the sheet
       const off = e.pointerType === 'touch' && touches.size ? null : offPageHandle(e);
       if (off != null) {
-        if (e.pointerType === 'pen') {
-          penDown.add(e.pointerId);
-          notePen();
-        }
+        if (e.pointerType === 'pen') penLanded(e);
         if (e.pointerType === 'touch') touches.set(e.pointerId, [e.clientX, e.clientY]);
         e.stopPropagation();
         onPointerDown(e, off);
         return;
       }
       if (e.pointerType === 'pen') {
-        penDown.add(e.pointerId);
-        notePen();
+        penLanded(e);
         return;
       }
       if (e.pointerType === 'mouse' && e.button === 1 && state.pages.length) {
@@ -10207,6 +10302,7 @@
       showField(P.width, any('width'));
       showField(P.stroke, any('stroke'));
       $('#p-pressure-wrap').hidden = !any('pressure');
+      $('#p-pen-tidy').hidden = !(!a && !many && tgt.type === 'pen' && state.tool === 'pen' && penRunList().length);
       P.pressure.checked = s.pressure !== false;
       const isVol = any('depth');
       $('#p-depth-wrap').hidden = !isVol;
@@ -10634,6 +10730,7 @@
     $('#pm-locked').hidden = !nLocked;
     $('#pm-locked').textContent = nLocked === many.length ? '🔒 All locked: they can\'t be moved, changed or deleted' : `🔒 ${nLocked} of them locked: those stay as they are`;
     $('#pm-subject').disabled = nLocked === many.length;
+    $('#pm-tidy').hidden = !many.some((a) => a.type === 'pen');
   }
   /** Change every selected markup (one undo step while you edit a box). */
   function applyMany(fn) {
@@ -18329,7 +18426,7 @@
     dialog({ title: 'Keyboard shortcuts', cancel: false, html: `<table class="kbd-table">${rows.map(([k, v]) => `<tr><td><kbd>${esc(k)}</kbd></td><td>${esc(v)}</td></tr>`).join('')}</table>` });
   }
 
-  const LOCK_GUARDED = new Set(['to-dimension', 'clear-cutouts', 'add-cutout', 'photo-smaller', 'photo-larger', 'pull-reset', 'label-reset', 'ink-to-text', 'vertex-remove']);
+  const LOCK_GUARDED = new Set(['to-dimension', 'clear-cutouts', 'add-cutout', 'photo-smaller', 'photo-larger', 'pull-reset', 'label-reset', 'ink-to-text', 'tidy-ink', 'vertex-remove']);
   const ACTIONS = {
     open: pickAndOpen,
     'save-as': () => saveAs(),
@@ -18404,6 +18501,8 @@
       const a = selected();
       if (a && a.type === 'pen') openPad({ ref: a });
     },
+    'tidy-ink': () => tidyWriting(selection()),
+    'tidy-written': () => tidyWriting(penRunList()),
     'export-completion': () => exportCompletionExcel(),
     'item-pick-room': startPickRoom,
     'page-labels': pageLabelsDialog,

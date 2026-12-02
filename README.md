@@ -1330,6 +1330,19 @@ Markup tabs, or **W**) gives you a pad to write on instead:
   type it. **✓ Place** replaces the handwriting with the text, in the same spot and color. One
   **Undo** brings the handwriting back. This works for any pen markup.
 
+**Tidying what you write with the Pen:** you can also write straight on the drawing with the
+**Pen**, then let ✨ Tidy set it straight, as the pad does: each line's words are set level on the
+line (where its first word stands), their sizes and the spaces between them are evened, and the
+lines start at one margin. The letters are still your own; only where they sit changes.
+
+- **✨ Tidy what I wrote** in the Pen's Properties tidies everything written since you picked the
+  Pen.
+- **✨ Tidy writing** tidies what's selected: one note (beside **Aa Convert to text…**), or the strokes
+  picked with **Select Multiple**. Among them, a shape that isn't writing (a circle round the note, an
+  arrow) stays as you drew it, and locked markups stay as they are.
+- There are no ruled lines on the drawing, so the lines and the size of the writing are worked out
+  from the writing itself, even when a line runs uphill. One **Undo** puts it back as written.
+
 PDFSmith can't read handwriting that's already on the drawing by itself: that needs a
 recognition service the app doesn't have. The text is read as you write, by iPad.
 
@@ -1344,8 +1357,12 @@ Works with Apple Pencil (iPad), Surface Pen, Wacom and other styluses in Chrome,
   Every pen sample is captured, so fast writing stays smooth. To turn pressure off, uncheck
   **Properties → Pressure-sensitive**.
 - **Palm rejection:** after you first use a pen, fingers scroll and pinch to zoom instead of
-  drawing, and touches are ignored while the pen is on the screen. To change this, use
+  drawing, and touches are ignored while the pen is on the screen. A hand resting on the screen
+  while you write, or just after, doesn't scroll, zoom, tap or undo: two fingers of it lifting
+  aren't a two-finger tap. To scroll, move a finger on purpose with the pen up. To change this, use
   **⋯ → Fingers:** (auto / scroll & zoom only / draw like a pen).
+- **Every stroke kept:** a quick dot, a stroke the iPad cancels, and a stroke whose lift the iPad
+  never reports are all kept. The next stroke, or the Pencil hovering above the screen, places it.
 - **Erasing:** flip the pen to its eraser end to erase markups with any tool selected. Pens without
   an eraser end, such as Apple Pencil, use the **Eraser** tool (X). Undo brings markups back.
 - **Barrel button:** hold it and drag to pan.

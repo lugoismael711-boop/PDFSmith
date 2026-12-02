@@ -287,6 +287,9 @@
             </div>
             <label class="check"><input type="checkbox" id="p-dash" /> Dashed line</label>
             <label class="check" id="p-pressure-wrap" hidden><input type="checkbox" id="p-pressure" /> Pressure-sensitive (smart pen)</label>
+            <div class="row gap" id="p-pen-tidy" hidden>
+              <button class="btn small" data-action="tidy-written" title="What you've written with the Pen since you picked it: its words set straight on their lines, their sizes and the gaps between them evened — in your own hand (Undo puts it back)">✨ Tidy what I wrote</button>
+            </div>
             <label id="p-depth-wrap" hidden>Depth <input type="text" id="p-depth" placeholder="0'-4&quot;" title="Depth for volume, e.g. 0'-4&quot;, 6&quot; or 0.33" /></label>
           </div>
           <div id="p-seq" class="p-seq" hidden>
@@ -419,6 +422,7 @@
             </div>
             <div class="row gap" id="p-ink-text" hidden>
               <button class="btn small" data-action="ink-to-text" title="Write it again with Apple Pencil (iPad turns it into text) or type it — the handwriting becomes a text box">Aa Convert to text…</button>
+              <button class="btn small" data-action="tidy-ink" title="Its words set straight on their lines, their sizes and the gaps between them evened — in your own hand (Undo puts it back)">✨ Tidy writing</button>
             </div>
             <div class="row gap" id="p-space-from" hidden>
               <button class="btn small" data-action="space-from" title="Make a space (floor, apartment, room…) with this outline — polylines too">⬠ Make a space from this shape</button>
@@ -454,6 +458,7 @@
                 <button class="btn small" data-action="copy" title="Copy them (Ctrl+C), to paste on this sheet or any other">Copy</button>
                 <button class="btn small" data-action="duplicate">Duplicate</button>
                 <button class="btn small" data-action="number-them" title="Number them in turn (1, 2, 3… or RFI-001…), across the sheet from the top">＃ Number them…</button>
+                <button class="btn small" id="pm-tidy" data-action="tidy-ink" hidden title="The handwriting among them (pen strokes): its words set straight on their lines, their sizes and the gaps between them evened — in your own hand (Undo puts it back)">✨ Tidy writing</button>
                 <button class="btn small" data-action="flatten" title="Burn them into the drawing: they can't be moved or edited after that">Flatten…</button>
                 <button class="btn small" id="pm-lock" data-action="lock-toggle" title="Lock them so they can't be moved, changed or deleted by accident">🔒 Lock all</button>
                 <button class="btn small danger" data-action="delete">Delete</button>
