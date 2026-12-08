@@ -238,7 +238,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.99.5';
+  const APP_VERSION = '1.99.6';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -18145,17 +18145,30 @@
   }
 
   /* ---- the Windows app: PDFSmith as the app that opens PDFs ---- */
+  const RELEASES = 'https://github.com/lugoismael711-boop/PDFSmith/releases/latest';
   /** ⋯ › Set as default PDF app…: shown in the Windows app (on Windows); ✓ once PDFs open in PDFSmith. */
   async function defaultAppItem() {
     const b = $('#menu-more [data-action="set-default"]');
-    if (!b || !desk || !desk.defaultApp) return;
+    if (!b || !desk) return;
+    // an older Windows program (these pages updated, the program not yet): shown, with the steps to take in Windows
+    if (!desk.defaultApp) return (b.hidden = desk.platform !== 'win32');
     const s = await desk.defaultApp('status').catch(() => null);
     b.hidden = !(s && s.windows);
     b.textContent = s && s.isDefault ? '✓ PDFSmith is your default PDF app' : 'Set as default PDF app…';
   }
   /** Windows lets only you choose the app for PDFs: its Settings opened at PDFSmith, the clicks shown, then checked. */
   async function setDefaultApp() {
-    if (!desk || !desk.defaultApp) return toast('In Windows: right-click a PDF › Open with › Choose another app › PDFSmith › Always', 6000);
+    if (!desk) return toast('In Windows: right-click a PDF › Open with › Choose another app › PDFSmith › Always', 6000);
+    if (!desk.defaultApp) {
+      return dialog({
+        title: 'Set PDFSmith as your default PDF app',
+        html: '<p>In Windows, open <b>Settings › Apps › Default apps</b>, search for <b>PDFSmith</b> and click it, click the box under <b>.pdf</b>, choose <b>PDFSmith</b>, then <b>Set default</b>.</p>' +
+          '<p>Or right-click any PDF › <b>Open with</b> › <b>Choose another app</b> › <b>PDFSmith</b> › <b>Always</b>.</p>' +
+          `<p class="muted small">The newest PDFSmith for Windows opens that Settings page for you: <a href="${RELEASES}" target="_blank" rel="noopener">download it</a> and install it over this one.</p>`,
+        ok: 'OK',
+        cancel: false,
+      });
+    }
     const r = await desk.defaultApp('set').catch(() => null);
     if (!r || !r.windows) return toast('Only in Windows');
     if (r.isDefault) {
@@ -19191,12 +19204,22 @@
     },
   };
 
+  /** A menu just opened: from its top, and all of it inside the window (moved in from an edge it would cross). */
+  function fitMenu(m) {
+    m.scrollTop = 0;
+    m.style.transform = '';
+    const r = m.getBoundingClientRect(), vw = document.documentElement.clientWidth;
+    const dx = r.left < 8 ? 8 - r.left : r.right > vw - 8 ? vw - 8 - r.right : 0;
+    if (dx) m.style.transform = `translateX(${Math.round(dx)}px)`;
+  }
+
   document.addEventListener('click', (e) => {
     const b = e.target.closest('[data-action]');
     const menuBtn = e.target.closest('[data-menu]');
     if (menuBtn) {
       const m = $('#menu-' + menuBtn.dataset.menu);
       m.hidden = !m.hidden;
+      if (!m.hidden) fitMenu(m);
       if (!m.hidden && menuBtn.dataset.menu === 'more') defaultAppItem();
       return;
     }

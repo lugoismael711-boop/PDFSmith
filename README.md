@@ -39,7 +39,8 @@ runs without installing anything (from a USB stick, or where installing isn't al
   the box under **.pdf**, choose **PDFSmith**, then **Set default** (on Windows 10: *Choose default apps by
   file type* › **.pdf** › **PDFSmith**), and click **Done** back in PDFSmith. Windows lets only you make
   that choice, programs can't; once it's made, the ⋯ menu shows **✓ PDFSmith is your default PDF app**.
-  The portable program is added to Windows' list of apps for PDFs when you do this.
+  The portable program is added to Windows' list of apps for PDFs when you do this. (A PDFSmith program
+  from before 1.99.5 shows the same steps to take in Windows' Settings yourself; the newest one opens it.)
 - **PDFs from Windows:** right-click a PDF › **Open with** › **PDFSmith** (tick *Always* to make it the
   default for PDFs), or drag PDFs onto its window. A PDF opened while PDFSmith is running goes to the
   window that's open.
