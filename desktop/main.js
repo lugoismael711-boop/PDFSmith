@@ -8,6 +8,8 @@
 const { app, BrowserWindow, Menu, dialog, ipcMain, protocol, shell, net } = require('electron');
 const path = require('path');
 const fs = require('fs');
+const os = require('os');
+const { execFile } = require('child_process');
 const fsp = fs.promises;
 
 const SITE = (process.env.PDFSMITH_SITE || 'https://lugoismael711-boop.github.io/PDFSmith/').replace(/\/?$/, '/');
@@ -243,6 +245,52 @@ ipcMain.handle('desk:write', async (e, p, bytes, opts) => {
 });
 ipcMain.handle('desk:check-updates', () => checkForUpdate(true));
 
+/* ---------------- the default app for PDFs ---------------- */
+// Windows lets only you choose which app opens PDFs (programs can't set it themselves): PDFSmith is listed among the
+// apps for .pdf, and its page in Windows' Settings is opened, where you choose it
+const PROGID = 'PDFSmith.PDF';
+const winReg = {
+  windows: process.platform === 'win32',
+  build: () => +os.release().split('.')[2] || 0,
+  /** reg.exe: its output, '' if it failed (a key that isn't there) */
+  run: (args) => new Promise((resolve) => execFile('reg', args, { windowsHide: true }, (err, out) => resolve(err ? '' : String(out)))),
+};
+/** Whether PDFs open in PDFSmith: the app chosen for .pdf (Settings › Default apps, or Open with › Always). */
+async function opensPdfs() {
+  const ext = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\FileExts\\.pdf';
+  for (const k of ['UserChoiceLatest', 'UserChoice']) {
+    const m = /\bProgId\s+REG_SZ\s+(.+)/i.exec(await winReg.run(['query', `${ext}\\${k}`, '/s']));
+    if (m) return /^(PDFSmith\.PDF|Applications\\PDFSmith[^\\]*\.exe)$/i.test(m[1].trim());
+  }
+  return false;
+}
+/** PDFSmith among Windows' apps for PDFs: done by the installer; for the portable program, here (its own file — it
+ *  runs from a copy unpacked elsewhere). One that's installed is left as it is. */
+async function listForPdfs() {
+  const cmd = /REG_SZ\s+"([^"]+)"/.exec(await winReg.run(['query', `HKCU\\Software\\Classes\\${PROGID}\\shell\\open\\command`, '/ve']));
+  if (cmd && fs.existsSync(cmd[1]) && (await winReg.run(['query', 'HKCU\\Software\\RegisteredApplications', '/v', 'PDFSmith']))) return;
+  const exe = process.env.PORTABLE_EXECUTABLE_FILE || process.execPath;
+  const set = (key, name, val) => winReg.run(['add', key, ...(name ? ['/v', name] : ['/ve']), '/t', 'REG_SZ', '/d', val, '/f']);
+  await set(`HKCU\\Software\\Classes\\${PROGID}`, '', 'PDF document');
+  await set(`HKCU\\Software\\Classes\\${PROGID}\\DefaultIcon`, '', `${exe},0`);
+  await set(`HKCU\\Software\\Classes\\${PROGID}\\shell\\open\\command`, '', `"${exe}" "%1"`);
+  await set('HKCU\\Software\\Classes\\.pdf\\OpenWithProgids', PROGID, '');
+  await set('HKCU\\Software\\PDFSmith\\Capabilities', 'ApplicationName', 'PDFSmith');
+  await set('HKCU\\Software\\PDFSmith\\Capabilities', 'ApplicationDescription', 'PDF markup, measurement and takeoff');
+  await set('HKCU\\Software\\PDFSmith\\Capabilities\\FileAssociations', '.pdf', PROGID);
+  await set('HKCU\\Software\\RegisteredApplications', 'PDFSmith', 'Software\\PDFSmith\\Capabilities');
+}
+ipcMain.handle('desk:default-app', async (e, what) => {
+  if (!winReg.windows) return { windows: false };
+  const isDefault = await opensPdfs();
+  if (what !== 'set' || isDefault) return { windows: true, isDefault };
+  await listForPdfs();
+  // Windows 11: Settings at PDFSmith's own page; Windows 10: at Default apps
+  const win11 = winReg.build() >= 22000;
+  await shell.openExternal(win11 ? 'ms-settings:defaultapps?registeredAppUser=PDFSmith' : 'ms-settings:defaultapps');
+  return { windows: true, isDefault: false, opened: true, win11 };
+});
+
 /* ---------------- updates of the app's pages, from the website ---------------- */
 const shellFiles = (sw) => {
   const m = /const SHELL = \[([\s\S]*?)\];/.exec(sw);
@@ -326,6 +374,8 @@ function menu() {
       { type: 'separator' },
       { label: 'Home (recent files)', click: act('home') },
       { type: 'separator' },
+      { label: 'Set as default PDF app…', click: act('set-default') },
+      { type: 'separator' },
       { role: 'quit', label: 'Exit' },
     ] },
     { label: '&Edit', submenu: [
@@ -374,5 +424,5 @@ app.whenReady().then(() => {
 });
 app.on('window-all-closed', () => app.quit());
 // for the tests (and anyone curious): what it's serving
-module.exports = { newestRoot, pagesVersion, shellFiles, checkForUpdate: (m) => checkForUpdate(m) };
+module.exports = { newestRoot, pagesVersion, shellFiles, checkForUpdate: (m) => checkForUpdate(m), winReg };
 global.pdfsmith = module.exports;

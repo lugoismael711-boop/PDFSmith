@@ -34,6 +34,12 @@ runs without installing anything (from a USB stick, or where installing isn't al
 
 - **Windows SmartScreen:** the program isn't signed with a paid code-signing certificate yet, so the first
   time Windows may say *Windows protected your PC*. Click **More info**, then **Run anyway**.
+- **Set as default PDF app:** so PDFs open in PDFSmith when you double-click them, use **⋯ › Set as
+  default PDF app…** (or **File › Set as default PDF app…**). Windows' Settings opens at PDFSmith: click
+  the box under **.pdf**, choose **PDFSmith**, then **Set default** (on Windows 10: *Choose default apps by
+  file type* › **.pdf** › **PDFSmith**), and click **Done** back in PDFSmith. Windows lets only you make
+  that choice, programs can't; once it's made, the ⋯ menu shows **✓ PDFSmith is your default PDF app**.
+  The portable program is added to Windows' list of apps for PDFs when you do this.
 - **PDFs from Windows:** right-click a PDF › **Open with** › **PDFSmith** (tick *Always* to make it the
   default for PDFs), or drag PDFs onto its window. A PDF opened while PDFSmith is running goes to the
   window that's open.
@@ -47,7 +53,7 @@ runs without installing anything (from a USB stick, or where installing isn't al
   (Outlook opens email attachments that way) is asked about: **Save into it** takes the read-only mark
   off. No `.tmp` files are left beside your PDFs; a `<name>.pdf.pdfsmith-<number>.tmp` left by an older
   version (from a save that couldn't finish) can be deleted, and goes by itself at the next save.
-- **The menu:** press **Alt** for File (Open, Save, Save As, Print, Home, Exit), Edit, View and Help
+- **The menu:** press **Alt** for File (Open, Save, Save As, Print, Home, Set as default PDF app, Exit), Edit, View and Help
   (Check for updates, About). **View** has Zoom in, Zoom out and Fit width (**Ctrl + =**, **Ctrl + −**,
   **Ctrl + 0**: they zoom the drawing), Fit page, Next and Previous page (**Ctrl+→**, **Ctrl+←**),
   Single page / continuous, full screen, **bigger or smaller buttons and text** (the window's own size,

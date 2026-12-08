@@ -22,5 +22,7 @@ if (location.origin === 'app://pdfsmith') {
     /** Saved over the PDF there; { unlock: true }: one marked read-only too (its mark taken off). */
     writeFile: (p, bytes, opts) => ipcRenderer.invoke('desk:write', p, bytesOf(bytes), { unlock: !!(opts && opts.unlock) }),
     checkForUpdates: () => ipcRenderer.invoke('desk:check-updates'),
+    /** The app that opens PDFs: 'status' → { windows, isDefault }; 'set' → Windows' Settings opened to choose PDFSmith. */
+    defaultApp: (what) => ipcRenderer.invoke('desk:default-app', what === 'set' ? 'set' : 'status'),
   });
 }

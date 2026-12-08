@@ -238,7 +238,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.99.4';
+  const APP_VERSION = '1.99.5';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -18144,12 +18144,45 @@
     }
   }
 
+  /* ---- the Windows app: PDFSmith as the app that opens PDFs ---- */
+  /** ⋯ › Set as default PDF app…: shown in the Windows app (on Windows); ✓ once PDFs open in PDFSmith. */
+  async function defaultAppItem() {
+    const b = $('#menu-more [data-action="set-default"]');
+    if (!b || !desk || !desk.defaultApp) return;
+    const s = await desk.defaultApp('status').catch(() => null);
+    b.hidden = !(s && s.windows);
+    b.textContent = s && s.isDefault ? '✓ PDFSmith is your default PDF app' : 'Set as default PDF app…';
+  }
+  /** Windows lets only you choose the app for PDFs: its Settings opened at PDFSmith, the clicks shown, then checked. */
+  async function setDefaultApp() {
+    if (!desk || !desk.defaultApp) return toast('In Windows: right-click a PDF › Open with › Choose another app › PDFSmith › Always', 6000);
+    const r = await desk.defaultApp('set').catch(() => null);
+    if (!r || !r.windows) return toast('Only in Windows');
+    if (r.isDefault) {
+      defaultAppItem();
+      return toast('PDFSmith is already your default PDF app — PDFs open in it', 4000);
+    }
+    const ok = await dialog({
+      title: 'Set PDFSmith as your default PDF app',
+      html: (r.win11
+        ? '<p>Windows Settings is open at <b>PDFSmith</b>: click the box under <b>.pdf</b>, choose <b>PDFSmith</b>, then <b>Set default</b>.</p>'
+        : '<p>Windows Settings is open at <b>Default apps</b>: click <b>Choose default apps by file type</b>, find <b>.pdf</b>, click the app beside it and choose <b>PDFSmith</b>.</p>') +
+        '<p class="muted small">Windows lets only you make this choice — programs can\'t. Then come back here and click Done.</p>',
+      ok: 'Done',
+    });
+    if (!ok) return;
+    const s = await desk.defaultApp('status').catch(() => null);
+    defaultAppItem();
+    toast(s && s.isDefault ? '✓ PDFSmith is your default PDF app — PDFs open in it now' : "PDFSmith isn't the default yet — in Windows Settings, .pdf should show PDFSmith", 5000);
+  }
+
   // the Windows app: PDFs from Windows (double-click, Open with…), its menu
   if (desk) {
     document.documentElement.classList.add('desktop-app');
     desk.onOpenFile((f) => openFile(new File([f.bytes], f.name, { type: 'application/pdf' }), new DeskHandle(f.path, f.name)));
     desk.onMenu((name) => ACTIONS[name] && ACTIONS[name]());
     setTimeout(() => desk.ready().catch(() => {}), 0);
+    defaultAppItem();
   }
   // Installed app: open PDFs passed by the operating system ("Open with…")
   if ('launchQueue' in window) {
@@ -18865,6 +18898,7 @@
     'save-as': () => saveAs(),
     share: sharePdf,
     'copy-link': copyAppLink,
+    'set-default': setDefaultApp,
     new: () => newBlank(),
     sample: () => sampleDrawing(),
     save: () => save(),
@@ -19163,6 +19197,7 @@
     if (menuBtn) {
       const m = $('#menu-' + menuBtn.dataset.menu);
       m.hidden = !m.hidden;
+      if (!m.hidden && menuBtn.dataset.menu === 'more') defaultAppItem();
       return;
     }
     $$('.menu').forEach((m) => (m.hidden = true));
