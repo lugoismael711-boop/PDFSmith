@@ -33,7 +33,7 @@ const MIME = {
   '.ico': 'image/x-icon', '.pdf': 'application/pdf', '.wasm': 'application/wasm', '.bcmap': 'application/octet-stream', '.pfb': 'application/octet-stream',
   '.ttf': 'font/ttf', '.woff2': 'font/woff2', '.map': 'application/json',
 };
-/** Which build of the pages a folder holds: its sw.js cache number (pdfsmith-v82 → 82), 0 if none. */
+/** Which build of the pages a folder holds: its sw.js cache number (pdfsmith-v82 → 82; a whole number), 0 if none. */
 function pagesVersion(dir) {
   try {
     const m = /const CACHE = 'pdfsmith-v(\d+)'/.exec(fs.readFileSync(path.join(dir, 'sw.js'), 'utf8'));
@@ -191,16 +191,54 @@ ipcMain.handle('desk:read', async (e, p) => {
   if (!isPdfPath(p)) throw new Error('Not a PDF');
   return fsp.readFile(p);
 });
-ipcMain.handle('desk:write', async (e, p, bytes) => {
-  if (!isPdfPath(p)) throw new Error('Only PDFs are saved here');
-  // written next to it first, then put in its place: a failed save never leaves half a file
-  const tmp = `${p}.pdfsmith-${process.pid}.tmp`;
-  await fsp.writeFile(tmp, Buffer.from(bytes));
-  await fsp.rename(tmp, p).catch(async (err) => {
-    await fsp.copyFile(tmp, p);
+// a file another program holds (open in Bluebeam or Acrobat, OneDrive or a virus scan busy with it), or marked read-only
+const HELD = new Set(['EBUSY', 'EPERM', 'EACCES']);
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+/** One try at saving: written next to it first, then put in its place (a failed save never leaves half a file); in a
+ *  folder where nothing new can be made, written over in place. Its copy is never left behind. The error, or null. */
+async function replaceFile(p, tmp, buf) {
+  try {
+    await fsp.writeFile(tmp, buf);
+  } catch (e) {
     await fsp.unlink(tmp).catch(() => {});
-    if (!fs.existsSync(p)) throw err;
-  });
+    // only where the folder won't take a new file: a disk that's full would cut the PDF short
+    if (e.code !== 'EACCES' && e.code !== 'EPERM') return e;
+    return fsp.writeFile(p, buf).then(() => null, (e2) => e2);
+  }
+  try {
+    await fsp.rename(tmp, p);
+    return null;
+  } catch (e) {
+    // (finished before its copy is taken away)
+    return await fsp.copyFile(tmp, p).then(() => null, (e2) => e2);
+  } finally {
+    await fsp.unlink(tmp).catch(() => {});
+  }
+}
+/** Copies left beside a PDF by saves that couldn't finish (PDFSmith before 1.99.4): gone once it's saved. */
+async function clearLeftovers(p) {
+  const dir = path.dirname(p), base = path.basename(p) + '.pdfsmith-';
+  const names = await fsp.readdir(dir).catch(() => []);
+  for (const f of names) if (f.startsWith(base) && /^\d+\.tmp$/.test(f.slice(base.length))) await fsp.unlink(path.join(dir, f)).catch(() => {});
+}
+ipcMain.handle('desk:write', async (e, p, bytes, opts) => {
+  if (!isPdfPath(p)) throw new Error('Only PDFs are saved here');
+  const buf = Buffer.from(bytes), tmp = `${p}.pdfsmith-${process.pid}.tmp`, name = path.basename(p);
+  // a read-only PDF saved into all the same (asked first): its read-only mark taken off
+  if (opts && opts.unlock) await fsp.chmod(p, 0o666).catch(() => {});
+  let err = null;
+  for (let k = 0; ; k++) {
+    err = await replaceFile(p, tmp, buf);
+    if (!err || !HELD.has(err.code)) break;
+    const st = await fsp.stat(p).catch(() => null);
+    if (!st) break; // a new file: it's the folder that won't take it
+    if (!(st.mode & 0o200)) throw new Error(`READONLY: ${name} is marked read-only`);
+    // held for a moment (OneDrive syncing it, a virus scan): tried again for a few seconds
+    if (k === 5) throw new Error(`LOCKED: ${name} is open in another program, or busy`);
+    await pause(300 * (k + 1));
+  }
+  if (err) throw new Error(HELD.has(err.code) ? `NOACCESS: PDFSmith isn't allowed to save in that folder` : err.message || String(err));
+  await clearLeftovers(p);
   return true;
 });
 ipcMain.handle('desk:check-updates', () => checkForUpdate(true));

@@ -40,6 +40,13 @@ runs without installing anything (from a USB stick, or where installing isn't al
 - **Files:** **Open** and **Save As** are Windows' own dialogs. **Save** (Ctrl+S) writes the markups
   straight back into the PDF you opened (asked the first time), safely: a failed save never leaves half
   a file. The recent files on Home reopen from where they are, and save back there.
+- **A PDF that's open somewhere else:** if the PDF is open in Bluebeam or Acrobat (or OneDrive is busy
+  syncing it), Windows won't let it be written over. PDFSmith tries again for a few seconds (enough for
+  OneDrive), then says so: close it there and click **Try again** — it saves into that same file, not
+  somewhere new. **Not now** keeps your markups here, unsaved, for later. A PDF **marked read-only**
+  (Outlook opens email attachments that way) is asked about: **Save into it** takes the read-only mark
+  off. No `.tmp` files are left beside your PDFs; a `<name>.pdf.pdfsmith-<number>.tmp` left by an older
+  version (from a save that couldn't finish) can be deleted, and goes by itself at the next save.
 - **The menu:** press **Alt** for File (Open, Save, Save As, Print, Home, Exit), Edit, View and Help
   (Check for updates, About). **View** has Zoom in, Zoom out and Fit width (**Ctrl + =**, **Ctrl + −**,
   **Ctrl + 0**: they zoom the drawing), Fit page, Next and Previous page (**Ctrl+→**, **Ctrl+←**),

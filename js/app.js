@@ -238,7 +238,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.99.3';
+  const APP_VERSION = '1.99.4';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -17547,8 +17547,9 @@
     async queryPermission() { return 'granted'; }
     async requestPermission() { return 'granted'; }
     async getFile() { return new File([await desk.readFile(this.deskPath)], this.name, { type: 'application/pdf' }); }
-    async createWritable() {
-      const parts = [], p = this.deskPath;
+    /** { unlock: true }: a PDF marked read-only saved into all the same (its mark taken off). */
+    async createWritable(opts) {
+      const parts = [], p = this.deskPath, unlock = !!(opts && opts.unlock);
       return {
         write: async (b) => parts.push(b instanceof Blob ? new Uint8Array(await b.arrayBuffer()) : new Uint8Array(b)),
         close: async () => {
@@ -17558,7 +17559,7 @@
             all.set(x, o);
             o += x.length;
           }
-          await desk.writeFile(p, all);
+          await desk.writeFile(p, all, unlock ? { unlock } : undefined);
         },
       };
     }
@@ -17894,19 +17895,57 @@
     }
     const out = await buildPdf(false);
     if (!out) return;
-    try {
-      if ((await h.queryPermission({ mode: 'readwrite' })) !== 'granted' && (await h.requestPermission({ mode: 'readwrite' })) !== 'granted') return saveAs(out);
-      const w = await h.createWritable();
-      await w.write(new Blob([out], { type: 'application/pdf' }));
-      await w.close();
-      state.savedInPlace = true;
-      projectsDB.patch(state.projectId, { handle: h });
-      markSaved(h.name);
-    } catch (e) {
-      console.warn(e);
-      toast("Couldn't write to that file — choose where to save");
-      return saveAs(out);
+    let unlock = false;
+    for (;;) {
+      try {
+        if ((await h.queryPermission({ mode: 'readwrite' })) !== 'granted' && (await h.requestPermission({ mode: 'readwrite' })) !== 'granted') return saveAs(out);
+        const w = await (unlock ? h.createWritable({ unlock }) : h.createWritable());
+        await w.write(new Blob([out], { type: 'application/pdf' }));
+        await w.close();
+        state.savedInPlace = true;
+        projectsDB.patch(state.projectId, { handle: h });
+        return markSaved(h.name);
+      } catch (e) {
+        console.warn(e);
+        // marked read-only in Windows (an email attachment opened from Outlook is): saved into all the same if you say so
+        if (/READONLY/.test(errText(e)) && !unlock) {
+          const ok = await dialog({
+            title: `${h.name} is read-only`,
+            html: `<p><b>${esc(h.name)}</b> is marked read-only in Windows. Save your markups into it anyway? Its read-only mark is taken off.</p>` +
+              '<p class="muted small">A PDF opened straight from an email is only Outlook\'s temporary copy — use Save As (Ctrl+Shift+S) to keep it somewhere of your own.</p>',
+            ok: 'Save into it',
+          });
+          if (!ok) return toast('Not saved yet — your markups are kept here', 4000);
+          unlock = true;
+          continue;
+        }
+        // the PDF held by another program (open in Bluebeam or Acrobat, OneDrive busy with it): said so, and saved into
+        // it once it's let go — not off to Save As: the work goes into the file that was opened
+        if (!heldElsewhere(e)) {
+          toast("Couldn't write to that file — choose where to save");
+          return saveAs(out);
+        }
+        const again = await dialog({
+          title: `Couldn't save into ${h.name}`,
+          html: `<p><b>${esc(h.name)}</b> is open in another program, such as Bluebeam or Acrobat, or OneDrive is busy with it, so it can't be written over just now. Close it there (or let OneDrive finish), then try again.</p>` +
+            '<p class="muted small">Your markups are safe here. To keep a copy somewhere else instead, use Save As (Ctrl+Shift+S).</p>',
+          ok: 'Try again',
+          cancel: 'Not now',
+        });
+        if (!again) return toast('Not saved yet — your markups are kept here; Save again once the file is closed elsewhere', 5000);
+      }
     }
+  }
+  const errText = (e) => String((e && e.message) || e);
+  /** A file another program holds: the Windows app's word for it (an older one: Windows' own), or the browser's. */
+  const heldElsewhere = (e) => /LOCKED|EBUSY|resource busy or locked/.test(errText(e)) || (e && e.name === 'NoModificationAllowedError');
+  /** Why the Windows app couldn't save there, in words. */
+  function whyNotSaved(e) {
+    const t = errText(e);
+    if (heldElsewhere(e)) return "it's open in another program (Bluebeam, Acrobat…) — close it there and save again";
+    if (/READONLY/.test(t)) return "it's marked read-only — choose another name";
+    if (/NOACCESS/.test(t)) return "PDFSmith isn't allowed to save in that folder — choose another one";
+    return t.replace(/^Error invoking remote method '[^']*': (Error: )?/, '');
   }
 
   async function saveAs(out, flat) {
@@ -17921,7 +17960,7 @@
       try {
         await desk.writeFile(to.path, out);
       } catch (e) {
-        return toast(`Couldn't save ${to.name}: ${e.message || e}`);
+        return toast(`Couldn't save ${to.name}: ${whyNotSaved(e)}`, 6000);
       }
       if (flat) return toast(`Saved flattened copy ${to.name}`);
       const h = new DeskHandle(to.path, to.name);

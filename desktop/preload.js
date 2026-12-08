@@ -19,7 +19,8 @@ if (location.origin === 'app://pdfsmith') {
     },
     saveDialog: (suggestedName) => ipcRenderer.invoke('desk:save-dialog', suggestedName),
     readFile: async (p) => bytesOf(await ipcRenderer.invoke('desk:read', p)),
-    writeFile: (p, bytes) => ipcRenderer.invoke('desk:write', p, bytesOf(bytes)),
+    /** Saved over the PDF there; { unlock: true }: one marked read-only too (its mark taken off). */
+    writeFile: (p, bytes, opts) => ipcRenderer.invoke('desk:write', p, bytesOf(bytes), { unlock: !!(opts && opts.unlock) }),
     checkForUpdates: () => ipcRenderer.invoke('desk:check-updates'),
   });
 }
