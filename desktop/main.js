@@ -172,7 +172,7 @@ const isPdfPath = (p) => typeof p === 'string' && path.isAbsolute(p) && /\.pdf$/
 ipcMain.handle('desk:ready', () => {
   rendererReady = true;
   pending.splice(0).forEach(sendPdf);
-  return { version: app.getVersion(), pages: appVersionIn(root.dir) };
+  return { version: app.getVersion(), pages: appVersionIn(root.dir), site: SITE }; // site: where the pages look for a newer version
 });
 ipcMain.handle('desk:open-dialog', async () => {
   const r = await dialog.showOpenDialog(win, { title: 'Open a PDF', defaultPath: lastDir || app.getPath('documents'), filters: [{ name: 'PDF', extensions: ['pdf'] }], properties: ['openFile'] });

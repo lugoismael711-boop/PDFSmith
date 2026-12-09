@@ -238,7 +238,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.99.6';
+  const APP_VERSION = '1.99.7';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -18189,13 +18189,48 @@
     toast(s && s.isDefault ? '✓ PDFSmith is your default PDF app — PDFs open in it now' : "PDFSmith isn't the default yet — in Windows Settings, .pdf should show PDFSmith", 5000);
   }
 
+  /* ---- the Windows app: a newer PDFSmith while its window stays open (the program itself looks only when it opens) ---- */
+  let deskSite = 'https://lugoismael711-boop.github.io/PDFSmith/'; // where the program gets it (a newer program says: desk.ready)
+  const UPDATE_EVERY = 3600e3; // an hour
+  const cacheNo = (t) => { const m = /const CACHE = 'pdfsmith-v(\d+)'/.exec(t || ''); return m ? +m[1] : 0; };
+  let updLooked = Date.now(), updOffered = 0;
+  /** The website's PDFSmith newer than these pages: a bar offers it, once for each new version. True when it did. */
+  async function deskUpdateCheck() {
+    updLooked = Date.now();
+    if (!desk || !desk.checkForUpdates || !navigator.onLine) return false;
+    try {
+      const text = (u) => fetch(u, { cache: 'no-store' }).then((r) => (r.ok ? r.text() : ''));
+      const [mine, site] = await Promise.all([text('sw.js'), text(deskSite + 'sw.js')]);
+      const v = cacheNo(site), have = cacheNo(mine);
+      if (!v || !have || v <= have || v <= updOffered) return false;
+      updOffered = v;
+      $('#desk-update-bar').hidden = false;
+      return true;
+    } catch (e) {
+      return false; // offline, or the website down: it keeps what it has
+    }
+  }
+  /** Update / ⋯ › Check for updates…: the program fetches the newest PDFSmith and asks to restart (or says it's up to date). */
+  async function deskUpdate() {
+    $('#desk-update-bar').hidden = true;
+    if (!desk || !desk.checkForUpdates) return toast('PDFSmith updates itself here: reload the page');
+    toast('Looking for a newer PDFSmith…', 4000);
+    await desk.checkForUpdates().catch(() => {});
+  }
+
   // the Windows app: PDFs from Windows (double-click, Open with…), its menu
   if (desk) {
     document.documentElement.classList.add('desktop-app');
     desk.onOpenFile((f) => openFile(new File([f.bytes], f.name, { type: 'application/pdf' }), new DeskHandle(f.path, f.name)));
     desk.onMenu((name) => ACTIONS[name] && ACTIONS[name]());
-    setTimeout(() => desk.ready().catch(() => {}), 0);
+    setTimeout(() => desk.ready().then((r) => { if (r && /^https?:\/\//.test(r.site || '')) deskSite = r.site.replace(/\/?$/, '/'); }).catch(() => {}), 0);
     defaultAppItem();
+    // ⋯ › Check for updates… (and which version this is); every hour a look at the website (a PC asleep: when it wakes)
+    const upd = $('#menu-more [data-action="check-updates"]');
+    upd.hidden = !desk.checkForUpdates;
+    upd.textContent = `Check for updates… (you have ${APP_VERSION})`;
+    setInterval(() => Date.now() - updLooked >= UPDATE_EVERY && deskUpdateCheck(), 5 * 60e3);
+    document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && Date.now() - updLooked >= UPDATE_EVERY && deskUpdateCheck());
   }
   // Installed app: open PDFs passed by the operating system ("Open with…")
   if ('launchQueue' in window) {
@@ -18912,6 +18947,9 @@
     share: sharePdf,
     'copy-link': copyAppLink,
     'set-default': setDefaultApp,
+    'check-updates': () => deskUpdate(),
+    'desk-update': () => deskUpdate(),
+    'desk-update-later': () => ($('#desk-update-bar').hidden = true),
     new: () => newBlank(),
     sample: () => sampleDrawing(),
     save: () => save(),
@@ -19665,5 +19703,5 @@
   };
 
   // expose for debugging / automation
-  PE.app = { state, docSaved: () => docStore.get(state.docKey), keepNow: () => persistNow(), flushOutbox, showOutbox, openFromCloud, openBytes, openFile, save, saveAs, savePdf, buildPdf, sampleDrawing, setTool, setZoom, goToPage, exportCSV, exportExcel, activatePreset, select, selectMany, multiSel, flattenMarkups, unflattenOps, mediaStore, openCompletion, trackItems, activateTab, autoSheets, findSheets, pageWords, linkAt, followLink, goBack, titleCase, sheetNoOf, openSheetReport, sheetReportData, sheetGroups, floorOf, disciplineOf, schedules: { list: () => state.schedules, read: readScheduleIn, readTable: readTableAt, tagAt, open: openSchedules, startRead: startReadSchedule, kinds: SCHED_KINDS, tables: (id) => tablesOf(schedById(id)).map((t) => t.id) }, stamps: { list: allStamps, mine: () => myStamps, use: useStamp, current: currentStamp, standard: STD_STAMPS } };
+  PE.app = { state, docSaved: () => docStore.get(state.docKey), keepNow: () => persistNow(), deskUpdateCheck, flushOutbox, showOutbox, openFromCloud, openBytes, openFile, save, saveAs, savePdf, buildPdf, sampleDrawing, setTool, setZoom, goToPage, exportCSV, exportExcel, activatePreset, select, selectMany, multiSel, flattenMarkups, unflattenOps, mediaStore, openCompletion, trackItems, activateTab, autoSheets, findSheets, pageWords, linkAt, followLink, goBack, titleCase, sheetNoOf, openSheetReport, sheetReportData, sheetGroups, floorOf, disciplineOf, schedules: { list: () => state.schedules, read: readScheduleIn, readTable: readTableAt, tagAt, open: openSchedules, startRead: startReadSchedule, kinds: SCHED_KINDS, tables: (id) => tablesOf(schedById(id)).map((t) => t.id) }, stamps: { list: allStamps, mine: () => myStamps, use: useStamp, current: currentStamp, standard: STD_STAMPS } };
 })();

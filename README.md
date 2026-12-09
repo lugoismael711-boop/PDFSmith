@@ -63,7 +63,9 @@ runs without installing anything (from a USB stick, or where installing isn't al
   single page view the mouse wheel zooms too (see [Mouse, trackpad and keys](#mouse-trackpad-and-keys)).
 - **Updates:** it works offline from the start (the app is inside the program). When you're online it
   quietly fetches the newest PDFSmith from the website and asks: **Restart now** or **Later** (used the
-  next time it opens). Unsaved changes are asked about first. **Help › Check for updates…** does it now.
+  next time it opens). Unsaved changes are asked about first. Left open for hours or days, it looks again
+  every hour: a bar says **A newer PDFSmith is out** — **Update** or **Not now**. **⋯ › Check for
+  updates…** (it shows the version you have) or **Help › Check for updates…** does it now.
 - **Your work:** markups, stamps, tool sets and settings are kept in Windows' app data for PDFSmith
   (separate from the browser's), and stay when you update or uninstall it.
 - **Web links** in a PDF open in your browser.

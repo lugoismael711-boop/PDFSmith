@@ -12,4 +12,4 @@
 - Its own window and icon; works offline from the start.
 - PDFs open by double-click (Open with › PDFSmith), by dragging them in, or with **Open**; **Save** (Ctrl+S) writes your markups straight back into the PDF; **Save As** asks where.
 - Everything in the web app: markups, measurements and takeoff, stamps and the Stamp Studio, numbered markups, Auto Sheets, spaces, punch lists, layers… Bluebeam-compatible PDFs.
-- **Updates itself:** when you're online it fetches the newest PDFSmith from the website and asks to restart (or uses it next time). **Help › Check for updates…** (press Alt for the menu).
+- **Updates itself:** when you're online it fetches the newest PDFSmith from the website and asks to restart (or uses it next time); left open, it looks again every hour. **⋯ › Check for updates…** shows the version you have.

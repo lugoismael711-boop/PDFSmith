@@ -37,6 +37,7 @@
               <button data-action="share">Share PDF… (email, Teams, AirDrop)</button>
               <button data-action="copy-link">Copy link to this app</button>
               <button data-action="set-default" hidden>Set as default PDF app…</button>
+              <button data-action="check-updates" hidden>Check for updates…</button>
               <hr />
               <button data-action="export-excel">Export markup summary (Excel .xlsx)</button>
               <button data-action="export-csv">Export markup summary (CSV)</button>
@@ -915,6 +916,7 @@
   <div id="outbox-bar" class="update-bar outbox-bar" hidden><span id="outbox-msg"></span> <button class="btn small primary" id="outbox-go" data-outbox-share="">Save to Files</button><button class="btn small primary" id="outbox-signin" data-action="outbox-signin" hidden>Sign in</button><button class="btn small" data-action="outbox-later">Later</button></div>
   <div id="moved-bar" class="update-bar moved-bar" hidden>PDFSmith isn't at this web address any more. Your work is still on this device: back it up, then restore it in PDFSmith at its new address. <button class="btn small primary" data-action="backup-all">Back up everything</button></div>
   <div id="update-bar" class="update-bar" hidden>A new version of PDFSmith is ready. <button class="btn small primary" data-action="reload-app">Reload</button></div>
+  <div id="desk-update-bar" class="update-bar" hidden>A newer PDFSmith is out, with the latest fixes. <button class="btn small primary" data-action="desk-update">Update</button><button class="btn small" data-action="desk-update-later">Not now</button></div>
 
   <script src="vendor/pdf.min.js"></script>
   <script src="vendor/pdf-lib.min.js"></script>
