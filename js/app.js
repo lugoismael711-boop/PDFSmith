@@ -238,7 +238,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.99.9';
+  const APP_VERSION = '1.99.10';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -1166,6 +1166,7 @@
         const ph = { id, name: j.name || (it.file && it.file.name) || 'Photo.jpg', added: j.added || pdfDate(it.created) };
         if (desc) ph.desc = desc;
         if (j.trade) ph.trade = String(j.trade);
+        if (Array.isArray(j.obs) && j.obs.length > 1) ph.obs = j.obs.map((o) => ({ trade: String(o.trade || ''), text: String(o.text || '') }));
         if (j.orig && Array.isArray(j.marks)) Object.assign(ph, { orig: j.orig, marks: j.marks }); // re-editable where the original is
         byMarkup.get(parent).push({ n: j.n || 0, ph });
       } else {
@@ -4061,7 +4062,7 @@
       items.push({
         media: a.media, name: a.fileName || (img ? 'Photo' : 'Attachment'), caption: `${img ? 'On the drawing' : what} · ${where}`,
         desc: a.comment || '', setDesc: (v) => setMarkupDesc(a.id, v), markupId: a.id, own: true, remove: () => deleteOwnPhoto(a.id),
-        trade: a.trade || '', setTrade: (v) => setMarkupTrade(a.id, v),
+        trade: a.trade || '', setTrade: (v) => setMarkupTrade(a.id, v), obs: obsOf(a, 'comment'), setObs: (l) => setMarkupObs(a.id, l),
         extra: (a.photos || []).length,
         orig: img ? a.mediaOrig : undefined, marks: img ? a.marks : undefined, setMarkup: img ? (m) => setImageMarkup(a.id, m) : null,
       });
@@ -4069,7 +4070,7 @@
     (a.photos || []).forEach((ph, k) => items.push({
       media: ph.id, name: ph.name || `Photo ${k + 1}`, caption: `On ${what}${a.label ? ' – ' + a.label : ''} · ${where}`,
       desc: ph.desc || '', setDesc: (v) => setPhotoDesc(a.id, ph.id, v), remove: () => removePhoto(a.id, ph.id), markupId: a.id,
-      trade: ph.trade || '', setTrade: (v) => setPhotoTrade(a.id, ph.id, v),
+      trade: ph.trade || '', setTrade: (v) => setPhotoTrade(a.id, ph.id, v), obs: obsOf(ph), setObs: (l) => setPhotoObs(a.id, ph.id, l),
       orig: ph.orig, marks: ph.marks, setMarkup: (m) => setPhotoMarkup(a.id, ph.id, m),
     }));
     return items;
@@ -4129,6 +4130,86 @@
     else delete a.trade;
     changed([a.page]);
   }
+  /* A photo's observations: what it shows, each for a trade ([{ trade, text }]). One is kept as the photo's description and
+   * trade, as before; several are kept as a list too, and the description is all of them, a line each ("[Trade] what"). */
+  function obsOf(x, descKey = 'desc') {
+    if (x && Array.isArray(x.obs) && x.obs.length) return x.obs.map((o) => ({ trade: String(o.trade || ''), text: String(o.text || '') }));
+    const text = (x && x[descKey]) || '', trade = (x && x.trade) || '';
+    return text || trade ? [{ trade, text }] : [];
+  }
+  const obsLine = (o) => [o.trade ? `[${o.trade}]` : '', o.text].filter(Boolean).join(' ');
+  /** All of a photo's observations as one cell's text: a line each, with its trade (one alone: just its text). */
+  const obsCell = (list) => (list.length > 1 ? list.map(obsLine).join('\n') : list.length ? list[0].text : '');
+  function putObs(x, descKey, list) {
+    if (list.length > 1) {
+      x.obs = list;
+      x[descKey] = list.map(obsLine).join('\n');
+      x.trade = list[0].trade || list.find((o) => o.trade)?.trade || '';
+      if (!x.trade) delete x.trade;
+      return;
+    }
+    delete x.obs;
+    const o = list[0];
+    if (descKey === 'comment') x.comment = o ? o.text : '';
+    else if (o && o.text) x[descKey] = o.text;
+    else delete x[descKey];
+    if (o && o.trade) x.trade = o.trade;
+    else delete x.trade;
+  }
+  function setPhotoObs(markupId, mediaId, list) {
+    const a = state.annots.find((x) => x.id === markupId);
+    const ph = a && (a.photos || []).find((x) => x.id === mediaId);
+    if (!ph || JSON.stringify(obsOf(ph)) === JSON.stringify(list)) return;
+    pushUndo();
+    putObs(ph, 'desc', list);
+    changed([a.page]);
+  }
+  function setMarkupObs(markupId, list) {
+    const a = state.annots.find((x) => x.id === markupId);
+    if (!a || JSON.stringify(obsOf(a, 'comment')) === JSON.stringify(list)) return;
+    pushUndo();
+    putObs(a, 'comment', list);
+    changed([a.page]);
+  }
+  /** The observations box: a description and its trade for each, ＋ another for another trade. Resolves to the dialog's
+   *  answer with `obs` ([{ trade, text }]), or null. */
+  async function obsDialog({ title, html, list, fields = [], ok, cancel = true }) {
+    refreshTradeList();
+    const rows = list.length ? list : [{ trade: store.get('pe:lastTrade', ''), text: '' }];
+    const r = await dialog({
+      title, ok, cancel, fields,
+      html: html + `<div class="obs-list">${rows.map((o, k) => obsRow(o, k)).join('')}</div>
+        <button type="button" class="obs-add">＋ Another observation, for another trade</button>`,
+    });
+    if (!r) return null;
+    r.obs = $$('#dlg-body .obs-row').map((n) => ({ trade: n.querySelector('.obs-t').value.trim(), text: n.querySelector('.obs-d').value.trim() })).filter((o) => o.trade || o.text);
+    return r;
+  }
+  const obsRow = (o, k) => `<div class="obs-row">
+      <textarea class="obs-d" rows="2" placeholder="${k ? 'What it shows for this trade' : 'e.g. GFI has a broken cover plate'}" aria-label="Observation">${esc(o.text)}</textarea>
+      <div class="obs-tline"><input class="obs-t" list="punch-trades" autocomplete="off" placeholder="Trade" aria-label="Trade" value="${esc(o.trade)}">
+      <button type="button" class="obs-x" aria-label="Take this observation off" title="Take it off">✕</button></div></div>`;
+  document.addEventListener('click', (e) => {
+    if (e.target.closest('#dlg-body .obs-add')) {
+      const list = $('#dlg-body .obs-list');
+      list.insertAdjacentHTML('beforeend', obsRow({ trade: '', text: '' }, list.children.length));
+      list.lastElementChild.querySelector('.obs-d').focus();
+    } else if (e.target.closest('#dlg-body .obs-x')) {
+      const row = e.target.closest('.obs-row'), list = row.parentElement;
+      if (list.children.length > 1) row.remove();
+      else { row.querySelector('.obs-d').value = ''; row.querySelector('.obs-t').value = ''; }
+    }
+  });
+  /** Observations saved: on the photo, and each trade in the file's trades (the first one to start the next photo with). */
+  function saveObs(it, list) {
+    it.obs = list;
+    it.desc = obsCell(list);
+    it.trade = list[0] ? list[0].trade : '';
+    it.setObs(list);
+    for (const o of list) if (o.trade) addFileTrade(o.trade);
+    const first = list.find((o) => o.trade);
+    if (first) store.set('pe:lastTrade', first.trade);       // the next photo starts with this photo's first trade
+  }
   /** The trade box with a photo's description: typed or picked, the last one used to start with. */
   const tradeField = (value) => ({ name: 't', label: 'Trade', value, attrs: { list: 'punch-trades', autocomplete: 'off', placeholder: 'e.g. A&R Elec.' } });
   function saveTrade(it, t) {
@@ -4150,6 +4231,17 @@
     if (!it || !it.setDesc) return;
     refreshTradeList();
     const thumb = await mediaStore.thumbUrl(it.media);
+    if (it.setObs) {
+      const r = await obsDialog({
+        title: 'Photo observations',
+        html: (thumb ? `<img class="dlg-photo" src="${thumb}" alt="">` : '') + `<p class="muted small">${esc(it.name || '')} · a photo showing several trades’ work: ＋ an observation for each</p>`,
+        list: it.obs || [], ok: 'Save',
+      });
+      if (!r) return;
+      saveObs(it, r.obs);
+      if (after) after();
+      return;
+    }
     const r = await dialog({
       title: 'Photo description',
       html: (thumb ? `<img class="dlg-photo" src="${thumb}" alt="">` : '') + `<p class="muted small">${esc(it.name || '')}</p>`,
@@ -4168,6 +4260,27 @@
     if (!store.get('pe:askPhotoDesc', true)) return;
     refreshTradeList();
     const thumb = /^image\//.test(rec.type || '') ? await mediaStore.thumbUrl(rec.id) : null;
+    const where = (() => {
+      const a = it.markupId && state.annots.find((x) => x.id === it.markupId);
+      const sp = a ? spaceOf(a) : '';
+      return sp ? `<p class="punch-space"><span class="muted small">Space</span> <b>${esc(sp)}</b></p>` : '';
+    })();
+    if (it.setObs) {
+      const r = await obsDialog({
+        title: 'Describe this photo',
+        html: (thumb ? `<img class="dlg-photo" src="${thumb}" alt="">` : '') + where +
+          '<p class="muted small">Optional. What it shows, and for which trade; a photo with several trades’ work: ＋ an observation for each. Change it any time by tapping the photo.</p>',
+        list: [], fields: [{ name: 'stop', label: "Don't ask when I add photos", type: 'checkbox', value: false }], ok: 'Done', cancel: false,
+      });
+      if (!r) return;
+      if (r.stop) {
+        store.set('pe:askPhotoDesc', false);
+        toast('OK — add descriptions by tapping a photo. To be asked again: ⋯ menu → Ask for photo descriptions', 6000);
+      }
+      if (r.obs.some((o) => o.text)) saveObs(it, r.obs);
+      else if (r.obs[0] && r.obs[0].trade) saveObs(it, [r.obs[0]]);      // just a trade: it's still the photo's
+      return;
+    }
     const r = await dialog({
       title: 'Describe this photo',
       html: (thumb ? `<img class="dlg-photo" src="${thumb}" alt="">` : '') + (() => {
@@ -7823,13 +7936,14 @@
     const a = it.markupId && state.annots.find((x) => x.id === it.markupId);
     // a punch item's own photo: its description is the item's, shown in the punch panel
     box.hidden = (!it.setDesc && !it.desc) || !!(a && a.punch && it.own) || !!it.empty;
-    $('#pv-desc-text').textContent = [it.trade ? `${it.trade} ·` : '', it.desc || ''].filter(Boolean).join(' ');
-    $('#pv-desc-text').hidden = !it.desc && !it.trade;
+    const ol = it.obs || [];
+    $('#pv-desc-text').textContent = ol.length ? ol.map((o) => [o.trade ? `${o.trade} ·` : '', o.text].filter(Boolean).join(' ')).join('\n') : it.desc || '';
+    $('#pv-desc-text').hidden = !$('#pv-desc-text').textContent;
     const b = $('#pv-desc-edit');
     b.hidden = !it.setDesc;
     // on a punch item the item has the description; this one is the photo's own caption
     const cap = !!(a && a.punch);
-    b.textContent = it.desc ? (cap ? '✎ Edit photo caption' : '✎ Edit description') : cap ? '✎ Add a photo caption' : '✎ Add a description';
+    b.textContent = it.desc ? (cap ? '✎ Edit photo caption' : it.setObs ? '✎ Edit observations' : '✎ Edit description') : cap ? '✎ Add a photo caption' : it.setObs ? '✎ Add observations' : '✎ Add a description';
   }
   $('#pv-desc-edit').addEventListener('click', () => {
     const it = pv.items[pv.i];
@@ -16233,8 +16347,8 @@
       measure: m ? m.text : '', m, q: qty(a, m), author: a.author || '', date: a.created || '',
       status: countStatus(a), comment: a.comment || '', photos: (a.photos || []).length, spacePath: spacePath(a), locked: a.locked ? 1 : 0, layer: a.layer || '',
       photoNames: (a.photos || []).map((ph) => ph.name).concat(a.type === 'image' || a.type === 'attachment' ? [a.fileName || ''] : []).filter(Boolean).join(', '),
-      photoDescs: (a.photos || []).filter((ph) => ph.desc || ph.trade).map((ph) => `${ph.name}: ${ph.trade ? `[${ph.trade}] ` : ''}${ph.desc || ''}`.trim()).join('; '),
-      trades: [...new Set([a.punch && a.punch.trade, a.trade, ...(a.photos || []).map((ph) => ph.trade)].filter(Boolean))].join(', '),
+      photoDescs: (a.photos || []).filter((ph) => obsOf(ph).length).map((ph) => `${ph.name}: ${obsOf(ph).map(obsLine).join('; ')}`).join('\n'),
+      trades: [...new Set([a.punch && a.punch.trade, ...obsOf(a, 'comment').map((o) => o.trade), ...(a.photos || []).flatMap((ph) => obsOf(ph).map((o) => o.trade))].filter(Boolean))].join(', '),
     };
     r.space = spaceText(r.spacePath);
     return r;
@@ -16648,9 +16762,11 @@
     const phRows = [];
     for (const r of rows) {
       const a = r.a, where = hasSpaces ? spaceColumns(r.spacePath) : [], loc = a.punch ? punchLoc(a) : spaceLocation(r.spacePath);
-      const own = (a.type === 'image' || a.type === 'attachment') && a.media ? [{ name: a.fileName || 'Photo', desc: a.comment || '', trade: a.trade || '', added: a.created }] : [];
-      for (const ph of [...own, ...(a.photos || []).map((p, k) => ({ name: p.name || `Photo ${k + 1}`, desc: p.desc || '', trade: p.trade || '', added: p.added || a.created }))]) {
-        phRows.push([r.idx, ...where, ...(hasSpaces ? [loc] : []), ph.trade, ph.desc, r.status, ph.name, ph.added ? new Date(ph.added) : null, r.subject, a.label || '', r.pageLabel, r.author]);
+      const own = (a.type === 'image' || a.type === 'attachment') && a.media ? [{ name: a.fileName || 'Photo', obs: obsOf(a, 'comment'), added: a.created }] : [];
+      for (const ph of [...own, ...(a.photos || []).map((p, k) => ({ name: p.name || `Photo ${k + 1}`, obs: obsOf(p), added: p.added || a.created }))]) {
+        // a photo of several trades' work: all of it in its one row (its trades, and each observation a line with its trade)
+        const trades = [...new Set(ph.obs.map((o) => o.trade).filter(Boolean))].join(', ');
+        phRows.push([r.idx, ...where, ...(hasSpaces ? [loc] : []), trades, obsCell(ph.obs), r.status, ph.name, ph.added ? new Date(ph.added) : null, r.subject, a.label || '', r.pageLabel, r.author]);
       }
     }
     const phCols = [['#', 5, S.int], ...tiers.map((t) => [t, 14]), ...(hasSpaces ? [['Location', 22, S.wrap]] : []), ['Trade', 18], ['Description', 50, S.wrap], ['Status', 12], ['Photo File', 30, S.wrap], ['Date', 17, S.date],
@@ -16662,8 +16778,8 @@
     for (const r of rows) {
       const a = r.a, notes = [];
       if (a.punch && (a.punch.trade || a.comment)) notes.push({ trade: a.punch.trade || '', text: a.comment || '', when: a.created });
-      if ((a.type === 'image' || a.type === 'attachment') && a.media && (a.trade || a.comment)) notes.push({ trade: a.trade || '', text: a.comment || '', when: a.created });
-      for (const ph of a.photos || []) if (ph.trade || ph.desc) notes.push({ trade: ph.trade || '', text: ph.desc || '', when: ph.added || a.created });
+      if ((a.type === 'image' || a.type === 'attachment') && a.media) for (const o of obsOf(a, 'comment')) notes.push({ trade: o.trade, text: o.text, when: a.created });
+      for (const ph of a.photos || []) for (const o of obsOf(ph)) notes.push({ trade: o.trade, text: o.text, when: ph.added || a.created });   // each observation to its trade
       for (const nt of notes) {
         const k = (r.space || '') + '\u0000' + nt.trade.toLowerCase();
         if (!tg.has(k)) tg.set(k, { r, trade: nt.trade, status: new Set(), notes: [], photos: 0, last: '' });

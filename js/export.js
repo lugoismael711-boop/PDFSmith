@@ -524,14 +524,15 @@
       const y = Math.max(0, Math.min(vp.height - H, b.y + i * (H + gap)));
       const m = media.get(ph.id);
       const label = `Photo ${i + 1} of ${a.photos.length}`;
-      const desc = String(ph.desc || '').trim(), trade = String(ph.trade || '').trim(), say = [trade ? `[${trade}]` : '', desc].filter(Boolean).join(' ');
+      const several = Array.isArray(ph.obs) && ph.obs.length > 1;      // several observations: the description has them all, a line each with its trade
+      const desc = String(ph.desc || '').trim(), trade = String(ph.trade || '').trim(), say = several ? desc : [trade ? `[${trade}]` : '', desc].filter(Boolean).join(' ');
       return {
         type: 'attachment', id: `${a.id}-photo${i + 1}`, page: a.page, points: [[x, y], [x + W, y + H]],
         style: { stroke: '#1f6feb', width: 1, opacity: 1 }, mime: (m && m.type) || 'image/jpeg', media: ph.id,
         fileName: ph.name || `Photo ${i + 1}.jpg`, subject: 'Photo', author: a.author || '', created: ph.added || a.created,
         // Bluebeam shows this as the comment (markups list) and the file's description (File Attachments)
         comment: say ? `${say}\n— ${label}, ${what}` : `${label} — ${what}`, fileDesc: say || `${label} — ${what}`,
-        photo: { of: a, n: i + 1, desc, trade, orig: ph.orig, marks: ph.marks },
+        photo: { of: a, n: i + 1, desc, trade, ...(several ? { obs: ph.obs } : {}), orig: ph.orig, marks: ph.marks },
       };
     });
   }
@@ -907,7 +908,7 @@
         if (a.photo) {
           // a photo on a markup: which markup it belongs to, so PDFSmith puts it back there
           const par = a.photo.of;
-          Object.assign(data, { photoOf: par.id, mediaId: a.media, name: a.fileName, n: a.photo.n, added: a.created, desc: a.photo.desc, ...(a.photo.trade ? { trade: a.photo.trade } : {}) });
+          Object.assign(data, { photoOf: par.id, mediaId: a.media, name: a.fileName, n: a.photo.n, added: a.created, desc: a.photo.desc, ...(a.photo.trade ? { trade: a.photo.trade } : {}), ...(a.photo.obs ? { obs: a.photo.obs } : {}) });
           if (a.photo.orig) Object.assign(data, { orig: a.photo.orig, marks: a.photo.marks });
           if (par.origin) Object.assign(data, { ofRef: par.origin.ref, ofPart: par.origin.part || 0 });
           delete data.scale;

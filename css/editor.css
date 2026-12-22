@@ -1479,3 +1479,13 @@ input.scd-titlein:focus { border-color: var(--accent); background: var(--panel);
 .dlg-head:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
 .dlg-field.check.col { display: inline-flex; width: calc(50% - 4px); margin: 0 0 4px; font-size: 12.5px; color: var(--text); vertical-align: top; }
 @media (min-width: 700px) { .dlg-field.check.col { width: calc(33.3% - 4px); } }
+
+/* a photo's observations: what it shows, each for a trade */
+.obs-list { display: flex; flex-direction: column; gap: 10px; margin: 6px 0 8px; }
+.obs-row { padding: 8px; border: 1px solid var(--border); border-radius: 8px; }
+.obs-row textarea { width: 100%; box-sizing: border-box; resize: vertical; }
+.obs-tline { display: flex; gap: 6px; margin-top: 6px; align-items: center; }
+.obs-tline input { flex: 1; min-width: 0; }
+.obs-x { flex: none; width: 30px; height: 30px; border-radius: 6px; color: var(--muted); }
+.obs-add { display: block; margin: 0 0 10px; padding: 6px 10px; border-radius: 8px; border: 1px dashed var(--border); color: var(--accent, #1f6feb); font-weight: 600; }
+#pv-desc-text { white-space: pre-line; }
