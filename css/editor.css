@@ -1473,3 +1473,9 @@ input.scd-titlein:focus { border-color: var(--accent); background: var(--panel);
 .p-sched .tc-kv dt:first-child { margin-top: 0; }
 .p-sched .tc-kv dd { margin: 0; overflow-wrap: anywhere; }
 .p-sched .linkish { margin-top: 6px; }
+
+/* the export's sheets and columns: a heading for each sheet, its columns side by side */
+.dlg-head { margin: 14px 0 6px; padding-top: 10px; border-top: 1px solid var(--border, #ddd); font-weight: 700; font-size: 13px; color: var(--text); }
+.dlg-head:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+.dlg-field.check.col { display: inline-flex; width: calc(50% - 4px); margin: 0 0 4px; font-size: 12.5px; color: var(--text); vertical-align: top; }
+@media (min-width: 700px) { .dlg-field.check.col { width: calc(33.3% - 4px); } }
