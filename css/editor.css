@@ -732,7 +732,7 @@ body.cam-on .toast { bottom: auto; top: calc(66px + env(safe-area-inset-top)); z
 .hw-size { display: flex; align-items: center; gap: 4px; }
 .hw-size select { font-size: 13px; padding: 5px 6px; border-radius: 6px; }
 .hw-step { min-width: 36px; font-weight: 600; }
-.hw-keys { display: flex; align-items: center; gap: 6px; }
+.hw-keys { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; } /* a phone: Keyboard on the next line, not off the edge */
 /* bold, italic and the font: on the pad (Text) and in Properties (text boxes and callouts) */
 .hw-face, .p-face { display: flex; align-items: center; gap: 4px; }
 .hw-face[hidden], .p-face[hidden] { display: none; }

@@ -166,7 +166,7 @@
     eraser: 'Drag over markups to erase them · the eraser end of a pen works with any tool',
     image: 'Tap where the photo goes, then take a photo or choose one · to attach photos to a markup, select it and tap Add photo',
     punch: 'Punch: tap the spot that needs fixing, then take a photo and describe it',
-    photopin: 'Photo Pin: tap the spot — take as many photos as you like, then ✓ Done · tap a pin to add more to it',
+    photopin: 'Photo Pin: tap the spot — take as many photos as you like, then ✓ Done · tap a pin to see its photos or add more',
     space: 'Space: tap each corner like a polyline · tap the first corner, double-tap or ✓ Done to finish · it snaps to the walls',
     spacerect: 'Space: drag a rectangle over the room or area',
     viewport: 'Viewport: drag a box around a detail drawn at its own scale — measurements you start inside it use that scale',
@@ -238,7 +238,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.99.7';
+  const APP_VERSION = '1.99.8';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -1830,7 +1830,8 @@
   function badgeHit(i, p, e) {
     for (let k = state.annots.length - 1; k >= 0; k--) {
       const a = state.annots[k];
-      if (a.page !== i || !a.photos || !a.photos.length || !markupShown(a)) continue;
+      // a Photo Pin has no badge (its count is on it): a finger on it moves it, a tap shows its photos
+      if (a.page !== i || a.type === 'photopin' || !a.photos || !a.photos.length || !markupShown(a)) continue;
       const pin = a.type === 'punch';
       if (pin) {
         // a tap on the pin itself is for the pin; its camera badge is just outside
@@ -3948,11 +3949,12 @@
   });
 
   /* ---------------- Photo Pins: the photos taken at a spot, pinned there ---------------- */
-  /** Photo Pin tool: tap a spot — the camera opens, and the photos taken are pinned there; a tap on a pin adds to it. */
+  /** Photo Pin tool: tap a spot — the camera opens, and the photos taken are pinned there; a tap on a pin shows its photos. */
   async function photoPinAt(page, p, tol) {
     if (!state.doc || !state.pages[page]) return;
     const hit = hitAt(page, p, tol);
-    if (hit && hit.type === 'photopin') return addPinPhotos(hit);
+    // a pin already there: its photos (Add photo takes more)
+    if (hit && hit.type === 'photopin') return (hit.photos || []).length ? openMarkupPhotos(hit, 0) : addPinPhotos(hit);
     const recs = await takePhotos({ title: 'Photos for this spot', where: [spaceText(spacePathAt(page, p)), `page ${pageLabel(page)}`].filter(Boolean).join(' · ') });
     const pg = state.pages[page];
     if (!recs.length || !pg) return;
@@ -5807,7 +5809,20 @@
     if (hit && (hit.type === 'text' || hit.type === 'callout')) return openPad({ edit: hit });
     return openPad({ page: i, p });
   }
+  // the tap that opened the pad: its click comes after, on whatever button is now under the finger (a phone: the
+  // pad fills the screen) — not taken
+  let lastUp = { x: -1e9, y: -1e9 };
+  document.addEventListener('pointerup', (e) => (lastUp = { x: e.clientX, y: e.clientY }), true);
+  $('#hw').addEventListener('click', (e) => {
+    const o = HW.openedAt;
+    if (o && Date.now() - o.t < 700 && Math.hypot(e.clientX - o.x, e.clientY - o.y) < 16) {
+      HW.openedAt = null;
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  }, true);
   function openPad(o) {
+    if (!HW.open) HW.openedAt = { t: Date.now(), x: lastUp.x, y: lastUp.y };
     // from one note (empty) straight to editing a text box
     if (HW.open && o.edit) closePad();
     // already open: a tap on the drawing moves where it goes
@@ -5842,7 +5857,8 @@
     el.style.setProperty('--hw-lines', HW.lines);
     $('#hw-pad').scrollTop = 0;
     $('#hw-text').scrollTop = 0;
-    setPadKeyboard(false, true);
+    // the on-screen keyboard as you left it (a phone, with no Pencil: on to start with)
+    setPadKeyboard(store.get('pe:hwKbd', !state.penSeen && matchMedia('(pointer: coarse)').matches), true);
     // the size: as picked last time, or for a note being turned into text, about its own
     let font = +store.get('pe:hwFont', 0) || (+store.get('pe:hwSize', 14) * 0.72);
     if (HW.ref) {
@@ -6359,9 +6375,10 @@
       drawPadCaret(true);
     });
   }
-  /** The on-screen keyboard, only when asked for: Keyboard shows it, again hides it (the cursor stays). */
+  /** The on-screen keyboard: Keyboard shows it, again hides it (the cursor stays) — remembered for next time. */
   function setPadKeyboard(on, quiet) {
     HW.kbd = !!on;
+    if (!quiet) store.set('pe:hwKbd', HW.kbd);
     hwTa.setAttribute('inputmode', HW.kbd ? 'text' : 'none');
     setPressed($('#hw-kbd'), HW.kbd);
     if (quiet || !HW.open || HW.mode !== 'text') return;
@@ -9453,6 +9470,8 @@
       }
       return;
     }
+    // a Photo Pin tapped: its photos at once (Add photo takes more)
+    if (dg.kind === 'move' && !dg.undone && e.type === 'pointerup' && state.tool === 'select' && dg.a.type === 'photopin' && (dg.a.photos || []).length) return openMarkupPhotos(dg.a, 0);
     if (dg.kind === 'move' && !dg.undone && dg.wasSelected && e.type === 'pointerup') {
       // tap a selected markup again to edit its text (or see its photo)
       if (dg.a.type === 'dimension') return openInlineEditor(dg.a, false);
@@ -17708,7 +17727,7 @@
   const touchUI = isIOS || navigator.maxTouchPoints > 1;
   let typedOnKeyboard = false; // keys from a keyboard with no on-screen one up: there's a keyboard to type on
   const textBox = (el) => !!el && (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && /^(text|search|number|email|tel|url|password)$/.test(el.type || 'text'))) &&
-    !el.readOnly && !el.disabled && el.getAttribute('inputmode') !== 'none';
+    !el.readOnly && !el.disabled && el.getAttribute('inputmode') !== 'none' && el.id !== 'hw-text'; // the pad has its own Keyboard key
   const keyboardUp = () => {
     const vv = window.visualViewport;
     return !!vv && innerHeight - vv.height > 120;

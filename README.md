@@ -136,11 +136,11 @@ then.
   - Each photo appears as a thumbnail along the bottom; its **✕** leaves it out. **Library** adds
     photos you've already taken (several at once), or takes one with the iPad's own camera. **Flip**
     switches to the front camera. **Cancel** asks first if you've taken any.
-  - **Later:** tap the pin (with Select) and its photos are listed at the top of Properties, each with
-    **Add a description…**. Tap the pin again to see them full screen, where you can give each photo
-    its own description (**✎**) and mark it up (**✏️ Markup**). **📷 Add photo** there opens the camera to add more; so does tapping the pin
-    with the Photo Pin tool.
-  - Drag a pin to move it; **Font size** in Properties sets its size. Deleting a pin's last photo
+  - **Later:** tap the pin (with Select or with the Photo Pin tool) and its photos open full screen:
+    swipe or use the arrows between them, give each its own description (**✎**), mark it up
+    (**✏️ Markup**), or **📷 Add photo** to open the camera and add more (as many as you like). With
+    the pin selected, its photos are also listed at the top of Properties.
+  - Drag a pin (mouse or finger) to move it; **Font size** in Properties sets its size. Deleting a pin's last photo
     deletes the pin (**Undo** brings it back).
   - The first time, iPad asks to let PDFSmith use the camera. If the camera isn't allowed, or there
     isn't one, **Take or choose photos** picks them instead.
@@ -1353,8 +1353,9 @@ Markup tabs, or **W**) gives you a pad to write on instead:
   it on the drawing as a text box sized to it, in the font size you picked.
   - A blue blinking cursor is always in the box, even when the box isn't active, so you can see
     where you are. It's the height of the letters and sits on the line, like the letters do. Tap the
-    box to move it. The on-screen keyboard stays away until you tap **Keyboard**, and a second tap
-    hides it.
+    box to move it. **Keyboard** shows the on-screen keyboard and a second tap hides it; the pad
+    remembers your choice for next time. To start with it's on for a phone or tablet where no Apple
+    Pencil has been used, and off once a Pencil has been.
   - Keys for when there's no keyboard, all working where the cursor is: **⌫** deletes the
     character before the cursor (hold it to keep deleting; a whole indent goes at once), **Tab**
     indents and **Enter** starts a new line.
