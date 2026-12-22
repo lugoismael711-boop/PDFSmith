@@ -181,6 +181,12 @@ then.
   Files attached to the whole PDF have a description too. Descriptions show in the Attachments
   tab and in the Excel/CSV export (*Photo Descriptions*). To stop the question, tick *Don't ask
   when I add photos*. To turn it back on, use **⋯ → Ask for photo descriptions**.
+- **Observations, each for a trade:** a photo showing several trades' work (a broken GFI cover and
+  caulking at the base) takes an observation for each: **＋ Another observation, for another trade**
+  adds one, with its own trade; ✕ takes one off. Tap the photo again to change them. In Excel, all of a
+  photo's observations stay in its one cell, a line each with its trade (*[A&R Elec.] GFI has a broken
+  cover plate*), its **Trade** cell lists its trades, and on the **By Trade** sheet each observation
+  goes under its own trade.
 - **Trades:** under a photo's description, a **Trade** box (*A&R Elec.*, *Tindel*…): type one or
   pick it. The last trade you used is there already for the next photo. A trade typed for a photo is
   kept in the PDF itself, in the file's list of trades, so every photo (and punch item) in that file
