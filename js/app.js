@@ -238,7 +238,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.99.8';
+  const APP_VERSION = '1.99.9';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -320,8 +320,9 @@
       const body = $('#dlg-body');
       body.innerHTML = html;
       for (const f of fields) {
+        if (f.type === 'heading') { const h = document.createElement('div'); h.className = 'dlg-head'; h.textContent = f.label; body.append(h); continue; }
         const lab = document.createElement('label');
-        lab.className = 'dlg-field' + (f.type === 'checkbox' ? ' check' : '');
+        lab.className = 'dlg-field' + (f.type === 'checkbox' ? ' check' : '') + (f.cls ? ' ' + f.cls : '');
         let input;
         if (f.type === 'select') {
           input = document.createElement('select');
@@ -357,6 +358,7 @@
         if (dlg.returnValue !== 'ok') return resolve(null);
         const out = {};
         for (const f of fields) {
+          if (f.type === 'heading') continue;
           const el = body.querySelector(`[name="${f.name}"]`);
           out[f.name] = f.type === 'checkbox' ? el.checked : el.value;
         }
@@ -625,6 +627,15 @@
     } catch (e) {
       fileSchedules = null;
     }
+    // the trades named in this file (kept in the file itself)
+    let fileTrades = null;
+    try {
+      const meta = await doc.getMetadata();
+      const js = meta && meta.info && meta.info.Custom && meta.info.Custom.IshTrades;
+      if (js) fileTrades = JSON.parse(js);
+    } catch (e) {
+      fileTrades = null;
+    }
     // the record of the sheets Auto Sheets indexed (kept in the file itself)
     let fileIndex = null;
     try {
@@ -698,6 +709,12 @@
       const useFS = !!fileS && (!myS || String(fileS.when || '') > String(myS.when || ''));
       state.schedules = ((useFS ? fileS.list : myS && myS.list) || []).map(normSchedule).filter(Boolean);
       state.schedulesWhen = (useFS ? fileS.when : myS && myS.when) || null;
+      // the trades: this device's, or the PDF's — whichever was changed last
+      const myT = saved && Array.isArray(saved.trades) ? { when: saved.tradesWhen || '', list: saved.trades } : null;
+      const fileT = fileTrades && Array.isArray(fileTrades.list) ? fileTrades : null;
+      const useFT = !!fileT && (!myT || String(fileT.when || '') > String(myT.when || ''));
+      state.trades = ((useFT ? fileT.list : myT && myT.list) || []).map((t) => String(t || '').trim()).filter(Boolean);
+      state.tradesWhen = (useFT ? fileT.when : myT && myT.when) || null;
       schedVer++;
       state.spaceTiers = (saved && saved.spaceTiers) || null;
       state.spaceLocFrom = saved && saved.spaceLocFrom != null ? saved.spaceLocFrom : null;
@@ -1148,6 +1165,7 @@
         const desc = it.sigOk ? j.desc || '' : photoDescFrom(it.contents);
         const ph = { id, name: j.name || (it.file && it.file.name) || 'Photo.jpg', added: j.added || pdfDate(it.created) };
         if (desc) ph.desc = desc;
+        if (j.trade) ph.trade = String(j.trade);
         if (j.orig && Array.isArray(j.marks)) Object.assign(ph, { orig: j.orig, marks: j.marks }); // re-editable where the original is
         byMarkup.get(parent).push({ n: j.n || 0, ph });
       } else {
@@ -2463,7 +2481,7 @@
     if (!state.docKey || docLoading) return persisting;
     if (state.projectId) projectsDB.patch(state.projectId, state.cloud && state.dirty ? { markups: nMarkups(), unsynced: true } : { markups: nMarkups() });
     const docFiles = { added: state.docFilesAdded || [], removed: state.docFilesRemoved || [], edits: state.docFilesEdits || {} };
-    const key = state.docKey, data = { annots: state.annots, scales: state.scales, imported: state.importedIds || [], importVersion: IMPORT_VERSION, docFiles, spaceTiers: state.spaceTiers || null, spaceLocFrom: state.spaceLocFrom != null ? state.spaceLocFrom : null, itemTypes: state.itemTypes || {}, phases: normPhases(state.phases), matVis: state.matVis || {}, showIn: state.showIn || {}, layers: state.layers, layersDropped: state.layersDropped, activeLayer: state.activeLayer, labels: state.labelsEdited ? state.pageLabels || false : null, bookmarks: state.bookmarksEdited ? state.bookmarks || [] : null, sheetIndex: state.sheetIndex || null, sheetRuns: state.sheetRuns || [], schedules: state.schedules || [], schedulesWhen: state.schedulesWhen || null, name: state.fileName, t: Date.now() };
+    const key = state.docKey, data = { annots: state.annots, scales: state.scales, imported: state.importedIds || [], importVersion: IMPORT_VERSION, docFiles, spaceTiers: state.spaceTiers || null, spaceLocFrom: state.spaceLocFrom != null ? state.spaceLocFrom : null, itemTypes: state.itemTypes || {}, phases: normPhases(state.phases), matVis: state.matVis || {}, showIn: state.showIn || {}, layers: state.layers, layersDropped: state.layersDropped, activeLayer: state.activeLayer, labels: state.labelsEdited ? state.pageLabels || false : null, bookmarks: state.bookmarksEdited ? state.bookmarks || [] : null, sheetIndex: state.sheetIndex || null, sheetRuns: state.sheetRuns || [], schedules: state.schedules || [], schedulesWhen: state.schedulesWhen || null, trades: state.trades || [], tradesWhen: state.tradesWhen || null, name: state.fileName, t: Date.now() };
     persisting = persisting.then(() => docStore.set(key, data)).then((where) => {
       if (where) {
         if (persistFailed) toast('Your changes are kept on this device again', 4000);
@@ -4043,6 +4061,7 @@
       items.push({
         media: a.media, name: a.fileName || (img ? 'Photo' : 'Attachment'), caption: `${img ? 'On the drawing' : what} · ${where}`,
         desc: a.comment || '', setDesc: (v) => setMarkupDesc(a.id, v), markupId: a.id, own: true, remove: () => deleteOwnPhoto(a.id),
+        trade: a.trade || '', setTrade: (v) => setMarkupTrade(a.id, v),
         extra: (a.photos || []).length,
         orig: img ? a.mediaOrig : undefined, marks: img ? a.marks : undefined, setMarkup: img ? (m) => setImageMarkup(a.id, m) : null,
       });
@@ -4050,6 +4069,7 @@
     (a.photos || []).forEach((ph, k) => items.push({
       media: ph.id, name: ph.name || `Photo ${k + 1}`, caption: `On ${what}${a.label ? ' – ' + a.label : ''} · ${where}`,
       desc: ph.desc || '', setDesc: (v) => setPhotoDesc(a.id, ph.id, v), remove: () => removePhoto(a.id, ph.id), markupId: a.id,
+      trade: ph.trade || '', setTrade: (v) => setPhotoTrade(a.id, ph.id, v),
       orig: ph.orig, marks: ph.marks, setMarkup: (m) => setPhotoMarkup(a.id, ph.id, m),
     }));
     return items;
@@ -4092,6 +4112,32 @@
     else delete ph.desc;
     changed([a.page]);
   }
+  function setPhotoTrade(markupId, mediaId, v) {
+    const a = state.annots.find((x) => x.id === markupId);
+    const ph = a && (a.photos || []).find((x) => x.id === mediaId);
+    if (!ph || (ph.trade || '') === v) return;
+    pushUndo();
+    if (v) ph.trade = v;
+    else delete ph.trade;
+    changed([a.page]);
+  }
+  function setMarkupTrade(markupId, v) {
+    const a = state.annots.find((x) => x.id === markupId);
+    if (!a || (a.trade || '') === v) return;
+    pushUndo();
+    if (v) a.trade = v;
+    else delete a.trade;
+    changed([a.page]);
+  }
+  /** The trade box with a photo's description: typed or picked, the last one used to start with. */
+  const tradeField = (value) => ({ name: 't', label: 'Trade', value, attrs: { list: 'punch-trades', autocomplete: 'off', placeholder: 'e.g. A&R Elec.' } });
+  function saveTrade(it, t) {
+    t = String(t || '').trim();
+    if (!it.setTrade || t === (it.trade || '')) return;
+    it.trade = t;
+    it.setTrade(t);
+    addFileTrade(t);
+  }
   function setMarkupDesc(markupId, v) {
     const a = state.annots.find((x) => x.id === markupId);
     if (!a || (a.comment || '') === v) return;
@@ -4102,21 +4148,25 @@
   /** Edit the description of a photo or file shown in the viewer, Properties or Attachments. */
   async function editDescription(it, after) {
     if (!it || !it.setDesc) return;
+    refreshTradeList();
     const thumb = await mediaStore.thumbUrl(it.media);
     const r = await dialog({
       title: 'Photo description',
       html: (thumb ? `<img class="dlg-photo" src="${thumb}" alt="">` : '') + `<p class="muted small">${esc(it.name || '')}</p>`,
-      fields: [{ name: 'd', label: 'Description', type: 'textarea', rows: 4, value: it.desc || '', attrs: { placeholder: 'e.g. Rebar at grid B-3 before the pour' } }],
+      fields: [{ name: 'd', label: 'Description', type: 'textarea', rows: 4, value: it.desc || '', attrs: { placeholder: 'e.g. Rebar at grid B-3 before the pour' } },
+        ...(it.setTrade ? [tradeField(it.trade || '')] : [])],
       ok: 'Save',
     });
     if (!r) return;
     it.desc = r.d.trim();
     it.setDesc(it.desc);
+    if (it.setTrade) saveTrade(it, r.t);
     if (after) after();
   }
   /** Right after adding one photo: ask for its description (can be turned off). */
   async function askDescription(rec, it) {
     if (!store.get('pe:askPhotoDesc', true)) return;
+    refreshTradeList();
     const thumb = /^image\//.test(rec.type || '') ? await mediaStore.thumbUrl(rec.id) : null;
     const r = await dialog({
       title: 'Describe this photo',
@@ -4128,6 +4178,7 @@
         '<p class="muted small">Optional. It shows with the photo here, and as its comment in Bluebeam. You can change it any time by tapping the photo.</p>',
       fields: [
         { name: 'd', label: 'Description', type: 'textarea', rows: 3, value: '', attrs: { placeholder: 'e.g. Rebar at grid B-3 before the pour' } },
+        ...(it.setTrade ? [tradeField(store.get('pe:lastTrade', ''))] : []),
         { name: 'stop', label: "Don't ask when I add photos", type: 'checkbox', value: false },
       ],
       ok: 'Done',
@@ -4143,6 +4194,7 @@
       it.desc = d;
       it.setDesc(d);
     }
+    if (it.setTrade && r.t.trim()) saveTrade(it, r.t);     // the last trade used starts the box: the next photos are likely the same
   }
   function openMarkupPhotos(a, index, opts) {
     let items = photoList(a);
@@ -7437,10 +7489,42 @@
     if (a.type === 'attachment' && a.media && /^image\//.test(a.mime || '')) return a.media;
     return a.photos && a.photos.length ? a.photos[0].id : null;
   }
+  /** The trades to pick from: this file's (kept in the PDF), the ones on its photos and punch items, yours, the usual ones. */
+  function tradeChoices() {
+    const used = state.annots.flatMap((a) => [a.punch && a.punch.trade, a.trade, ...(a.photos || []).map((ph) => ph.trade)]).filter(Boolean);
+    return [...new Set([...(state.trades || []), ...used, ...store.get('pe:trades', []), ...DEFAULT_TRADES])];
+  }
   function refreshTradeList() {
-    const used = state.annots.map((a) => a.punch && a.punch.trade).filter(Boolean);
-    const all = [...new Set([...used, ...store.get('pe:trades', []), ...DEFAULT_TRADES])];
-    $('#punch-trades').innerHTML = all.map((t) => `<option value="${esc(t)}"></option>`).join('');
+    $('#punch-trades').innerHTML = tradeChoices().map((t) => `<option value="${esc(t)}"></option>`).join('');
+  }
+  /** A trade typed for a photo: kept in this file's trades (saved in the PDF) and remembered on this device. */
+  function addFileTrade(t) {
+    t = String(t || '').trim();
+    if (!t) return;
+    rememberTrade(t);
+    if (!(state.trades || []).some((x) => x.toLowerCase() === t.toLowerCase())) {
+      state.trades = [...(state.trades || []), t];
+      state.tradesWhen = new Date().toISOString();
+      docMetaChanged();
+    }
+    refreshTradeList();
+  }
+  /** ⋯ › Trades in this file: the list kept in the PDF, one per line (offered for every photo and punch item). */
+  async function editFileTrades() {
+    const r = await dialog({
+      title: 'Trades in this file',
+      html: '<p class="muted small">One per line. They’re kept in this PDF and offered when you describe a photo or a punch item. A trade you type for a photo is added here by itself.</p>',
+      fields: [{ name: 't', label: 'Trades', type: 'textarea', rows: 10, value: (state.trades || []).join('\n'), attrs: { placeholder: 'A&R Elec.\nAlt City\nTindel\nUrban\nLWCC\nR&L Mec' } }],
+      ok: 'Save',
+    });
+    if (!r) return;
+    const list = [...new Map(r.t.split('\n').map((x) => x.trim()).filter(Boolean).map((x) => [x.toLowerCase(), x])).values()];
+    if (JSON.stringify(list) === JSON.stringify(state.trades || [])) return;
+    state.trades = list;
+    state.tradesWhen = new Date().toISOString();
+    docMetaChanged();
+    refreshTradeList();
+    toast(list.length ? `${list.length} trade${list.length > 1 ? 's' : ''} in this file` : 'No trades kept in this file');
   }
   function rememberTrade(t) {
     if (!t) return;
@@ -7739,8 +7823,8 @@
     const a = it.markupId && state.annots.find((x) => x.id === it.markupId);
     // a punch item's own photo: its description is the item's, shown in the punch panel
     box.hidden = (!it.setDesc && !it.desc) || !!(a && a.punch && it.own) || !!it.empty;
-    $('#pv-desc-text').textContent = it.desc || '';
-    $('#pv-desc-text').hidden = !it.desc;
+    $('#pv-desc-text').textContent = [it.trade ? `${it.trade} ·` : '', it.desc || ''].filter(Boolean).join(' ');
+    $('#pv-desc-text').hidden = !it.desc && !it.trade;
     const b = $('#pv-desc-edit');
     b.hidden = !it.setDesc;
     // on a punch item the item has the description; this one is the photo's own caption
@@ -16149,7 +16233,8 @@
       measure: m ? m.text : '', m, q: qty(a, m), author: a.author || '', date: a.created || '',
       status: countStatus(a), comment: a.comment || '', photos: (a.photos || []).length, spacePath: spacePath(a), locked: a.locked ? 1 : 0, layer: a.layer || '',
       photoNames: (a.photos || []).map((ph) => ph.name).concat(a.type === 'image' || a.type === 'attachment' ? [a.fileName || ''] : []).filter(Boolean).join(', '),
-      photoDescs: (a.photos || []).filter((ph) => ph.desc).map((ph) => `${ph.name}: ${ph.desc}`).join('; '),
+      photoDescs: (a.photos || []).filter((ph) => ph.desc || ph.trade).map((ph) => `${ph.name}: ${ph.trade ? `[${ph.trade}] ` : ''}${ph.desc || ''}`.trim()).join('; '),
+      trades: [...new Set([a.punch && a.punch.trade, a.trade, ...(a.photos || []).map((ph) => ph.trade)].filter(Boolean))].join(', '),
     };
     r.space = spaceText(r.spacePath);
     return r;
@@ -16422,16 +16507,42 @@
     return r.which === 'all' ? { list: all, all, part: false } : { list: all.filter((a) => shown.has(a)), all, part: true };
   }
 
+  /** Which columns to export, asked each time (what you chose last time is ticked): { header: true|false }. */
+  const xlsPrefs = () => store.get('pe:exportCols', {});
+  function colFields(sheet, headers, prefix) {
+    const off = new Set((xlsPrefs()[sheet] || []));
+    return headers.map((h, k) => ({ name: `${prefix}${k}`, label: h, type: 'checkbox', value: !off.has(h), cls: 'col' }));
+  }
+  function keptCols(sheet, headers, r, prefix) {
+    const keep = headers.filter((h, k) => r[`${prefix}${k}`]);
+    const p = xlsPrefs();
+    p[sheet] = headers.filter((h) => !keep.includes(h));
+    store.set('pe:exportCols', p);
+    return new Set(keep);
+  }
+  /** A sheet with only the columns kept (its rows, styles and footer too). */
+  function onlyCols(sheet, keep) {
+    const ix = sheet.columns.map((c, k) => (keep.has(c.header) ? k : -1)).filter((k) => k >= 0);
+    const pick = (row) => (row ? ix.map((k) => row[k]) : row);
+    return { ...sheet, columns: pick(sheet.columns), rows: sheet.rows.map(pick), ...(sheet.styles ? { styles: sheet.styles.map(pick) } : {}),
+      ...(sheet.footer ? { footer: sheet.footer.map((f) => ({ values: pick(f.values), styles: pick(f.styles || []) })) } : {}) };
+  }
+
   async function exportCSV() {
     const ex = await exportWhich();
     if (!ex || !ex.list.length) return;
     const tiers = tierList();
-    const head = ['#', 'Subject', 'Label', 'Type', 'Page', 'Page Label', 'Space', ...tiers, 'Location', 'Measurement', 'Quantity', 'Unit', 'Color', 'Author', 'Date', 'Status', 'Comment', 'Photos', 'Photo Files', 'Photo Descriptions'];
-    const lines = [head.join(',')];
+    const head = ['#', 'Subject', 'Label', 'Type', 'Page', 'Page Label', 'Space', ...tiers, 'Location', 'Measurement', 'Quantity', 'Unit', 'Color', 'Author', 'Date', 'Status', 'Comment', 'Trade', 'Photos', 'Photo Files', 'Photo Descriptions'];
+    const r0 = await dialog({ title: 'Export CSV: columns', html: '<p class="muted small">Untick the columns to leave out (your choice is kept for next time).</p>', fields: colFields('CSV', head, 'c'), ok: 'Export', focus: false });
+    if (!r0) return;
+    const keep = keptCols('CSV', head, r0, 'c'), ix = head.map((h, k) => (keep.has(h) ? k : -1)).filter((k) => k >= 0);
+    if (!ix.length) return toast('No columns chosen');
+    const lines = [ix.map((k) => csvCell(head[k])).join(',')];
     ex.list.forEach((a) => {
       const r = rowData(a, ex.all.indexOf(a)); // numbered as in the markups list
-      lines.push([r.idx, r.subject, r.label, G.TYPE_NAMES[a.type], r.page, r.pageLabel, r.space, ...spaceColumns(r.spacePath), a.punch ? punchLoc(a) : spaceLocation(r.spacePath), r.measure, r.q ? +r.q.value.toFixed(4) : '', r.q ? r.q.unit : '',
-        a.style.stroke, r.author, r.date, r.status, r.comment, r.photos || '', r.photoNames, r.photoDescs].map(csvCell).join(','));
+      const cells = [r.idx, r.subject, r.label, G.TYPE_NAMES[a.type], r.page, r.pageLabel, r.space, ...spaceColumns(r.spacePath), a.punch ? punchLoc(a) : spaceLocation(r.spacePath), r.measure, r.q ? +r.q.value.toFixed(4) : '', r.q ? r.q.unit : '',
+        a.style.stroke, r.author, r.date, r.status, r.comment, r.trades, r.photos || '', r.photoNames, r.photoDescs];
+      lines.push(ix.map((k) => csvCell(cells[k])).join(','));
     });
     download('﻿' + lines.join('\r\n'), `${baseName()}-markups${ex.part ? '-filtered' : ''}.csv`, 'text/csv');
   }
@@ -16456,7 +16567,7 @@
       ['#', 5, S.int], ['Subject', 22], ...(withPh ? [['Phase', 14]] : []), ['Label', 22], ['Type', 12], ['Page', 7, S.int], ['Page Label', 12], ...tiers.map((t) => [t, 16]), ...(hasSpaces ? [['Location', 24]] : []), ['Measurement', 18],
       ['Length', 11], ['Length Unit', 8], ['Perimeter', 11], ['Area', 11], ['Area Unit', 8], ['Depth', 9], ['Volume', 11], ['Volume Unit', 9],
       ['Count', 8, S.int], ['Angle (°)', 9], ['Scale', 18], ['Color', 9], ['Author', 16], ['Date', 17, S.date], ['Status', 11], ['Comments', 40, S.wrap], ['Text', 30, S.wrap],
-      ['Photos', 8, S.int], ['Photo Files', 34, S.wrap], ['Photo Descriptions', 50, S.wrap],
+      ['Trade', 18, S.wrap], ['Photos', 8, S.int], ['Photo Files', 34, S.wrap], ['Photo Descriptions', 50, S.wrap],
     ].map(([header, width, style]) => ({ header, width, style })).concat(withDetails ? DETAIL_COLS(S) : []).concat(schedCols.map((h) => ({ header: h, width: 26, style: S.wrap })));
     const mRows = rows.map((r) => {
       const a = r.a, m = r.m, raw = (m && m.raw) || {}, U = m && G.UNITS[m.unit];
@@ -16473,7 +16584,7 @@
         m ? scaleFor(a.page, a).name || scaleName(scaleFor(a.page, a)) : '',
         a.style.stroke || '', r.author, r.date ? new Date(r.date) : null, r.status, r.comment,
         a.type === 'text' || a.type === 'callout' || a.type === 'stamp' || a.type === 'dimension' ? a.text || '' : '',
-        r.photos || null, r.photoNames, r.photoDescs,
+        r.trades, r.photos || null, r.photoNames, r.photoDescs,
         ...(withDetails ? detailCells(holdsDetails(a) ? detailsOf(a) : {}) : []),
         ...schedCells(a),
       ];
@@ -16532,6 +16643,73 @@
       sheets.push({ name: 'By Space', title, columns: xCols, rows: xRows, styles: xStyles });
     }
     sheets.push({ name: 'Markups', columns: mCols, rows: mRows });
+
+    // --- Photos: one row per photo, with its trade and description ---
+    const phRows = [];
+    for (const r of rows) {
+      const a = r.a, where = hasSpaces ? spaceColumns(r.spacePath) : [], loc = a.punch ? punchLoc(a) : spaceLocation(r.spacePath);
+      const own = (a.type === 'image' || a.type === 'attachment') && a.media ? [{ name: a.fileName || 'Photo', desc: a.comment || '', trade: a.trade || '', added: a.created }] : [];
+      for (const ph of [...own, ...(a.photos || []).map((p, k) => ({ name: p.name || `Photo ${k + 1}`, desc: p.desc || '', trade: p.trade || '', added: p.added || a.created }))]) {
+        phRows.push([r.idx, ...where, ...(hasSpaces ? [loc] : []), ph.trade, ph.desc, r.status, ph.name, ph.added ? new Date(ph.added) : null, r.subject, a.label || '', r.pageLabel, r.author]);
+      }
+    }
+    const phCols = [['#', 5, S.int], ...tiers.map((t) => [t, 14]), ...(hasSpaces ? [['Location', 22, S.wrap]] : []), ['Trade', 18], ['Description', 50, S.wrap], ['Status', 12], ['Photo File', 30, S.wrap], ['Date', 17, S.date],
+      ['Subject', 20], ['Label', 18], ['Page Label', 12], ['Author', 14]].map(([header, width, style]) => ({ header, width, style }));
+    if (phRows.length) sheets.push({ name: 'Photos', title, columns: phCols, rows: phRows });
+
+    // --- By Trade: for each space (floor / apartment) and trade, its status and notes (each photo's or punch item's description) ---
+    const tg = new Map();
+    for (const r of rows) {
+      const a = r.a, notes = [];
+      if (a.punch && (a.punch.trade || a.comment)) notes.push({ trade: a.punch.trade || '', text: a.comment || '', when: a.created });
+      if ((a.type === 'image' || a.type === 'attachment') && a.media && (a.trade || a.comment)) notes.push({ trade: a.trade || '', text: a.comment || '', when: a.created });
+      for (const ph of a.photos || []) if (ph.trade || ph.desc) notes.push({ trade: ph.trade || '', text: ph.desc || '', when: ph.added || a.created });
+      for (const nt of notes) {
+        const k = (r.space || '') + '\u0000' + nt.trade.toLowerCase();
+        if (!tg.has(k)) tg.set(k, { r, trade: nt.trade, status: new Set(), notes: [], photos: 0, last: '' });
+        const e = tg.get(k);
+        if (r.status) e.status.add(r.status);
+        if (nt.text) e.notes.push(nt.text);
+        e.photos++;
+        if (String(nt.when || '') > e.last) e.last = String(nt.when || '');
+      }
+    }
+    // like the trade status form: each of the file's trades for every space, those with nothing to note too
+    if ((state.trades || []).length) {
+      const spaces = new Map();
+      for (const e of tg.values()) if (!spaces.has(e.r.space || '')) spaces.set(e.r.space || '', e.r);
+      for (const [sp, r] of spaces) for (const t of state.trades) {
+        const k = sp + '\u0000' + t.toLowerCase();
+        if (!tg.has(k)) tg.set(k, { r, trade: t, status: new Set(), notes: [], photos: 0, last: '' });
+      }
+    }
+    const order = new Map(tradeChoices().map((t, k) => [t.toLowerCase(), k]));
+    const tGroups = [...tg.values()].sort((x, y) => (x.r.space || '~').localeCompare(y.r.space || '~', undefined, { numeric: true }) ||
+      (order.has(x.trade.toLowerCase()) ? order.get(x.trade.toLowerCase()) : 999) - (order.has(y.trade.toLowerCase()) ? order.get(y.trade.toLowerCase()) : 999) || x.trade.localeCompare(y.trade));
+    const tCols = [...tiers.map((t) => [t, 14]), ['Trade', 18], ['Status', 14], ['Notes', 70, S.wrap], ['Photos', 8, S.int], ['Date', 17, S.date]].map(([header, width, style]) => ({ header, width, style }));
+    const tRows = tGroups.map((e) => [...(hasSpaces ? spaceColumns(e.r.spacePath) : []), e.trade || '—', e.photos ? [...e.status].join(', ') : '', e.notes.map((t) => '• ' + t).join('\n'), e.photos || null, e.last ? new Date(e.last) : null]);
+    if (tRows.length) sheets.push({ name: 'By Trade', title, columns: tCols, rows: tRows });
+
+    // which sheets, and which of their columns: asked each time (your last choice ticked)
+    const prefs = xlsPrefs(), on = (n) => !((prefs.$sheets || []).includes(n));
+    const fields = [];
+    sheets.forEach((sh, i) => {
+      fields.push({ type: 'heading', label: sh.name + (sh.name === 'By Trade' ? ' (a row for each space and trade: status and notes)' : sh.name === 'Photos' ? ' (a row for each photo)' : '') });
+      fields.push({ name: `s${i}`, label: `Include the “${sh.name}” sheet`, type: 'checkbox', value: on(sh.name) });
+      fields.push(...colFields(sh.name, sh.columns.map((c) => c.header), `s${i}c`));
+    });
+    const pick = await dialog({ title: 'Export to Excel: sheets and columns', html: '<p class="muted small">Tick the sheets and the columns to export. What you choose is kept for next time.</p>', fields, ok: 'Export', focus: false });
+    if (!pick) return;
+    const chosen = [];
+    sheets.forEach((sh, i) => {
+      const keep = keptCols(sh.name, sh.columns.map((c) => c.header), pick, `s${i}c`);
+      if (pick[`s${i}`] && keep.size) chosen.push(onlyCols(sh, keep));
+    });
+    const p2 = xlsPrefs();
+    p2.$sheets = sheets.filter((sh, i) => !pick[`s${i}`]).map((sh) => sh.name);
+    store.set('pe:exportCols', p2);
+    if (!chosen.length) return toast('No sheets chosen');
+    sheets.splice(0, sheets.length, ...chosen);
     const blob = PE.xlsx.workbook(sheets);
     download(blob, `${baseName().replace(/-(markup|flattened)$/i, '')}-markups${ex.part ? '-filtered' : ''}.xlsx`);
     toast('Exported Excel markup summary');
@@ -17651,7 +17829,8 @@
     const sheetIndexJson = state.sheetIndex ? JSON.stringify({ v: 1, last: state.sheetIndex, runs: state.sheetRuns || [] }) : undefined;
     // the schedules (none: taken out of the file, should it have had some)
     const schedulesJson = state.schedules && state.schedules.length ? JSON.stringify({ v: 1, when: state.schedulesWhen || new Date().toISOString(), list: state.schedules }) : null;
-    return { ...pre, sheetIndexJson, schedulesJson, media, docFiles: docFilesForSave(media), report: {}, layers: layersForSave(), spacesJson, spaceOf, punchWhere, detailsLineOf: markupDetailsLine, itemsJson, pageLabels, bookmarks, scaleViewports: viewportsForSave(), labelOf: pageLabel };
+    const tradesJson = state.trades && state.trades.length ? JSON.stringify({ v: 1, when: state.tradesWhen || new Date().toISOString(), list: state.trades }) : null;
+    return { ...pre, sheetIndexJson, schedulesJson, tradesJson, media, docFiles: docFilesForSave(media), report: {}, layers: layersForSave(), spacesJson, spaceOf, punchWhere, detailsLineOf: markupDetailsLine, itemsJson, pageLabels, bookmarks, scaleViewports: viewportsForSave(), labelOf: pageLabel };
   }
   /** The layers for the file: names (renamed from what), shown or hidden, and the ones deleted here. */
   function layersForSave() {
@@ -19135,6 +19314,7 @@
       if (on) state.scaleAsked = new Set();
       toast(on ? 'PDFSmith will ask for the scale when you measure on a sheet that has none' : "PDFSmith won't ask for the scale (set it in Properties, or Calibrate)", 4500);
     },
+    'file-trades': () => editFileTrades(),
     'ask-photo-desc': () => {
       const on = !store.get('pe:askPhotoDesc', true);
       store.set('pe:askPhotoDesc', on);
@@ -19722,5 +19902,5 @@
   };
 
   // expose for debugging / automation
-  PE.app = { state, docSaved: () => docStore.get(state.docKey), keepNow: () => persistNow(), deskUpdateCheck, flushOutbox, showOutbox, openFromCloud, openBytes, openFile, save, saveAs, savePdf, buildPdf, sampleDrawing, setTool, setZoom, goToPage, exportCSV, exportExcel, activatePreset, select, selectMany, multiSel, flattenMarkups, unflattenOps, mediaStore, openCompletion, trackItems, activateTab, autoSheets, findSheets, pageWords, linkAt, followLink, goBack, titleCase, sheetNoOf, openSheetReport, sheetReportData, sheetGroups, floorOf, disciplineOf, schedules: { list: () => state.schedules, read: readScheduleIn, readTable: readTableAt, tagAt, open: openSchedules, startRead: startReadSchedule, kinds: SCHED_KINDS, tables: (id) => tablesOf(schedById(id)).map((t) => t.id) }, stamps: { list: allStamps, mine: () => myStamps, use: useStamp, current: currentStamp, standard: STD_STAMPS } };
+  PE.app = { state, photoList, editDescription, askDescription, tradeChoices, editFileTrades, changed, docSaved: () => docStore.get(state.docKey), keepNow: () => persistNow(), deskUpdateCheck, flushOutbox, showOutbox, openFromCloud, openBytes, openFile, save, saveAs, savePdf, buildPdf, sampleDrawing, setTool, setZoom, goToPage, exportCSV, exportExcel, activatePreset, select, selectMany, multiSel, flattenMarkups, unflattenOps, mediaStore, openCompletion, trackItems, activateTab, autoSheets, findSheets, pageWords, linkAt, followLink, goBack, titleCase, sheetNoOf, openSheetReport, sheetReportData, sheetGroups, floorOf, disciplineOf, schedules: { list: () => state.schedules, read: readScheduleIn, readTable: readTableAt, tagAt, open: openSchedules, startRead: startReadSchedule, kinds: SCHED_KINDS, tables: (id) => tablesOf(schedById(id)).map((t) => t.id) }, stamps: { list: allStamps, mine: () => myStamps, use: useStamp, current: currentStamp, standard: STD_STAMPS } };
 })();

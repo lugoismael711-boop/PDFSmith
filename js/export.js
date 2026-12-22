@@ -524,14 +524,14 @@
       const y = Math.max(0, Math.min(vp.height - H, b.y + i * (H + gap)));
       const m = media.get(ph.id);
       const label = `Photo ${i + 1} of ${a.photos.length}`;
-      const desc = String(ph.desc || '').trim();
+      const desc = String(ph.desc || '').trim(), trade = String(ph.trade || '').trim(), say = [trade ? `[${trade}]` : '', desc].filter(Boolean).join(' ');
       return {
         type: 'attachment', id: `${a.id}-photo${i + 1}`, page: a.page, points: [[x, y], [x + W, y + H]],
         style: { stroke: '#1f6feb', width: 1, opacity: 1 }, mime: (m && m.type) || 'image/jpeg', media: ph.id,
         fileName: ph.name || `Photo ${i + 1}.jpg`, subject: 'Photo', author: a.author || '', created: ph.added || a.created,
         // Bluebeam shows this as the comment (markups list) and the file's description (File Attachments)
-        comment: desc ? `${desc}\n— ${label}, ${what}` : `${label} — ${what}`, fileDesc: desc || `${label} — ${what}`,
-        photo: { of: a, n: i + 1, desc, orig: ph.orig, marks: ph.marks },
+        comment: say ? `${say}\n— ${label}, ${what}` : `${label} — ${what}`, fileDesc: say || `${label} — ${what}`,
+        photo: { of: a, n: i + 1, desc, trade, orig: ph.orig, marks: ph.marks },
       };
     });
   }
@@ -907,7 +907,7 @@
         if (a.photo) {
           // a photo on a markup: which markup it belongs to, so PDFSmith puts it back there
           const par = a.photo.of;
-          Object.assign(data, { photoOf: par.id, mediaId: a.media, name: a.fileName, n: a.photo.n, added: a.created, desc: a.photo.desc });
+          Object.assign(data, { photoOf: par.id, mediaId: a.media, name: a.fileName, n: a.photo.n, added: a.created, desc: a.photo.desc, ...(a.photo.trade ? { trade: a.photo.trade } : {}) });
           if (a.photo.orig) Object.assign(data, { orig: a.photo.orig, marks: a.photo.marks });
           if (par.origin) Object.assign(data, { ofRef: par.origin.ref, ofPart: par.origin.part || 0 });
           delete data.scale;
@@ -973,6 +973,8 @@
     // and the record of the sheets Auto Sheets indexed (View › Sheets › Index Report)
     if (opts.sheetIndexJson) doc.getInfoDict().set(PDFName.of('IshSheetIndex'), txt(opts.sheetIndexJson));
     // and the schedules and keynotes (View › Schedules): what the tags on the plans name
+    if (opts.tradesJson) doc.getInfoDict().set(PDFName.of('IshTrades'), txt(opts.tradesJson));
+    else if (opts.tradesJson === null) doc.getInfoDict().delete(PDFName.of('IshTrades'));
     if (opts.schedulesJson) doc.getInfoDict().set(PDFName.of('IshSchedules'), txt(opts.schedulesJson));
     else if (opts.schedulesJson === null) doc.getInfoDict().delete(PDFName.of('IshSchedules'));
     // page labels and bookmarks, when they were changed in PDFSmith (else the file's own stay as they are)
