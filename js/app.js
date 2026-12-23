@@ -238,7 +238,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.99.23';
+  const APP_VERSION = '1.99.24';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -1523,11 +1523,6 @@
   }
 
   /* ---------------- zoom & navigation ---------------- */
-  function maxPageWidth() {
-    if (state.viewMode === 'single' && state.pages[state.current]) return state.pages[state.current].vp.width;
-    return Math.max(...state.pages.map((p) => p.vp.width), 1);
-  }
-
   function pointAtClient(cx, cy) {
     for (const pg of state.pages) {
       if (!pg.el.offsetParent) continue; // hidden in single page view
@@ -1539,15 +1534,33 @@
     return null;
   }
 
+  /** How wide a scrollbar is here: 0 where they lie over the page (iPad, iPhone, most Macs). */
+  function scrollbarSize() {
+    const d = document.createElement('div');
+    d.style.cssText = 'position:absolute;top:-200px;width:100px;height:100px;overflow:scroll;visibility:hidden';
+    document.body.append(d);
+    const w = d.offsetWidth - d.clientWidth;
+    d.remove();
+    return w;
+  }
+  /** The scale that fits the page (or its width) in the viewer. Worked out from the whole viewer and the scrollbars the
+   *  sheets will need — not the ones it has now: a sheet about as tall as the window needs one at the full width but not
+   *  a scrollbar narrower, and it would shake, going from one to the other for good. */
+  function fitScale(mode) {
+    const bar = scrollbarSize(), one = state.pages[state.current] || state.pages[0], shown = state.viewMode === 'single' ? [one] : state.pages;
+    const tall = shown.reduce((n, p) => n + p.vp.height, 0), wide = Math.max(...shown.map((p) => p.vp.width), 1);
+    let w = viewer.offsetWidth, h = viewer.offsetHeight;
+    const fit = () => Math.max(0.05, mode === 'fit-width' ? (w - 48) / wide : Math.min((w - 48) / one.vp.width, (h - 48) / one.vp.height));
+    if (!bar) return fit();
+    // (24 around and 16 between the sheets; a few pixels to spare)
+    if (fit() * tall + 44 + 16 * (shown.length - 1) > h) w -= bar;
+    if (fit() * wide + 44 > w) h -= bar;
+    return fit();
+  }
+
   function setZoom(mode, focal, noAnchor) {
     if (!state.pages.length) return;
-    let s;
-    const availW = viewer.clientWidth - 48, availH = viewer.clientHeight - 48;
-    if (mode === 'fit-width') s = availW / maxPageWidth();
-    else if (mode === 'fit-page') {
-      const pg = state.pages[state.current] || state.pages[0];
-      s = Math.min(availW / pg.vp.width, availH / pg.vp.height);
-    } else s = +mode;
+    let s = mode === 'fit-width' || mode === 'fit-page' ? fitScale(mode) : +mode;
     s = Math.max(0.05, Math.min(16, s || 1));
     state.zoomMode = typeof mode === 'string' && mode.startsWith('fit') ? mode : null;
     const vr = viewer.getBoundingClientRect();
