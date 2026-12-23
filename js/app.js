@@ -238,7 +238,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.99.9';
+  const APP_VERSION = '1.99.12';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -320,8 +320,9 @@
       const body = $('#dlg-body');
       body.innerHTML = html;
       for (const f of fields) {
+        if (f.type === 'heading') { const h = document.createElement('div'); h.className = 'dlg-head'; h.textContent = f.label; body.append(h); continue; }
         const lab = document.createElement('label');
-        lab.className = 'dlg-field' + (f.type === 'checkbox' ? ' check' : '');
+        lab.className = 'dlg-field' + (f.type === 'checkbox' ? ' check' : '') + (f.cls ? ' ' + f.cls : '');
         let input;
         if (f.type === 'select') {
           input = document.createElement('select');
@@ -357,6 +358,7 @@
         if (dlg.returnValue !== 'ok') return resolve(null);
         const out = {};
         for (const f of fields) {
+          if (f.type === 'heading') continue;
           const el = body.querySelector(`[name="${f.name}"]`);
           out[f.name] = f.type === 'checkbox' ? el.checked : el.value;
         }
@@ -625,6 +627,15 @@
     } catch (e) {
       fileSchedules = null;
     }
+    // the trades named in this file (kept in the file itself)
+    let fileTrades = null;
+    try {
+      const meta = await doc.getMetadata();
+      const js = meta && meta.info && meta.info.Custom && meta.info.Custom.IshTrades;
+      if (js) fileTrades = JSON.parse(js);
+    } catch (e) {
+      fileTrades = null;
+    }
     // the record of the sheets Auto Sheets indexed (kept in the file itself)
     let fileIndex = null;
     try {
@@ -698,6 +709,12 @@
       const useFS = !!fileS && (!myS || String(fileS.when || '') > String(myS.when || ''));
       state.schedules = ((useFS ? fileS.list : myS && myS.list) || []).map(normSchedule).filter(Boolean);
       state.schedulesWhen = (useFS ? fileS.when : myS && myS.when) || null;
+      // the trades: this device's, or the PDF's — whichever was changed last
+      const myT = saved && Array.isArray(saved.trades) ? { when: saved.tradesWhen || '', list: saved.trades } : null;
+      const fileT = fileTrades && Array.isArray(fileTrades.list) ? fileTrades : null;
+      const useFT = !!fileT && (!myT || String(fileT.when || '') > String(myT.when || ''));
+      state.trades = ((useFT ? fileT.list : myT && myT.list) || []).map((t) => String(t || '').trim()).filter(Boolean);
+      state.tradesWhen = (useFT ? fileT.when : myT && myT.when) || null;
       schedVer++;
       state.spaceTiers = (saved && saved.spaceTiers) || null;
       state.spaceLocFrom = saved && saved.spaceLocFrom != null ? saved.spaceLocFrom : null;
@@ -854,6 +871,7 @@
     state.current = -1; // force the page indicator and thumbnail highlight to refresh
     goToPage(Math.min(keepPage, pages.length - 1), true);
     refreshAll();
+    setTimeout(camRecover, 900);
     return true;
   }
 
@@ -1091,6 +1109,10 @@
             text: m.type === 'text' || m.type === 'callout' ? g.text : m.text,
             style: { ...m.style, stroke: g.style.stroke, opacity: g.style.opacity, ...(it.ic ? { fill: g.style.fill } : {}) },
           }];
+          if (m.type === 'image' && (m.trade || m.obs)) {
+            const l = parseObs(res[0].comment, m.trade);
+            putObs(res[0], 'comment', l.length || !m.trade || m.obs ? l : [{ trade: m.trade, text: '' }]);
+          }
         } else if (!j) {
           res.forEach((a) => {
             if (!MEASURE_SET.has(a.type)) return;
@@ -1145,9 +1167,12 @@
       if (!id) continue;
       if (parent) {
         if (!byMarkup.has(parent)) byMarkup.set(parent, []);
-        const desc = it.sigOk ? j.desc || '' : photoDescFrom(it.contents);
+        // what it shows: as saved here, or as it was changed in Bluebeam
+        const list = !it.sigOk ? parseObs(photoDescFrom(it.contents), j.trade ? String(j.trade) : '')
+          : Array.isArray(j.obs) && j.obs.length > 1 ? j.obs.map((o) => ({ trade: String(o.trade || ''), text: String(o.text || '') }))
+            : j.desc || j.trade ? [{ trade: String(j.trade || ''), text: String(j.desc || '') }] : [];
         const ph = { id, name: j.name || (it.file && it.file.name) || 'Photo.jpg', added: j.added || pdfDate(it.created) };
-        if (desc) ph.desc = desc;
+        putObs(ph, 'desc', list);
         if (j.orig && Array.isArray(j.marks)) Object.assign(ph, { orig: j.orig, marks: j.marks }); // re-editable where the original is
         byMarkup.get(parent).push({ n: j.n || 0, ph });
       } else {
@@ -2342,6 +2367,10 @@
       if (state.multi.length < 2) state.multi = null;
     }
     if (!quiet) changed();
+    if (!$('#photo-viewer').hidden && pv.ids.length) {
+      writeDrop();
+      refreshViewerFor(pv.ids[0]);
+    }
   }
   let docBusy = false; // a flatten (or its undo) is rebuilding the drawing
   function undo() {
@@ -2463,7 +2492,7 @@
     if (!state.docKey || docLoading) return persisting;
     if (state.projectId) projectsDB.patch(state.projectId, state.cloud && state.dirty ? { markups: nMarkups(), unsynced: true } : { markups: nMarkups() });
     const docFiles = { added: state.docFilesAdded || [], removed: state.docFilesRemoved || [], edits: state.docFilesEdits || {} };
-    const key = state.docKey, data = { annots: state.annots, scales: state.scales, imported: state.importedIds || [], importVersion: IMPORT_VERSION, docFiles, spaceTiers: state.spaceTiers || null, spaceLocFrom: state.spaceLocFrom != null ? state.spaceLocFrom : null, itemTypes: state.itemTypes || {}, phases: normPhases(state.phases), matVis: state.matVis || {}, showIn: state.showIn || {}, layers: state.layers, layersDropped: state.layersDropped, activeLayer: state.activeLayer, labels: state.labelsEdited ? state.pageLabels || false : null, bookmarks: state.bookmarksEdited ? state.bookmarks || [] : null, sheetIndex: state.sheetIndex || null, sheetRuns: state.sheetRuns || [], schedules: state.schedules || [], schedulesWhen: state.schedulesWhen || null, name: state.fileName, t: Date.now() };
+    const key = state.docKey, data = { annots: state.annots, scales: state.scales, imported: state.importedIds || [], importVersion: IMPORT_VERSION, docFiles, spaceTiers: state.spaceTiers || null, spaceLocFrom: state.spaceLocFrom != null ? state.spaceLocFrom : null, itemTypes: state.itemTypes || {}, phases: normPhases(state.phases), matVis: state.matVis || {}, showIn: state.showIn || {}, layers: state.layers, layersDropped: state.layersDropped, activeLayer: state.activeLayer, labels: state.labelsEdited ? state.pageLabels || false : null, bookmarks: state.bookmarksEdited ? state.bookmarks || [] : null, sheetIndex: state.sheetIndex || null, sheetRuns: state.sheetRuns || [], schedules: state.schedules || [], schedulesWhen: state.schedulesWhen || null, trades: state.trades || [], tradesWhen: state.tradesWhen || null, name: state.fileName, t: Date.now() };
     persisting = persisting.then(() => docStore.set(key, data)).then((where) => {
       if (where) {
         if (persistFailed) toast('Your changes are kept on this device again', 4000);
@@ -3702,19 +3731,16 @@
   }
   /** Photos (or files) in: on the drawing, on a markup, or on the PDF itself — one asks for its description. */
   async function addRecs(recs, target, asPhotos) {
-    let item = null; // the one new photo/file, to describe right away
-    if (target.kind === 'place') {
-      const made = placePhotos(target.page, target.p, recs);
-      if (made && made.length === 1) item = photoList(made[0])[0];
-    } else if (target.kind === 'markup') {
+    let items = []; // the new photos (or files) as the viewer shows them, to describe right away
+    if (target.kind === 'place') items = (placePhotos(target.page, target.p, recs) || []).flatMap((a) => photoList(a));
+    else if (target.kind === 'markup') {
       const a = attachPhotos(target.id, recs);
-      if (a && recs.length === 1) item = photoList(a).find((x) => x.media === recs[0].id);
+      if (a) items = photoList(a);
     } else if (target.kind === 'doc') {
-      const f = addDocFiles(recs);
-      if (f && recs.length === 1) item = docFileItems().find((x) => x.media === recs[0].id);
+      if (addDocFiles(recs)) items = docFileItems();
     }
-    if (item && asPhotos) await askDescription(recs[0], item);
-    else if (recs.length > 1 && asPhotos) setTimeout(() => toast('Tap a photo to add its description', 4000), 2700);
+    camKept();
+    if (asPhotos) describeNew(items, recs);
   }
 
   /** Photo tool: the picture goes on the drawing, centred where you tapped; several side by side, three to a row. */
@@ -3764,7 +3790,7 @@
   // The iPad's own Take Photo gives one photo at a time. Here the camera stays open: tap the shutter for each photo,
   // ✓ Done when you have them all. Library chooses several at once (or takes one with the iPad's own camera); with no
   // camera to use, that's how photos come in.
-  const cam = { open: false, stream: null, shots: [], resolve: null, facing: 'environment', n: 0 };
+  const cam = { open: false, stream: null, shots: [], resolve: null, facing: 'environment', n: 0, run: 0, saving: false, target: null, queue: Promise.resolve() };
   // is there a camera here? (null: not known yet — a tablet or a phone is taken to have one)
   let camSeen = null;
   function camCheck() {
@@ -3785,14 +3811,14 @@
     const page = a ? a.page : target.page;
     const what = a ? (a.punch ? `punch item #${a.punch.no}` : a.subject || G.TYPE_NAMES[a.type]) : '';
     const sp = a ? spaceOf(a) : spaceText(spacePathAt(page, target.p));
-    const recs = await takePhotos({ title: a ? `Photos for ${what}` : 'Photos for the drawing', where: [sp, `page ${pageLabel(page)}`].filter(Boolean).join(' · ') });
-    if (recs.length && (!a || state.annots.includes(a))) await addRecs(recs, target, true);
+    const recs = await takePhotos({ title: a ? `Photos for ${what}` : 'Photos for the drawing', where: [sp, `page ${pageLabel(page)}`].filter(Boolean).join(' · '), target });
+    if (recs.length && (!a || state.annots.some((x) => x.id === a.id))) await addRecs(recs, target, true);
   }
   /** The camera, full screen: resolves with the photos taken (stored, like any photo), or none if cancelled. */
   function takePhotos(opts) {
     if (cam.open) return Promise.resolve([]);
     return new Promise((resolve) => {
-      Object.assign(cam, { open: true, shots: [], resolve, n: 0 });
+      Object.assign(cam, { open: true, shots: [], resolve, n: 0, saving: false, target: (opts && opts.target) || null, queue: Promise.resolve() });
       $('#cam-title').textContent = (opts && opts.title) || 'Photos';
       $('#cam-where').textContent = (opts && opts.where) || '';
       $('#cam').hidden = false;
@@ -3802,7 +3828,7 @@
     });
   }
   async function startCamera() {
-    const v = $('#cam-video');
+    const v = $('#cam-video'), run = ++cam.run; // (flipped twice quickly, or started again: only the last one counts)
     stopCamera();
     $('#cam-shutter').disabled = true;
     $('#cam-none').hidden = true;
@@ -3811,16 +3837,18 @@
     if (!md || !md.getUserMedia) return camNone('The camera can\'t be opened here — take or choose photos instead.');
     try {
       const stream = await md.getUserMedia({ audio: false, video: { facingMode: { ideal: cam.facing }, width: { ideal: 4032 }, height: { ideal: 3024 } } });
-      if (!cam.open) return stream.getTracks().forEach((t) => t.stop()); // closed meanwhile
+      if (!cam.open || run !== cam.run) return stream.getTracks().forEach((t) => t.stop()); // closed or started again meanwhile
       cam.stream = stream;
       camSeen = true;
       v.srcObject = stream;
       await v.play().catch(() => {});
-      $('#cam-shutter').disabled = false;
+      if (run !== cam.run) return;
+      $('#cam-shutter').disabled = cam.saving;
       // a back and a front camera: the flip button
       md.enumerateDevices().then((ds) => ($('#cam-flip').hidden = ds.filter((d) => d.kind === 'videoinput').length < 2)).catch(() => {});
     } catch (err) {
       console.warn(err);
+      if (!cam.open || run !== cam.run) return;
       camNone(err && (err.name === 'NotAllowedError' || err.name === 'SecurityError')
         ? 'PDFSmith isn\'t allowed to use the camera. Allow it (on iPad: Settings › Safari › Camera, or tap aA in the address bar) — or take or choose photos instead.'
         : 'No camera could be opened — take or choose photos instead.');
@@ -3844,31 +3872,78 @@
   /** The shutter: the picture now (a flash, its thumbnail at once); stored while you take the next. */
   function camShoot() {
     const v = $('#cam-video');
-    if (!cam.stream || !v.videoWidth) return;
-    const k = Math.min(1, PHOTO_MAX / Math.max(v.videoWidth, v.videoHeight));
-    const c = document.createElement('canvas');
-    c.width = Math.round(v.videoWidth * k);
-    c.height = Math.round(v.videoHeight * k);
-    c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+    if (!cam.stream || !v.videoWidth || cam.saving) return;
+    if (v.paused) return void startCamera(); // a still picture (it was in the background): live again first
+    const n = ++cam.n, name = camName(n), added = new Date().toISOString();
+    let c, thumb;
+    try {
+      const k = Math.min(1, PHOTO_MAX / Math.max(v.videoWidth, v.videoHeight));
+      c = drawn(v, Math.round(v.videoWidth * k), Math.round(v.videoHeight * k));
+      const tk = Math.min(1, THUMB_MAX / Math.max(c.width, c.height));
+      thumb = drawn(c, Math.max(1, Math.round(c.width * tk)), Math.max(1, Math.round(c.height * tk)));
+    } catch (err) {
+      console.warn(err);
+      return camLost();
+    }
     const f = $('#cam-flash');
     f.classList.remove('on');
     void f.offsetWidth;
     f.classList.add('on');
-    const t = document.createElement('canvas'), tk = 160 / Math.max(c.width, c.height);
-    t.width = Math.max(1, Math.round(c.width * tk));
-    t.height = Math.max(1, Math.round(c.height * tk));
-    t.getContext('2d').drawImage(c, 0, 0, t.width, t.height);
-    const n = ++cam.n, shot = { thumb: t.toDataURL('image/jpeg', 0.7), rec: null };
-    shot.done = new Promise((res) => c.toBlob(res, 'image/jpeg', 0.92))
-      .then((blob) => photoFromFile(new File([blob], camName(n), { type: 'image/jpeg', lastModified: Date.now() })))
-      .then((rec) => (shot.rec = rec))
-      .catch((err) => {
-        console.warn(err);
-        shot.failed = true;
-      })
-      .finally(renderCamShots);
+    const shot = { thumb: thumb.toDataURL('image/jpeg', 0.7), rec: null };
+    shot.done = (async () => {
+      const w = c.width, h = c.height;
+      const [blob, small] = await Promise.all([canvasBlob(c, 0.88), canvasBlob(thumb, 0.8)]);
+      shot.rec = await storePhoto({ id: 'p' + uid(), blob, thumb: small, name, type: 'image/jpeg', w, h, size: blob.size, added });
+    })().catch((err) => {
+      console.warn(err);
+      shot.failed = true;
+      camLost();
+    }).finally(() => {
+      freeCanvas(c);
+      freeCanvas(thumb);
+      camDraft();
+      renderCamShots();
+    });
     cam.shots.push(shot);
     renderCamShots();
+  }
+  const camLost = () => toast("That photo wasn't kept — the device may be short of memory. Take it again.", 6000);
+  /* The photos taken and not pinned yet, remembered (they're stored as they're taken): if PDFSmith closes before ✓ Done —
+   * iPad closes apps in the background, a call comes in — they're offered back when the drawing is open again. */
+  function camDraft() {
+    if (!cam.open) return;
+    const shots = cam.shots.filter((x) => x.rec).map(({ rec }) => ({ id: rec.id, name: rec.name, added: rec.added, w: rec.w, h: rec.h }));
+    if (shots.length && cam.target && state.docKey) store.set('pe:camDraft', { docKey: state.docKey, target: cam.target, shots });
+    else store.del('pe:camDraft');
+  }
+  /** The photos are on the drawing: kept with it now. */
+  function camKept() {
+    if (store.get('pe:camDraft', null)) {
+      persistNow();
+      store.del('pe:camDraft');
+    }
+  }
+  async function camRecover(tries) {
+    const d = store.get('pe:camDraft', null);
+    if (!d || !Array.isArray(d.shots) || !d.target || cam.open || !state.doc || d.docKey !== state.docKey) return;
+    if ($('#dlg').open || !$('#photo-viewer').hidden) return void ((tries || 0) < 60 && setTimeout(() => camRecover((tries || 0) + 1), 1500));
+    const recs = [];
+    for (const x of d.shots) if (await mediaStore.load(x.id)) recs.push(x);
+    if (!recs.length) return store.del('pe:camDraft');
+    const many = recs.length > 1, urls = await Promise.all(recs.map((x) => mediaStore.thumbUrl(x.id)));
+    if ($('#dlg').open || cam.open || d.docKey !== state.docKey) return;
+    const r = await dialog({
+      title: many ? `Keep the ${recs.length} photos you took?` : 'Keep the photo you took?',
+      html: `<div class="punch-thumbs">${urls.map((u) => (u ? `<img src="${u}" alt="">` : '')).join('')}</div><p>PDFSmith closed before you tapped ✓ Done, so ${many ? "they aren't" : "it isn't"} on the drawing yet.</p>`,
+      ok: many ? 'Put them on the drawing' : 'Put it on the drawing', cancel: many ? 'Leave them out' : 'Leave it out', focus: false,
+    });
+    if (!r) return store.del('pe:camDraft');
+    const t = d.target;
+    if (t.kind === 'pin') pinPhotos(t.page, t.p, recs);
+    else if (t.kind === 'markup' && !state.annots.some((x) => x.id === t.id)) {
+      store.del('pe:camDraft');
+      return toast('The markup they were taken for is gone');
+    } else await addRecs(recs, t, true);
   }
   function renderCamShots() {
     if (!cam.open) return;
@@ -3876,16 +3951,24 @@
     strip.innerHTML = cam.shots.map((x, k) => (x.failed ? '' : `<div class="cam-shot${x.rec ? '' : ' wait'}">${x.thumb ? `<img src="${x.thumb}" alt="">` : ''}<button type="button" class="cam-del" data-cam-del="${k}" aria-label="Leave this photo out" title="Leave this photo out">✕</button></div>`)).join('');
     strip.hidden = !n;
     strip.scrollLeft = strip.scrollWidth; // the newest in view
+    if (cam.saving) return;
     $('#cam-done').disabled = !n;
     $('#cam-done').textContent = n ? `✓ Done (${n})` : '✓ Done';
   }
   async function camDone() {
-    if (!cam.open || !cam.shots.some((x) => !x.failed)) return;
+    if (!cam.open || cam.saving || !cam.shots.some((x) => !x.failed)) return;
+    cam.saving = true;
     $('#cam-done').disabled = true;
     $('#cam-done').textContent = 'Saving…';
     $('#cam-shutter').disabled = true;
     await Promise.all(cam.shots.map((x) => x.done));
-    closeCamera(cam.shots.filter((x) => x.rec).map((x) => x.rec));
+    if (!cam.open) return; // cancelled meanwhile
+    cam.saving = false;
+    const recs = cam.shots.filter((x) => x.rec).map((x) => x.rec);
+    if (recs.length) return closeCamera(recs);
+    // none could be kept: the camera stays, to take them again
+    $('#cam-shutter').disabled = !cam.stream;
+    renderCamShots();
   }
   async function camCancel() {
     const n = cam.shots.filter((x) => !x.failed).length;
@@ -3900,6 +3983,8 @@
     const done = cam.resolve;
     cam.resolve = null;
     cam.shots = [];
+    cam.run++;
+    if (!recs.length) store.del('pe:camDraft');
     if (done) done(recs);
   }
   $('#cam-shutter').addEventListener('click', camShoot);
@@ -3921,7 +4006,8 @@
     e.target.value = '';
     for (const file of files) {
       const shot = { thumb: null, rec: null };
-      shot.done = photoFromFile(file)
+      // one after the other: many full-size photos opened at once can be more than an iPad has memory for
+      shot.done = (cam.queue = cam.queue.catch(() => {}).then(() => photoFromFile(file)))
         .then(async (rec) => {
           shot.rec = rec;
           shot.thumb = await mediaStore.thumbUrl(rec.id);
@@ -3931,7 +4017,10 @@
           shot.failed = true;
           toast("Couldn't read that photo — try a JPEG or PNG", 4000);
         })
-        .finally(renderCamShots);
+        .finally(() => {
+          camDraft();
+          renderCamShots();
+        });
       cam.shots.push(shot);
     }
     renderCamShots();
@@ -3940,12 +4029,14 @@
     const b = e.target.closest('[data-cam-del]');
     if (!b) return;
     cam.shots.splice(+b.dataset.camDel, 1);
+    camDraft();
     renderCamShots();
   });
   // back from another app: the camera on again
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible' || !cam.open || !$('#cam-none').hidden) return;
-    if (!cam.stream || cam.stream.getVideoTracks().every((t) => t.readyState === 'ended')) startCamera();
+    // (iPad stops the picture in the background, and may leave its last frame there: start it again)
+    if (!cam.stream || $('#cam-video').paused || cam.stream.getVideoTracks().some((t) => t.readyState === 'ended' || t.muted)) startCamera();
   });
 
   /* ---------------- Photo Pins: the photos taken at a spot, pinned there ---------------- */
@@ -3955,23 +4046,29 @@
     const hit = hitAt(page, p, tol);
     // a pin already there: its photos (Add photo takes more)
     if (hit && hit.type === 'photopin') return (hit.photos || []).length ? openMarkupPhotos(hit, 0) : addPinPhotos(hit);
-    const recs = await takePhotos({ title: 'Photos for this spot', where: [spaceText(spacePathAt(page, p)), `page ${pageLabel(page)}`].filter(Boolean).join(' · ') });
+    const recs = await takePhotos({ title: 'Photos for this spot', where: [spaceText(spacePathAt(page, p)), `page ${pageLabel(page)}`].filter(Boolean).join(' · '), target: { kind: 'pin', page, p } });
+    if (recs.length) pinPhotos(page, p, recs);
+  }
+  /** A new pin with these photos; then what each one shows. */
+  function pinPhotos(page, p, recs) {
     const pg = state.pages[page];
-    if (!recs.length || !pg) return;
+    if (!pg) return;
     const style = clone(state.toolStyles.photopin);
     // pins big enough to spot on the whole sheet (unless the tool's size was changed)
     if (+state.toolStyles.photopin.fontSize === DEFAULT_STYLES.photopin.fontSize) style.fontSize = Math.max(14, Math.min(40, Math.round(Math.min(pg.vp.width, pg.vp.height) * 0.018)));
     const a = newMarkup({ type: 'photopin', page, points: [p], style });
     a.photos = recs.map((r) => ({ id: r.id, name: r.name, added: r.added }));
     place(a);
+    camKept();
+    if (describeNew(photoList(a), recs)) return;
     toast(`📷 ${recs.length > 1 ? recs.length + ' photos' : 'Photo'} pinned here — tap the pin to see ${recs.length > 1 ? 'them' : 'it'}, mark ${recs.length > 1 ? 'them' : 'it'} up or add descriptions`, 5000);
   }
   /** More photos on a pin: the camera again. */
   async function addPinPhotos(a) {
     if (a.locked) return lockedNote();
-    const n = (a.photos || []).length;
-    const recs = await takePhotos({ title: `More photos for this pin (${n} so far)`, where: [spaceOf(a), `page ${pageLabel(a.page)}`].filter(Boolean).join(' · ') });
-    if (recs.length && state.annots.includes(a)) attachPhotos(a.id, recs);
+    const id = a.id, n = (a.photos || []).length;
+    const recs = await takePhotos({ title: `More photos for this pin (${n} so far)`, where: [spaceOf(a), `page ${pageLabel(a.page)}`].filter(Boolean).join(' · '), target: { kind: 'markup', id } });
+    if (recs.length && state.annots.some((x) => x.id === id)) await addRecs(recs, { kind: 'markup', id }, true);
   }
 
   /** Properties − / +: resize the selected photo around its centre. */
@@ -4043,6 +4140,7 @@
       items.push({
         media: a.media, name: a.fileName || (img ? 'Photo' : 'Attachment'), caption: `${img ? 'On the drawing' : what} · ${where}`,
         desc: a.comment || '', setDesc: (v) => setMarkupDesc(a.id, v), markupId: a.id, own: true, remove: () => deleteOwnPhoto(a.id),
+        obs: obsOf(a, 'comment'), setObs: (l, more) => setMarkupObs(a.id, l, more),
         extra: (a.photos || []).length,
         orig: img ? a.mediaOrig : undefined, marks: img ? a.marks : undefined, setMarkup: img ? (m) => setImageMarkup(a.id, m) : null,
       });
@@ -4050,6 +4148,7 @@
     (a.photos || []).forEach((ph, k) => items.push({
       media: ph.id, name: ph.name || `Photo ${k + 1}`, caption: `On ${what}${a.label ? ' – ' + a.label : ''} · ${where}`,
       desc: ph.desc || '', setDesc: (v) => setPhotoDesc(a.id, ph.id, v), remove: () => removePhoto(a.id, ph.id), markupId: a.id,
+      obs: obsOf(ph), setObs: (l, more) => setPhotoObs(a.id, ph.id, l, more),
       orig: ph.orig, marks: ph.marks, setMarkup: (m) => setPhotoMarkup(a.id, ph.id, m),
     }));
     return items;
@@ -4092,57 +4191,72 @@
     else delete ph.desc;
     changed([a.page]);
   }
-  function setMarkupDesc(markupId, v) {
+  function setMarkupDesc(markupId, v, more) {
     const a = state.annots.find((x) => x.id === markupId);
     if (!a || (a.comment || '') === v) return;
-    pushUndo();
+    if (!more) pushUndo();
     a.comment = v;
     changed([a.page]);
   }
-  /** Edit the description of a photo or file shown in the viewer, Properties or Attachments. */
-  async function editDescription(it, after) {
-    if (!it || !it.setDesc) return;
-    const thumb = await mediaStore.thumbUrl(it.media);
-    const r = await dialog({
-      title: 'Photo description',
-      html: (thumb ? `<img class="dlg-photo" src="${thumb}" alt="">` : '') + `<p class="muted small">${esc(it.name || '')}</p>`,
-      fields: [{ name: 'd', label: 'Description', type: 'textarea', rows: 4, value: it.desc || '', attrs: { placeholder: 'e.g. Rebar at grid B-3 before the pour' } }],
-      ok: 'Save',
-    });
-    if (!r) return;
-    it.desc = r.d.trim();
-    it.setDesc(it.desc);
-    if (after) after();
+  /* What a photo shows: its observations, each for a trade ([{ trade, text }]). One is kept as the photo's description and
+   * trade; several are kept as a list too, and the description is then all of them, a line each ("[Trade] what"). */
+  const obsLine = (o) => [o.trade ? `[${o.trade}]` : '', o.text].filter(Boolean).join(' ');
+  const obsText = (list) => list.map(obsLine).join('\n');
+  /** All of a photo's observations as one cell's text: a line each, with its trade (one alone: just its text). */
+  const obsCell = (list) => (list.length > 1 ? obsText(list) : list.length ? list[0].text : '');
+  /** A description as observations again: each line that starts with a trade in brackets begins one. */
+  function parseObs(text, trade) {
+    const out = [];
+    for (const ln of String(text || '').replace(/\r\n?/g, '\n').split('\n')) {
+      const m = /^\[(?![xX ]\])([^\]\n]{1,60})\](?:\s+(.*))?$/.exec(ln); // ([X] and [ ]: a checkbox)
+      if (m && m[1].trim()) out.push({ trade: m[1].trim(), text: m[2] || '' });
+      else if (out.length) out[out.length - 1].text += '\n' + ln;
+      else if (ln.trim()) out.push({ trade: '', text: ln });
+    }
+    const list = out.map((o) => ({ trade: o.trade, text: o.text.trim() })).filter((o) => o.trade || o.text);
+    if (list.length === 1 && !list[0].trade && trade) list[0].trade = trade;
+    return list;
   }
-  /** Right after adding one photo: ask for its description (can be turned off). */
-  async function askDescription(rec, it) {
-    if (!store.get('pe:askPhotoDesc', true)) return;
-    const thumb = /^image\//.test(rec.type || '') ? await mediaStore.thumbUrl(rec.id) : null;
-    const r = await dialog({
-      title: 'Describe this photo',
-      html: (thumb ? `<img class="dlg-photo" src="${thumb}" alt="">` : '') + (() => {
-        const a = it.markupId && state.annots.find((x) => x.id === it.markupId);
-        const sp = a ? spaceOf(a) : '';
-        return sp ? `<p class="punch-space"><span class="muted small">Space</span> <b>${esc(sp)}</b></p>` : '';
-      })() +
-        '<p class="muted small">Optional. It shows with the photo here, and as its comment in Bluebeam. You can change it any time by tapping the photo.</p>',
-      fields: [
-        { name: 'd', label: 'Description', type: 'textarea', rows: 3, value: '', attrs: { placeholder: 'e.g. Rebar at grid B-3 before the pour' } },
-        { name: 'stop', label: "Don't ask when I add photos", type: 'checkbox', value: false },
-      ],
-      ok: 'Done',
-      cancel: false,
-    });
-    if (!r) return;
-    if (r.stop) {
-      store.set('pe:askPhotoDesc', false);
-      toast('OK — add descriptions by tapping a photo. To be asked again: ⋯ menu → Ask for photo descriptions', 6000);
+  function obsOf(x, descKey = 'desc') {
+    const text = (x && x[descKey]) || '', trade = (x && x.trade) || '';
+    if (x && Array.isArray(x.obs) && x.obs.length > 1) {
+      const list = x.obs.map((o) => ({ trade: String(o.trade || ''), text: String(o.text || '') }));
+      return obsText(list) === text ? list : parseObs(text, trade); // changed since (in Properties, in Bluebeam): as it says now
     }
-    const d = r.d.trim();
-    if (d) {
-      it.desc = d;
-      it.setDesc(d);
-    }
+    return text || trade ? [{ trade, text }] : [];
+  }
+  function putObs(x, descKey, list) {
+    const first = list.find((o) => o.trade), text = obsCell(list);
+    if (list.length > 1) x.obs = list;
+    else delete x.obs;
+    if (text || descKey === 'comment') x[descKey] = text;
+    else delete x[descKey];
+    if (first) x.trade = first.trade;
+    else delete x.trade;
+    return x;
+  }
+  /** `more`: more of the same writing — the same undo step. */
+  function setPhotoObs(markupId, mediaId, list, more) {
+    const a = state.annots.find((x) => x.id === markupId);
+    const ph = a && (a.photos || []).find((x) => x.id === mediaId);
+    if (!ph || JSON.stringify(obsOf(ph)) === JSON.stringify(list)) return;
+    if (!more) pushUndo();
+    putObs(ph, 'desc', list);
+    changed([a.page]);
+  }
+  function setMarkupObs(markupId, list, more) {
+    const a = state.annots.find((x) => x.id === markupId);
+    if (!a || JSON.stringify(obsOf(a, 'comment')) === JSON.stringify(list)) return;
+    if (!more) pushUndo();
+    putObs(a, 'comment', list);
+    changed([a.page]);
+  }
+  /** Right after adding photos: what each one shows, with the photo full screen (can be turned off). True if it opened. */
+  function describeNew(items, recs) {
+    if (!items.length || !recs.length || !store.get('pe:askPhotoDesc', true)) return false;
+    const i = items.findIndex((x) => x.media === recs[0].id);
+    openViewer(items, Math.max(0, i), { describe: true, asked: true });
+    return true;
   }
   function openMarkupPhotos(a, index, opts) {
     let items = photoList(a);
@@ -4151,15 +4265,15 @@
       const what = a.punch ? `Punch item #${a.punch.no}` : a.subject || G.TYPE_NAMES[a.type];
       items = [{ media: null, empty: true, name: 'No photo yet', caption: `${what} · page ${pageLabel(a.page)}`, markupId: a.id }];
     }
-    openViewer(items, index == null ? 0 : index, { markupId: a.id });
+    openViewer(items, index == null ? 0 : index, { markupId: a.id, describe: opts && opts.describe });
   }
   /** After a markup's photos change while it is open in the viewer: show the new set. */
   function refreshViewerFor(markupId, which) {
-    if ($('#photo-viewer').hidden || pv.markupId !== markupId) return;
-    const a = state.annots.find((x) => x.id === markupId);
-    if (!a) return closeViewer();
-    const items = photoList(a);
-    if (!items.length) return openMarkupPhotos(a, 0, { allowEmpty: true });
+    if ($('#photo-viewer').hidden || !pv.ids.includes(markupId)) return;
+    const on = pv.ids.map((id) => state.annots.find((x) => x.id === id)).filter(Boolean);
+    if (!on.length) return closeViewer();
+    const items = on.flatMap((a) => photoList(a));
+    if (!items.length) return openMarkupPhotos(on[0], 0, { allowEmpty: true });
     const cur = pv.items[pv.i];
     pv.items = items;
     pv.i = which === 'last' ? items.length - 1 : Math.max(0, Math.min(items.length - 1, typeof which === 'number' ? which : pv.i));
@@ -7437,10 +7551,42 @@
     if (a.type === 'attachment' && a.media && /^image\//.test(a.mime || '')) return a.media;
     return a.photos && a.photos.length ? a.photos[0].id : null;
   }
+  /** The trades to pick from: this file's (kept in the PDF), the ones on its photos and punch items, yours, the usual ones. */
+  function tradeChoices() {
+    const used = state.annots.flatMap((a) => [a.punch && a.punch.trade, a.trade, ...(a.photos || []).map((ph) => ph.trade)]).filter(Boolean);
+    return [...new Set([...(state.trades || []), ...used, ...store.get('pe:trades', []), ...DEFAULT_TRADES])];
+  }
   function refreshTradeList() {
-    const used = state.annots.map((a) => a.punch && a.punch.trade).filter(Boolean);
-    const all = [...new Set([...used, ...store.get('pe:trades', []), ...DEFAULT_TRADES])];
-    $('#punch-trades').innerHTML = all.map((t) => `<option value="${esc(t)}"></option>`).join('');
+    $('#punch-trades').innerHTML = tradeChoices().map((t) => `<option value="${esc(t)}"></option>`).join('');
+  }
+  /** A trade typed for a photo: kept in this file's trades (saved in the PDF) and remembered on this device. */
+  function addFileTrade(t) {
+    t = String(t || '').trim();
+    if (!t) return;
+    rememberTrade(t);
+    if (!(state.trades || []).some((x) => x.toLowerCase() === t.toLowerCase())) {
+      state.trades = [...(state.trades || []), t];
+      state.tradesWhen = new Date().toISOString();
+      docMetaChanged();
+    }
+    refreshTradeList();
+  }
+  /** ⋯ › Trades in this file: the list kept in the PDF, one per line (offered for every photo and punch item). */
+  async function editFileTrades() {
+    const r = await dialog({
+      title: 'Trades in this file',
+      html: '<p class="muted small">One per line. They’re kept in this PDF and offered when you describe a photo or a punch item. A trade you type for a photo is added here by itself.</p>',
+      fields: [{ name: 't', label: 'Trades', type: 'textarea', rows: 10, value: (state.trades || []).join('\n'), attrs: { placeholder: 'A&R Elec.\nAlt City\nTindel\nUrban\nLWCC\nR&L Mec' } }],
+      ok: 'Save',
+    });
+    if (!r) return;
+    const list = [...new Map(r.t.split('\n').map((x) => x.trim()).filter(Boolean).map((x) => [x.toLowerCase(), x])).values()];
+    if (JSON.stringify(list) === JSON.stringify(state.trades || [])) return;
+    state.trades = list;
+    state.tradesWhen = new Date().toISOString();
+    docMetaChanged();
+    refreshTradeList();
+    toast(list.length ? `${list.length} trade${list.length > 1 ? 's' : ''} in this file` : 'No trades kept in this file');
   }
   function rememberTrade(t) {
     if (!t) return;
@@ -7465,6 +7611,7 @@
     refreshTradeList();
     const no = nextPunchNo();
     const recs = [];
+    let adding = Promise.resolve(); // photos still being read
     const here = spaceText(spacePathAt(page, p));
     const autoLoc = spaceLocation(spacePathAt(page, p));
     const pr = dialog({
@@ -7482,8 +7629,18 @@
     });
     // the photo button: the picker lives inside the dialog, so iPad lets it open
     const list = $('#punch-photo-list');
+    /** The photo large, to see what's being written about; the others under it (tap one to see it large). */
+    const showPhotos = async (k) => {
+      const thumbs = await Promise.all(recs.map((r) => mediaStore.thumbUrl(r.id)));
+      const big = recs[k] && mediaStore.url(recs[k].id);
+      list.innerHTML = (big ? `<img class="punch-big" src="${big}" alt="">` : '') +
+        (recs.length > 1 ? thumbs.map((u, i) => (u ? `<img src="${u}" alt="" data-big="${i}"${i === k ? ' class="on"' : ''}>` : '')).join('') : '') +
+        (recs.length ? `<span class="muted small">${recs.length} photo${recs.length > 1 ? 's' : ''}</span>` : '');
+      $('#punch-photo-btn').textContent = recs.length ? '📷 Add another photo' : '📷 Take or choose a photo';
+    };
+    list.addEventListener('click', (e) => e.target.dataset.big != null && showPhotos(+e.target.dataset.big));
     $('#punch-photo-btn').addEventListener('click', () => {
-      dlgFileTarget = async (files) => {
+      dlgFileTarget = (files) => (adding = adding.then(async () => {
         list.insertAdjacentHTML('beforeend', '<span class="muted small punch-wait">Adding…</span>');
         for (const f of files) {
           try {
@@ -7492,10 +7649,8 @@
             toast("Couldn't read that photo — try a JPEG or PNG", 4000);
           }
         }
-        const thumbs = await Promise.all(recs.map((r) => mediaStore.thumbUrl(r.id)));
-        list.innerHTML = thumbs.map((u) => (u ? `<img src="${u}" alt="">` : '')).join('') + (recs.length ? `<span class="muted small">${recs.length} photo${recs.length > 1 ? 's' : ''}</span>` : '');
-        $('#punch-photo-btn').textContent = recs.length ? '📷 Add another photo' : '📷 Take or choose a photo';
-      };
+        await showPhotos(recs.length - 1);
+      }));
       const inp = $('#dlg-file');
       inp.value = '';
       inp.click();
@@ -7503,7 +7658,9 @@
     const r = await pr;
     dlgFileTarget = null;
     if (!r) return;
+    await adding; // its photos all in first
     const pg = state.pages[page];
+    if (!pg) return;
     const style = clone(state.toolStyles.punch);
     // pins big enough to spot on the whole sheet (unless the tool's size was changed)
     if (+state.toolStyles.punch.fontSize === DEFAULT_STYLES.punch.fontSize) style.fontSize = Math.max(14, Math.min(40, Math.round(Math.min(pg.vp.width, pg.vp.height) * 0.018)));
@@ -7639,7 +7796,7 @@
       rows.push([
         p.no, st, a.comment || '', p.trade || '', ...(tiers.length ? spaceColumns(spacePath(a)) : []), punchLoc(a), pageLabel(a.page), a.page + 1, '', photos.length || null,
         a.created ? new Date(a.created) : null, a.author || '', p.closed ? new Date(p.closed) : null,
-        photos.map((x) => x.name).join('\n'), (a.photos || []).filter((x) => x.desc).map((x) => `${x.name}: ${x.desc}`).join('\n'),
+        photos.map((x) => x.name).join('\n'), (a.photos || []).filter((x) => obsOf(x).length).map((x) => `${x.name}: ${obsOf(x).map(obsLine).join('; ')}`).join('\n'),
       ]);
       styles.push([null, stStyle[st] != null ? stStyle[st] : S.top]);
       const pid = punchPhotoId(a);
@@ -7684,15 +7841,22 @@
   }
 
   /* ---------------- photo viewer (full screen) ---------------- */
-  const pv = { items: [], i: 0, file: null, markupId: null };
+  // ids: the markups whose photos these are (several, when photos were placed side by side)
+  const pv = { items: [], i: 0, file: null, markupId: null, ids: [] };
   function openViewer(items, index, ctx) {
     if (!items.length) return;
+    const again = !$('#photo-viewer').hidden;
+    if (again) writeCommit(true); // another item's photos: what was being written stays with its own
+    if (!again || (ctx && ctx.describe)) Object.assign(pvw, { on: !!(ctx && ctx.describe), alone: !!(ctx && ctx.describe), asked: !!(ctx && ctx.asked) });
+    writeDrop();
     pv.items = items;
     pv.i = Math.max(0, Math.min(items.length - 1, index || 0));
     pv.markupId = (ctx && ctx.markupId) || (items[0] && items[0].markupId) || null;
+    pv.ids = [...new Set(items.map((x) => x.markupId).filter(Boolean))];
     $('#photo-viewer').hidden = false;
     showViewerItem();
     renderViewerDrawer();
+    if (pvw.on && !touchUI) writeFocus();
   }
   async function showViewerItem() {
     const it = pv.items[pv.i];
@@ -7708,8 +7872,13 @@
     showViewerDesc(it);
     showViewerPunch(it);
     const img = $('#pv-img'), card = $('#pv-file');
-    pvReset();
-    img.hidden = true;
+    // the same photo shown again (something about it changed): it stays as it is, zoomed in or not
+    const same = !!it.media && img.dataset.media === it.media && !img.hidden;
+    if (!same) {
+      pvReset();
+      img.hidden = true;
+      delete img.dataset.media;
+    }
     card.hidden = true;
     pv.file = null;
     $('#pv-save').disabled = true;
@@ -7723,9 +7892,15 @@
     if (m) pv.file = new File([m.blob], it.name || m.name || 'attachment', { type: m.type || 'application/octet-stream' });
     $('#pv-save').disabled = !pv.file;
     if (m && /^image\/(jpeg|png|gif|webp|bmp)/.test(m.type || '')) {
-      img.src = mediaStore.url(it.media);
-      img.hidden = false;
       $('#pv-markup').hidden = !it.setMarkup;
+      if (!same) {
+        // shown once it's ready: never the photo before it, with this one's name and description
+        img.src = mediaStore.url(it.media);
+        await img.decode().catch(() => {});
+        if (pv.items[pv.i] !== it || $('#photo-viewer').hidden) return;
+        img.dataset.media = it.media;
+        img.hidden = false;
+      }
     } else {
       card.hidden = false;
       card.innerHTML = m
@@ -7738,26 +7913,258 @@
     const box = $('#pv-desc');
     const a = it.markupId && state.annots.find((x) => x.id === it.markupId);
     // a punch item's own photo: its description is the item's, shown in the punch panel
-    box.hidden = (!it.setDesc && !it.desc) || !!(a && a.punch && it.own) || !!it.empty;
-    $('#pv-desc-text').textContent = it.desc || '';
-    $('#pv-desc-text').hidden = !it.desc;
+    writeShow(it, a);
+    box.hidden = !!pvw.it || (!it.setDesc && !it.desc) || !!(a && a.punch && it.own) || !!it.empty;
+    const ol = it.obs || [];
+    $('#pv-desc-text').textContent = ol.length ? ol.map((o) => [o.trade ? `${o.trade} ·` : '', o.text].filter(Boolean).join(' ')).join('\n') : it.desc || '';
+    $('#pv-desc-text').hidden = !$('#pv-desc-text').textContent;
     const b = $('#pv-desc-edit');
     b.hidden = !it.setDesc;
     // on a punch item the item has the description; this one is the photo's own caption
-    const cap = !!(a && a.punch);
-    b.textContent = it.desc ? (cap ? '✎ Edit photo caption' : '✎ Edit description') : cap ? '✎ Add a photo caption' : '✎ Add a description';
+    const cap = !!(a && a.punch), has = !!$('#pv-desc-text').textContent;
+    b.textContent = has ? (cap ? '✎ Edit photo caption' : '✎ Edit description') : cap ? '✎ Add a photo caption' : '✎ Add a description';
   }
-  $('#pv-desc-edit').addEventListener('click', () => {
-    const it = pv.items[pv.i];
-    editDescription(it, () => pv.items[pv.i] === it && showViewerDesc(it));
-  });
+  const writeHere = (force) => {
+    Object.assign(pvw, { on: true, alone: false, asked: false, force: force || '' });
+    showViewerDesc(pv.items[pv.i]);
+    if (!touchUI) writeFocus();
+  };
+  $('#pv-desc-edit').addEventListener('click', () => writeHere());
+  $('#pv-desc-text').addEventListener('click', () => !$('#pv-desc-edit').hidden && writeHere());
   function closeViewer() {
+    writeCommit(true);
+    pvw.on = false;
+    writeDrop();
+    writeShow(null);
     $('#photo-viewer').hidden = true;
     $('#pv-img').removeAttribute('src');
+    delete $('#pv-img').dataset.media;
+    $('#pv-img').hidden = true;
     $('#pv-drawer').hidden = true;
     pv.items = [];
+    pv.ids = [];
     pv.file = null;
     pv.markupId = null;
+  }
+
+  /* ---------- writing what a photo shows, with the photo itself full screen beside (or above) it ----------
+   * on: writing; it: the photo being described; kind: 'obs' (observations, each for a trade), 'text' (a file's description),
+   * 'punch' (the punch item's own description); alone: opened to describe (✓ Done closes the photo too); asked: right
+   * after taking photos; more: this photo already has its undo step. It's saved as you go. */
+  const pvw = { on: false, alone: false, asked: false, force: '', it: null, kind: '', more: false, t: 0 };
+  const writeRows = () => $$('#pvw-list .pvw-row');
+  /** What's written, as observations. A trade that was only filled in for you, with nothing written, isn't one. */
+  const writeRead = () => writeRows().map((n) => ({ text: n.querySelector('.pvw-d').value.trim(), trade: n.querySelector('.pvw-t').value.trim(), auto: n.dataset.auto === '1' }))
+    .filter((o) => o.text || (o.trade && !o.auto)).map(({ trade, text }) => ({ trade, text }));
+  /** Forget what's in the boxes (it was undone, or it's already saved). */
+  function writeDrop() {
+    clearTimeout(pvw.t);
+    pvw.it = null;
+  }
+  function writeShow(it, a) {
+    const kind = !it || it.empty || !pvw.on ? '' : a && a.punch && (it.own || pvw.force === 'punch') ? 'punch' : it.setObs ? 'obs' : it.setDesc ? 'text' : '';
+    $('#pv-write').hidden = !kind;
+    $('#photo-viewer').classList.toggle('writing', !!kind);
+    document.body.classList.toggle('pv-writing', !!kind);
+    pvLayout();
+    if (!kind) return writeDrop();
+    const list = kind === 'punch' ? [{ trade: '', text: a.comment || '' }] : kind === 'text' ? [{ trade: '', text: it.desc || '' }] : it.obs || [];
+    const was = pvw.it;
+    const same = was && was.markupId === it.markupId && was.media === it.media && pvw.kind === kind && JSON.stringify(writeRead()) === JSON.stringify(list.filter((o) => o.text || o.trade));
+    pvw.it = it;
+    pvw.kind = kind;
+    const n = pv.items.length, last = pv.i >= n - 1;
+    $('#pvw-title').textContent = kind === 'punch' ? `Punch item #${a.punch.no}` : a && a.punch ? 'Photo caption' : 'What this photo shows';
+    $('#pvw-where').textContent = [n > 1 ? `Photo ${pv.i + 1} of ${n}` : '', a ? spaceOf(a) : ''].filter(Boolean).join(' · ');
+    $('#pvw-add').hidden = kind !== 'obs';
+    $('#pvw-prev').hidden = n < 2;
+    $('#pvw-prev').disabled = !pv.i;
+    $('#pvw-next').hidden = n < 2 || last;
+    $('#pvw-done').classList.toggle('primary', n < 2 || last);
+    $('#pvw-ask').hidden = !pvw.asked;
+    $('#pvw-stop').checked = false;
+    if (same) return; // the boxes as they are, with the cursor
+    pvw.more = false;
+    const box = $('#pvw-list');
+    box.innerHTML = '';
+    box.classList.toggle('solo', kind !== 'obs');
+    // nothing yet: a first one, for the trade used last (the next photos are likely the same)
+    const start = list.length ? list : [{ trade: (a && a.punch && a.punch.trade) || store.get('pe:lastTrade', ''), text: '', auto: true }];
+    start.forEach((o) => box.append(writeRow(o)));
+    $$('#pvw-list .pvw-d').forEach(writeFit);
+    writeOn(box.firstElementChild);
+    box.scrollTop = 0;
+  }
+  function writeRow(o) {
+    const n = document.createElement('div');
+    n.className = 'pvw-row';
+    if (o.auto) n.dataset.auto = '1';
+    n.innerHTML = `<textarea class="pvw-d" rows="3" aria-label="What this photo shows"></textarea>
+      <div class="pvw-tl"><input class="pvw-t" type="text" autocomplete="off" placeholder="Trade" aria-label="Trade" /><button type="button" class="pvw-x" aria-label="Take this observation off" title="Take this observation off">✕</button></div>
+      <div class="pvw-chips" aria-label="Trades to pick"></div>`;
+    n.querySelector('.pvw-d').value = o.text || '';
+    n.querySelector('.pvw-d').placeholder = pvw.kind === 'punch' ? 'What needs to be fixed?' : 'e.g. GFI has a broken cover plate';
+    n.querySelector('.pvw-t').value = o.trade || '';
+    return n;
+  }
+  /** A box as tall as what's in it (where the browser doesn't do that by itself). */
+  const boxesFit = !!(window.CSS && CSS.supports && CSS.supports('field-sizing', 'content'));
+  function writeFit(t) {
+    if (boxesFit || !t) return;
+    t.style.height = 'auto';
+    t.style.height = `${t.scrollHeight + 2}px`;
+  }
+  /** The observation being written: its trades to tap. */
+  function writeOn(row) {
+    writeRows().forEach((n) => n.classList.toggle('on', n === row));
+    if (row) writeChips(row);
+  }
+  function writeChips(row) {
+    if (pvw.kind !== 'obs') return;
+    const v = row.querySelector('.pvw-t').value.trim().toLowerCase(), all = tradeChoices(), typed = document.activeElement === row.querySelector('.pvw-t') && v && !all.some((t) => t.toLowerCase() === v);
+    // typing one: those that match; else this file's, the ones in use and yours — the usual ones while there are few
+    const mine = all.filter((t) => !DEFAULT_TRADES.includes(t));
+    const list = typed ? all.filter((t) => t.toLowerCase().includes(v)).slice(0, 12) : mine.length >= 4 ? mine.slice(0, 24) : all.slice(0, 14);
+    row.querySelector('.pvw-chips').innerHTML = list.map((t) => `<button type="button" data-chip="${esc(t)}"${t.toLowerCase() === v ? ' class="on"' : ''}>${esc(t)}</button>`).join('');
+  }
+  /** Save what's written (final: done with this photo or box — its trades go in the file's trades). */
+  function writeCommit(final) {
+    clearTimeout(pvw.t);
+    const it = pvw.it;
+    if (!it) return;
+    const list = writeRead();
+    if (pvw.kind === 'obs') {
+      if (JSON.stringify(list) !== JSON.stringify(it.obs || [])) {
+        it.obs = list;
+        it.desc = obsCell(list);
+        it.setObs(list, pvw.more);
+        pvw.more = true;
+      }
+      if (final) {
+        const first = list.find((o) => o.trade);
+        for (const o of list) addFileTrade(o.trade);
+        if (first) store.set('pe:lastTrade', first.trade); // the next photo starts with this one's first trade
+      }
+      return;
+    }
+    const text = writeRows().map((n) => n.querySelector('.pvw-d').value.trim()).join('\n').trim();
+    if (pvw.kind === 'punch') {
+      const a = state.annots.find((x) => x.id === it.markupId);
+      if (!a || (a.comment || '') === text) return;
+      setMarkupDesc(a.id, text, pvw.more);
+      pvw.more = true;
+      if (it.own) it.desc = text;
+      showViewerPunch(it);
+    } else if ((it.desc || '') !== text) {
+      it.desc = text;
+      it.setDesc(text);
+    }
+  }
+  /** Ready to type, at the end of the last observation. */
+  function writeFocus() {
+    const t = $$('#pvw-list .pvw-d').pop();
+    if (!t || $('#pv-write').hidden) return;
+    t.focus({ preventScroll: true });
+    t.setSelectionRange(t.value.length, t.value.length);
+  }
+  function writeStep(d) {
+    // the keyboard stays up from one photo to the next (leaving the box first: dictation and corrections finish in it)
+    const typing = $('#pv-write').contains(document.activeElement) && /^(TEXTAREA|INPUT)$/.test(document.activeElement.tagName);
+    if (typing) document.activeElement.blur();
+    viewerStep(d);
+    if (typing || !touchUI) writeFocus();
+  }
+  function writeDone() {
+    if (pvw.alone) return closeViewer();
+    writeCommit(true);
+    pvw.on = false;
+    writeDrop();
+    const it = pv.items[pv.i];
+    showViewerDesc(it);
+    showViewerPunch(it);
+  }
+  $('#pvw-list').addEventListener('input', (e) => {
+    const row = e.target.closest('.pvw-row');
+    if (!row) return;
+    if (e.target.matches('.pvw-t')) {
+      delete row.dataset.auto;
+      writeChips(row);
+    } else writeFit(e.target);
+    clearTimeout(pvw.t);
+    pvw.t = setTimeout(() => writeCommit(false), 900);
+  });
+  $('#pvw-list').addEventListener('focusin', (e) => {
+    const row = e.target.closest('.pvw-row');
+    if (row) writeOn(row);
+  });
+  $('#pvw-list').addEventListener('focusout', () => writeCommit(true));
+  $('#pvw-list').addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || e.isComposing) return;
+    if (e.ctrlKey || e.metaKey) {
+      e.preventDefault();
+      if ($('#pvw-next').hidden) writeDone();
+      else writeStep(1);
+    } else if (e.target.matches('.pvw-t')) {
+      e.preventDefault();
+      e.target.blur();
+    }
+  });
+  // picking a trade or adding a box keeps the keyboard as it is
+  $('#pv-write').addEventListener('pointerdown', (e) => e.target.closest('[data-chip], #pvw-add') && e.preventDefault());
+  $('#pvw-list').addEventListener('click', (e) => {
+    const row = e.target.closest('.pvw-row'), chip = e.target.closest('[data-chip]');
+    if (!row) return;
+    if (chip) {
+      const t = row.querySelector('.pvw-t');
+      t.value = t.value.trim() === chip.dataset.chip ? '' : chip.dataset.chip; // tapped again: none
+      delete row.dataset.auto;
+      writeCommit(true);
+      return writeChips(row);
+    }
+    if (e.target.closest('.pvw-x')) {
+      if (writeRows().length > 1) row.remove();
+      else row.replaceWith(writeRow({ text: '', trade: '' }));
+      writeCommit(true);
+    }
+    writeOn(row.isConnected ? row : writeRows().pop());
+  });
+  $('#pvw-add').addEventListener('click', () => {
+    writeCommit(true);
+    const row = writeRow({ text: '', trade: '' });
+    $('#pvw-list').append(row);
+    writeOn(row);
+    row.querySelector('.pvw-d').focus({ preventScroll: true });
+    row.scrollIntoView({ block: 'nearest' });
+  });
+  $('#pvw-prev').addEventListener('click', () => writeStep(-1));
+  $('#pvw-next').addEventListener('click', () => writeStep(1));
+  $('#pvw-done').addEventListener('click', writeDone);
+  $('#pvw-stop').addEventListener('change', (e) => {
+    store.set('pe:askPhotoDesc', !e.target.checked);
+    toast(e.target.checked ? "OK, you won't be asked. Tap a photo to describe it; to be asked again: ⋯ menu → Ask for photo descriptions" : "You'll be asked what new photos show", 5000);
+  });
+  // left for another app: what's written so far is kept
+  const writeKeep = () => !$('#photo-viewer').hidden && writeCommit(false);
+  document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && writeKeep());
+  window.addEventListener('pagehide', writeKeep);
+  /** The boxes beside the photo on a wide screen, under it on a tall one; with the on-screen keyboard up, both above it. */
+  function pvLayout() {
+    const v = $('#photo-viewer');
+    if (v.hidden) return;
+    const vv = window.visualViewport, on = v.classList.contains('writing');
+    const kb = on && !!vv && vv.scale < 1.05 && innerHeight - vv.height > 120;
+    v.classList.toggle('side', on && innerWidth >= 760 && innerWidth > innerHeight);
+    v.classList.toggle('kb', kb);
+    v.style.top = kb ? `${Math.max(0, Math.round(vv.offsetTop))}px` : '';
+    v.style.height = kb ? `${Math.round(vv.height)}px` : '';
+    v.style.bottom = kb ? 'auto' : '';
+    const at = document.activeElement;
+    if (kb && at && at.closest('#pvw-list')) at.scrollIntoView({ block: 'nearest' });
+  }
+  window.addEventListener('resize', pvLayout);
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', pvLayout);
+    window.visualViewport.addEventListener('scroll', pvLayout);
   }
 
   /* the punch item of the photo being viewed: number, status, trade, location, description */
@@ -7771,6 +8178,7 @@
     box.hidden = !a;
     if (!a) return;
     const p = a.punch;
+    box.classList.toggle('off', !p);
     $('#pv-punch-on').hidden = !p;
     $('#pv-punch-off').hidden = !!p;
     if (!p) return;
@@ -7807,8 +8215,12 @@
     viewerPunchEdit((p2) => (p2.loc = v));
   });
   $('#pv-pdesc').addEventListener('click', async () => {
-    const a = viewerMarkup();
+    const a = viewerMarkup(), it = pv.items[pv.i];
     if (!a) return;
+    if (it && !it.empty) {
+      writeCommit(true);
+      return writeHere('punch');
+    }
     const r = await dialog({ title: `Punch item #${a.punch ? a.punch.no : ''}`, fields: [{ name: 'd', label: 'Description', type: 'textarea', rows: 4, value: a.comment || '', attrs: { placeholder: 'What needs to be fixed?' } }], ok: 'Save' });
     if (!r) return;
     setMarkupDesc(a.id, r.d.trim());
@@ -7825,13 +8237,17 @@
   });
   // more photos for this item, right from the viewer (the picker opens straight from the tap)
   const viewerAddPhoto = () => {
+    writeCommit(true);
     const a = viewerMarkup();
     if (a && a.type === 'photopin') return addPinPhotos(a);
     if (a) pickPhotos({ kind: 'markup', id: a.id });
   };
   $('#pv-add').addEventListener('click', viewerAddPhoto);
   $('#pv-file').addEventListener('click', (e) => e.target.closest('[data-pv-addphoto]') && viewerAddPhoto());
-  $('#pv-markup').addEventListener('click', () => openPhotoEditor(pv.items[pv.i]));
+  $('#pv-markup').addEventListener('click', () => {
+    writeCommit(true);
+    openPhotoEditor(pv.items[pv.i]);
+  });
 
   /* punch list next to the photo: tap an item to see its photos */
   $('#pv-list').addEventListener('click', () => {
@@ -7875,6 +8291,8 @@
   });
   function viewerStep(d) {
     if (pv.items.length < 2) return;
+    writeCommit(true);
+    pvw.force = '';
     pv.i = (pv.i + d + pv.items.length) % pv.items.length;
     showViewerItem();
   }
@@ -7901,6 +8319,7 @@
       ok: doc ? 'Remove' : 'Delete',
     });
     if (!r) return;
+    writeDrop();
     it.remove();
     toastAction(doc ? `Removed ${it.name}` : file ? 'File deleted' : 'Photo deleted', 'Undo', () => undo(), 5000);
     // the photo on the drawing itself: nothing of it left to show
@@ -10858,12 +11277,13 @@
     $('#p-photo-count').textContent = n ? String(n) : '';
     $('#p-photo-count').hidden = !n;
     const strip = $('#p-photo-strip');
-    const key = a.id + '|' + items.map((x) => x.media + ':' + (x.desc || '')).join('|');
+    const say = (it) => (it.obs && it.obs.length ? it.obs.map((o) => [o.trade, o.text].filter(Boolean).join(' · ')).join('\n') : it.desc || '');
+    const key = a.id + '|' + items.map((x) => x.media + ':' + say(x)).join('|');
     if (strip.dataset.key === key) return;
     strip.dataset.key = key;
     strip.hidden = !items.length;
     strip.innerHTML = items.map((it, k) => `<div class="ph-row"><button type="button" class="ph-thumb" data-pv="${k}" title="View ${esc(it.name)}"><span class="ph-wait">${esc(fileExt(it.name))}</span></button>` +
-      `<button type="button" class="ph-desc" data-pdesc="${k}" title="Edit the description">${it.desc ? `<span class="ph-d">${esc(it.desc)}</span>` : '<span class="ph-d ph-none">Add a description…</span>'}` +
+      `<button type="button" class="ph-desc" data-pdesc="${k}" title="Edit the description">${say(it) ? `<span class="ph-d">${esc(say(it))}</span>` : '<span class="ph-d ph-none">Add a description…</span>'}` +
       `<span class="ph-n">${esc(it.name)}</span></button></div>`).join('');
     items.forEach(async (it, k) => {
       const url = await mediaStore.thumbUrl(it.media);
@@ -10880,7 +11300,7 @@
     const b = e.target.closest('[data-pv]');
     if (b) return openMarkupPhotos(a, +b.dataset.pv);
     const d = e.target.closest('[data-pdesc]');
-    if (d) editDescription(photoList(a)[+d.dataset.pdesc]);
+    if (d) openMarkupPhotos(a, +d.dataset.pdesc, { describe: true });
   });
 
   let propUndoArmed = true;
@@ -16204,7 +16624,8 @@
       measure: m ? m.text : '', m, q: qty(a, m), author: a.author || '', date: a.created || '',
       status: countStatus(a), comment: a.comment || '', photos: (a.photos || []).length, spacePath: spacePath(a), locked: a.locked ? 1 : 0, layer: a.layer || '',
       photoNames: (a.photos || []).map((ph) => ph.name).concat(a.type === 'image' || a.type === 'attachment' ? [a.fileName || ''] : []).filter(Boolean).join(', '),
-      photoDescs: (a.photos || []).filter((ph) => ph.desc).map((ph) => `${ph.name}: ${ph.desc}`).join('; '),
+      photoDescs: (a.photos || []).filter((ph) => obsOf(ph).length).map((ph) => `${ph.name}: ${obsOf(ph).map(obsLine).join('; ')}`).join('\n'),
+      trades: [...new Set([a.punch && a.punch.trade, ...obsOf(a, 'comment').map((o) => o.trade), ...(a.photos || []).flatMap((ph) => obsOf(ph).map((o) => o.trade))].filter(Boolean))].join(', '),
     };
     r.space = spaceText(r.spacePath);
     return r;
@@ -16477,16 +16898,42 @@
     return r.which === 'all' ? { list: all, all, part: false } : { list: all.filter((a) => shown.has(a)), all, part: true };
   }
 
+  /** Which columns to export, asked each time (what you chose last time is ticked): { header: true|false }. */
+  const xlsPrefs = () => store.get('pe:exportCols', {});
+  function colFields(sheet, headers, prefix) {
+    const off = new Set((xlsPrefs()[sheet] || []));
+    return headers.map((h, k) => ({ name: `${prefix}${k}`, label: h, type: 'checkbox', value: !off.has(h), cls: 'col' }));
+  }
+  function keptCols(sheet, headers, r, prefix) {
+    const keep = headers.filter((h, k) => r[`${prefix}${k}`]);
+    const p = xlsPrefs();
+    p[sheet] = headers.filter((h) => !keep.includes(h));
+    store.set('pe:exportCols', p);
+    return new Set(keep);
+  }
+  /** A sheet with only the columns kept (its rows, styles and footer too). */
+  function onlyCols(sheet, keep) {
+    const ix = sheet.columns.map((c, k) => (keep.has(c.header) ? k : -1)).filter((k) => k >= 0);
+    const pick = (row) => (row ? ix.map((k) => row[k]) : row);
+    return { ...sheet, columns: pick(sheet.columns), rows: sheet.rows.map(pick), ...(sheet.styles ? { styles: sheet.styles.map(pick) } : {}),
+      ...(sheet.footer ? { footer: sheet.footer.map((f) => ({ values: pick(f.values), styles: pick(f.styles || []) })) } : {}) };
+  }
+
   async function exportCSV() {
     const ex = await exportWhich();
     if (!ex || !ex.list.length) return;
     const tiers = tierList();
-    const head = ['#', 'Subject', 'Label', 'Type', 'Page', 'Page Label', 'Space', ...tiers, 'Location', 'Measurement', 'Quantity', 'Unit', 'Color', 'Author', 'Date', 'Status', 'Comment', 'Photos', 'Photo Files', 'Photo Descriptions'];
-    const lines = [head.join(',')];
+    const head = ['#', 'Subject', 'Label', 'Type', 'Page', 'Page Label', 'Space', ...tiers, 'Location', 'Measurement', 'Quantity', 'Unit', 'Color', 'Author', 'Date', 'Status', 'Comment', 'Trade', 'Photos', 'Photo Files', 'Photo Descriptions'];
+    const r0 = await dialog({ title: 'Export CSV: columns', html: '<p class="muted small">Untick the columns to leave out (your choice is kept for next time).</p>', fields: colFields('CSV', head, 'c'), ok: 'Export', focus: false });
+    if (!r0) return;
+    const keep = keptCols('CSV', head, r0, 'c'), ix = head.map((h, k) => (keep.has(h) ? k : -1)).filter((k) => k >= 0);
+    if (!ix.length) return toast('No columns chosen');
+    const lines = [ix.map((k) => csvCell(head[k])).join(',')];
     ex.list.forEach((a) => {
       const r = rowData(a, ex.all.indexOf(a)); // numbered as in the markups list
-      lines.push([r.idx, r.subject, r.label, G.TYPE_NAMES[a.type], r.page, r.pageLabel, r.space, ...spaceColumns(r.spacePath), a.punch ? punchLoc(a) : spaceLocation(r.spacePath), r.measure, r.q ? +r.q.value.toFixed(4) : '', r.q ? r.q.unit : '',
-        a.style.stroke, r.author, r.date, r.status, r.comment, r.photos || '', r.photoNames, r.photoDescs].map(csvCell).join(','));
+      const cells = [r.idx, r.subject, r.label, G.TYPE_NAMES[a.type], r.page, r.pageLabel, r.space, ...spaceColumns(r.spacePath), a.punch ? punchLoc(a) : spaceLocation(r.spacePath), r.measure, r.q ? +r.q.value.toFixed(4) : '', r.q ? r.q.unit : '',
+        a.style.stroke, r.author, r.date, r.status, r.comment, r.trades, r.photos || '', r.photoNames, r.photoDescs];
+      lines.push(ix.map((k) => csvCell(cells[k])).join(','));
     });
     download('﻿' + lines.join('\r\n'), `${baseName()}-markups${ex.part ? '-filtered' : ''}.csv`, 'text/csv');
   }
@@ -16511,7 +16958,7 @@
       ['#', 5, S.int], ['Subject', 22], ...(withPh ? [['Phase', 14]] : []), ['Label', 22], ['Type', 12], ['Page', 7, S.int], ['Page Label', 12], ...tiers.map((t) => [t, 16]), ...(hasSpaces ? [['Location', 24]] : []), ['Measurement', 18],
       ['Length', 11], ['Length Unit', 8], ['Perimeter', 11], ['Area', 11], ['Area Unit', 8], ['Depth', 9], ['Volume', 11], ['Volume Unit', 9],
       ['Count', 8, S.int], ['Angle (°)', 9], ['Scale', 18], ['Color', 9], ['Author', 16], ['Date', 17, S.date], ['Status', 11], ['Comments', 40, S.wrap], ['Text', 30, S.wrap],
-      ['Photos', 8, S.int], ['Photo Files', 34, S.wrap], ['Photo Descriptions', 50, S.wrap],
+      ['Trade', 18, S.wrap], ['Photos', 8, S.int], ['Photo Files', 34, S.wrap], ['Photo Descriptions', 50, S.wrap],
     ].map(([header, width, style]) => ({ header, width, style })).concat(withDetails ? DETAIL_COLS(S) : []).concat(schedCols.map((h) => ({ header: h, width: 26, style: S.wrap })));
     const mRows = rows.map((r) => {
       const a = r.a, m = r.m, raw = (m && m.raw) || {}, U = m && G.UNITS[m.unit];
@@ -16528,7 +16975,7 @@
         m ? scaleFor(a.page, a).name || scaleName(scaleFor(a.page, a)) : '',
         a.style.stroke || '', r.author, r.date ? new Date(r.date) : null, r.status, r.comment,
         a.type === 'text' || a.type === 'callout' || a.type === 'stamp' || a.type === 'dimension' ? a.text || '' : '',
-        r.photos || null, r.photoNames, r.photoDescs,
+        r.trades, r.photos || null, r.photoNames, r.photoDescs,
         ...(withDetails ? detailCells(holdsDetails(a) ? detailsOf(a) : {}) : []),
         ...schedCells(a),
       ];
@@ -16587,6 +17034,75 @@
       sheets.push({ name: 'By Space', title, columns: xCols, rows: xRows, styles: xStyles });
     }
     sheets.push({ name: 'Markups', columns: mCols, rows: mRows });
+
+    // --- Photos: one row per photo, with its trade and description ---
+    const phRows = [];
+    for (const r of rows) {
+      const a = r.a, where = hasSpaces ? spaceColumns(r.spacePath) : [], loc = a.punch ? punchLoc(a) : spaceLocation(r.spacePath);
+      const own = (a.type === 'image' || a.type === 'attachment') && a.media ? [{ name: a.fileName || 'Photo', obs: obsOf(a, 'comment'), added: a.created }] : [];
+      for (const ph of [...own, ...(a.photos || []).map((p, k) => ({ name: p.name || `Photo ${k + 1}`, obs: obsOf(p), added: p.added || a.created }))]) {
+        // a photo of several trades' work: all of it in its one row (its trades, and each observation a line with its trade)
+        const trades = [...new Set(ph.obs.map((o) => o.trade).filter(Boolean))].join(', ');
+        phRows.push([r.idx, ...where, ...(hasSpaces ? [loc] : []), trades, obsCell(ph.obs), r.status, ph.name, ph.added ? new Date(ph.added) : null, r.subject, a.label || '', r.pageLabel, r.author]);
+      }
+    }
+    const phCols = [['#', 5, S.int], ...tiers.map((t) => [t, 14]), ...(hasSpaces ? [['Location', 22, S.wrap]] : []), ['Trade', 18], ['Description', 50, S.wrap], ['Status', 12], ['Photo File', 30, S.wrap], ['Date', 17, S.date],
+      ['Subject', 20], ['Label', 18], ['Page Label', 12], ['Author', 14]].map(([header, width, style]) => ({ header, width, style }));
+    if (phRows.length) sheets.push({ name: 'Photos', title, columns: phCols, rows: phRows });
+
+    // --- By Trade: for each space (floor / apartment) and trade, its status and notes (each photo's or punch item's description) ---
+    const tg = new Map();
+    for (const r of rows) {
+      const a = r.a, notes = [];
+      if (a.punch && (a.punch.trade || a.comment)) notes.push({ trade: a.punch.trade || '', text: a.comment || '', when: a.created, photos: [a.media, ...(a.photos || []).map((ph) => ph.id)].filter(Boolean) });
+      if ((a.type === 'image' || a.type === 'attachment') && a.media) for (const o of obsOf(a, 'comment')) notes.push({ trade: o.trade, text: o.text, when: a.created, photos: [a.media] });
+      for (const ph of a.photos || []) for (const o of obsOf(ph)) notes.push({ trade: o.trade, text: o.text, when: ph.added || a.created, photos: [ph.id] }); // each observation to its trade
+      for (const nt of notes) {
+        const k = (r.space || '') + '\u0000' + nt.trade.toLowerCase();
+        if (!tg.has(k)) tg.set(k, { r, trade: nt.trade, status: new Set(), notes: [], photos: new Set(), last: '' });
+        const e = tg.get(k);
+        if (r.status) e.status.add(r.status);
+        if (nt.text) e.notes.push(nt.text);
+        nt.photos.forEach((id) => e.photos.add(id)); // (a photo with two notes for a trade is one photo)
+        if (String(nt.when || '') > e.last) e.last = String(nt.when || '');
+      }
+    }
+    // like the trade status form: each of the file's trades for every space, those with nothing to note too
+    if ((state.trades || []).length) {
+      const spaces = new Map();
+      for (const e of tg.values()) if (!spaces.has(e.r.space || '')) spaces.set(e.r.space || '', e.r);
+      for (const [sp, r] of spaces) for (const t of state.trades) {
+        const k = sp + '\u0000' + t.toLowerCase();
+        if (!tg.has(k)) tg.set(k, { r, trade: t, status: new Set(), notes: [], photos: new Set(), last: '' });
+      }
+    }
+    const order = new Map(tradeChoices().map((t, k) => [t.toLowerCase(), k]));
+    const tGroups = [...tg.values()].sort((x, y) => (x.r.space || '~').localeCompare(y.r.space || '~', undefined, { numeric: true }) ||
+      (order.has(x.trade.toLowerCase()) ? order.get(x.trade.toLowerCase()) : 999) - (order.has(y.trade.toLowerCase()) ? order.get(y.trade.toLowerCase()) : 999) || x.trade.localeCompare(y.trade));
+    const tCols = [...tiers.map((t) => [t, 14]), ['Trade', 18], ['Status', 14], ['Notes', 70, S.wrap], ['Photos', 8, S.int], ['Date', 17, S.date]].map(([header, width, style]) => ({ header, width, style }));
+    const tRows = tGroups.map((e) => [...(hasSpaces ? spaceColumns(e.r.spacePath) : []), e.trade || '—', [...e.status].join(', '), e.notes.map((t) => '• ' + t).join('\n'), e.photos.size || null, e.last ? new Date(e.last) : null]);
+    if (tRows.length) sheets.push({ name: 'By Trade', title, columns: tCols, rows: tRows });
+
+    // which sheets, and which of their columns: asked each time (your last choice ticked)
+    const prefs = xlsPrefs(), on = (n) => !((prefs.$sheets || []).includes(n));
+    const fields = [];
+    sheets.forEach((sh, i) => {
+      fields.push({ type: 'heading', label: sh.name + (sh.name === 'By Trade' ? ' (a row for each space and trade: status and notes)' : sh.name === 'Photos' ? ' (a row for each photo)' : '') });
+      fields.push({ name: `s${i}`, label: `Include the “${sh.name}” sheet`, type: 'checkbox', value: on(sh.name) });
+      fields.push(...colFields(sh.name, sh.columns.map((c) => c.header), `s${i}c`));
+    });
+    const pick = await dialog({ title: 'Export to Excel: sheets and columns', html: '<p class="muted small">Tick the sheets and the columns to export. What you choose is kept for next time.</p>', fields, ok: 'Export', focus: false });
+    if (!pick) return;
+    const chosen = [];
+    sheets.forEach((sh, i) => {
+      const keep = keptCols(sh.name, sh.columns.map((c) => c.header), pick, `s${i}c`);
+      if (pick[`s${i}`] && keep.size) chosen.push(onlyCols(sh, keep));
+    });
+    const p2 = xlsPrefs();
+    p2.$sheets = sheets.filter((sh, i) => !pick[`s${i}`]).map((sh) => sh.name);
+    store.set('pe:exportCols', p2);
+    if (!chosen.length) return toast('No sheets chosen');
+    sheets.splice(0, sheets.length, ...chosen);
     const blob = PE.xlsx.workbook(sheets);
     download(blob, `${baseName().replace(/-(markup|flattened)$/i, '')}-markups${ex.part ? '-filtered' : ''}.xlsx`);
     toast('Exported Excel markup summary');
@@ -17027,6 +17543,31 @@
       img.src = url;
     });
   }
+  /** A picture drawn on a canvas of its own. */
+  function drawn(src, w, h) {
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    const g = c.getContext('2d');
+    if (!g) throw new Error('Not enough memory for the picture');
+    g.drawImage(src, 0, 0, w, h);
+    return c;
+  }
+  /** Its memory given back now: Safari allows only so much for canvases, and frees them late (then no more photos). */
+  const freeCanvas = (c) => {
+    if (c) c.width = c.height = 0;
+  };
+  let storeTold = false;
+  /** A photo or file stored on this device — said if it can't be (its storage is full): it's here only while PDFSmith is open. */
+  async function storePhoto(rec) {
+    const kept = await mediaStore.put(rec);
+    if (kept) storeTold = false;
+    else if (!storeTold) {
+      storeTold = true;
+      toast("This device's storage is full (or blocked): new photos are only kept while PDFSmith stays open. Save the PDF now — they're saved in it.", 12000);
+    }
+    return rec;
+  }
   /** Re-encode as JPEG, at most maxSide pixels (keeps PDFs small; turns the photo upright). */
   function toJpeg(img, maxSide, quality) {
     const k = Math.min(1, maxSide / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
@@ -17035,10 +17576,15 @@
     c.width = w;
     c.height = h;
     const g = c.getContext('2d');
+    if (!g) return Promise.reject(new Error('Not enough memory for the photo'));
     g.fillStyle = '#ffffff';
     g.fillRect(0, 0, w, h);
     g.drawImage(img, 0, 0, w, h);
-    return new Promise((res, rej) => c.toBlob((b) => (b ? res({ blob: b, w, h }) : rej(new Error('Could not read the photo'))), 'image/jpeg', quality));
+    return new Promise((res, rej) => c.toBlob((b) => {
+      freeCanvas(c);
+      if (b) res({ blob: b, w, h });
+      else rej(new Error('Could not read the photo'));
+    }, 'image/jpeg', quality));
   }
   function photoName(file) {
     const n = String((file && file.name) || '');
@@ -17052,14 +17598,12 @@
     const full = await toJpeg(img, PHOTO_MAX, 0.85);
     const thumb = (await toJpeg(img, THUMB_MAX, 0.8)).blob;
     const rec = { id: 'p' + uid(), blob: full.blob, thumb, name: photoName(file), type: 'image/jpeg', w: full.w, h: full.h, size: full.blob.size, added: new Date().toISOString() };
-    await mediaStore.put(rec);
-    return rec;
+    return storePhoto(rec);
   }
   async function fileFromFile(file) {
     const type = file.type || guessMime(file.name);
     const rec = { id: 'a' + uid(), blob: new Blob([await file.arrayBuffer()], { type }), name: file.name || 'Attachment', type, size: file.size, added: new Date().toISOString() };
-    await mediaStore.put(rec);
-    return rec;
+    return storePhoto(rec);
   }
   function fmtSize(n) {
     if (!(n >= 0)) return '';
@@ -17706,7 +18250,8 @@
     const sheetIndexJson = state.sheetIndex ? JSON.stringify({ v: 1, last: state.sheetIndex, runs: state.sheetRuns || [] }) : undefined;
     // the schedules (none: taken out of the file, should it have had some)
     const schedulesJson = state.schedules && state.schedules.length ? JSON.stringify({ v: 1, when: state.schedulesWhen || new Date().toISOString(), list: state.schedules }) : null;
-    return { ...pre, sheetIndexJson, schedulesJson, media, docFiles: docFilesForSave(media), report: {}, layers: layersForSave(), spacesJson, spaceOf, punchWhere, detailsLineOf: markupDetailsLine, itemsJson, pageLabels, bookmarks, scaleViewports: viewportsForSave(), labelOf: pageLabel };
+    const tradesJson = state.trades && state.trades.length ? JSON.stringify({ v: 1, when: state.tradesWhen || new Date().toISOString(), list: state.trades }) : null;
+    return { ...pre, sheetIndexJson, schedulesJson, tradesJson, media, docFiles: docFilesForSave(media), report: {}, layers: layersForSave(), spacesJson, spaceOf, punchWhere, detailsLineOf: markupDetailsLine, itemsJson, pageLabels, bookmarks, scaleViewports: viewportsForSave(), labelOf: pageLabel };
   }
   /** The layers for the file: names (renamed from what), shown or hidden, and the ones deleted here. */
   function layersForSave() {
@@ -19190,6 +19735,7 @@
       if (on) state.scaleAsked = new Set();
       toast(on ? 'PDFSmith will ask for the scale when you measure on a sheet that has none' : "PDFSmith won't ask for the scale (set it in Properties, or Calibrate)", 4500);
     },
+    'file-trades': () => editFileTrades(),
     'ask-photo-desc': () => {
       const on = !store.get('pe:askPhotoDesc', true);
       store.set('pe:askPhotoDesc', on);
@@ -19459,7 +20005,7 @@
     if (cam.open) {
       if ($('#dlg').open) return;
       if (e.key === 'Escape') camCancel();
-      else if (e.key === ' ' && !$('#cam-shutter').disabled) camShoot();
+      else if (e.key === ' ' && !$('#cam-shutter').disabled) e.repeat || camShoot(); // (held down: one photo)
       else if (e.key === 'Enter' && !$('#cam-done').disabled) camDone();
       else return;
       e.preventDefault();
@@ -19777,5 +20323,5 @@
   };
 
   // expose for debugging / automation
-  PE.app = { state, docSaved: () => docStore.get(state.docKey), keepNow: () => persistNow(), deskUpdateCheck, flushOutbox, showOutbox, openFromCloud, openBytes, openFile, save, saveAs, savePdf, buildPdf, sampleDrawing, setTool, setZoom, goToPage, exportCSV, exportExcel, activatePreset, select, selectMany, multiSel, flattenMarkups, unflattenOps, mediaStore, openCompletion, trackItems, activateTab, autoSheets, findSheets, pageWords, linkAt, followLink, goBack, titleCase, sheetNoOf, openSheetReport, sheetReportData, sheetGroups, floorOf, disciplineOf, schedules: { list: () => state.schedules, read: readScheduleIn, readTable: readTableAt, tagAt, open: openSchedules, startRead: startReadSchedule, kinds: SCHED_KINDS, tables: (id) => tablesOf(schedById(id)).map((t) => t.id) }, stamps: { list: allStamps, mine: () => myStamps, use: useStamp, current: currentStamp, standard: STD_STAMPS } };
+  PE.app = { state, photoList, openMarkupPhotos, closeViewer, undo, tradeChoices, editFileTrades, changed, docSaved: () => docStore.get(state.docKey), keepNow: () => persistNow(), deskUpdateCheck, flushOutbox, showOutbox, openFromCloud, openBytes, openFile, save, saveAs, savePdf, buildPdf, sampleDrawing, setTool, setZoom, goToPage, exportCSV, exportExcel, activatePreset, select, selectMany, multiSel, flattenMarkups, unflattenOps, mediaStore, openCompletion, trackItems, activateTab, autoSheets, findSheets, pageWords, linkAt, followLink, goBack, titleCase, sheetNoOf, openSheetReport, sheetReportData, sheetGroups, floorOf, disciplineOf, schedules: { list: () => state.schedules, read: readScheduleIn, readTable: readTableAt, tagAt, open: openSchedules, startRead: startReadSchedule, kinds: SCHED_KINDS, tables: (id) => tablesOf(schedById(id)).map((t) => t.id) }, stamps: { list: allStamps, mine: () => myStamps, use: useStamp, current: currentStamp, standard: STD_STAMPS } };
 })();

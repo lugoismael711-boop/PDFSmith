@@ -89,7 +89,7 @@ the program its version.
 | **Measurement** | Calibrate from a known dimension or pick a preset scale (architectural, engineering, metric), per page or all pages; measuring on a sheet with no scale asks for one, like Bluebeam. **Viewports** give a detail drawn at another scale its own scale (see [Viewports](#viewports-details-at-another-scale)), saved in the PDF for Bluebeam. Length, polylength, perimeter, area (polygon or rectangle), volume (area × depth, in cubic yards for imperial), diameter (with circle area), angle and count. Cutouts subtract openings from areas and volumes. Feet-inches output to 1/16" |
 | **Editing** | Select, move, reshape with vertex handles, nudge with arrow keys, copy/paste/duplicate, undo/redo, color, fill, line width, opacity, dash, font size. **Select several at once** (**Select Multiple**, Shift-click, Ctrl+A) to move, restyle, delete or flatten them together, **Lock** markups so they can't be moved or changed by accident, and **Flatten** markups into the drawing; see [Selecting several markups](#selecting-several-markups), [Locking markups](#locking-markups) and [Flatten](#flatten) |
 | **Markups list** | Sortable and filterable table with subject, sheet/page label, label, measurement, author, date, status and comment, plus live totals. **Column filters** like Bluebeam's: tick the subjects, pages, colors, statuses… to show, and **Select all** selects every markup the list shows; see [Picking markups from the list](#picking-markups-from-the-list) |
-| **Excel export** | **Export to Excel** builds a `.xlsx` workbook like Bluebeam's Markups Summary: a *Summary* sheet with quantities grouped by subject and label plus totals, a *By Page* sheet, and a *Markups* sheet with every markup's length, perimeter, area, depth, volume, count, scale, author, date, status and comments. CSV is also available |
+| **Excel export** | **Export to Excel** builds a `.xlsx` workbook like Bluebeam's Markups Summary: a *Summary* sheet with quantities grouped by subject and label plus totals, a *By Page* sheet, and a *Markups* sheet with every markup's length, perimeter, area, depth, volume, count, scale, author, date, status, comments and trade. A *Photos* sheet has a row for each photo (its floor, apartment, trade and description), and a *By Trade* sheet a row for each space and trade, with its status and notes (each photo's description), every trade in the file listed for each apartment, like a trade status form. Each time, you tick the **sheets and columns** to export; your choice is ticked the next time. CSV is also available, with its columns chosen the same way |
 | **Tool Chest** | Tool sets ready for takeoff and review: Markup, Review Stamps, Areas & Volumes (flooring, ceilings, concrete), Linear and Counts. Each tool remembers its color, settings, subject and label, so quantities group correctly in the summary. Save your own tools, then **Export** a set to a tool set file (`.json`) that teammates can **Import** |
 | **Spaces** | Like Bluebeam's Spaces: name your levels (Floor › Apartment › Room › Closet…), draw the spaces, and every markup inside one shows where it is, e.g. *4th floor › 401 › Bedroom 2 › Closet right*. The path appears in Properties, the markups list, Excel (a column per level plus a **By Space** sheet), the punch list and its PDF. Every space tool is on the ribbon's own **Spaces** tab; see [Spaces](#spaces) |
 | **Completion matrix** | Before the punch list (like a Studio Session for completion): every room down the side with each level in its own column (*Floor 1 \| Room 303 \| Kitchen*), its floor, wall and base finishes, the things you track across the top (grab bars, cabinets…), and how many of each are done. Each item holds its specification, submittal and approval, RFI, and order and delivery dates, goes in a phase (sort and filter by phase), and takes its quantity (EA, SF, LF) from what you draw for it, room by room. Tap a cell to check items off. It uses Bluebeam's own **Completed** status, so the office sees the same check-offs. **Excel** and **📍 Punch open items** are one tap away; see [Completion matrix](#completion-matrix-before-the-punch-list) |
@@ -175,13 +175,32 @@ then.
 - **Viewing:** photos open full screen. Pinch or double-tap to zoom in, drag to look around, and
   swipe or use ‹ › for the next photo. **Save / Share** sends the photo to Photos, Files, Mail or
   AirDrop. **Remove** takes it off the markup (Undo brings it back).
-- **Descriptions:** after you add one photo, PDFSmith asks for a description such as *Rebar at
-  grid B-3 before the pour*. It is optional: tap **Done** with the box empty to skip it. Add or
-  change a description later by tapping the text next to the photo in Properties, or **✎** under
-  the photo in the full-screen view. For a photo on the drawing, the description is its comment.
+- **Descriptions, with the photo full screen:** after you take or add photos (at a pin, on a markup,
+  on the drawing), each one opens as large as the screen allows, with the boxes for its description
+  beside it (under it on an iPad held upright): *Rebar at grid B-3 before the pour*. Pinch or
+  double-tap to zoom in on a detail while you write. **Next ›** goes to the next photo, **✓ Done**
+  finishes; swiping works too. It's saved as you write, with nothing to tap; with the on-screen
+  keyboard up, the photo and the boxes both stay above it. It is optional: leave the box empty to
+  skip a photo (no trade is put on it either). Add or change a description later by tapping the text
+  next to the photo in Properties, or **✎** under the photo in the full-screen view. For a photo on the drawing, the description is its comment.
   Files attached to the whole PDF have a description too. Descriptions show in the Attachments
   tab and in the Excel/CSV export (*Photo Descriptions*). To stop the question, tick *Don't ask
   when I add photos*. To turn it back on, use **⋯ → Ask for photo descriptions**.
+- **Observations, each for a trade:** a photo showing several trades' work (a broken GFI cover and
+  caulking at the base) takes an observation for each: **＋ Another observation, for another trade**
+  adds one, with its own trade; ✕ takes one off. Tap the photo again to change them. In Excel, all of a
+  photo's observations stay in its one cell, a line each with its trade (*[A&R Elec.] GFI has a broken
+  cover plate*), its **Trade** cell lists its trades, and on the **By Trade** sheet each observation
+  goes under its own trade.
+- **Trades:** under a photo's description, a **Trade** box (*A&R Elec.*, *Tindel*…) and the file's
+  trades as buttons: tap one, or type it (the buttons narrow to what matches). The last trade you used is there already for the next photo. A trade typed for a photo is
+  kept in the PDF itself, in the file's list of trades, so every photo (and punch item) in that file
+  offers it, on any device that opens it. **⋯ → Trades in this file…** shows the list to add to,
+  reorder or tidy, one per line. The trade shows with the photo's description, in the comment
+  Bluebeam reads, and in Excel (a **Trade** column, the **Photos** sheet and the **By Trade** sheet).
+- **If PDFSmith closes with the camera open** (a call, iPad clearing memory), the photos already taken
+  aren't lost: open the drawing again and it offers to put them where you were taking them. It also
+  says so when a photo couldn't be kept, or when the device's storage is full.
 - **Files on the whole PDF:** the **Attachments** tab on the left lists the files attached to the
   PDF itself (and every photo in it). **Add photo** and **Add file** attach more; the trash button
   removes one.
