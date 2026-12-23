@@ -872,7 +872,8 @@
             break;
           case 'image': {
             d.Name = 'Image';
-            contents = a.comment || '';
+            // (several observations: the comment has them all, each with its trade)
+            contents = [a.trade && !a.punch && !(Array.isArray(a.obs) && a.obs.length > 1) ? `[${a.trade}]` : '', a.comment || ''].filter(Boolean).join(' ');
             const sp = opts.spaceOf ? opts.spaceOf(a) : '';
             if (sp) contents += (contents ? '\n' : '') + `Space: ${sp}`; // shown in Bluebeam with the photo
             break;

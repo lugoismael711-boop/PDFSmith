@@ -650,6 +650,17 @@
       </div>
       <div id="pv-punch-off"><button class="btn small" id="pv-padd" title="Put this item on the punch list">📍 Add to punch list</button></div>
     </div>
+    <section class="pv-write" id="pv-write" aria-label="Describe this photo" hidden>
+      <div class="pvw-head"><b id="pvw-title">What this photo shows</b><span id="pvw-where"></span></div>
+      <div class="pvw-list" id="pvw-list"></div>
+      <button type="button" class="pvw-add" id="pvw-add">＋ Another observation, for another trade</button>
+      <label class="pvw-ask" id="pvw-ask" hidden><input type="checkbox" id="pvw-stop" /> Don't ask when I add photos</label>
+      <div class="pvw-foot">
+        <button type="button" class="btn" id="pvw-prev" title="The photo before">‹ Previous</button>
+        <button type="button" class="btn" id="pvw-done" title="Saved as you write">✓ Done</button>
+        <button type="button" class="btn primary" id="pvw-next" title="The next photo (Ctrl+Enter)">Next ›</button>
+      </div>
+    </section>
     <div class="pv-desc" id="pv-desc" hidden>
       <div class="pv-desc-text" id="pv-desc-text"></div>
       <button class="btn small" id="pv-desc-edit">✎ Add a description</button>

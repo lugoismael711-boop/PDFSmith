@@ -174,10 +174,14 @@ then.
 - **Viewing:** photos open full screen. Pinch or double-tap to zoom in, drag to look around, and
   swipe or use ‹ › for the next photo. **Save / Share** sends the photo to Photos, Files, Mail or
   AirDrop. **Remove** takes it off the markup (Undo brings it back).
-- **Descriptions:** after you add one photo, PDFSmith asks for a description such as *Rebar at
-  grid B-3 before the pour*. It is optional: tap **Done** with the box empty to skip it. Add or
-  change a description later by tapping the text next to the photo in Properties, or **✎** under
-  the photo in the full-screen view. For a photo on the drawing, the description is its comment.
+- **Descriptions, with the photo full screen:** after you take or add photos (at a pin, on a markup,
+  on the drawing), each one opens as large as the screen allows, with the boxes for its description
+  beside it (under it on an iPad held upright): *Rebar at grid B-3 before the pour*. Pinch or
+  double-tap to zoom in on a detail while you write. **Next ›** goes to the next photo, **✓ Done**
+  finishes; swiping works too. It's saved as you write, with nothing to tap; with the on-screen
+  keyboard up, the photo and the boxes both stay above it. It is optional: leave the box empty to
+  skip a photo (no trade is put on it either). Add or change a description later by tapping the text
+  next to the photo in Properties, or **✎** under the photo in the full-screen view. For a photo on the drawing, the description is its comment.
   Files attached to the whole PDF have a description too. Descriptions show in the Attachments
   tab and in the Excel/CSV export (*Photo Descriptions*). To stop the question, tick *Don't ask
   when I add photos*. To turn it back on, use **⋯ → Ask for photo descriptions**.
@@ -187,12 +191,15 @@ then.
   photo's observations stay in its one cell, a line each with its trade (*[A&R Elec.] GFI has a broken
   cover plate*), its **Trade** cell lists its trades, and on the **By Trade** sheet each observation
   goes under its own trade.
-- **Trades:** under a photo's description, a **Trade** box (*A&R Elec.*, *Tindel*…): type one or
-  pick it. The last trade you used is there already for the next photo. A trade typed for a photo is
+- **Trades:** under a photo's description, a **Trade** box (*A&R Elec.*, *Tindel*…) and the file's
+  trades as buttons: tap one, or type it (the buttons narrow to what matches). The last trade you used is there already for the next photo. A trade typed for a photo is
   kept in the PDF itself, in the file's list of trades, so every photo (and punch item) in that file
   offers it, on any device that opens it. **⋯ → Trades in this file…** shows the list to add to,
   reorder or tidy, one per line. The trade shows with the photo's description, in the comment
   Bluebeam reads, and in Excel (a **Trade** column, the **Photos** sheet and the **By Trade** sheet).
+- **If PDFSmith closes with the camera open** (a call, iPad clearing memory), the photos already taken
+  aren't lost: open the drawing again and it offers to put them where you were taking them. It also
+  says so when a photo couldn't be kept, or when the device's storage is full.
 - **Files on the whole PDF:** the **Attachments** tab on the left lists the files attached to the
   PDF itself (and every photo in it). **Add photo** and **Add file** attach more; the trash button
   removes one.

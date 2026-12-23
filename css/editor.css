@@ -1480,12 +1480,51 @@ input.scd-titlein:focus { border-color: var(--accent); background: var(--panel);
 .dlg-field.check.col { display: inline-flex; width: calc(50% - 4px); margin: 0 0 4px; font-size: 12.5px; color: var(--text); vertical-align: top; }
 @media (min-width: 700px) { .dlg-field.check.col { width: calc(33.3% - 4px); } }
 
-/* a photo's observations: what it shows, each for a trade */
-.obs-list { display: flex; flex-direction: column; gap: 10px; margin: 6px 0 8px; }
-.obs-row { padding: 8px; border: 1px solid var(--border); border-radius: 8px; }
-.obs-row textarea { width: 100%; box-sizing: border-box; resize: vertical; }
-.obs-tline { display: flex; gap: 6px; margin-top: 6px; align-items: center; }
-.obs-tline input { flex: 1; min-width: 0; }
-.obs-x { flex: none; width: 30px; height: 30px; border-radius: 6px; color: var(--muted); }
-.obs-add { display: block; margin: 0 0 10px; padding: 6px 10px; border-radius: 8px; border: 1px dashed var(--border); color: var(--accent, #1f6feb); font-weight: 600; }
-#pv-desc-text { white-space: pre-line; }
+/* ---------- writing what a photo shows: the photo as large as the screen allows, the boxes beside or under it ---------- */
+.pv-write { flex: none; min-height: 0; max-height: 46%; display: flex; flex-direction: column; gap: 10px; margin: 0 12px 12px; margin-bottom: max(12px, env(safe-area-inset-bottom)); padding: 12px; border-radius: 12px; background: #171d26; border: 1px solid rgba(255, 255, 255, 0.12); }
+.pv-write[hidden], .pvw-ask[hidden], .pvw-add[hidden], .pvw-foot .btn[hidden] { display: none; }
+.pv.writing .pv-stage { margin: 0 8px 8px; }
+.pv.writing .pv-nav, .pv.writing .pv-punch.off { display: none; } /* nothing over the photo: Previous and Next are with the boxes (or swipe) */
+.pvw-head { flex: none; display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.pvw-head b { font-size: 15px; }
+.pvw-head span { font-size: 12.5px; color: #aab4c0; }
+.pvw-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; display: flex; flex-direction: column; gap: 10px; }
+.pvw-row { flex: none; display: flex; flex-direction: column; gap: 8px; }
+.pvw-row + .pvw-row { padding-top: 10px; border-top: 1px solid rgba(255, 255, 255, 0.12); }
+.pv-write textarea, .pv-write input[type='text'] { box-sizing: border-box; width: 100%; border: 1px solid rgba(255, 255, 255, 0.25); border-radius: 8px; background: #0d1218; color: #fff; font: inherit; font-size: 17px; line-height: 1.4; padding: 9px 11px; } /* (16px or more: iPhone doesn't zoom in on it) */
+.pv-write textarea { resize: none; min-height: 84px; field-sizing: content; max-height: 40vh; }
+.pv-write textarea:focus, .pv-write input[type='text']:focus { outline: 2px solid #4c8dff; outline-offset: -2px; border-color: transparent; }
+.pv-write ::placeholder { color: #7d8896; }
+.pvw-tl { display: flex; gap: 8px; }
+.pvw-tl input { flex: 1; min-width: 0; }
+.pvw-x { flex: none; width: 44px; border: 0; border-radius: 8px; background: rgba(255, 255, 255, 0.1); color: #cfd6df; font-size: 15px; cursor: pointer; }
+.pvw-chips { display: none; flex-wrap: wrap; gap: 6px; max-height: 118px; overflow-y: auto; }
+.pvw-row.on .pvw-chips { display: flex; }
+.pvw-chips button { border: 1px solid rgba(255, 255, 255, 0.22); border-radius: 18px; background: transparent; color: #e4e9ef; font: inherit; font-size: 14px; padding: 7px 13px; cursor: pointer; }
+.pvw-chips button.on { background: #1f6feb; border-color: #1f6feb; color: #fff; font-weight: 600; }
+.pvw-list.solo .pvw-tl, .pvw-list.solo .pvw-chips { display: none; }
+.pvw-add { flex: none; align-self: flex-start; border: 1px dashed rgba(255, 255, 255, 0.35); border-radius: 8px; background: none; color: #8ab8ff; font: inherit; font-size: 14px; font-weight: 600; padding: 9px 12px; cursor: pointer; }
+.pvw-ask { flex: none; display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: #aab4c0; }
+.pvw-ask input { width: auto; margin: 0; }
+.pvw-foot { flex: none; display: flex; gap: 8px; }
+.pvw-foot .btn { flex: 1; min-height: 44px; white-space: nowrap; font-size: 15px; background: rgba(255, 255, 255, 0.12); color: #fff; border-color: transparent; }
+.pvw-foot .btn.primary { background: #1f6feb; font-weight: 600; }
+.pvw-foot .btn:disabled { opacity: 0.4; }
+/* a wide screen: the photo on the left, all of its height; the boxes on the right */
+.pv.side:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr) min(370px, 36vw); grid-template-rows: auto minmax(0, 1fr) auto; }
+.pv.side .pv-bar { grid-column: 1 / -1; grid-row: 1; }
+.pv.side .pv-stage { grid-column: 1; grid-row: 2; }
+.pv.side .pv-punch { grid-column: 1; grid-row: 3; }
+.pv.side .pv-write { grid-column: 2; grid-row: 2 / span 2; max-height: none; margin-left: 0; }
+.pv.side .pvw-row:only-child textarea { min-height: 150px; }
+/* the on-screen keyboard: everything above it, the photo first */
+.pv.kb .pv-bar, .pv.kb .pv-punch, .pv.kb .pvw-ask { display: none; }
+.pv.kb .pv-write { margin-bottom: 8px; }
+.pv.kb.side .pvw-row:only-child textarea { min-height: 84px; }
+body.pv-writing .toast { bottom: auto; top: calc(66px + env(safe-area-inset-top)); z-index: 101; }
+body.pv-writing > .kbd-chip { bottom: auto; right: auto; left: 16px; top: calc(66px + env(safe-area-inset-top)); }
+/* a new punch item: its photo large over what's written about it */
+.punch-thumbs img.punch-big { width: 100%; height: auto; max-height: 48vh; object-fit: contain; background: #0b0e13; border: 0; }
+.punch-thumbs img[data-big] { cursor: pointer; }
+.punch-thumbs img.on { outline: 2px solid var(--accent); }
+#dlg:has(.punch-big) { width: min(760px, calc(100vw - 32px)); }
