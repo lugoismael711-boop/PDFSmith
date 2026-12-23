@@ -13,6 +13,7 @@
 
 - Its own window and icon; works offline from the start.
 - PDFs open by double-click (Open with › PDFSmith), by dragging them in, or with **Open**; **Save** (Ctrl+S) writes your markups straight back into the PDF; **Save As** asks where.
+- **Say it instead of typing it:** tap the microphone in a photo's description, or a new punch item's, and talk. It downloads its speech model once (50 MB); after that it works offline, and what you say stays on your PC.
 - **Autosave:** turned on once, your markups go into the PDF a few seconds after you stop. Keep it in your OneDrive folder and open it with the OneDrive button on the iPad: both work on the same file, and each opens the other's changes by itself.
 - Everything in the web app: markups, measurements and takeoff, stamps and the Stamp Studio, numbered markups, Auto Sheets, spaces, punch lists, layers… Bluebeam-compatible PDFs.
 - **Updates itself:** when you're online it fetches the newest PDFSmith from the website and asks to restart (or uses it next time); left open, it looks again every hour. **⋯ › Check for updates…** shows the version you have.

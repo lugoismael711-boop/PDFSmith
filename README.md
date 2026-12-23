@@ -138,6 +138,18 @@ then.
 
 ## Photos and attachments
 
+- **🎤 Say it instead of typing it.** In a photo's description box, or a new punch item's, tap the
+  microphone and talk. The words are typed after each pause; tap **■** when you're done. **Next ›**
+  while you're talking puts the last words with their photo and goes on listening for the next one.
+  Common jobsite words are spelled the way the trade does (*fire caulking*, *GFI*, *HVAC*,
+  *apartment 401*). Always read it over: noise and names can come out wrong.
+  - The first time on each device it downloads its speech model (50 MB, best on Wi-Fi). After that it
+    works with no connection.
+  - What you say is turned into words on your device. No sound or text is sent anywhere, and there is
+    nothing to pay. English only.
+  - If the microphone is blocked: on Windows, **Settings › Privacy & security › Microphone**; on iPad
+    and iPhone, allow it when PDFSmith asks.
+
 - **📷 Photo Pin: several photos at one spot.** Pick **Photo Pin** (**Photos & Punch** tab) and tap the
   spot on the drawing. The camera opens and stays open: tap the round shutter for each photo, as many
   as you like, then **✓ Done**. They're all pinned there, on a blue camera pin that shows how many.

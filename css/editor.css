@@ -1630,3 +1630,30 @@ button.ob-th { cursor: pointer; }
 .ob-row input { flex: none; width: 20px; height: 20px; margin: 0; }
 .ob-t { flex: 1; min-width: 0; }
 .ob-t small { display: block; color: var(--muted); }
+
+/* ---------- say it: the microphone in a description box ---------- */
+.say { position: relative; display: block; }
+.say > textarea { padding-right: 56px; }
+.say-btn { position: absolute; top: 5px; right: 5px; width: 44px; height: 44px; border: 0; border-radius: 50%; background: rgba(76, 141, 255, 0.2); color: #1f6feb; padding: 0; line-height: 1; cursor: pointer; display: grid; place-items: center; touch-action: manipulation; }
+.dlg-field .say-btn { top: 9px; }
+.say-btn:hover { background: rgba(76, 141, 255, 0.34); }
+.pv-write .say-btn { background: rgba(76, 141, 255, 0.32); color: #dbe8ff; }
+.say-btn.on, .pv-write .say-btn.on { background: #d93025; color: #fff; }
+.say-btn.on svg { display: none; }
+.say-btn.on::after { content: ''; width: 15px; height: 15px; border-radius: 3px; background: #fff; }
+.say.on > textarea { border-color: #d93025; }
+.say-bar { margin-top: 6px; padding: 9px 11px; border-radius: 8px; background: rgba(125, 140, 160, 0.16); font-size: 13.5px; line-height: 1.4; color: inherit; }
+.say-bar[hidden] { display: none; }
+.say-bar p { margin: 0; }
+.say-bar.live p { display: flex; align-items: center; gap: 9px; }
+.say-bar.bad { background: rgba(217, 48, 37, 0.18); }
+.say-bar.ok { background: rgba(46, 125, 50, 0.22); }
+.say-bar > div:not(.say-line) { display: flex; gap: 8px; margin-top: 8px; }
+.say-bar button { min-height: 40px; padding: 0 16px; border: 1px solid rgba(125, 140, 160, 0.5); border-radius: 8px; background: transparent; color: inherit; font: inherit; font-size: 14px; cursor: pointer; }
+.say-bar .say-go { background: #1f6feb; border-color: #1f6feb; color: #fff; font-weight: 600; }
+.say-lvl { flex: none; width: 11px; height: 11px; border-radius: 50%; background: #ff5a4f; box-shadow: 0 0 0 calc(var(--v, 0) * 9px) rgba(255, 90, 79, 0.35); transition: box-shadow 0.08s linear; }
+.say-now { min-width: 0; opacity: 0.8; }
+.say-now.words { opacity: 1; font-style: italic; }
+.say-line { height: 5px; margin-top: 8px; border-radius: 3px; background: rgba(125, 140, 160, 0.35); overflow: hidden; }
+.say-line i { display: block; width: 0; height: 100%; background: #4c8dff; }
+.pv-write .say-bar { color: #e4e9ef; }

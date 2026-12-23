@@ -238,7 +238,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.99.18';
+  const APP_VERSION = '1.99.19';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -8094,6 +8094,7 @@
       ok: 'Add punch item',
       focus: false,
     });
+    PE.speech.mic($('#dlg-body textarea[name="desc"]'));
     // the photo button: the picker lives inside the dialog, so iPad lets it open
     const list = $('#punch-photo-list');
     /** The photo large, to see what's being written about; the others under it (tap one to see it large). */
@@ -8141,6 +8142,15 @@
     place(a);
     toast(`Punch item #${no} added${recs.length ? ' with ' + (recs.length > 1 ? recs.length + ' photos' : 'a photo') : ''}`);
   }
+  // OK (or Cancel) while still talking: the last words are written first
+  $('#dlg-form').addEventListener('submit', (e) => {
+    if (!PE.speech.busy) return;
+    if (e.submitter && e.submitter.value === 'cancel') return void PE.speech.finish();
+    e.preventDefault();
+    // (a moment later: a form ignores a second OK while it's still busy with the first)
+    PE.speech.finish().then(() => setTimeout(() => $('#dlg').open && $('#dlg-ok').click(), 0));
+  });
+  $('#dlg').addEventListener('close', () => PE.speech.on && $('#pv-write').hidden && PE.speech.finish());
   $('#dlg-file').addEventListener('change', (e) => {
     const files = [...e.target.files];
     e.target.value = '';
@@ -8406,6 +8416,7 @@
   });
   $('#pv-desc-text').addEventListener('click', () => !$('#pv-desc-edit').hidden && writeHere());
   function closeViewer() {
+    if (sayFirst(closeViewer)) return;
     writeCommit(true);
     pvw.on = false;
     writeDrop();
@@ -8420,6 +8431,35 @@
     pv.file = null;
     pv.markupId = null;
   }
+
+  /** Leaving a photo while talking about it: its last words are written first, then `next` (true: it's on its way). */
+  let sayWaits = false;
+  function sayFirst(next) {
+    if (sayWaits) return true; // (tapped again meanwhile)
+    if (!PE.speech.busy || $('#pv-write').hidden) return false;
+    sayWaits = true;
+    PE.speech.finish().then(() => {
+      sayWaits = false;
+      next();
+    });
+    return true;
+  }
+  /** On to another photo: listening there too, if it was here. */
+  function sayOn(step) {
+    const said = PE.speech.on;
+    return () => {
+      step();
+      const t = said && !$('#pv-write').hidden && $('#pvw-list .pvw-d');
+      if (t) PE.speech.listen(t);
+    };
+  }
+  // words whose box is gone by the time they're worked out: in the photo's box as it is now, or shown at least
+  PE.speech.lost = (text) => {
+    const t = !$('#pv-write').hidden && writeRows().map((n) => n.querySelector('.pvw-d')).pop();
+    if (!t) return toast(`Not written anywhere: “${text}”`, 9000);
+    t.value = `${t.value.trim()} ${text}`.trim();
+    t.dispatchEvent(new Event('input', { bubbles: true }));
+  };
 
   /* ---------- writing what a photo shows, with the photo itself full screen beside (or above) it ----------
    * on: writing; it: the photo being described; kind: 'obs' (observations, each for a trade), 'text' (a file's description),
@@ -8481,6 +8521,7 @@
     n.querySelector('.pvw-d').placeholder = pvw.kind === 'punch' ? 'What needs to be fixed?' : 'e.g. GFI has a broken cover plate';
     n.querySelector('.pvw-t').value = o.trade || '';
     writeMx(n);
+    PE.speech.mic(n.querySelector('.pvw-d'));
     return n;
   }
   /** Its place in the Completion matrix: put it there, check it off, another column, take it off. */
@@ -8521,6 +8562,7 @@
   /** The observation being written: its trades to tap. */
   function writeOn(row) {
     writeRows().forEach((n) => n.classList.toggle('on', n === row));
+    if (row) PE.speech.move(row.querySelector('.pvw-d')); // listening: the words go in this one now
     if (row) writeChips(row);
   }
   function writeChips(row) {
@@ -8572,6 +8614,7 @@
     t.setSelectionRange(t.value.length, t.value.length);
   }
   function writeStep(d) {
+    if (sayFirst(sayOn(() => writeStep(d)))) return;
     // the keyboard stays up from one photo to the next (leaving the box first: dictation and corrections finish in it)
     const typing = $('#pv-write').contains(document.activeElement) && /^(TEXTAREA|INPUT)$/.test(document.activeElement.tagName);
     if (typing) document.activeElement.blur();
@@ -8579,6 +8622,7 @@
     if (typing || !touchUI) writeFocus();
   }
   function writeDone() {
+    if (sayFirst(writeDone)) return;
     if (pvw.alone) return closeViewer();
     writeCommit(true);
     pvw.on = false;
@@ -8615,7 +8659,7 @@
     }
   });
   // picking a trade or adding a box keeps the keyboard as it is
-  $('#pv-write').addEventListener('pointerdown', (e) => e.target.closest('[data-chip], #pvw-add, [data-mx]') && e.preventDefault());
+  $('#pv-write').addEventListener('pointerdown', (e) => e.target.closest('[data-chip], #pvw-add, [data-mx], .say-btn, .say-bar') && e.preventDefault());
   $('#pvw-list').addEventListener('click', (e) => {
     const row = e.target.closest('.pvw-row'), chip = e.target.closest('[data-chip]');
     if (!row) return;
@@ -8801,6 +8845,9 @@
   });
   function viewerStep(d) {
     if (pv.items.length < 2) return;
+    if (sayFirst(sayOn(() => viewerStep(d)))) return;
+    // out of the box before its photo changes: taken away with the cursor in it, its words would be saved on the next one
+    if ($('#pv-write').contains(document.activeElement)) document.activeElement.blur();
     writeCommit(true);
     pvw.force = '';
     pv.i = (pv.i + d + pv.items.length) % pv.items.length;
@@ -19962,7 +20009,8 @@
     document.documentElement.classList.add('desktop-app');
     desk.onOpenFile((f) => openFile(new File([f.bytes], f.name, { type: 'application/pdf' }), new DeskHandle(f.path, f.name)));
     desk.onMenu((name) => ACTIONS[name] && ACTIONS[name]());
-    setTimeout(() => desk.ready().then((r) => { if (r && /^https?:\/\//.test(r.site || '')) deskSite = r.site.replace(/\/?$/, '/'); }).catch(() => {}), 0);
+    setTimeout(() => desk.ready().then((r) => { if (r && /^https?:\/\//.test(r.site || '')) deskSite = r.site.replace(/\/?$/, '/'); PE.speech.from(deskSite); }).catch(() => {}), 0);
+    PE.speech.from(deskSite); // the speech model isn't in the program: from the website, once
     defaultAppItem();
     // ⋯ › Check for updates… (and which version this is); every hour a look at the website (a PC asleep: when it wakes)
     const upd = $('#menu-more [data-action="check-updates"]');
