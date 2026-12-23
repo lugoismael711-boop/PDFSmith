@@ -1441,11 +1441,13 @@ Works with Apple Pencil (iPad), Surface Pen, Wacom and other styluses in Chrome,
 - **Two fingers:** pinch to zoom and drag to scroll, on any device. Only the drawing zooms: a pinch or a
   double tap on the toolbar, the Markups bar or a panel does nothing, so the app always fills the screen.
 - **No on-screen keyboard in a box?** Tapped with Apple Pencil, iPad expects you to write in the box
-  (Scribble) and shows a small bar at the bottom instead of the keyboard. With a keyboard case, a
-  Bluetooth keyboard or a Mac nearby (Universal Control), it keeps the keyboard hidden. Whenever a
-  box has the cursor and no keyboard is up, a **⌨ Keyboard** button appears in the corner and asks for
-  it. If iPad still won't show one, a note says a keyboard seems to be connected: type on it, write
-  with the Pencil, or disconnect it in Settings › Bluetooth.
+  (Scribble) and shows only a small bar at the bottom. With a keyboard case, a Bluetooth keyboard or a
+  Mac nearby (Universal Control), it keeps its keyboard hidden too. Tap **⌨ Keyboard**, just above
+  that bar: PDFSmith's own keyboard comes up, whatever the iPad does. It has letters, numbers, signs
+  (**#+=**: °, ½, ×, inches) and accents (ñ, á…); **⇧** twice keeps capitals on, hold **⌫** to keep
+  deleting, **‹ ›** move the cursor, and in a dialog **Next** goes to the next box. From then on it
+  comes by itself in every box, until you put it away with **⌄**. The writing pad's **Keyboard** key
+  brings it up too. For the iPad's own keyboard instead, put it away and tap the box with a finger.
 
 ## Dimensions vs. measurements
 

@@ -1,4 +1,5 @@
 :root {
+  --osk-bg: #cfd4dc; --osk-key: #ffffff; --osk-fn: #aab2bf; --osk-ink: #111111;
   --onsite-bg: #e3f2fd; --onsite-bd: #90caf9; --onsite-tx: #0d47a1;
   --cm-all: #e2f3e4; --cm-all-t: #1b5e20; --cm-part: #fff2d4; --cm-part-t: #8a5300; --cm-none: #fdeaea; --cm-none-t: #a3191f;
   --bg: #eef1f5;
@@ -17,6 +18,7 @@
   color-scheme: light;
 }
 :root[data-theme='dark'] {
+  --osk-bg: #2a303a; --osk-key: #59616e; --osk-fn: #3d4450; --osk-ink: #ffffff;
   --onsite-bg: #12304d; --onsite-bd: #1e4f80; --onsite-tx: #9ccaff;
   --cm-all: #173b22; --cm-all-t: #9be3a6; --cm-part: #3d2f10; --cm-part-t: #ffd27a; --cm-none: #3d1a1c; --cm-none-t: #ffaaa5;
   --bg: #161b22;
@@ -34,6 +36,7 @@
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
+    --osk-bg: #2a303a; --osk-key: #59616e; --osk-fn: #3d4450; --osk-ink: #ffffff;
     --onsite-bg: #12304d; --onsite-bd: #1e4f80; --onsite-tx: #9ccaff;
     --cm-all: #173b22; --cm-all-t: #9be3a6; --cm-part: #3d2f10; --cm-part-t: #ffd27a; --cm-none: #3d1a1c; --cm-none-t: #ffaaa5;
     --bg: #161b22;
@@ -365,6 +368,7 @@ dialog h3 { margin: 0 0 12px; }
 .dlg-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
 .dlg-field { display: block; margin-bottom: 10px; font-size: 12px; color: var(--muted); }
 .dlg-field input, .dlg-field select, .dlg-field textarea { display: block; width: 100%; margin-top: 4px; color: var(--text); }
+.dlg-field input[type='color'] { width: 64px; height: 36px; padding: 2px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel-2); }
 .dlg-field.check { display: flex; align-items: center; gap: 6px; }
 .dlg-field.check input { width: auto; margin: 0; }
 .kbd-table td { padding: 2px 8px 2px 0; }
@@ -978,8 +982,25 @@ canvas.asr-crop.block.sm { height: 150px; margin: 6px 0; }
 .as-fixed { margin: 0 0 6px; padding: 4px 8px; border-left: 3px solid #f9a825; background: rgba(249, 168, 37, 0.1); border-radius: 4px; }
 #sel-props.is-viewport [data-action='to-chest'] { display: none; }
 /* iPad: a text box with the cursor but no on-screen keyboard — ⌨ Keyboard asks for it */
-.kbd-chip { position: fixed; right: 16px; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); z-index: 300; display: inline-flex; align-items: center; gap: 6px; padding: 10px 16px; border: 0; border-radius: 22px; background: var(--accent); color: #fff; font: inherit; font-size: 15px; font-weight: 600; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3); cursor: pointer; -webkit-user-select: none; user-select: none; }
+.kbd-chip { position: fixed; inset: auto 16px calc(18px + env(safe-area-inset-bottom, 0px)) auto; margin: 0; overflow: visible; touch-action: manipulation; z-index: 300; display: inline-flex; align-items: center; gap: 6px; padding: 10px 16px; border: 0; border-radius: 22px; background: var(--accent); color: #fff; font: inherit; font-size: 15px; font-weight: 600; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3); cursor: pointer; -webkit-user-select: none; user-select: none; }
 .kbd-chip svg { width: 20px; height: 20px; }
+.kbd-chip.over-bar { bottom: calc(92px + env(safe-area-inset-bottom, 0px)); } /* above the iPad's own bar for Apple Pencil */
+/* PDFSmith's on-screen keyboard (js/keyboard.js) */
+.osk { position: fixed; inset: auto 0 0 0; z-index: 310; width: 100%; max-width: none; margin: 0; border: 0; box-sizing: border-box; padding: 8px 6px calc(8px + env(safe-area-inset-bottom, 0px)); display: flex; flex-direction: column; align-items: center; gap: 7px; overflow: hidden; background: var(--osk-bg); color: var(--osk-ink); box-shadow: 0 -2px 14px rgba(0, 0, 0, 0.22); touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.osk.over-bar { padding-bottom: calc(82px + env(safe-area-inset-bottom, 0px)); }
+.osk-row { display: flex; gap: 6px; width: 100%; max-width: 900px; }
+.osk-k { flex: 1 1 0; min-width: 0; height: 46px; padding: 0; border: 0; border-radius: 8px; background: var(--osk-key); color: var(--osk-ink); font: inherit; font-size: 20px; box-shadow: 0 1px 0 rgba(0, 0, 0, 0.3); touch-action: none; -webkit-user-select: none; user-select: none; }
+.osk-shift, .osk-bksp, .osk-sym, .osk-abc, .osk-left, .osk-right, .osk-enter, .osk-hide { background: var(--osk-fn); font-size: 17px; }
+.osk-shift, .osk-bksp, .osk-sym, .osk-abc, .osk-enter { flex-grow: 1.5; }
+.osk-space { flex-grow: 5; font-size: 15px; opacity: 0.85; }
+.osk-shift, .osk-bksp, .osk-hide { font-size: 21px; }
+.osk-enter { background: var(--accent); color: #fff; font-weight: 600; }
+.osk-k.down { background: #8f99a8; color: #fff; }
+.osk-shift.on { background: var(--osk-key); }
+.osk-shift.lock { background: var(--osk-ink); color: var(--osk-bg); }
+@media (max-width: 600px) { .osk { padding-left: 3px; padding-right: 3px; } .osk-row { gap: 4px; } .osk-k { height: 42px; font-size: 18px; border-radius: 6px; } }
+body.osk-on dialog[open] { margin-top: 8px; margin-bottom: auto; max-height: calc(100dvh - var(--osk-h, 0px) - 16px); }
+body.osk-on .toast { bottom: calc(var(--osk-h, 0px) + 12px); z-index: 311; }
 /* a length or dimension: pull its line out (its ends stay pinned) */
 .pull-box { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin: 2px 0 6px; }
 /* several markups selected (Select Multiple) */
@@ -1525,7 +1546,7 @@ input.scd-titlein:focus { border-color: var(--accent); background: var(--panel);
 .pv.kb .pv-write { margin-bottom: 8px; }
 .pv.kb.side .pvw-row:only-child textarea { min-height: 84px; }
 body.pv-writing .toast { bottom: auto; top: calc(66px + env(safe-area-inset-top)); z-index: 101; }
-body.pv-writing > .kbd-chip { bottom: auto; right: auto; left: 16px; top: calc(66px + env(safe-area-inset-top)); }
+body.pv-writing > .kbd-chip, body.pv-writing > .kbd-chip.over-bar { bottom: auto; right: auto; left: 16px; top: calc(66px + env(safe-area-inset-top)); }
 /* a new punch item: its photo large over what's written about it */
 .punch-thumbs img.punch-big { width: 100%; height: auto; max-height: 48vh; object-fit: contain; background: #0b0e13; border: 0; }
 .punch-thumbs img[data-big] { cursor: pointer; }

@@ -238,7 +238,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.99.12';
+  const APP_VERSION = '1.99.13';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -6492,6 +6492,7 @@
   /** The on-screen keyboard: Keyboard shows it, again hides it (the cursor stays) — remembered for next time. */
   function setPadKeyboard(on, quiet) {
     HW.kbd = !!on;
+    if (PE.keyboard.target() === hwTa) PE.keyboard.hide();
     if (!quiet) store.set('pe:hwKbd', HW.kbd);
     hwTa.setAttribute('inputmode', HW.kbd ? 'text' : 'none');
     setPressed($('#hw-kbd'), HW.kbd);
@@ -6715,8 +6716,10 @@
     const lift = () => {
       if (!HW.open) return;
       const vv = window.visualViewport;
-      $('#hw').style.bottom = `${Math.max(0, Math.round(innerHeight - vv.height - vv.offsetTop))}px`;
+      $('#hw').style.bottom = `${Math.max(0, PE.keyboard.height(), Math.round(innerHeight - vv.height - vv.offsetTop))}px`;
+      if (HW.mode === 'text') padCaretInView();
     };
+    document.addEventListener('pe:keyboard', lift);
     window.visualViewport.addEventListener('resize', lift);
     window.visualViewport.addEventListener('scroll', lift);
   }
@@ -8152,16 +8155,18 @@
     const v = $('#photo-viewer');
     if (v.hidden) return;
     const vv = window.visualViewport, on = v.classList.contains('writing');
-    const kb = on && !!vv && vv.scale < 1.05 && innerHeight - vv.height > 120;
+    const h = vv ? Math.min(vv.height, innerHeight - PE.keyboard.height()) : innerHeight; // above the keyboard: the iPad's, or PDFSmith's
+    const kb = on && !!vv && vv.scale < 1.05 && innerHeight - h > 120;
     v.classList.toggle('side', on && innerWidth >= 760 && innerWidth > innerHeight);
     v.classList.toggle('kb', kb);
     v.style.top = kb ? `${Math.max(0, Math.round(vv.offsetTop))}px` : '';
-    v.style.height = kb ? `${Math.round(vv.height)}px` : '';
+    v.style.height = kb ? `${Math.round(h)}px` : '';
     v.style.bottom = kb ? 'auto' : '';
     const at = document.activeElement;
     if (kb && at && at.closest('#pvw-list')) at.scrollIntoView({ block: 'nearest' });
   }
   window.addEventListener('resize', pvLayout);
+  document.addEventListener('pe:keyboard', pvLayout);
   if (window.visualViewport) {
     window.visualViewport.addEventListener('resize', pvLayout);
     window.visualViewport.addEventListener('scroll', pvLayout);
@@ -10585,6 +10590,7 @@
       if (onPage && state.pickSchedule && state.pages.length) return; // reading a schedule: one finger draws its box
       if (!onPage || fingersScroll() || !state.pages.length) {
         e.stopPropagation();
+        if (onPage) e.preventDefault(); // no emulated mouse events after it: they'd take the cursor from a box its tap opens
         capture(viewer, e.pointerId);
         startPan(e);
         state.drag.pointerType = 'touch';
@@ -18325,47 +18331,65 @@
   kbdChip.innerHTML = '<i data-icon="keyboard"></i> Keyboard';
   document.body.append(kbdChip);
   const touchUI = isIOS || navigator.maxTouchPoints > 1;
-  let typedOnKeyboard = false; // keys from a keyboard with no on-screen one up: there's a keyboard to type on
+  // keys from a real keyboard with no on-screen one up: there's one to type on. On an iPad only for a while (it may be put
+  // away; and the iPad's own keyboard sends keys too, without saying which)
+  let typedAt = -Infinity;
+  const typing = () => (isIOS ? performance.now() - typedAt < 120e3 : typedAt > 0);
   const textBox = (el) => !!el && (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && /^(text|search|number|email|tel|url|password)$/.test(el.type || 'text'))) &&
     !el.readOnly && !el.disabled && el.getAttribute('inputmode') !== 'none' && el.id !== 'hw-text'; // the pad has its own Keyboard key
+  // the iPad's own keyboard up (its small bar for Apple Pencil isn't one)
   const keyboardUp = () => {
     const vv = window.visualViewport;
-    return !!vv && innerHeight - vv.height > 120;
+    return !!vv && innerHeight - vv.height > (Math.min(screen.width, screen.height) >= 700 ? 200 : 120);
+  };
+  PE.keyboard.takes = (el) => textBox(el) || (!!el && el.id === 'hw-text') || el === PE.keyboard.target();
+  PE.keyboard.bar = () => isIOS && Math.min(screen.width, screen.height) >= 700 && !!state.penSeen;
+  PE.keyboard.onHide = () => {
+    store.set('pe:osk', false);
+    if (HW.open && HW.mode === 'text' && HW.kbd) setPadKeyboard(false);
+    checkKeyboard();
   };
   let kbdT = 0;
   function checkKeyboard() {
     clearTimeout(kbdT);
     kbdT = setTimeout(() => {
-      const el = document.activeElement;
-      const show = touchUI && !typedOnKeyboard && textBox(el) && !keyboardUp();
+      const el = document.activeElement, up = keyboardUp(), own = PE.keyboard.height() > 0;
+      if (own && up) PE.keyboard.hide(); // the iPad's came after all
+      const want = touchUI && !typing() && !up && !own;
+      // PDFSmith's keyboard as you left it: shown, it comes by itself where the iPad's doesn't; the writing pad's Keyboard too
+      if (want && ((textBox(el) && store.get('pe:osk', false)) || (el && el.id === 'hw-text' && HW.open && HW.kbd))) return PE.keyboard.show(el);
+      const show = want && textBox(el);
       // in a dialog, on top with it (a dialog is above everything else on the page)
       const host = (show && el.closest('dialog[open]')) || document.body;
       if (kbdChip.parentNode !== host) host.append(kbdChip);
+      kbdChip.classList.toggle('over-bar', PE.keyboard.bar());
       kbdChip.hidden = !show;
+      try {
+        if (kbdChip.showPopover && show !== kbdChip.matches(':popover-open')) kbdChip[show ? 'showPopover' : 'hidePopover']();
+      } catch (e) { /* it's fixed there all the same */ }
     }, 700);
   }
+  if ('popover' in kbdChip) kbdChip.popover = 'manual';
   document.addEventListener('focusin', checkKeyboard);
   document.addEventListener('focusout', checkKeyboard);
   if (window.visualViewport) window.visualViewport.addEventListener('resize', checkKeyboard);
   document.addEventListener('keydown', (e) => {
-    if (e.key && e.key.length === 1 && !e.ctrlKey && !e.metaKey && textBox(document.activeElement) && !keyboardUp()) {
-      typedOnKeyboard = true;
+    if (e.isTrusted && e.code && e.code !== 'Unidentified' && e.key && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !keyboardUp() && PE.keyboard.takes(document.activeElement)) {
+      typedAt = performance.now();
       kbdChip.hidden = true;
+      PE.keyboard.hide();
     }
   }, true);
-  // it keeps the box's cursor (it never takes the focus), then asks for the keyboard again
-  kbdChip.addEventListener('pointerdown', (e) => e.preventDefault());
+  // it keeps the box's cursor (it never takes the focus): PDFSmith's keyboard, now and from now on
+  kbdChip.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false });
   kbdChip.addEventListener('mousedown', (e) => e.preventDefault());
-  kbdChip.addEventListener('click', () => {
+  kbdChip.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
     const el = document.activeElement;
     if (!textBox(el)) return;
-    el.blur();
-    el.focus({ preventScroll: true });
-    setTimeout(() => {
-      if (document.activeElement === el && !keyboardUp()) {
-        toast('Still no keyboard: iPad keeps it hidden while it thinks a keyboard is connected — a keyboard case, a Bluetooth keyboard, or a Mac nearby (Universal Control). Type on that, write in the box with Apple Pencil, or disconnect it in Settings › Bluetooth.', 10000);
-      } else kbdChip.hidden = true;
-    }, 900);
+    store.set('pe:osk', true);
+    kbdChip.hidden = true;
+    PE.keyboard.show(el);
   });
 
   /**
