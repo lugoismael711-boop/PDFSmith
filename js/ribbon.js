@@ -52,6 +52,7 @@
     'action:read-schedule': ['readschedule', 'Read Schedule', 'Read a schedule from the drawing: drag a box around its table — its headings and rows are read for you, to check'],
     'action:show-tags': ['showtags', 'Show Tags', 'Outline the tags a schedule has (A, B, 3E…) on the sheets — hover one (tap it on iPad) to see its row'],
     'action:completion': ['matrix', 'Completion', "Completion matrix: every space and what's in it (grab bars, cabinets…) — check things off as they're done"],
+    'action:obs-matrix': ['matrix', 'Observations to Matrix', "What your photos show, in the Completion matrix: each observation to check off in its room, under its trade"],
     'action:export-completion': ['excel', 'Matrix Excel', "The completion matrix as an Excel workbook: every space, what's in it, how much and what's done"],
     'action:punch-list': ['checklist', 'Punch List', 'The punch list: every item with its photo, status and trade'],
     'action:export-punch': ['excel', 'Punch Excel', 'Export the punch list with photos to Excel'],
@@ -144,6 +145,7 @@
     photos: [
       G('Select', ['select', 'selectbox', 'pan']),
       G('Photos', ['photopin', 'image', 'action:add-photo', 'action:attachments']),
+      G('Completion', ['action:obs-matrix', 'action:completion']),
       G('Punch', ['punch', 'action:punch-list', 'action:export-punch', 'action:punch-pdf']),
     ],
     view: [

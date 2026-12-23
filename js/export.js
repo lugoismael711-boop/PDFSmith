@@ -532,7 +532,7 @@
         fileName: ph.name || `Photo ${i + 1}.jpg`, subject: 'Photo', author: a.author || '', created: ph.added || a.created,
         // Bluebeam shows this as the comment (markups list) and the file's description (File Attachments)
         comment: say ? `${say}\n— ${label}, ${what}` : `${label} — ${what}`, fileDesc: say || `${label} — ${what}`,
-        photo: { of: a, n: i + 1, desc, trade, ...(several ? { obs: ph.obs } : {}), orig: ph.orig, marks: ph.marks },
+        photo: { of: a, n: i + 1, desc, trade, ...(Array.isArray(ph.obs) && ph.obs.length ? { obs: ph.obs } : {}), orig: ph.orig, marks: ph.marks },
       };
     });
   }

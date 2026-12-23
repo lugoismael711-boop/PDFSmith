@@ -53,6 +53,7 @@
               <button data-action="ask-scale">Ask for the scale when measuring (on/off)</button>
               <button data-action="spaces">Spaces: floors, apartments, rooms…</button>
               <button data-action="completion">Completion matrix: check off items in each space…</button>
+              <button data-action="obs-matrix">Photo observations → Completion matrix…</button>
               <button data-action="export-punch">Export punch list (Excel, with photos)</button>
               <button data-action="punch-pdf">Punch list PDF (print preview)…</button>
               <button data-action="print-preview">Print preview / PDF of the drawing with markups…</button>
@@ -393,6 +394,7 @@
                 <button class="btn small" data-action="add-photo" title="Take or choose photos and attach them to this markup">📷 Add photo</button>
               </div>
               <div class="photo-strip" id="p-photo-strip" hidden></div>
+              <button class="btn small" id="p-obs-mx" data-action="obs-matrix-one" title="Something to check off in its room, under its trade" hidden></button>
             </div>
             <div class="row status-row">
               <label class="block grow">Status
@@ -663,6 +665,7 @@
     </section>
     <div class="pv-desc" id="pv-desc" hidden>
       <div class="pv-desc-text" id="pv-desc-text"></div>
+      <button class="btn small" id="pv-track" title="What this photo shows, to check off in its room under its trade" hidden>▦ Track in matrix</button>
       <button class="btn small" id="pv-desc-edit">✎ Add a description</button>
     </div>
     <button class="pv-nav pv-prev" id="pv-prev" aria-label="Previous photo">‹</button>
@@ -836,6 +839,7 @@
       <button class="btn small cm-vis" id="cm-vis-mat" title="Show or hide every material on the drawing (one material: its 👁 in the column)">👁 Materials</button>
       <button class="btn small cm-vis" id="cm-vis-sp" title="Show or hide the spaces on the drawing">👁 Spaces</button>
       <button class="btn small" id="cm-add" title="A product to track: cabinets, LVT-1, wall tile… — then mark it up on the plan">＋ Item</button>
+      <button class="btn small" id="cm-obs" title="Put what your photos show in the matrix: each observation to check off in its room, under its trade">📷 Observations…</button>
       <button class="btn small" id="cm-cols" title="Choose which items (subjects) are columns">Columns…</button>
       <button class="btn small" id="cm-punch" title="Make punch items for everything shown that isn't done">📍 Punch open items…</button>
       <button class="btn small primary" id="cm-excel" title="The matrix and every item in Excel">Excel</button>

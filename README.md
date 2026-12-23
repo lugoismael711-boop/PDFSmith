@@ -314,6 +314,19 @@ the kitchens. When the work is nearly done, what's left becomes the punch list.
   overall count is at the top. Every room gets a row even with nothing in it yet, so nothing is
   missed. Markups that are in an apartment but not in one of its rooms get a row for the apartment
   itself.
+- **What your photos show (observations):** an observation written on a photo can be tracked too. Beside
+  the photo, tap **▦ Track in Completion matrix** under it. For many at once, tap **📷 Observations…** in the
+  matrix (also in the ribbon's Photos & Punch tab, the ⋯ menu and the pin's Properties) and tick the ones
+  to add, listed by apartment. Each goes in the room its pin is in, under its trade's column (marked 📷),
+  or a column you pick, such as *Cabinets*. A pin outside every space goes under *Not in a space* until
+  you draw the space around it.
+  - Check it off in the matrix or beside its photo; tap its picture in the matrix to see it full screen.
+  - It stays on its photo: reword it or change its trade there, or in Bluebeam, and the matrix follows.
+    **Take off** takes it out of the matrix and leaves it on the photo.
+  - When everything on a pin is in the matrix and done, the pin is **Completed** in Bluebeam. Marking the
+    pin Completed there checks off everything on it. Bluebeam shows one status for each pin, not for each observation.
+  - **Punch open** makes a punch item with the observation's words, trade and photo. The matrix Excel lists
+    each one, and the markup Excel's **Photos** and **By Trade** sheets show how many are completed.
 - **Floor, wall, base and ceiling:** every room (a space with no spaces drawn inside it) is expected to have
   them. Tap the room to type each finish (for example *LVT-1*, *PT-1*, *4" rubber base*, *ACT-1*) and check
   it off when it's done. On iPad, type it or write it in the box with Apple Pencil (Scribble); it's saved
