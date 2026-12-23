@@ -384,6 +384,25 @@ the kitchens. When the work is nearly done, what's left becomes the punch list.
   wall, base or ceiling gets a pin in the middle of the room; any other markup joins the list itself. Items already on the punch list are skipped, so you can run it again
   later. The cell list has **📍 Punch open** for just those items.
 
+### Open items report
+
+A printed report of what's still open on the completion list, with its photos and what you wrote about them. Open it with
+**🖨 Open items report…** in the matrix, **Open Items** in the ribbon's Photos & Punch tab, or the ⋯ menu.
+Finished items are left out.
+
+- **Photo log:** a summary by trade and floor, then three items to a page: a large photo, what needs to be done, the room,
+  the sheet, how long it's been open, and its spot on the plan.
+- **By trade:** a sheet for each trade, with a box to check off, a date and initials for each item, and a line to sign.
+  **For** picks one trade, to send only theirs.
+- **Order:** **Floor and room** follows the matrix, the same as its Excel: the floors and rooms in the order you set.
+  **⇅ Floors…** changes it right there (lowest first, highest first, as on the sheets, or your own order). Or choose
+  **Trade**, **Oldest first** or **Sheet**.
+- **Logo and names…:** your logo and a line under it, the project's name and who it's from. Kept on this device.
+- Photos are printed whole, with the markups you drew on them, and a long description is never cut short. If something
+  open isn't in the report (it has no photo, it's hidden in the matrix, or its description isn't in the matrix yet), the
+  preview says so. The matrix's search and phase apply here too: search for *4th* and it prints that floor.
+- **Save PDF**, or **Print…** (on iPad and iPhone: **Share / Print…**).
+
 ### Item details: specification, submittal, approval, RFI, delivery
 
 Every item you track can hold what you'd keep in a procurement log:
@@ -559,6 +578,7 @@ saved inside the PDF with the spaces, for PDFSmith; Bluebeam doesn't show them.
   marked-up photo everywhere the photo goes: the PDF and Bluebeam, the punch list, Excel and the
   PDF report. The original photo is kept on this iPad, so tapping **Markup** again lets you change
   or remove the markups. Removing all of them brings the original back.
+- **Items on the completion list** have a report of their own: see [Open items report](#open-items-report).
 - **PDF with print preview:** **PDF** in the Punch tab (or *Punch PDF* in the ribbon) opens a print
   preview of the punch list report. Each item shows its number, status, trade, location, sheet,
   description, dates, its photo(s) and a view of where it is on the drawing. Choose which statuses

@@ -1732,6 +1732,334 @@
   }
 
   /* ------------------------------------------------------------------
+   * Open items report (the Completion list's open items, with their photos).
+   * 'log': a summary by trade and floor, then three items to a page: a large
+   * photo, what to do, and its spot on the plan. 'trade': a sheet for each
+   * trade, to check off, date, initial and sign. Photos are never cropped.
+   * ------------------------------------------------------------------ */
+  async function openItemsReport(data) {
+    const doc = await PDFDocument.create();
+    const font = await doc.embedFont(StandardFonts.Helvetica), bold = await doc.embedFont(StandardFonts.HelveticaBold);
+    const W = 612, H = 792, M = 42, CW = W - 2 * M, TOP = H - 36, BOTTOM = 47;
+    const ink = hexToRgb('#1d2126'), mid = hexToRgb('#5d666f'), rule = hexToRgb('#d5d9dd'), pale = hexToRgb('#f1f3f5'), red = hexToRgb('#ad2230'), white = rgb(1, 1, 1);
+    const T = (t, f) => sanitize(String(t == null ? '' : t).replace(/[\t\u00a0]/g, ' '), f || font);
+    const wide = (t, f, size) => f.widthOfTextAtSize(t, size);
+    /** Text in lines no wider than maxW: none of it left out (a word too long for a line is broken). */
+    const wrap = (text, f, size, maxW) => {
+      const out = [];
+      for (const para of String(text == null ? '' : text).replace(/\r\n?/g, '\n').trim().split('\n').map((x) => T(x, f))) {
+        let line = '';
+        for (const word of para.split(/\s+/).filter(Boolean)) {
+          const t = line ? `${line} ${word}` : word;
+          if (wide(t, f, size) <= maxW) {
+            line = t;
+            continue;
+          }
+          if (line) out.push(line);
+          line = word;
+          while (wide(line, f, size) > maxW && line.length > 1) {
+            let k = line.length - 1;
+            while (k > 1 && wide(line.slice(0, k), f, size) > maxW) k--;
+            out.push(line.slice(0, k));
+            line = line.slice(k);
+          }
+        }
+        out.push(line);
+      }
+      return out;
+    };
+    const fit = (t, f, size, maxW) => {
+      let s = T(t, f);
+      if (wide(s, f, size) <= maxW) return s;
+      while (s.length > 1 && wide(s + '…', f, size) > maxW) s = s.slice(0, -1);
+      return s.trimEnd() + '…';
+    };
+    const pages = []; // [{ page, left }]: its footer's own words; run: the pages counted together
+    let page, y;
+    const add = (run) => {
+      page = doc.addPage([W, H]);
+      pages.push({ page, run });
+      y = TOP;
+    };
+    // (x, y: the top left of the line)
+    const text = (t, x, yy, size, f, color) => page.drawText(t, { x, y: yy - size * 0.76, size, font: f || font, color: color || ink });
+    const right = (t, x, yy, size, f, color) => text(t, x - wide(t, f || font, size), yy, size, f, color);
+    const lines = (list, x, yy, size, lead, f, color) => { list.forEach((ln, k) => ln && text(ln, x, yy - k * lead, size, f, color)); return yy - list.length * lead; };
+    const line = (x0, x1, yy, w, color) => page.drawLine({ start: { x: x0, y: yy }, end: { x: x1, y: yy }, thickness: w || 0.75, color: color || rule });
+    /** The item's number in a red pill, its top at yy. Its width. */
+    const pill = (no, x, yy) => {
+      const t = String(no), r = 9.75, w = Math.max(2 * r, wide(t, bold, 10) + 11);
+      const k = 0.5523 * r, d = `M ${r} 0 H ${w - r} C ${w - r + k} 0 ${w} ${r - k} ${w} ${r} C ${w} ${r + k} ${w - r + k} ${2 * r} ${w - r} ${2 * r} H ${r} C ${r - k} ${2 * r} 0 ${r + k} 0 ${r} C 0 ${r - k} ${r - k} 0 ${r} 0 Z`;
+      page.drawSvgPath(d, { x, y: yy, color: red });
+      text(t, x + (w - wide(t, bold, 10)) / 2, yy - 6, 10, bold, white);
+      return w;
+    };
+    const cache = new Map();
+    const picture = async (ph) => {
+      if (!cache.has(ph.id)) cache.set(ph.id, ph.bytes ? await embedPicture(doc, ph.bytes) : null);
+      return cache.get(ph.id);
+    };
+    /** Its photos in a box, whole: one fills it; more share it, as large as they go. Its top left at (x, yy). */
+    const photos = async (list, x, yy, w, h) => {
+      page.drawRectangle({ x, y: yy - h, width: w, height: h, color: pale, borderColor: rule, borderWidth: 0.6 });
+      const shown = list.slice(0, 6), gap = 4;
+      let best = { a: -1 };
+      for (let cols = 1; cols <= shown.length; cols++) {
+        const rows = Math.ceil(shown.length / cols), cw = (w - gap * (cols - 1)) / cols, ch = (h - gap * (rows - 1)) / rows;
+        const a = shown.reduce((t, p) => { const k = Math.min(cw / (p.w || 4), ch / (p.h || 3)); return t + k * k * (p.w || 4) * (p.h || 3); }, 0);
+        if (a > best.a) best = { a, cols, cw, ch };
+      }
+      for (const [i, p] of shown.entries()) {
+        const bx = x + (i % best.cols) * (best.cw + gap), by = yy - Math.floor(i / best.cols) * (best.ch + gap), img = await picture(p);
+        if (!img) {
+          const t = fit("This photo isn't on this device", font, 9, best.cw - 8);
+          text(t, bx + (best.cw - wide(t, font, 9)) / 2, by - best.ch / 2 + 4, 9, font, mid);
+          continue;
+        }
+        const k = Math.min(best.cw / img.width, best.ch / img.height), pw = img.width * k, phh = img.height * k;
+        page.drawImage(img, { x: bx + (best.cw - pw) / 2, y: by - best.ch + (best.ch - phh) / 2, width: pw, height: phh });
+      }
+      if (list.length > shown.length) {
+        const t = `+${list.length - shown.length} more`, tw = wide(t, bold, 9) + 10;
+        page.drawRectangle({ x: x + w - tw - 4, y: yy - h + 4, width: tw, height: 15, color: ink });
+        text(t, x + w - tw + 1, yy - h + 15, 9, bold, white);
+      }
+    };
+    const logo = data.logo ? await dataPicture(doc, data.logo, cache) : null;
+    const serif = data.tagline ? await doc.embedFont(StandardFonts.TimesRomanItalic) : null;
+    /** The company's logo, with its line of words under it, about as wide. */
+    const letterhead = (w) => {
+      if (!logo && !serif) return;
+      let lw = w;
+      if (logo) {
+        const k = Math.min(w / logo.width, (w * 0.42) / logo.height), lh = logo.height * k;
+        lw = logo.width * k;
+        page.drawImage(logo, { x: (W - lw) / 2, y: y - lh, width: lw, height: lh });
+        y -= lh + 3;
+      }
+      if (serif) {
+        const t = T(data.tagline, serif), size = Math.max(8, Math.min(w / 14, (Math.max(lw, w * 0.7) / wide(t, serif, 10)) * 10, (CW / wide(t, serif, 10)) * 10));
+        text(t, (W - wide(t, serif, size)) / 2, y - 1, size, serif, red);
+        y -= size + 2;
+      }
+      y -= 20;
+    };
+
+    /* ---------- the photo log ---------- */
+    const logCover = () => {
+      add('');
+      letterhead(162);
+      text(T(data.title, bold), M, y, 22.5, bold);
+      y -= 26;
+      text(T('Items still open on the completion list, with photos'), M, y, 12, font, mid);
+      y -= 28;
+      line(M, W - M, y, 1.5, red);
+      y -= 12;
+      const cells = [['Project', data.project], ['Drawing set', data.file], ['Date', data.date], ['Prepared by', data.by]].filter((c) => c[1]), cw = (CW - 12 * (cells.length - 1)) / cells.length;
+      let low = y;
+      cells.forEach(([k, v], i) => {
+        const x = M + i * (cw + 12);
+        text(k, x, y, 8.6, font, mid);
+        low = Math.min(low, lines(wrap(v, bold, 10.5, cw), x, y - 13, 10.5, 13, bold));
+      });
+      y = low - 8;
+      line(M, W - M, y);
+      y -= 22;
+      const pad = data.tables.length > 1 ? 7 : 13; // (two tables: closer rows, to keep them on one page)
+      for (const t of data.tables) {
+        const nc = t.head.length - 1, colW = Math.min(78, (CW - 130) / nc), nameW = CW - colW * nc - 8;
+        const head = () => {
+          text(T(t.title, bold), M, y, 12.75, bold);
+          y -= 24;
+          const h = t.head.map((v, i) => (i ? wrap(v, bold, 9, colW - 8) : wrap(v, bold, 9, nameW)).slice(0, 2)), n = Math.max(...h.map((x) => x.length));
+          h.forEach((ls, i) => ls.forEach((ln, k) => (i ? right : text)(ln, i ? M + nameW + 8 + i * colW - 4 : M, y - (n - ls.length + k) * 11, 9, bold, mid)));
+          y -= n * 11 + 4;
+          line(M, W - M, y);
+        };
+        if (y - 90 < BOTTOM) add('');
+        head();
+        const row = (cells2, f) => {
+          const name = wrap(cells2[0], f, 10.5, nameW), rh = pad + name.length * 13;
+          if (y - rh < BOTTOM) {
+            add('');
+            head();
+          }
+          lines(name, M, y - pad / 2 - 1.5, 10.5, 13, f);
+          cells2.slice(1).forEach((v, i) => right(String(v), M + nameW + 8 + (i + 1) * colW - 4, y - pad / 2 - 1.5, 10.5, f === bold || i === t.boldCol ? bold : font));
+          y -= rh;
+        };
+        t.rows.forEach((r) => { row(r, font); line(M, W - M, y); });
+        line(M, W - M, y, 1.5, ink);
+        row(t.total, bold);
+        y -= 16;
+      }
+      const note = wrap(data.note, font, 10.5, CW * 0.88);
+      if (y - note.length * 14.5 < BOTTOM) add('');
+      lines(note, M, y, 10.5, 14.5, font, mid);
+    };
+    const PW = 261, PH = 196, TX = M + PW + 15, TW = W - M - TX, PLW = 126, PLH = 84;
+    const logItem = async (it, more) => {
+      const loc = wrap(it.loc, bold, 11.25, TW), desc = wrap(it.desc || 'No description', font, 11.25, TW);
+      const facts = [['Sheet', it.sheet], ['Added', it.added], ['Open', it.open], ...(it.punch ? [['Punch list', `#${it.punch}`]] : [])].filter((f) => f[1]);
+      const low = it.plan ? PLH : 26, fixed = 26 + loc.length * 14 + 5 + 9 + low;
+      // (a very long description goes on, on the next page, rather than being cut)
+      const room = TOP - BOTTOM - 40, most = Math.max(3, Math.floor((room - fixed) / 15)), rest = desc.splice(most);
+      const h = Math.max(PH, fixed + desc.length * 15);
+      if (more.need(h)) more.start();
+      else more.gap();
+      const top = y;
+      await photos(it.photos, M, top, PW, PH);
+      const pw = pill(it.no, TX, top), tag = wide('Open', bold, 9) + 12;
+      text(fit(it.trade, bold, 10.5, TW - pw - tag - 14), TX + pw + 6, top - 5.6, 10.5, bold);
+      page.drawRectangle({ x: W - M - tag, y: top - 17, width: tag, height: 14.5, borderColor: red, borderWidth: 1.1 });
+      text('Open', W - M - tag + 6, top - 6.4, 9, bold, red);
+      const y1 = lines(loc, TX, top - 26, 11.25, 14, bold);
+      lines(desc, TX, y1 - 5, 11.25, 15, font, it.desc ? ink : mid);
+      const base = top - h;
+      if (it.plan) {
+        const img = await embedPicture(doc, it.plan.bytes);
+        if (img) {
+          page.drawImage(img, { x: TX, y: base, width: PLW, height: PLH });
+          const cx = TX + it.plan.fx * PLW, cy = base + PLH - it.plan.fy * PLH, n = String(it.no), ns = n.length > 2 ? 6 : 7.5;
+          page.drawCircle({ x: cx, y: cy, size: 11.5, color: red, opacity: 0.16 });
+          page.drawCircle({ x: cx, y: cy, size: 6.6, color: red });
+          page.drawText(n, { x: cx - wide(n, bold, ns) / 2, y: cy - ns * 0.36, size: ns, font: bold, color: white });
+        }
+        page.drawRectangle({ x: TX, y: base, width: PLW, height: PLH, borderColor: rule, borderWidth: 0.75 });
+        const fh = Math.min(27, PLH / facts.length), fx = TX + PLW + 10;
+        facts.forEach(([k, v], i) => {
+          const fy = base + (facts.length - i) * fh;
+          if (fh < 25) { // four of them: each on one line
+            text(k, fx, fy - 4, 8.2, font, mid);
+            text(fit(v, bold, 9.5, W - M - fx - wide(`${k} `, font, 8.2) - 2), fx + wide(`${k} `, font, 8.2) + 2, fy - 3.2, 9.5, bold);
+          } else {
+            text(k, fx, fy, 8.2, font, mid);
+            text(fit(v, bold, 10.5, W - M - fx), fx, fy - 10.5, 10.5, bold);
+          }
+        });
+      } else {
+        const fw = TW / facts.length;
+        facts.forEach(([k, v], i) => {
+          text(k, TX + i * fw, base + 24, 8.2, font, mid);
+          text(fit(v, bold, 10.5, fw - 6), TX + i * fw, base + 13.5, 10.5, bold);
+        });
+      }
+      y = base;
+      while (rest.length) {
+        more.start(` (item ${it.no})`);
+        y = lines(rest.splice(0, Math.floor((y - BOTTOM) / 15)), M, y, 11.25, 15);
+      }
+    };
+    const log = async () => {
+      logCover();
+      let first = true, group = null;
+      for (const it of data.items) {
+        const fresh = it.group !== group;
+        const heading = (extra) => {
+          if (it.group == null) return;
+          const n = data.items.filter((x) => x.group === it.group).length, t = fit(it.group || '', bold, 12.75, CW - 150);
+          text(t, M, y, 12.75, bold);
+          text(T(extra || (fresh ? `${n} open` : 'continued')), M + wide(t, bold, 12.75) + 7, y, 12.75, font, mid);
+          y -= 24;
+        };
+        const hh = it.group == null ? 0 : 24;
+        await logItem(it, {
+          need: (h) => first || y - 24 - (fresh ? hh : 0) - h < BOTTOM,
+          start: (extra) => {
+            add('');
+            heading(extra);
+          },
+          gap: () => {
+            y -= 12;
+            line(M, W - M, y);
+            y -= 12;
+            if (fresh) heading();
+          },
+        });
+        first = false;
+        group = it.group;
+      }
+    };
+
+    /* ---------- a sheet for each trade ---------- */
+    const SIGN = 56, TPW = 180, TPH = 135, WX = M + TPW + 12, DW = 84, WW = W - M - DW - 14 - WX;
+    const tradeSheet = async (name, items) => {
+      const head = () => {
+        [['Photo', M], ['Work to complete', WX], ['Done', W - M - DW]].forEach(([t, x]) => text(t, x, y, 9, bold, mid));
+        y -= 14;
+        line(M, W - M, y, 1.1, ink);
+        y -= 9;
+      };
+      add(name);
+      letterhead(135);
+      const rt = [`Open items to complete`, `${data.project} · ${data.date}`], big = wrap(name, bold, 22.5, CW * 0.52);
+      const h = Math.max(big.length * 25, 30), rl = rt.map((t) => fit(t, font, 10.5, CW * 0.46));
+      lines(big, M, y, 22.5, 25, bold);
+      rl.forEach((t, k) => right(t, W - M, y - h + 26 - k * 14, 10.5, font, mid));
+      y -= h + 4;
+      line(M, W - M, y, 1.5, red);
+      y -= 12;
+      y = lines(wrap(`${items.length} open item${items.length > 1 ? 's' : ''} ${name === data.noTrade ? 'with no trade given yet' : 'for this trade'}. Check off, date and initial each one when the work is done, then return this sheet.`, font, 10.5, CW * 0.86), M, y, 10.5, 14.5) - 10;
+      head();
+      const low = BOTTOM + SIGN;
+      for (const [i, it] of items.entries()) {
+        const px = Math.max(19.5, wide(String(it.no), bold, 10) + 11) + 6, loc = wrap(it.loc, bold, 11, WW - px), desc = wrap(it.desc || 'No description', font, 11.25, WW);
+        const meta = wrap([it.sheet && `Sheet ${it.sheet}`, it.added && `added ${it.added}`, it.open && `open ${it.open}`, it.punch && `punch #${it.punch}`].filter(Boolean).join(' · '), font, 9.4, WW);
+        const over = 8 + Math.max(19.5, loc.length * 14) + meta.length * 12 + 8, most = Math.max(3, Math.floor((TOP - 40 - low - over) / 15)), rest = desc.splice(most);
+        const rh = Math.max(TPH, over + desc.length * 15);
+        const next = () => {
+          add(name);
+          text(`${fit(name, bold, 12, CW - 80)}, continued`, M, y, 12, bold);
+          y -= 17;
+          head();
+        };
+        if (y - rh < low) next();
+        const top = y;
+        await photos(it.photos, M, top, TPW, TPH);
+        pill(it.no, WX, top);
+        let ty = Math.min(lines(loc, WX + px, top - 5.4, 11, 14, bold) + 5.4, top - 19.5) - 6;
+        ty = lines(desc, WX, ty, 11.25, 15, font, it.desc ? ink : mid) - 3;
+        if (!rest.length) lines(meta, WX, ty, 9.4, 12, font, mid);
+        const dx = W - M - DW;
+        page.drawRectangle({ x: dx, y: top - 19.5, width: 19.5, height: 19.5, borderColor: ink, borderWidth: 1.4 });
+        ['Date', 'Initials'].forEach((t, k) => {
+          text(t, dx, top - 31 - k * 38, 8.6, font, mid);
+          line(dx, W - M, top - 60 - k * 38, 0.75, ink);
+        });
+        y = top - rh;
+        while (rest.length) {
+          next();
+          y = lines(rest.splice(0, Math.floor((y - low - meta.length * 12) / 15)), WX, y, 11.25, 15);
+          if (!rest.length) y = lines(meta, WX, y - 3, 9.4, 12, font, mid);
+        }
+        if (i < items.length - 1 && y - 9 > low) line(M, W - M, y - 9);
+        y -= 18;
+      }
+      const sy = BOTTOM + 22;
+      [['Contractor signature', 0, 0.38], ['Print name and company', 0.415, 0.795], ['Date', 0.83, 1]].forEach(([t, a, b]) => {
+        line(M + CW * a, M + CW * b, sy, 0.75, ink);
+        text(t, M + CW * a, sy - 5, 8.6, font, mid);
+      });
+    };
+
+    if (data.layout === 'trade') for (const t of data.trades) await tradeSheet(t, data.items.filter((it) => it.trade === t));
+    else await log();
+    for (const p of pages) {
+      page = p.page;
+      const run = pages.filter((x) => x.run === p.run), a = fit([p.run || data.title, data.project].filter(Boolean).join(' · '), font, 8.3, CW * 0.36);
+      line(M, W - M, 38);
+      text(a, M, 31.5, 8.3, font, mid);
+      const c = T(`Open items only, as of ${data.date}`), n = `Page ${run.indexOf(p) + 1} of ${run.length}`;
+      text(c, (W - wide(c, font, 8.3)) / 2, 31.5, 8.3, font, mid);
+      right(n, W - M, 31.5, 8.3, font, mid);
+    }
+    doc.setTitle(`${data.title} — ${data.project || data.file || ''}`);
+    doc.setProducer('PDFSmith');
+    doc.setCreator('PDFSmith');
+    return doc.save();
+  }
+
+  /* ------------------------------------------------------------------
    * Sheet index report (Auto Sheets' record): a title, what it says, then
    * each table (the sheets, the hyperlinks, what's not linked, the history)
    * across landscape pages, the column heads again on each page.
@@ -1825,5 +2153,5 @@
     return doc.save();
   }
 
-  PE.pdfio = { indexReport, punchReport, flatten, unflatten, annotate, extractMarkups, layerUse, extractViewports, rotatePage, deletePage, appendPdf, insertBlank, newDocument, updateEmbeddedFiles, attachmentDescriptions, labelNumber, labelRanges, rangeLabel, setPageLabels, setOutlines };
+  PE.pdfio = { indexReport, punchReport, openItemsReport, flatten, unflatten, annotate, extractMarkups, layerUse, extractViewports, rotatePage, deletePage, appendPdf, insertBlank, newDocument, updateEmbeddedFiles, attachmentDescriptions, labelNumber, labelRanges, rangeLabel, setPageLabels, setOutlines };
 })();

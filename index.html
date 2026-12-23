@@ -56,6 +56,7 @@
               <button data-action="spaces">Spaces: floors, apartments, rooms…</button>
               <button data-action="completion">Completion matrix: check off items in each space…</button>
               <button data-action="obs-matrix">Photo observations → Completion matrix…</button>
+              <button data-action="open-report">Open items report, with photos (print preview)…</button>
               <button data-action="export-punch">Export punch list (Excel, with photos)</button>
               <button data-action="punch-pdf">Punch list PDF (print preview)…</button>
               <button data-action="print-preview">Print preview / PDF of the drawing with markups…</button>
@@ -726,12 +727,21 @@
         <label><input type="checkbox" id="pp-allphotos" /> All photos</label>
         <label><input type="checkbox" id="pp-plan" checked /> Location on drawing</label>
       </div>
+      <div class="pp-opts pp-ropts" id="pp-ropts" hidden>
+        <div class="so-by" role="group" aria-label="Layout"><button type="button" class="btn small" data-pp-layout="log" title="A summary, then three items to a page with large photos">Photo log</button><button type="button" class="btn small" data-pp-layout="trade" title="A sheet for each trade, to check off and sign">By trade</button></div>
+        <label>Order <select id="pp-sort" class="cm-sel"></select></label>
+        <button type="button" class="btn small" id="pp-floors" title="The order of the floors and rooms: from the lowest, from the highest, as on the sheets, or your own">⇅ Floors…</button>
+        <label>For <select id="pp-trade" class="cm-sel" aria-label="Trade"><option value="">All trades</option></select></label>
+        <label><input type="checkbox" id="pp-rplan" checked /> Spot on the plan</label>
+        <button type="button" class="btn small" id="pp-names" title="Your logo at the top, the project's name and who it's from">Logo and names…</button>
+      </div>
       <span class="grow"></span>
       <span class="pp-info" id="pp-info"></span>
       <button class="btn small" id="pp-print">Print…</button>
       <button class="btn small primary" id="pp-save">Save PDF</button>
       <button class="pv-x" id="pp-close" title="Close (Esc)" aria-label="Close">✕</button>
     </div>
+    <p class="pp-note" id="pp-note" hidden></p>
     <div class="pp-pages" id="pp-pages"></div>
   </div>
 
@@ -846,6 +856,7 @@
       <button class="btn small" id="cm-order" title="The order of the floors, apartments and rooms: by floor, or your own">⇅ Order…</button>
       <button class="btn small" id="cm-cols" title="Choose which items (subjects) are columns">Columns…</button>
       <button class="btn small" id="cm-punch" title="Make punch items for everything shown that isn't done">📍 Punch open items…</button>
+      <button class="btn small" id="cm-report" title="What's still open, with its photos and descriptions: a photo log, or a sheet for each trade — print it or save it as a PDF">🖨 Open items report…</button>
       <button class="btn small primary" id="cm-excel" title="The matrix and every item in Excel">Excel</button>
       <button class="pv-x" id="cm-close" title="Close (Esc)" aria-label="Close">✕</button>
     </div>

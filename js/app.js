@@ -238,7 +238,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.99.19';
+  const APP_VERSION = '1.99.20';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -3632,26 +3632,30 @@
       return renderStudio();
     }
   });
-  // a logo: made small (it goes into every PDF the stamp is on), a PNG keeping its see-through background
+  /** A logo from a picture file, no bigger than `most`: { src: data URL, w, h }. A PNG keeps its see-through background. */
+  async function readLogo(f, most) {
+    const img = await decodeImage(f);
+    const k = Math.min(1, most / Math.max(img.naturalWidth, img.naturalHeight));
+    const w = Math.max(1, Math.round(img.naturalWidth * k)), h = Math.max(1, Math.round(img.naturalHeight * k));
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    const g = c.getContext('2d');
+    const png = /png|gif|webp|svg/i.test(f.type || f.name || '');
+    if (!png) {
+      g.fillStyle = '#ffffff';
+      g.fillRect(0, 0, w, h);
+    }
+    g.drawImage(img, 0, 0, w, h);
+    return { src: png ? c.toDataURL('image/png') : c.toDataURL('image/jpeg', 0.9), w, h };
+  }
+  // a stamp's logo: made small (it goes into every PDF the stamp is on)
   $('#sts-logo-in').addEventListener('change', async (e) => {
     const f = e.target.files && e.target.files[0];
     e.target.value = '';
     if (!f || !sts) return;
     try {
-      const img = await decodeImage(f);
-      const k = Math.min(1, 360 / Math.max(img.naturalWidth, img.naturalHeight));
-      const w = Math.max(1, Math.round(img.naturalWidth * k)), h = Math.max(1, Math.round(img.naturalHeight * k));
-      const c = document.createElement('canvas');
-      c.width = w;
-      c.height = h;
-      const g = c.getContext('2d');
-      const png = /png|gif|webp|svg/i.test(f.type || f.name || '');
-      if (!png) {
-        g.fillStyle = '#ffffff';
-        g.fillRect(0, 0, w, h);
-      }
-      g.drawImage(img, 0, 0, w, h);
-      sts.d.logo = { src: png ? c.toDataURL('image/png') : c.toDataURL('image/jpeg', 0.9), w, h, at: (sts.d.logo && sts.d.logo.at) || 'left' };
+      sts.d.logo = { ...(await readLogo(f, 360)), at: (sts.d.logo && sts.d.logo.at) || 'left' };
       renderStudio();
     } catch (err) {
       toast("That picture couldn't be read");
@@ -5350,7 +5354,8 @@
   }
 
   /** The rows: every room, plus any space or "not in a space" holding markups directly. */
-  function cmModel() {
+  /** `any`: whether they're done or not, whatever the All / Not done / Done buttons say. */
+  function cmModel(any) {
     const all = trackItems();
     const sg = spaceGroups();
     const finCols = FINISHES.map(([fin, name]) => ({ key: 'fin:' + fin, fin, name, n: 0, done: 0 }));
@@ -5437,6 +5442,7 @@
     const q = cm.filter.trim().toLowerCase();
     const vis = allRows.filter((r) => {
       if (q && !(r.path.length ? r.path.map((x) => x.name).join(' ') : 'not in a space').toLowerCase().includes(q)) return false;
+      if (any) return true;
       if (cm.show === 'open') return r.n > r.done;
       if (cm.show === 'done') return r.n > 0 && r.done === r.n;
       return true;
@@ -7831,6 +7837,7 @@
     cmPunchOpen(M.rows.flatMap((r) => r.items));
   });
   $('#cm-excel').addEventListener('click', exportCompletionExcel);
+  $('#cm-report').addEventListener('click', () => openPreview('open'));
   $('#cm-wrap').addEventListener('click', (e) => {
     const vb = e.target.closest('[data-vis]');
     if (vb) {
@@ -9249,7 +9256,7 @@
   }
 
   /* ---------------- print preview: punch list report and the marked-up drawing ---------------- */
-  const pp = { kind: null, file: null, doc: null, seq: 0, io: null, timer: 0 };
+  const pp = { kind: null, file: null, doc: null, seq: 0, io: null, timer: 0, spots: new Map() };
   const reportImgCache = new Map();
   async function reportJpeg(id) {
     if (reportImgCache.has(id)) return reportImgCache.get(id);
@@ -9420,6 +9427,234 @@
     }
     return PE.pdfio.punchReport(data);
   }
+  /* ---------------- open items report: what's still open on the Completion list, with its photos ----------------
+   * Two layouts (js/export.js draws them): the photo log, and a sheet for each trade to check off and sign. The items
+   * come in the matrix's own order (floors and rooms as set with ⇅ Order…, then the trades), as in its Excel, or by
+   * trade, by date or by sheet. Its choices, logo and names stay on this device. */
+  const OPEN_SORTS = { floor: 'Floor and room (as in Excel)', trade: 'Trade', old: 'Oldest first', sheet: 'Sheet' };
+  const NO_TRADE = 'No trade given';
+  const openPref = () => ({ layout: 'log', sort: 'floor', plan: true, logo: '', line: '', by: '', projects: {}, ...store.get('pe:openReport', {}) });
+  function setOpenPref(o) {
+    if (store.set('pe:openReport', { ...openPref(), ...o })) return true;
+    toast("There's no room left on this device to keep that — try a smaller logo", 5000);
+    return false;
+  }
+  const reportProject = () => openPref().projects[state.docKey] || baseName().replace(/-(markup|flattened)$/i, '');
+  const isPicture = (id) => !!id && /^image\//.test((mediaStore.rec(id) || {}).type || 'image/');
+  /** The open items that have a photo, in the order of the matrix; `left`: the open ones not in it, and why. */
+  function openItems() {
+    const M = cmModel(true), out = [], seen = new Map(), pins = cmPins(), left = { photo: 0, hidden: 0, loose: looseObs().length };
+    const holds = (a) => obsHolders(a).filter((h) => isPicture(h.media));
+    const photosOf = (it) => (it.ob ? (isPicture(it.ph.media) ? [it.ph] : [])
+      // a markup's own photos (one with observations in the matrix: those are items of their own)
+      : it.fin ? [] : holds(it.a).filter((h) => !obsOf(h.x, h.key).some((o) => o.track)));
+    const add = (it) => {
+      const ph = photosOf(it);
+      if (!ph.length) return it.fin ? 0 : left.photo++; // (a room's finishes never have one)
+      const pin = cmPinOf(it, pins), a = it.a;
+      if (it.k >= 0 && seen.has(a.id)) return seen.get(a.id).n++; // a count's photos are of all its points: one item
+      const words = it.ob ? it.ob.text : a.comment || ph.map((h) => h.x[h.key]).filter(Boolean).join('\n');
+      const e = {
+        it, page: it.page, pt: it.pt, path: it.path, n: 1, trade: (it.ob ? it.ob.trade : a.trade || (a.punch && a.punch.trade) || '').trim() || NO_TRADE,
+        desc: words || '', name: it.ob ? '' : [it.subject, a.label].filter(Boolean).join(' – '), photos: ph.map((h) => h.media), punch: pin ? pin.punch.no : 0,
+        added: (it.ob ? it.ph.added : a.created) || a.created || '',
+      };
+      if (it.k >= 0) seen.set(a.id, e);
+      out.push(e);
+    };
+    const shown = new Set();
+    let done = 0;
+    for (const r of M.rows) for (const c of M.cols) for (const it of (r.cells.get(c.key) || { items: [] }).items) {
+      shown.add(it);
+      if (!it.done) add(it);
+      else if (!it.fin) done++;
+    }
+    // (finishes have no photos: only the ones on the drawing can be hidden with some)
+    for (const it of M.items) if (!shown.has(it) && !it.done && photosOf(it).length) left.hidden++;
+    return { list: out, left, done };
+  }
+  /** Put in the order chosen, and numbered in it. */
+  function sortOpen(list, sort) {
+    const tr = (state.trades || []).map((t) => t.toLowerCase()), rank = (t) => (t === NO_TRADE ? 2e6 : tr.includes(t.toLowerCase()) ? tr.indexOf(t.toLowerCase()) : 1e6);
+    const byTrade = (x, y) => rank(x.trade) - rank(y.trade) || cmCmp(x.trade, y.trade);
+    const cmp = { trade: byTrade, old: (x, y) => String(x.added || '~').localeCompare(String(y.added || '~')), sheet: (x, y) => x.page - y.page }[sort];
+    const out = cmp ? list.slice().sort(cmp) : list; // (sorting keeps the matrix's order within each)
+    out.forEach((e, i) => (e.no = i + 1));
+    return { list: out, trades: [...new Map(out.slice().sort(byTrade).map((e) => [e.trade, 1])).keys()] };
+  }
+  /** Where each is on its sheet: the plan around it, its room when it's in one. fx, fy: its spot in the picture. */
+  async function openSpots(list, step) {
+    const byPage = new Map(), W2 = 504, H2 = 336;
+    for (const e of list) {
+      const pg = state.pages[e.page];
+      if (!pg) continue;
+      const v = pg.vp, last = e.path[e.path.length - 1], sp = last && state.annots.find((a) => a.id === last.id);
+      const b = sp && sp.page === e.page ? geo(sp).bbox : null, most = Math.max(220, v.width * 0.4);
+      let w = b ? Math.max(b.w * 1.25, b.h * 1.25 * 1.5, 220) : Math.max(220, v.width * 0.22);
+      const whole = b && w <= most;
+      w = Math.min(w, most, v.width, v.height * 1.5);
+      const h = w / 1.5, c = whole ? [b.x + b.w / 2, b.y + b.h / 2] : e.pt;
+      const x = Math.max(0, Math.min(v.width - w, c[0] - w / 2)), y = Math.max(0, Math.min(v.height - h, c[1] - h / 2));
+      const key = [e.page, x, y, w].map((n) => Math.round(n)).join();
+      e.spot = { key, fx: Math.max(0, Math.min(1, (e.pt[0] - x) / w)), fy: Math.max(0, Math.min(1, (e.pt[1] - y) / h)) };
+      if (pp.spots.has(key)) continue;
+      if (!byPage.has(e.page)) byPage.set(e.page, new Map());
+      byPage.get(e.page).set(key, { x, y, w, h });
+    }
+    for (const [pi, spots] of byPage) {
+      if (!step()) return;
+      const pg = state.pages[pi], v1 = pg.vp, sc = Math.min(4096 / Math.max(v1.width, v1.height), Math.sqrt(12e6 / (v1.width * v1.height)), 3);
+      const vp = pg.pdfPage.getViewport({ scale: sc }), c = document.createElement('canvas');
+      c.width = Math.floor(vp.width);
+      c.height = Math.floor(vp.height);
+      const g = c.getContext('2d');
+      g.fillStyle = '#ffffff';
+      g.fillRect(0, 0, c.width, c.height);
+      try {
+        await pg.pdfPage.render(renderParams(g, vp)).promise;
+        for (const [key, s] of spots) {
+          const o = document.createElement('canvas');
+          o.width = W2;
+          o.height = H2;
+          const og = o.getContext('2d');
+          og.fillStyle = '#ffffff';
+          og.fillRect(0, 0, W2, H2);
+          og.drawImage(c, s.x * sc, s.y * sc, s.w * sc, s.h * sc, 0, 0, W2, H2);
+          pp.spots.set(key, new Uint8Array(await (await canvasBlob(o, 0.85)).arrayBuffer()));
+          freeCanvas(o);
+        }
+      } catch (err) { /* the report goes without that sheet's */ }
+      freeCanvas(c);
+    }
+  }
+  async function openReportBytes(step) {
+    const o = openPref(), { list: all, left, done } = openItems(), trade = $('#pp-trade').value;
+    const { list, trades } = sortOpen(all, o.layout === 'trade' && o.sort === 'trade' ? 'floor' : o.sort);
+    const sel = $('#pp-trade'), sig = JSON.stringify(trades);
+    if (sel.dataset.sig !== sig) {
+      sel.innerHTML = `<option value="">All trades</option>${trades.map((t) => `<option value="${esc(t)}">${esc(t)}</option>`).join('')}`;
+      sel.dataset.sig = sig;
+      sel.value = trades.includes(trade) ? trade : '';
+    }
+    const items = list.filter((e) => !sel.value || e.trade === sel.value), now = new Date();
+    const more = [
+      left.photo && `${left.photo} open item${left.photo > 1 ? 's have' : ' has'} no photo`,
+      left.hidden && `${left.hidden} open item${left.hidden > 1 ? 's with photos are' : ' with a photo is'} hidden in the matrix (its search, phase or Columns…)`,
+      left.loose && `${left.loose} photo description${left.loose > 1 ? "s aren't" : " isn't"} in the matrix yet (📷 Observations… puts ${left.loose > 1 ? 'them' : 'it'} there)`,
+    ].filter(Boolean);
+    $('#pp-note').textContent = more.length ? `Not in this report: ${more.join(' · ')}.` : '';
+    $('#pp-note').hidden = !more.length;
+    if (!items.length) return null;
+    const day = (iso) => {
+      const d = new Date(iso);
+      return iso && !isNaN(d) ? d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...(d.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) }) : '';
+    };
+    const age = (iso) => {
+      const d = new Date(iso);
+      return iso && !isNaN(d) ? Math.max(0, Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate()) - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 864e5)) : null;
+    };
+    const days = (n) => (n == null ? '' : n ? `${n} day${n > 1 ? 's' : ''}` : 'since today');
+    const pics = [...new Set(items.flatMap((e) => e.photos.slice(0, 6)))], got = new Map();
+    for (const [i, id] of pics.entries()) {
+      if (!step(`Photo ${i + 1} of ${pics.length}…`)) return null;
+      const j = await reportJpeg(id);
+      got.set(id, { id, ...(j || {}) });
+    }
+    if (o.layout === 'log' && o.plan) await openSpots(items, () => step('The spots on the plans…'));
+    if (!step('Putting the pages together…')) return null;
+    const floor = (e) => (e.path.length ? e.path[0].name : 'Not in a space'), groupOf = { floor, trade: (e) => e.trade, sheet: (e) => sheetText(e.page), old: () => null }[o.sort];
+    const floors = [...new Set((o.sort === 'floor' ? items : all.filter((e) => items.includes(e))).map(floor))], shownTrades = trades.filter((t) => items.some((e) => e.trade === t));
+    const oldest = (l) => { const n = l.map((e) => age(e.added)).filter((x) => x != null); return n.length ? Math.max(...n) : '–'; };
+    const has = (l, f) => l.filter(f).length || '–', wide = floors.length > 1 && floors.length <= 5;
+    const table = (title, head, names, of) => ({
+      title, head: [head, ...(wide ? floors : []), 'Open', 'Oldest, days'], boldCol: wide ? floors.length : 0,
+      rows: names.map((n) => { const l = items.filter((e) => of(e) === n); return [n, ...(wide ? floors.map((f) => has(l, (e) => floor(e) === f)) : []), l.length, oldest(l)]; }),
+      total: ['Total', ...(wide ? floors.map((f) => has(items, (e) => floor(e) === f)) : []), items.length, oldest(items)],
+    });
+    const one = items.length === 1;
+    return PE.pdfio.openItemsReport({
+      layout: o.layout, title: 'Open Items Report', project: reportProject(), file: state.fileName, by: o.by || state.author || '',
+      date: now.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }), logo: o.logo, tagline: o.line,
+      tables: [table('What’s still open', 'Trade', shownTrades, (e) => e.trade), ...(floors.length > 5 ? [table('By floor', tierName(0), floors, floor)] : [])],
+      note: `${sel.value ? `${sel.value} only. ` : ''}${one ? 'This is the open item that has a photo.' : `These are the ${items.length} open items that have photos.`}${done ? ` The ${done === 1 ? 'one completed item is' : `${done} completed items are`} left out.` : ''}` +
+        `${left.photo ? ` Another ${left.photo} open item${left.photo > 1 ? 's have' : ' has'} no photo and ${left.photo > 1 ? 'are' : 'is'} on the completion list only.` : ''} ${one ? 'It' : 'Each open item'} follows with its photo, what needs to be done${o.plan ? ', and where it is on the plan' : ''}.`,
+      trades: shownTrades, noTrade: NO_TRADE,
+      items: items.map((e) => ({
+        no: e.no, trade: e.trade, group: groupOf(e), loc: e.path.length ? e.path.map((x) => x.name).join(' › ') : 'Not in a space', desc: [e.name && `${e.name}${e.n > 1 ? ` (${e.n} open)` : ''}`, e.desc].filter(Boolean).join('\n'),
+        sheet: pageLabel(e.page), added: day(e.added), open: days(age(e.added)), punch: e.punch, photos: e.photos.map((id) => got.get(id) || { id }),
+        plan: o.layout === 'log' && o.plan && e.spot && pp.spots.has(e.spot.key) ? { bytes: pp.spots.get(e.spot.key), fx: e.spot.fx, fy: e.spot.fy } : null,
+      })),
+    });
+  }
+  function showOpenPref() {
+    const o = openPref();
+    $$('#pp-ropts [data-pp-layout]').forEach((b) => { b.classList.toggle('active', b.dataset.ppLayout === o.layout); b.setAttribute('aria-pressed', b.dataset.ppLayout === o.layout); });
+    const by = o.layout === 'trade'; // (a sheet for each trade: by trade already)
+    $('#pp-sort').innerHTML = Object.entries(OPEN_SORTS).filter(([k]) => !by || k !== 'trade').map(([k, t]) => `<option value="${k}">${esc(t)}</option>`).join('');
+    $('#pp-sort').value = by && o.sort === 'trade' ? 'floor' : o.sort;
+    $('#pp-floors').hidden = $('#pp-sort').value !== 'floor';
+    $('#pp-rplan').checked = !!o.plan;
+    $('#pp-rplan').closest('label').hidden = by;
+  }
+  /** The logo at the top, the line under it, the project's name and who it's from. */
+  async function openNames() {
+    const o = openPref();
+    let logo = o.logo;
+    const p = dialog({
+      title: 'Logo and names on the report',
+      html: '<div class="rl-logo"><div class="rl-show" id="rl-show"></div><button type="button" class="btn small" id="rl-pick"></button><button type="button" class="btn small" id="rl-none">Remove</button><input type="file" id="rl-in" accept="image/*" hidden /></div>',
+      fields: [
+        { name: 'line', label: 'Line under the logo (optional)', value: o.line, attrs: { autocomplete: 'off', maxlength: 120, placeholder: 'e.g. your company’s motto' } },
+        { name: 'project', label: 'Project', value: reportProject(), attrs: { autocomplete: 'off', maxlength: 120 } },
+        { name: 'by', label: 'Prepared by', value: o.by || state.author || '', attrs: { autocomplete: 'off', maxlength: 120 } },
+      ],
+      ok: 'Save',
+      focus: false,
+    });
+    const show = () => {
+      $('#rl-show').innerHTML = logo ? `<img src="${esc(logo)}" alt="Your logo" />` : '<span class="muted small">No logo yet</span>';
+      $('#rl-pick').textContent = logo ? 'Replace…' : 'Add your logo…';
+      $('#rl-none').hidden = !logo;
+    };
+    show();
+    $('#rl-pick').addEventListener('click', () => $('#rl-in').click());
+    $('#rl-none').addEventListener('click', () => { logo = ''; show(); });
+    $('#rl-in').addEventListener('change', async (e) => {
+      const f = e.target.files && e.target.files[0];
+      e.target.value = '';
+      if (!f) return;
+      try {
+        logo = (await readLogo(f, 900)).src;
+        show();
+      } catch (err) {
+        toast("That picture couldn't be read");
+      }
+    });
+    const r = await p;
+    if (!r) return;
+    const projects = { ...o.projects }, name = r.project.trim();
+    delete projects[state.docKey]; // (put last: the oldest go first when there are many)
+    if (name) projects[state.docKey] = name;
+    if (setOpenPref({ logo, line: r.line.trim(), by: r.by.trim(), projects: Object.fromEntries(Object.entries(projects).slice(-200)) })) buildPreview();
+  }
+  $('#pp-ropts').addEventListener('click', async (e) => {
+    const l = e.target.closest('[data-pp-layout]');
+    if (l) {
+      setOpenPref({ layout: l.dataset.ppLayout });
+      showOpenPref();
+      buildPreview();
+    } else if (e.target.closest('#pp-floors')) {
+      const was = JSON.stringify(state.spaceOrder || null);
+      await spaceOrderDialog();
+      if (JSON.stringify(state.spaceOrder || null) !== was) buildPreview();
+    } else if (e.target.closest('#pp-names')) openNames();
+  });
+  $('#pp-ropts').addEventListener('change', (e) => {
+    if (e.target.id === 'pp-sort') setOpenPref({ sort: e.target.value });
+    else if (e.target.id === 'pp-rplan') setOpenPref({ plan: e.target.checked });
+    showOpenPref();
+    buildPreview();
+  });
   async function drawingPrintBytes() {
     if (state.draft) await finishDraft();
     const o = await saveOpts();
@@ -9429,10 +9664,22 @@
   async function openPreview(kind) {
     if (!state.doc) return toast('Open a PDF first');
     if (kind === 'punch' && !punchItems().length) return toast('No punch items yet — use the Punch tool, or select a markup and tap Add to punch list', 5000);
+    if (kind === 'open' && !openItems().list.length) {
+      // its photos' words may not be on the list yet: that's the way there
+      const loose = looseObs().length;
+      if (loose) return obsToMatrix();
+      return toast(trackItems().some((it) => !it.done) ? 'None of the open items has a photo yet — attach one, or use the Photo Pin' : 'Nothing is open on the completion list — describe your photos, then put them in the matrix with 📷 Observations…', 6000);
+    }
     pp.kind = kind;
     $('#print-preview').hidden = false;
-    $('#pp-title').textContent = kind === 'punch' ? 'Punch list — print preview' : kind === 'index' ? 'Sheet index — print preview' : 'Drawing with markups — print preview';
+    $('#pp-title').textContent = kind === 'open' ? 'Open items report' : kind === 'punch' ? 'Punch list — print preview' : kind === 'index' ? 'Sheet index — print preview' : 'Drawing with markups — print preview';
     $('#pp-opts').hidden = kind !== 'punch';
+    $('#pp-ropts').hidden = kind !== 'open';
+    $('#pp-note').hidden = true;
+    if (kind === 'open') {
+      $('#pp-trade').value = '';
+      showOpenPref();
+    }
     $('#pp-print').textContent = isIOS ? 'Share / Print…' : 'Print…';
     await buildPreview();
   }
@@ -9443,17 +9690,25 @@
     pp.file = null;
     if (pp.io) pp.io.disconnect();
     $('#pp-pages').innerHTML = '<div class="pp-wait">Preparing the PDF…</div>';
+    // what it's at, for the long ones; false once this preview isn't wanted any more
+    const step = (t) => {
+      if (seq !== pp.seq || $('#print-preview').hidden) return false;
+      const w = $('#pp-pages .pp-wait');
+      if (w && t) w.textContent = `Preparing the PDF: ${t}`;
+      return true;
+    };
     let bytes;
     try {
-      bytes = pp.kind === 'punch' ? await punchReportBytes(previewOpts()) : pp.kind === 'index' ? await PE.pdfio.indexReport(sheetIndexPdfData()) : await drawingPrintBytes();
+      bytes = pp.kind === 'open' ? await openReportBytes(step) : pp.kind === 'punch' ? await punchReportBytes(previewOpts()) : pp.kind === 'index' ? await PE.pdfio.indexReport(sheetIndexPdfData()) : await drawingPrintBytes();
     } catch (e) {
       console.error(e);
       if (seq === pp.seq) $('#pp-pages').innerHTML = `<div class="pp-wait">Couldn't make the PDF: ${esc(e.message || e)}</div>`;
       return;
     }
     if (seq !== pp.seq || $('#print-preview').hidden) return;
-    const base2 = baseName().replace(/-(markup|flattened)$/i, '');
-    pp.file = new File([bytes], pp.kind === 'punch' ? `${base2}-punch-list.pdf` : pp.kind === 'index' ? `${base2}-sheet-index.pdf` : `${base2}-print.pdf`, { type: 'application/pdf' });
+    if (!bytes) return void ($('#pp-pages').innerHTML = '<div class="pp-wait">Nothing open to print here</div>');
+    const base2 = baseName().replace(/-(markup|flattened)$/i, ''), tr = $('#pp-trade').value.replace(/[\\/:*?"<>|]+/g, '-').trim();
+    pp.file = new File([bytes], pp.kind === 'open' ? `${base2}-open-items${tr ? `-${tr}` : openPref().layout === 'trade' ? '-by-trade' : ''}.pdf` : pp.kind === 'punch' ? `${base2}-punch-list.pdf` : pp.kind === 'index' ? `${base2}-sheet-index.pdf` : `${base2}-print.pdf`, { type: 'application/pdf' });
     $('#pp-save').disabled = $('#pp-print').disabled = false;
     if (pp.doc) pp.doc.destroy();
     pp.doc = null;
@@ -9507,6 +9762,7 @@
     pp.file = null;
     $('#pp-pages').innerHTML = '';
     reportImgCache.clear();
+    pp.spots.clear();
   }
   $('#pp-close').addEventListener('click', closePreview);
   $('#pp-opts').addEventListener('change', () => {
@@ -20879,6 +21135,7 @@
     'punch-list': () => activateTab('punch'),
     'export-punch': () => exportPunchExcel(),
     'punch-pdf': () => openPreview('punch'),
+    'open-report': () => openPreview('open'),
     'print-preview': () => openPreview('drawing'),
     'photo-smaller': () => resizePhoto(1 / 1.25),
     'photo-larger': () => resizePhoto(1.25),

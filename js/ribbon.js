@@ -54,6 +54,7 @@
     'action:completion': ['matrix', 'Completion', "Completion matrix: every space and what's in it (grab bars, cabinets…) — check things off as they're done"],
     'action:obs-matrix': ['matrix', 'Observations to Matrix', "What your photos show, in the Completion matrix: each observation to check off in its room, under its trade"],
     'action:export-completion': ['excel', 'Matrix Excel', "The completion matrix as an Excel workbook: every space, what's in it, how much and what's done"],
+    'action:open-report': ['printer', 'Open Items', "Open items report: what's still open on the completion list, with its photos and descriptions — a photo log, or a sheet for each trade"],
     'action:punch-list': ['checklist', 'Punch List', 'The punch list: every item with its photo, status and trade'],
     'action:export-punch': ['excel', 'Punch Excel', 'Export the punch list with photos to Excel'],
     'action:punch-pdf': ['printer', 'Punch PDF', 'Punch list as a PDF report with photos — print preview first'],
@@ -145,7 +146,7 @@
     photos: [
       G('Select', ['select', 'selectbox', 'pan']),
       G('Photos', ['photopin', 'image', 'action:add-photo', 'action:attachments']),
-      G('Completion', ['action:obs-matrix', 'action:completion']),
+      G('Completion', ['action:obs-matrix', 'action:completion', 'action:open-report']),
       G('Punch', ['punch', 'action:punch-list', 'action:export-punch', 'action:punch-pdf']),
     ],
     view: [
