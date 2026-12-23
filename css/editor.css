@@ -1300,6 +1300,23 @@ body.osk-on .toast { bottom: calc(var(--osk-h, 0px) + 12px); z-index: 311; }
 .space-sheets[hidden] { display: none; }
 .space-sheets .btn.active { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
 .sp-on { font-weight: 600; color: var(--accent); }
+.wk { display: inline-block; padding: 0 7px; border-radius: 9px; background: var(--wk); color: #fff; font-size: 10.5px; font-weight: 700; line-height: 1.6; letter-spacing: 0; text-transform: none; white-space: nowrap; vertical-align: middle; max-width: 160px; overflow: hidden; text-overflow: ellipsis; }
+.wk-note { margin: 2px 0 8px; }
+.wk-note[hidden], .dlg-field[hidden] { display: none; }
+.space-twice { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 2px 0 8px; font-size: 12.5px; }
+.space-twice[hidden] { display: none; }
+.cm-table tr.cm-sub > * { background: var(--panel-2); }
+.cm-table tr.cm-sub > .cm-c.all { background: var(--cm-all); }
+.cm-table tr.cm-sub > .cm-c.part { background: var(--cm-part); }
+.cm-table tr.cm-sub > .cm-c.none { background: var(--cm-none); }
+.cm-table tr.cm-sub.cur-row > .cm-tc { background: var(--accent-soft); }
+.cm-table tr.cm-sub .cm-c span { padding-top: 7px; padding-bottom: 7px; font-weight: 600; }
+.cm-table .cm-tc small { display: block; margin-top: 2px; }
+.cm-wh { padding: 14px 14px 2px; font-size: 13px; }
+.cm-wh .wk { font-size: 12px; margin-right: 4px; }
+.cm-wsum { margin-left: 8px; }
+.cm-title .wk { color: #fff; font-size: 10.5px; }
+.sp-name .wk { overflow: visible; }
 /* a space being put in place on another sheet (drawn afresh there: the drawing bar has its place) */
 .place-bar { flex-wrap: wrap; justify-content: center; }
 .place-bar #place-info { font-size: 13px; }

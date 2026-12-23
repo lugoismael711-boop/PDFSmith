@@ -304,6 +304,22 @@ from markups as attachments of the PDF.
     sheet's own. Deleting it on the drawing takes it off that sheet only; deleting it in the list takes
     it off all of them.
   - A space already drawn there under the same name is tied to it as it is. It's all saved in the PDF.
+- **The same room on two plans of one sheet (Demo and New):** a demolition plan and a new work plan side by
+  side both show the Boiler Room. It's still **one space**; each outline says which plan it's on.
+  - **Drawing them:** draw the room on each plan and give both the same name. The *New space* box has
+    **Demo or new**, filled in from the plan's title (*CELLAR FLOOR DEMOLITION PLAN*, *… NEW WORK PLAN*).
+    Change it if it's wrong, or pick **Existing** or **Another word…** (*Temporary*, *Phase 2*).
+  - **Already drawn:** select either outline. Properties says the room *is on this sheet twice*: tap **Which is
+    Demo, which is New…**. **Demo or new** in Properties marks one outline by itself.
+  - Mark a whole plan (say, the cellar's outline on the demolition plan), and the rooms inside it are too.
+  - **On the drawing** each outline reads *Boiler Room (Demo)* or *Boiler Room (New)*, and so does the **Space** of
+    what's marked up in it. The list on the left shows the room once, with both; tap it again for the other plan.
+  - **Completion matrix:** one row for the room, and under it a line for its **Demo** and one for its **New**, each
+    with its own check-offs and percentage. Tap a line for only that part of the work. The totals of each are at the top.
+  - **Finishes** belong to the new work. A room that's only on a demolition plan isn't asked for any,
+    unless you type one in.
+  - **Excel, the punch list and the open items report** say Demo or New on every item: a **Demo / New** column in
+    Excel, a colored mark in the reports. In Bluebeam, a punch item's comment has it (*Work: Demo*).
 - **Deleting a space:** in the Spaces list on the left, swipe its row to the left and tap
   **Delete**, as in Mail on the iPad. A long swipe deletes it at once. A mouse drag works too.
   The markups inside it stay. **Undo** on the note that appears (or ↶) brings the space back.

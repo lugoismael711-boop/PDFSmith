@@ -1684,7 +1684,7 @@
       page.drawText(T(`#${it.no}`, bold), { x: M, y: top - 12, size: 13, font: bold, color: ink });
       let hx = M + bold.widthOfTextAtSize(`#${it.no}`, 13) + 8;
       hx += chip(hx, top - 11, T(it.status, bold), stColor(it.status), 9) + 8;
-      const meta = [it.trade, it.con ? `Contractor: ${it.con}` : '', it.loc ? `Location: ${it.loc}` : '', it.space || '', `Sheet ${it.sheet}${String(it.sheet) !== String(it.page) ? ` (page ${it.page})` : ''}`].filter(Boolean).join('  ·  ');
+      const meta = [it.trade, it.con ? `Contractor: ${it.con}` : '', it.loc || it.work ? `Location: ${[it.loc, it.work && `(${it.work})`].filter(Boolean).join(' ')}` : '', it.space || '', `Sheet ${it.sheet}${String(it.sheet) !== String(it.page) ? ` (page ${it.page})` : ''}`].filter(Boolean).join('  ·  ');
       const metaLines = wrap(meta, font, 9.5, W - M - hx, 2);
       metaLines.forEach((ln, k) => page.drawText(ln, { x: hx, y: top - 11 - k * 11, size: 9.5, font, color: ink }));
       if (metaLines.length > 1) top -= 11;
@@ -1800,6 +1800,13 @@
       text(t, x + (w - wide(t, bold, 10)) / 2, yy - 6, 10, bold, white);
       return w;
     };
+    /** Demo or New, in its color, its top at yy. Its width: with one, the location goes beside it. */
+    const mark = (it) => (it.work ? Math.min(wide(T(it.work, bold), bold, 9) + 12, 130) : 0);
+    const drawMark = (it, x, yy) => {
+      const w = mark(it), t = fit(it.work, bold, 9, w - 11);
+      page.drawRectangle({ x, y: yy - 14, width: w, height: 14, color: hexToRgb(it.workColor || '#55606b') });
+      text(t, x + (w - wide(t, bold, 9)) / 2, yy - 3.7, 9, bold, white);
+    };
     const cache = new Map();
     const picture = async (ph) => {
       if (!cache.has(ph.id)) cache.set(ph.id, ph.bytes ? await embedPicture(doc, ph.bytes) : null);
@@ -1908,9 +1915,9 @@
     const parts = data.items.some((it) => it.group != null), PW = parts ? 244 : 261, PH = parts ? 183 : 196, TX = M + PW + 15, TW = W - M - TX, PLW = 126, PLH = 84;
     const logItem = async (it, more) => {
       const name = on('trade') ? it.trade : on('con') ? it.con : '', head = on('no') || on('tag') || name ? 26 : 1;
-      const con = on('trade') && on('con') && it.con ? wrap(`Contractor: ${it.con}`, font, 10.5, TW) : [], loc = on('loc') && it.loc ? wrap(it.loc, bold, 11.25, TW) : [], desc = on('desc') ? wrap(it.desc || 'No description', font, 11.25, TW) : [];
+      const con = on('trade') && on('con') && it.con ? wrap(`Contractor: ${it.con}`, font, 10.5, TW) : [], mk = mark(it) && mark(it) + 7, loc = on('loc') && it.loc ? wrap(it.loc, bold, 11.25, TW - mk) : [], locH = Math.max(loc.length * 14, mk ? 16 : 0), desc = on('desc') ? wrap(it.desc || 'No description', font, 11.25, TW) : [];
       const facts = [['Sheet', on('sheet') && it.sheet], ['Added', on('added') && it.added], ['Open', on('days') && it.open], ['Punch list', on('punch') && it.punch && `#${it.punch}`]].filter((f) => f[1]);
-      const low = it.plan ? PLH : facts.length ? 26 : 0, above = head + (con.length ? con.length * 13 + 5 : 0), fixed = above + loc.length * 14 + 5 + 9 + low;
+      const low = it.plan ? PLH : facts.length ? 26 : 0, above = head + (con.length ? con.length * 13 + 5 : 0), fixed = above + locH + 5 + 9 + low;
       // (a very long description goes on, on the next page, rather than being cut)
       const room = TOP - BOTTOM - 40, most = Math.max(3, Math.floor((room - fixed) / 15)), rest = desc.splice(most);
       const h = Math.max(PH, fixed + desc.length * 15);
@@ -1925,7 +1932,9 @@
         text('Open', W - M - tag + 6, top - 6.4, 9, bold, red);
       }
       lines(con, TX, top - head + 1, 10.5, 13);
-      const y1 = lines(loc, TX, top - above, 11.25, 14, bold);
+      if (mk) drawMark(it, TX, top - above + 2);
+      lines(loc, TX + mk, top - above, 11.25, 14, bold);
+      const y1 = top - above - locH;
       lines(desc, TX, y1 - 5, 11.25, 15, font, it.desc ? ink : mid);
       const base = top - h;
       if (it.plan) {
@@ -2035,11 +2044,11 @@
       head();
       const low = BOTTOM + SIGN;
       for (const [i, it] of items.entries()) {
-        const no = on('no'), px = no ? Math.max(19.5, wide(String(it.no), bold, 10) + 11) + 6 : 0, loc = on('loc') ? wrap(it.loc, bold, 11, WW - px) : [], desc = on('desc') ? wrap(it.desc || 'No description', font, 11.25, WW) : [];
+        const no = on('no'), nx = no ? Math.max(19.5, wide(String(it.no), bold, 10) + 11) + 6 : 0, mk = mark(it), px = nx + (mk && mk + 7), loc = on('loc') ? wrap(it.loc, bold, 11, WW - px) : [], desc = on('desc') ? wrap(it.desc || 'No description', font, 11.25, WW) : [];
         const con = on('con') && it.con && !all ? wrap(`Contractor: ${it.con}`, font, 10.5, WW) : [];
         const said = [on('sheet') && it.sheet && `Sheet ${it.sheet}`, on('added') && it.added && `added ${it.added}`, on('days') && it.open && `open ${it.open}`, on('punch') && it.punch && `punch #${it.punch}`].filter(Boolean).join(' · ');
         const meta = said ? wrap(said[0].toUpperCase() + said.slice(1), font, 9.4, WW) : [];
-        const over = 8 + Math.max(no ? 19.5 : 0, loc.length * 14) + (con.length ? con.length * 14 + 3 : 0) + meta.length * 12 + 8, most = Math.max(3, Math.floor((TOP - 40 - low - over) / 15)), rest = desc.splice(most);
+        const over = 8 + Math.max(no ? 19.5 : mk ? 16 : 0, loc.length * 14) + (con.length ? con.length * 14 + 3 : 0) + meta.length * 12 + 8, most = Math.max(3, Math.floor((TOP - 40 - low - over) / 15)), rest = desc.splice(most);
         const rh = Math.max(TPH, over + desc.length * 15);
         const next = () => {
           add(name);
@@ -2051,7 +2060,8 @@
         const top = y;
         await photos(it.photos, M, top, TPW, TPH);
         if (no) pill(it.no, WX, top);
-        let ty = no || loc.length ? Math.min(lines(loc, WX + px, no ? top - 5.4 : top - 1, 11, 14, bold) + 5.4, no ? top - 19.5 : top) - 6 : top - 1;
+        if (mk) drawMark(it, WX + nx, no ? top - 2.8 : top + 1);
+        let ty = no || mk || loc.length ? Math.min(lines(loc, WX + px, no ? top - 5.4 : top - 1, 11, 14, bold) + 5.4, no ? top - 19.5 : mk ? top - 14 : top) - 6 : top - 1;
         ty = lines(con, WX, ty, 10.5, 14) - (con.length ? 3 : 0);
         ty = lines(desc, WX, ty, 11.25, 15, font, it.desc ? ink : mid) - 3;
         if (!rest.length) lines(meta, WX, ty, 9.4, 12, font, mid);

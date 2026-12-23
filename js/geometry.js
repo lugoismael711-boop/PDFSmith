@@ -695,6 +695,8 @@
     else paths.push({ ...base, fill, fillOpacity: fo, cmds: rectCmds(r) });
   }
 
+  /** A space's name on the drawing, and what it's marked: "Boiler Room (Demo)". */
+  const spaceLabel = (a) => (a.space && a.space.name ? a.space.name + (a.space.work ? ` (${a.space.work})` : '') : '');
   function shapeOps(a, ctx) {
     ctx = ctx || {};
     const s = a.style || {};
@@ -843,7 +845,7 @@
           break;
         }
         paths.push({ ...base, cap: 'butt', fill: fill, fillOpacity, cmds: polyCmds(p, true) });
-        const name = (a.space && a.space.name) || '';
+        const name = spaceLabel(a);
         if (name) {
           const b = bbox(p);
           texts.push({ x: b.x + fs * 0.4, y: b.y + fs * 1.15, text: name, size: fs, color: stroke, bold: true, opacity: 1 });
@@ -1312,7 +1314,7 @@
 
   PE.geo = {
     dist, bbox, rectFrom, polyLength, polyArea, centroid, distToSeg, pointInPoly, textWidth, wrapText, simplify, strokesOf, fontCss, faceOf, tidyInk, inkLines,
-    shapeOps, markupBBox, hitTest, cmdsToD, flatten, measure, attachmentIcon, leaderExt, labelReach, PUNCH_COLORS, fmtLength, fmtArea, fmtVolume, fmtFtIn, parseLength, netArea,
+    shapeOps, spaceLabel, markupBBox, hitTest, cmdsToD, flatten, measure, attachmentIcon, leaderExt, labelReach, PUNCH_COLORS, fmtLength, fmtArea, fmtVolume, fmtFtIn, parseLength, netArea,
     UNITS, SCALE_PRESETS, DEFAULT_SCALE, MEASURE_TYPES, TYPE_NAMES, stampLayout, STAMP_SIZES, headsOf, END_TYPES, HEADS, NO_SEQ, textX0,
   };
 })();
