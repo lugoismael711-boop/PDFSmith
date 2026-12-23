@@ -90,7 +90,7 @@ the program its version.
 
 | Area | What you get |
 | --- | --- |
-| **Viewing** | Continuous scrolling or **single page view** (one page at a time; turn pages with ‹ ›, **Ctrl+← / →**, arrow keys, Page Up/Down or two fingers on a trackpad past the end; the **mouse wheel zooms** there, about the pointer, like Bluebeam). **Pinch on a trackpad** to zoom with your fingers; press the wheel and drag to pan, anywhere. Hide either side panel with the toolbar buttons at each end or the `[` and `]` keys; the drawing refits to the space. Page thumbnails, fit width/page, Ctrl+wheel zoom around the cursor, pan (Space/H/middle mouse), light and dark themes |
+| **Viewing** | **One sheet at a time** (how a drawing opens; **two fingers forward or back turn the sheets**, on a trackpad and on the iPad's screen, and so do ‹ ›, **Ctrl+← / →**, arrow keys and Page Up/Down; the **mouse wheel zooms** there, about the pointer, like Bluebeam) or continuous scrolling (**View › Continuous**). **Pinch on a trackpad** to zoom with your fingers; press the wheel and drag to pan, anywhere. Hide either side panel with the toolbar buttons at each end or the `[` and `]` keys; the drawing refits to the space. Page thumbnails, fit width/page, Ctrl+wheel zoom around the cursor, pan (Space/H/middle mouse), light and dark themes |
 | **Markups** | Text boxes and callouts in **bold**, *italic*, and Helvetica, Times or Courier (Properties › Font, B, I; Bluebeam keeps them), aligned left, center or right. Lines, arrows, polylines and dimensions with the **ends** you pick (arrows, dots, ticks…), and markups **numbered** as you make them (1, 2, 3… or RFI-001…); see [Line ends, alignment and numbering](#line-ends-text-alignment-and-numbered-markups). Pen, **✍ Write** (a pad to write notes big and place them small and neat, or turn handwriting into text; see [Writing notes by hand](#writing-notes-by-hand--write)), highlighter, line, arrow, rectangle, ellipse, revision cloud, Cloud+ (polygon cloud), polyline, polygon, text box, callout, **stamps**: 20 standard ones (Approved, Approved as Noted, Revise and Resubmit, Rejected, Submittal Review with its checkboxes…) and your own, made in the **Stamp Studio** (see [Stamps](#stamps)). **Dimension** (Shift+D) draws a dimension line with arrows: when you lift the pen, a box opens to type its value (such as `8'-6"`) or leave it blank. Tap a selected dimension again to change the value |
 | **Measurement** | Calibrate from a known dimension or pick a preset scale (architectural, engineering, metric), per page or all pages; measuring on a sheet with no scale asks for one, like Bluebeam. **Viewports** give a detail drawn at another scale its own scale (see [Viewports](#viewports-details-at-another-scale)), saved in the PDF for Bluebeam. Length, polylength, perimeter, area (polygon or rectangle), volume (area × depth, in cubic yards for imperial), diameter (with circle area), angle and count. Cutouts subtract openings from areas and volumes. Feet-inches output to 1/16" |
 | **Editing** | Select, move, reshape with vertex handles, nudge with arrow keys, copy/paste/duplicate, undo/redo, color, fill, line width, opacity, dash, font size. **Select several at once** (**Select Multiple**, Shift-click, Ctrl+A) to move, restyle, delete or flatten them together, **Lock** markups so they can't be moved or changed by accident, and **Flatten** markups into the drawing; see [Selecting several markups](#selecting-several-markups), [Locking markups](#locking-markups) and [Flatten](#flatten) |
@@ -283,11 +283,27 @@ from markups as attachments of the PDF.
     floor (*4, 12, 20* or *12-14*, or sheet names).
   - **⬠ Draw (polyline)** (Shift+S): tap each corner of the apartment, room or closet, as with a
     polyline, with a finger or the Pencil. To finish, tap the first corner again (it's drawn
-    larger), tap **✓ Done** on the bar at the bottom, or double-tap. **Undo point** takes back
-    the last corner. It snaps to the walls.
+    larger), tap **✓ Done** on the bar at the bottom, or double-tap. **Undo point** (or
+    Ctrl+Z) takes back the last corner. It snaps to the walls.
   - **▭ Rectangle:** drag one.
   - Or select a polyline (or a rectangle, polygon, area, cloud or pen outline) you already drew
     and tap **⬠ Make a space from this shape**.
+- **The same space on other disciplines' sheets:** draw it once, on the architectural plan, then add it to
+  the plumbing, mechanical and electrical sheets.
+  - Select the space and tap **＋ Add to other disciplines' sheets…** in Properties (or **Other Sheets** in
+    the ribbon's Spaces tab, **Other sheets…** beside it on the iPad, or the note after drawing one).
+  - Tick the sheets: those of the same floor are listed by discipline; any other sheet can be picked too.
+    The spaces inside it can go along.
+  - On each sheet, **drag it into place** from anywhere inside it (**−** and **＋** size it, its corners
+    reshape it), or tap **Draw it instead** and tap its corners. Then **Next**, and **✓ Done** on the last. The
+    next space you add to that sheet starts lined up like the one before.
+  - It's **one space** from then on: what's marked up in it, on any of its sheets, counts together in the
+    completion matrix, Excel, the punch list and the open items report, under the floor and apartment
+    it's in on the first sheet. The list on the left shows it once, with its sheets.
+  - Its name, level, color and finishes are the same on all of them. Its place and shape are each
+    sheet's own. Deleting it on the drawing takes it off that sheet only; deleting it in the list takes
+    it off all of them.
+  - A space already drawn there under the same name is tied to it as it is. It's all saved in the PDF.
 - **Deleting a space:** in the Spaces list on the left, swipe its row to the left and tap
   **Delete**, as in Mail on the iPad. A long swipe deletes it at once. A mouse drag works too.
   The markups inside it stay. **Undo** on the note that appears (or ↶) brings the space back.
@@ -1628,7 +1644,8 @@ like Bluebeam's.
 On iPad, **tap with two fingers to undo** and with three fingers to redo, on the drawing and when
 marking up a photo. Open the **⋯ menu → Keyboard shortcuts** for the full list. The common ones are V select,
 P pen, W write (the handwriting pad), C cloud, T text, Q callout, S stamp, M length, Shift+R area,
-O count, Ctrl+Z undo and Ctrl+S save. Shift-click adds a markup to the selection, and Ctrl+A selects
+O count, Ctrl+Z undo and Ctrl+S save. With a shape half drawn (a space, an area, a polyline…), **Ctrl+Z**
+takes back its last point and **Ctrl+Y** puts it back. Shift-click adds a markup to the selection, and Ctrl+A selects
 every markup on the page. Shift+L places a legend. **Ctrl+← / Ctrl+→** go to the previous / next page,
 in either view. **Alt+←** goes back after following a link to another sheet.
 
@@ -1637,9 +1654,13 @@ in either view. **Alt+←** goes back after following a link to another sheet.
 - **Pinch on a trackpad** (a Windows laptop's, a Mac's, or an iPad keyboard case's) to zoom the
   drawing: it follows your fingers, about the spot between them. **Ctrl + the wheel** zooms a step a
   notch, in either view. **Ctrl + = / −** zoom in and out, **Ctrl + 0** fits the width.
-- **The mouse wheel in single page view** zooms in and out about the pointer, like Bluebeam. Two fingers
-  on a trackpad still scroll the page, and past its end turn it. In continuous scrolling the wheel
-  scrolls the pages.
+- **One sheet at a time** is how a drawing opens. **Two fingers forward** go to the next sheet and back to
+  the one before, up and down or sideways, one sheet a push: on a trackpad, and with two fingers moved
+  together on the iPad's screen (spread or pinched, they zoom). Zoomed in, they move around the sheet
+  first; pushed again at its edge, it turns. A sheet doesn't turn while a shape is half drawn on it.
+  **View › Continuous** scrolls all the sheets instead; the app keeps the view you pick.
+- **The mouse wheel in this view** zooms in and out about the pointer, like Bluebeam. In continuous
+  scrolling the wheel scrolls the pages.
 - **Press the wheel and drag** (the middle button) to pan, on the page or beside it, whatever tool is
   on: nothing is drawn.
 - **Ctrl+← / Ctrl+→** (⌘ on a Mac or an iPad keyboard) go to the previous / next page in either view,

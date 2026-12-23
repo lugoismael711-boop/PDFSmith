@@ -156,7 +156,7 @@
     selectbox: 'Select Multiple: drag a box around markups, or tap each one (again to take it out) · drag one of them to move them all · tap empty paper to start over',
     pan: 'Drag to pan · Ctrl+wheel or pinch to zoom',
     calibrate: 'Drag (or click two points) along a known dimension',
-    multi: 'Tap to add points · double-tap, ✓ Done or Enter to finish · Backspace removes the last · Esc cancels',
+    multi: 'Tap to add points · double-tap, ✓ Done or Enter to finish · Ctrl+Z takes back the last · Esc cancels',
     count: 'Click each item · Enter or double-click to finish',
     drag: 'Drag to draw (or click start and end) · hold Shift to constrain',
     pen: 'Drag to draw freehand · for notes, ✍ Write gives you a pad to write on, big and neat — or turns it into text',
@@ -238,7 +238,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.99.24';
+  const APP_VERSION = '1.99.25';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -843,7 +843,7 @@
           if (!sp || !sp.id || !Array.isArray(sp.points) || have.has(sp.id) || seen.has(sp.id) || sp.page >= pages.length) continue;
           state.annots.push({
             id: sp.id, type: 'space', page: sp.page, points: sp.points, style: { ...DEFAULT_STYLES.space, ...(sp.style || {}) },
-            space: { name: sp.name || 'Space', tier: +sp.tier || 0, ...(sp.fin && typeof sp.fin === 'object' ? { fin: sp.fin } : {}) },
+            space: { name: sp.name || 'Space', tier: +sp.tier || 0, ...(typeof sp.tie === 'string' && sp.tie ? { tie: sp.tie } : {}), ...(sp.fin && typeof sp.fin === 'object' ? { fin: sp.fin } : {}) },
             subject: 'Space', label: '', author: sp.author || '', created: sp.created || new Date().toISOString(), comment: '', status: '',
           });
           (state.importedIds = state.importedIds || []).push(sp.id);
@@ -1622,14 +1622,14 @@
 
   function setViewMode(mode, quiet) {
     state.viewMode = mode === 'single' ? 'single' : 'continuous';
-    store.set('pe:viewMode', state.viewMode);
+    store.set('pe:view', state.viewMode);
     pagesEl.classList.toggle('single', state.viewMode === 'single');
     updateViewModeButtons();
     if (!state.pages.length) return;
     showOnly(state.current);
     if (state.zoomMode) setZoom(state.zoomMode, null, true);
     goToPage(state.current, true);
-    if (!quiet) toast(state.viewMode === 'single' ? 'Single page view — the mouse wheel zooms; ‹ ›, Ctrl+← → or Page Up/Down change pages' : 'Continuous scrolling');
+    if (!quiet) toast(state.viewMode === 'single' ? 'One sheet at a time: two fingers forward or back turn the sheets (so do ‹ › and Ctrl+← →); the mouse wheel zooms' : 'Continuous scrolling');
   }
 
   function updateViewModeButtons() {
@@ -1642,28 +1642,69 @@
     }
   }
 
-  // single page view: scrolling past the end of a page turns the page
-  let wheelAcc = 0, wheelLock = 0;
-  function wheelPage(e) {
-    const now = Date.now();
-    if (now < wheelLock) return;
-    const atBottom = viewer.scrollTop + viewer.clientHeight >= viewer.scrollHeight - 2;
-    const atTop = viewer.scrollTop <= 1;
-    if ((e.deltaY > 0 && !atBottom) || (e.deltaY < 0 && !atTop)) {
-      wheelAcc = 0;
-      return;
+  /** To the sheet after (step 1) or before (-1), turned that way: across, or up and down. False when there's none. */
+  function turnPage(step, across) {
+    const to = state.current + step;
+    if (!state.pages[to]) {
+      toast(step > 0 ? 'This is the last page' : 'This is the first page', 1400);
+      return false;
     }
-    wheelAcc += e.deltaY;
-    if (wheelAcc > 160 && state.current < state.pages.length - 1) {
-      wheelAcc = 0;
-      wheelLock = now + 450;
-      goToPage(state.current + 1, true);
-    } else if (wheelAcc < -160 && state.current > 0) {
-      wheelAcc = 0;
-      wheelLock = now + 450;
-      goToPage(state.current - 1, true);
-      viewer.scrollTop = viewer.scrollHeight;
+    const left = viewer.scrollLeft;
+    goToPage(to, true);
+    viewer.scrollLeft = left; // zoomed in: the same side of the next sheet
+    if (!across && step < 0) viewer.scrollTop = viewer.scrollHeight; // back from its top: the end of the page before
+    pagesEl.classList.remove('turn-next', 'turn-prev', 'turn-up', 'turn-down');
+    void pagesEl.offsetWidth;
+    pagesEl.classList.add(across ? (step > 0 ? 'turn-next' : 'turn-prev') : step > 0 ? 'turn-up' : 'turn-down');
+    return true;
+  }
+
+  // single page view, two fingers on a trackpad: they move around the sheet, and past its edge turn it — one sheet a push
+  let wp = { t: 0 };
+  function wheelPage(e, w) {
+    const now = performance.now(), across = Math.abs(w.dx) > Math.abs(w.dy), d = across ? w.dx : w.dy, a = Math.abs(d);
+    if (!a) return;
+    const fresh = () => ({ t: now, acc: 0, across, moved: false, edge: 0, spent: false });
+    if (now - wp.t > 160) wp = fresh();
+    wp.t = now;
+    if (wp.spent) {
+      // the rest of that push (a trackpad goes on sending it for a while), until it's pushed again
+      if (now - wp.turned < 320 || a < wp.low * 1.6 + 8) {
+        wp.low = Math.min(wp.low, a);
+        e.preventDefault();
+        return;
+      }
+      wp = fresh();
     }
+    const max = across ? viewer.scrollWidth - viewer.clientWidth : viewer.scrollHeight - viewer.clientHeight, at = across ? viewer.scrollLeft : viewer.scrollTop;
+    const more = d > 0 ? max - at : at;
+    if (more > 2) {
+      if (more > 40) wp.moved = true;
+      wp.acc = 0;
+      wp.edge = 0;
+      return; // more of this sheet that way
+    }
+    e.preventDefault();
+    if (state.draft || placing) return; // something half drawn, or being put in place here
+    if (across !== wp.across || d * wp.acc < 0) wp.acc = 0;
+    wp.across = across;
+    wp.acc += d;
+    wp.edge = wp.edge || now;
+    // it came to the edge in this same push: only a good deal more turns it
+    if (Math.abs(wp.acc) < (wp.moved ? 220 : 60) || (wp.moved && now - wp.edge < 250)) return;
+    turnPage(d > 0 ? 1 : -1, across);
+    Object.assign(wp, { spent: true, turned: now, low: a, acc: 0 });
+  }
+
+  /** Two fingers moved together on the screen (not a pinch), single page view: pulled past the sheet's edge, it turns.
+   *  Zoomed in, they move around the sheet first. `want`: where the fingers would have it scrolled to. */
+  function fingersTurn(g, want, mid) {
+    const mx = mid[0] - g.mid0[0], my = mid[1] - g.mid0[1], across = Math.abs(mx) > Math.abs(my) * 1.4;
+    if ((!across && Math.abs(my) < Math.abs(mx) * 1.4) || state.draft || placing || state.pages.length < 2) return;
+    const past = across ? want[0] - viewer.scrollLeft : want[1] - viewer.scrollTop, moved = Math.abs(across ? viewer.scrollLeft - g.sl : viewer.scrollTop - g.st) > 40;
+    if (Math.abs(past) < (moved ? 150 : 70)) return;
+    g.spent = true; // one sheet each time, until they're lifted
+    turnPage(past > 0 ? 1 : -1, across);
   }
 
   /** A finger (or the Pencil) that swiped across the drawing: the next page, or the one before. Only past the edge it was
@@ -1678,18 +1719,7 @@
     if (Math.abs(d) < (quick ? 45 : size * 0.3)) return false;
     const from = across ? dg.sl : dg.st, end = across ? viewer.scrollWidth - viewer.clientWidth : viewer.scrollHeight - viewer.clientHeight;
     if ((d < 0 ? end - from : from) > 40) return false; // more of this page that way: it scrolled (a sliver doesn't count)
-    const step = d < 0 ? 1 : -1, to = state.current + step;
-    if (!state.pages[to]) {
-      toast(step > 0 ? 'This is the last page' : 'This is the first page', 1400);
-      return true;
-    }
-    const left = viewer.scrollLeft;
-    goToPage(to, true);
-    viewer.scrollLeft = left; // zoomed in: the same side of the next sheet
-    if (along && step < 0) viewer.scrollTop = viewer.scrollHeight; // back from its top: the end of the page before
-    pagesEl.classList.remove('turn-next', 'turn-prev', 'turn-up', 'turn-down');
-    void pagesEl.offsetWidth;
-    pagesEl.classList.add(across ? (step > 0 ? 'turn-next' : 'turn-prev') : step > 0 ? 'turn-up' : 'turn-down');
+    turnPage(d < 0 ? 1 : -1, across);
     return true;
   }
 
@@ -2448,13 +2478,14 @@
   }
   let docBusy = false; // a flatten (or its undo) is rebuilding the drawing
   function undo() {
-    if (state.draft) return cancelDraft();
+    if (state.draft) return MULTI_TOOLS.has(state.draft.type) ? undoDraftPoint() : cancelDraft(); // half drawn: its last point only
     if (!state.undo.length || docBusy) return;
     if (typeof state.undo[state.undo.length - 1] !== 'string') return swapDoc(state.undo, state.redo);
     state.redo.push(snapshot());
     restore(state.undo.pop());
   }
   function redo() {
+    if (state.draft) return redoDraftPoint();
     if (!state.redo.length || docBusy) return;
     if (typeof state.redo[state.redo.length - 1] !== 'string') return swapDoc(state.redo, state.undo);
     state.undo.push(snapshot());
@@ -2503,8 +2534,9 @@
     }
   }
   function updateUndoButtons() {
-    $$('[data-action=undo]').forEach((b) => (b.disabled = !state.undo.length));
-    $$('[data-action=redo]').forEach((b) => (b.disabled = !state.redo.length));
+    const d = state.draft && MULTI_TOOLS.has(state.draft.type) ? state.draft : null; // half drawn: they go point by point
+    $$('[data-action=undo]').forEach((b) => (b.disabled = !d && !state.undo.length));
+    $$('[data-action=redo]').forEach((b) => (b.disabled = d ? !(d.back && d.back.length) : !state.redo.length));
     $$('[data-action=paste]').forEach((b) => (b.disabled = !state.clipboard || !state.doc));
   }
   /** Copy the selected markups (a stamp…), to paste on this sheet or any other. */
@@ -2584,6 +2616,8 @@
     // legends keep up: the pages of any whose list changed are drawn again too
     const lp = refreshLegends();
     if (pages && lp.size) pages = [...new Set([...pages, ...lp])];
+    const tp = syncTies(); // a space on several sheets: its name, level and finishes on all of them
+    if (pages && tp.length) pages = [...new Set([...pages, ...tp])];
     state.dirty = true;
     state.editVersion = (state.editVersion || 0) + 1;
     schedulePrebuild();
@@ -2596,6 +2630,7 @@
     refreshScaleUI();
     updateUndoButtons();
     persist();
+    if (placing && !placing.draw && placing.ids.length && !placedNow().length) endPlacing(); // (undone, or deleted)
   }
 
   function refreshAll() {
@@ -4563,18 +4598,29 @@
   const spaceTiers = () => (state.spaceTiers && state.spaceTiers.length ? state.spaceTiers : store.get('pe:spaceTiers', DEFAULT_TIERS));
   const tierName = (t) => spaceTiers()[t] || `Level ${t + 1}`;
   const spaceText = (path) => path.map((x) => x.name).join(' › ');
-  let spaceIndex = { arr: null, v: -1, map: new Map() };
-  function spacesOnPage(page) {
-    if (spaceIndex.arr !== state.annots || spaceIndex.v !== state.editVersion) {
-      const map = new Map();
+  let spaceIndex = { arr: null, v: -1, n: -1, map: new Map(), ties: new Map(), paths: new Map() };
+  function spaceIdx() {
+    if (spaceIndex.arr !== state.annots || spaceIndex.v !== state.editVersion || spaceIndex.n !== state.annots.length) {
+      const map = new Map(), ties = new Map();
       for (const a of state.annots) {
         if (a.type !== 'space' || !a.space || a.points.length < 3) continue;
         if (!map.has(a.page)) map.set(a.page, []);
         map.get(a.page).push({ a, area: Math.abs(G.polyArea(a.points)) });
+        if (a.space.tie) (ties.get(a.space.tie) || ties.set(a.space.tie, []).get(a.space.tie)).push(a);
       }
-      spaceIndex = { arr: state.annots, v: state.editVersion, map };
+      spaceIndex = { arr: state.annots, v: state.editVersion, n: state.annots.length, map, ties, paths: new Map() };
+      // tied ones as they agree now (a file just opened, a step undone): what a change is told from (syncTies)
+      for (const l of ties.values()) if (new Set(l.map(tieSig)).size === 1) for (const a of l) tieWas.set(a.id, tieSig(a));
     }
-    return spaceIndex.map.get(page) || [];
+    return spaceIndex;
+  }
+  const spacesOnPage = (page) => spaceIdx().map.get(page) || [];
+  /** A space and the same one on other disciplines' sheets (tied: space.tie, the first one's id). */
+  const tieMembers = (a) => (a.space && a.space.tie && spaceIdx().ties.get(a.space.tie)) || [a];
+  /** The one it was first drawn as: a tied space counts under it on every sheet. */
+  function tieHead(a) {
+    const l = tieMembers(a);
+    return l.length < 2 ? a : l.find((x) => x.id === a.space.tie) || l[0];
   }
   /** The point that decides which space a markup is in. */
   function anchorOf(a) {
@@ -4586,23 +4632,43 @@
     const b = geo(a).bbox;
     return [b.x + b.w / 2, b.y + b.h / 2];
   }
-  /** The spaces at a point, one per level (the smallest one of each), top level first. */
-  function spacePathAt(page, pt, exclude) {
+  /** The spaces at a point, one per level (the smallest one of each), top level first (`below`: levels above that one). */
+  function spacePathAt(page, pt, exclude, below = Infinity) {
     const best = new Map();
     for (const { a, area } of spacesOnPage(page)) {
-      if (a === exclude || !G.pointInPoly(pt, a.points)) continue;
       const t = a.space.tier || 0;
+      if (a === exclude || t >= below || !G.pointInPoly(pt, a.points)) continue;
       const cur = best.get(t);
       if (!cur || area < cur.area) best.set(t, { a, area });
     }
-    return [...best.entries()].sort((x, y) => x[0] - y[0]).map(([t, v]) => ({ tier: t, name: v.a.space.name, id: v.a.id }));
+    const list = [...best.entries()].sort((x, y) => x[0] - y[0]).map(([, v]) => v.a);
+    // in a space tied to other sheets: its floor and apartment are the space's own, though they aren't drawn on this one
+    let k = list.length - 1;
+    while (k >= 0 && tieMembers(list[k]).length < 2) k--;
+    return [...(k < 0 ? [] : tiedPath(list[k])), ...list.slice(k + 1).map((a) => ({ tier: a.space.tier || 0, name: a.space.name, id: a.id }))];
+  }
+  /** A tied space's path, the same on each of its sheets: from the sheet with the most drawn around it (the first one's,
+   *  when they're alike). */
+  function tiedPath(a) {
+    const idx = spaceIdx(), had = idx.paths.get(a.space.tie);
+    if (had) return had;
+    const l = tieMembers(a), head = tieHead(a), tier = Math.min(...l.map((x) => x.space.tier || 0));
+    let up = [];
+    for (const x of [head, ...l.filter((y) => y !== head)]) {
+      const p = spacePathAt(x.page, anchorOf(x), x, tier);
+      if (p.length > up.length) up = p;
+    }
+    const path = [...up, { tier, name: head.space.name, id: head.id }];
+    idx.paths.set(a.space.tie, path);
+    return path;
   }
   /** "4th floor › 401 › Bedroom 2 › Closet right" for a markup (a space: its parents and itself). */
   function spacePath(a) {
     if (!a || !a.points || !a.points.length) return [];
     if (a.type === 'space') {
       if (!a.space) return [];
-      return [...spacePathAt(a.page, anchorOf(a), a).filter((x) => x.tier < a.space.tier), { tier: a.space.tier, name: a.space.name, id: a.id }];
+      if (tieMembers(a).length > 1) return tiedPath(a);
+      return [...spacePathAt(a.page, anchorOf(a), a, a.space.tier), { tier: a.space.tier, name: a.space.name, id: a.id }];
     }
     return spacePathAt(a.page, anchorOf(a));
   }
@@ -4661,6 +4727,7 @@
   /** After drawing a space's outline: name it and pick its level (the next one down from the space it's in). */
   async function createSpace(d) {
     const pts = d.points;
+    if (placing && placing.draw && d.page === placing.page) return placedDrawn(pts);
     const tmp = { type: 'space', page: d.page, points: pts, space: { tier: 99, name: '' } };
     const parents = spacePathAt(d.page, anchorOf(tmp));
     const tier = parents.length ? parents[parents.length - 1].tier + 1 : 0;
@@ -4668,7 +4735,9 @@
     if (!r) return;
     const a = newSpace(d.page, pts, r.name, r.tier);
     place(a);
-    toast(`Space added: ${spaceText(spacePath(a))} — anything drawn in it shows this`, 4500);
+    const said = `Space added: ${spaceText(spacePath(a))} — anything drawn in it shows this`;
+    if (floorMates(a.page)) toastAction(said, 'Add it to other disciplines…', () => spaceToSheets(a), 7000);
+    else toast(said, 4500);
   }
   function parsePages(text) {
     const out = new Set();
@@ -4758,7 +4827,7 @@
     spacesStale = false;
     $('#sp-levels').textContent = spaceTiers().join(' › ');
     $('#sp-show').checked = state.showSpaces !== false;
-    const spaces = state.annots.filter((a) => a.type === 'space' && a.space);
+    const spaces = state.annots.filter((a) => a.type === 'space' && a.space && tieHead(a) === a); // (on several sheets: once)
     if (!spaces.length) {
       $('#sp-tree').innerHTML = '<p class="muted small">No spaces yet. Draw the floor (or use <b>Whole sheet</b>), then the apartments, rooms and closets inside it. Everything drawn inside a space shows its name — like <i>4th floor › 401 › Bedroom 2 › Closet right</i>.</p>';
       return;
@@ -4774,7 +4843,7 @@
     const kids = new Map();
     const roots = [];
     for (const sp of spaces) {
-      const parents = spacePathAt(sp.page, anchorOf(sp), sp).filter((x) => x.tier < sp.space.tier);
+      const parents = spacePath(sp).slice(0, -1);
       const parent = parents.length ? parents[parents.length - 1].id : null;
       if (parent) {
         if (!kids.has(parent)) kids.set(parent, []);
@@ -4786,10 +4855,10 @@
     const pagesUsed = new Set(spaces.map((x) => x.page));
     let html = '';
     const row = (sp, depth) => {
-      const n = counts.get(sp.id) || 0, pn = punches.get(sp.id) || 0;
-      html += `<div class="sp-row${sp.id === state.sel ? ' sel' : ''}" data-sp="${esc(sp.id)}" style="--d:${depth}">` +
+      const n = counts.get(sp.id) || 0, pn = punches.get(sp.id) || 0, on = tieMembers(sp);
+      html += `<div class="sp-row${on.some((x) => x.id === state.sel) ? ' sel' : ''}" data-sp="${esc(sp.id)}" style="--d:${depth}">` +
         `<button type="button" class="sp-del" data-sp-del="${esc(sp.id)}" tabindex="-1" title="Delete this space (the markups inside stay)">Delete</button><div class="sp-slide">` +
-        `<span class="sp-dot" style="background:${esc(sp.style.stroke)}"></span><span class="sp-name"><b>${esc(sp.space.name)}</b><span class="muted small">${esc(tierName(sp.space.tier))}${pagesUsed.size > 1 && !depth ? ' · ' + esc(pageLabel(sp.page)) : ''}</span></span>` +
+        `<span class="sp-dot" style="background:${esc(sp.style.stroke)}"></span><span class="sp-name"><b>${esc(sp.space.name)}</b><span class="muted small">${esc(tierName(sp.space.tier))}${on.length > 1 ? ` · <b class="sp-on" title="The same space on these sheets">${esc(on.map((x) => sheetShort(x.page)).join(', '))}</b>` : pagesUsed.size > 1 && !depth ? ' · ' + esc(pageLabel(sp.page)) : ''}</span></span>` +
         `<span class="sp-n muted small">${n ? n + ' markup' + (n > 1 ? 's' : '') : ''}${pn ? ` · 📍${pn}` : ''}</span></div></div>`;
       for (const c of (kids.get(sp.id) || []).sort(inOrder)) row(c, depth + 1);
     };
@@ -4860,13 +4929,14 @@
   function deleteSpace(id) {
     const a = state.annots.find((x) => x.id === id && x.type === 'space');
     if (!a) return;
+    const all = new Set(tieMembers(a)); // in the list it's one space: gone from each of its sheets
     pushUndo();
-    state.annots = state.annots.filter((x) => x !== a);
-    if (state.sel === id) state.sel = null;
+    state.annots = state.annots.filter((x) => !all.has(x));
+    if ([...all].some((x) => x.id === state.sel)) state.sel = null;
     spSwipe.open = null;
-    changed([a.page]);
+    changed([...new Set([...all].map((x) => x.page))]);
     renderSel();
-    toastAction(`Deleted ${a.space.name || 'the space'} — the markups inside stay`, 'Undo', () => undo(), 5000);
+    toastAction(`Deleted ${a.space.name || 'the space'}${all.size > 1 ? ` from its ${all.size} sheets` : ''} — the markups inside stay`, 'Undo', () => undo(), 5000);
   }
   $('[data-body="spaces"]').addEventListener('click', (e) => {
     const del = e.target.closest('[data-sp-del]');
@@ -4875,13 +4945,240 @@
     if (performance.now() < spSwipe.until) return;
     if (spSwipe.open && spCloseOpen()) return;
     const r = e.target.closest('[data-sp]');
-    const a = r && state.annots.find((x) => x.id === r.dataset.sp);
+    const first = r && state.annots.find((x) => x.id === r.dataset.sp), a = first && (tieMembers(first).find((x) => x.page === state.current) || first);
     if (!a) return;
     if (state.tool !== 'select') setTool('select');
     if (state.viewMode === 'single' && a.page !== state.current) goToPage(a.page, true);
     select(a.id);
     zoomToMarkup(a);
   });
+
+  /* ---------------- the same space on another discipline's sheet ----------------
+   * Drawn once on the architectural plan, then put on the plumbing, mechanical, electrical… sheets: you pick the sheets
+   * and put it in place on each. They're tied (space.tie): one space to the matrix, Excel, the reports and the list — its
+   * name, level and finishes the same on all; where and what shape it is, each sheet's own. */
+  const sheetNamed = (i) => { const g = sheetGroups()[i]; return g && g.no ? [g.no, g.disc].filter(Boolean).join(' · ') : sheetText(i); };
+  const andList = (l) => (l.length < 2 ? l.join('') : `${l.slice(0, -1).join(', ')} and ${l[l.length - 1]}`);
+  /** A change to a tied space's name, level or finishes: on its other sheets too. The pages to draw again. */
+  let tieWas = new Map();
+  const tieSig = (a) => JSON.stringify([a.space.name, a.space.tier, a.space.fin || null, a.style.stroke, a.style.fill]);
+  function syncTies() {
+    const groups = new Map(), pages = [], now = new Map();
+    for (const a of state.annots) if (a.type === 'space' && a.space && a.space.tie) (groups.get(a.space.tie) || groups.set(a.space.tie, []).get(a.space.tie)).push(a);
+    for (const [tie, l] of groups) {
+      if (l.length < 2) {
+        delete l[0].space.tie; // on one sheet only (again): a space like any other
+        continue;
+      }
+      if (new Set(l.map(tieSig)).size > 1) {
+        const src = l.find((a) => tieWas.has(a.id) && tieWas.get(a.id) !== tieSig(a)) || l.find((a) => a.id === tie) || l[0];
+        for (const a of l) {
+          if (a === src || tieSig(a) === tieSig(src)) continue;
+          a.space.name = src.space.name;
+          a.space.tier = src.space.tier;
+          if (src.space.fin) a.space.fin = clone(src.space.fin);
+          else delete a.space.fin;
+          a.style.stroke = src.style.stroke;
+          a.style.fill = src.style.fill;
+          pages.push(a.page);
+        }
+      }
+      for (const a of l) now.set(a.id, tieSig(a));
+    }
+    tieWas = now;
+    return pages;
+  }
+  /** Covers its whole sheet (a floor drawn with Sheet Space): nothing to put in place. */
+  function wholeSheet(a) {
+    const b = G.bbox(a.points), v = state.pages[a.page].vp;
+    return b.w > v.width * 0.9 && b.h > v.height * 0.9;
+  }
+  /** Drawn on that sheet already, under the same name and level (untied): it's the same space. Only when there's no
+   *  mistaking it for another (a Bathroom in each apartment). */
+  function sameSpaceOn(a, page) {
+    const like = (x, pg) => x.type === 'space' && x.space && x.page === pg && x.points.length > 2 && x.space.tier === a.space.tier && x.space.name.trim().toLowerCase() === a.space.name.trim().toLowerCase();
+    const there = state.annots.filter((x) => like(x, page) && tieMembers(x).length < 2), key = spKey(spacePath(a));
+    const exact = there.filter((x) => spKey(spacePath(x)) === key);
+    if (exact.length) return exact[0];
+    const alone = there.length === 1 && state.annots.filter((x) => like(x, a.page)).length === 1;
+    return alone && spacePath(there[0]).every((y) => spacePath(a).some((z) => z.tier === y.tier && z.name.trim().toLowerCase() === y.name.trim().toLowerCase())) ? there[0] : null;
+  }
+  /** Where it starts on that sheet: as another tied space sits there; else the same spot of the sheet (to scale, when both
+   *  sheets' scales are set). */
+  function startOn(a, page) {
+    const box = (x) => G.bbox(x.points), mid = (b) => [b.x + b.w / 2, b.y + b.h / 2], b0 = box(a), c0 = mid(b0);
+    const v = state.pages[a.page].vp, w = state.pages[page].vp;
+    if (wholeSheet(a)) return (p) => [(p[0] / v.width) * w.width, (p[1] / v.height) * w.height];
+    let near = null;
+    for (const l of spaceIdx().ties.values()) {
+      const x = l.find((m) => m.page === a.page), y = l.find((m) => m.page === page);
+      if (!x || !y || wholeSheet(x)) continue;
+      const d = G.dist(mid(box(x)), c0);
+      if (!near || d < near.d) near = { x: box(x), y: box(y), d };
+    }
+    if (near) {
+      const sx = near.y.w / (near.x.w || 1), sy = near.y.h / (near.x.h || 1), s = Math.abs(sx / sy - 1) < 0.08 ? (sx + sy) / 2 : 1, cx = mid(near.x), cy = mid(near.y);
+      return (p) => [cy[0] + (p[0] - cx[0]) * s, cy[1] + (p[1] - cx[1]) * s];
+    }
+    const set = (i) => state.scales.all || state.scales.pages[i], sa = set(a.page) && pageScale(a.page), sb = set(page) && pageScale(page), r = sa && sb && sa.unit === sb.unit ? sa.unitsPerPt / sb.unitsPerPt : 1;
+    const s = r > 0.05 && r < 20 ? r : 1, same = Math.abs(v.width - w.width) < 3 && Math.abs(v.height - w.height) < 3, c1 = same ? c0 : [(c0[0] / v.width) * w.width, (c0[1] / v.height) * w.height];
+    return (p) => [c1[0] + (p[0] - c0[0]) * s, c1[1] + (p[1] - c0[1]) * s];
+  }
+
+  let placing = null; // being put in place: { src: [ids], page, queue: [pages], ids: [its copies there], draw, done: [pages] }
+  const placedNow = () => (placing && !placing.draw ? state.annots.filter((a) => placing.ids.includes(a.id)) : []);
+  const inPlaced = (p) => placedNow().some((a) => G.pointInPoly(p, a.points));
+  /** "Add this space to other disciplines' sheets…": which ones. */
+  async function spaceToSheets(a) {
+    a = a && a.type === 'space' ? a : selected();
+    if (!a || a.type !== 'space' || !a.space) return toast('Select the space first: tap its outline or its name on the drawing, or tap it in the Space List', 4500);
+    if (state.pages.length < 2) return toast('This PDF has only this sheet');
+    if (placing) endPlacing();
+    const on = tieMembers(a).map((x) => x.page), m = floorMates(a.page), name = a.space.name || 'Space', hid = tieHead(a).id;
+    const mates = (m ? m.list.map((x) => x.page) : []).filter((i) => !on.includes(i)), rest = state.pages.map((_, i) => i).filter((i) => !on.includes(i) && !mates.includes(i));
+    if (!mates.length && !rest.length) return toast(`${name} is on every sheet already`);
+    const kids = state.annots.filter((x) => x.type === 'space' && x.space && x !== a && x.page === a.page && x.space.tier > a.space.tier && spacePath(x).some((y) => y.id === hid));
+    const r = await dialog({
+      title: `Add ${name} to other sheets`,
+      html: `<p class="muted small">Tick the sheets. You then put it in place on each one. It stays <b>one space</b>: whatever is marked up in it, on any of its sheets, counts together in the matrix, Excel and the reports.</p>` +
+        `<p class="small">On now: <b>${esc(on.map(sheetNamed).join(', '))}</b></p>`,
+      fields: [
+        ...(mates.length ? [{ type: 'heading', label: `${m.floor}: the other sheets` }, ...mates.map((i) => ({ name: 's' + i, type: 'checkbox', cls: 'pick', label: sheetNamed(i) + (sameSpaceOn(a, i) ? ' (drawn there already: it will be tied)' : ''), value: false }))] : []),
+        ...(rest.length ? [{ name: 'other', label: mates.length ? 'Another sheet' : 'Sheet', type: 'select', value: '', options: [{ value: '', label: mates.length ? 'None' : 'Pick a sheet…' }, ...rest.map((i) => ({ value: String(i), label: sheetText(i) }))] }] : []),
+        ...(kids.length ? [{ name: 'kids', type: 'checkbox', cls: 'pick', label: kids.length === 1 ? `With ${kids[0].space.name || 'the space'}, inside it` : `With the ${kids.length} spaces inside it`, value: true }] : []),
+      ],
+      ok: 'Next', focus: false,
+    });
+    if (!r) return;
+    const queue = [...mates.filter((i) => r['s' + i]), ...(r.other ? [+r.other] : [])];
+    if (!queue.length) return toast('No sheet was ticked');
+    placing = { src: [a, ...(r.kids ? kids : [])].map((x) => x.id), page: a.page, home: a.page, queue, ids: [], draw: false, done: [], tied: [] };
+    nextPlacing();
+  }
+  /** On to the next sheet: its copy there, selected, to put in place. */
+  function nextPlacing() {
+    const q = placing;
+    if (!q) return;
+    const list = q.src.map((id) => state.annots.find((x) => x.id === id)).filter(Boolean), a = list[0], t = q.queue.shift();
+    if (!a || t == null || !state.pages[t]) return endPlacing(true);
+    if (state.tool !== 'select') setTool('select');
+    if (state.current !== a.page) goToPage(a.page, true);
+    pushUndo();
+    const at = startOn(a, t), whole = wholeSheet(a);
+    q.page = t;
+    q.ids = [];
+    for (const s of list) {
+      if (tieMembers(s).some((x) => x.page === t)) continue;
+      const tie = s.space.tie || s.id, same = sameSpaceOn(s, t);
+      s.space.tie = tie;
+      if (same) {
+        same.space.tie = tie;
+        if (s === a) q.tied.push(t);
+        continue;
+      }
+      const b = newSpace(t, s.points.map((p) => at(p).map((n) => Math.round(n * 100) / 100)), s.space.name, s.space.tier);
+      b.style = clone(s.style);
+      b.space = clone(s.space);
+      if (s.layer) b.layer = s.layer;
+      state.annots.push(b);
+      q.ids.push(b.id);
+    }
+    q.done.push(t);
+    q.main = q.ids[0] || null;
+    changed([a.page, t]);
+    if (!q.ids.length || (whole && q.ids.length === 1)) return nextPlacing(); // nothing to put in place there
+    switchSheetKeepView(t);
+    showPlaced();
+  }
+  function showPlaced() {
+    const a = placing && state.annots.find((x) => x.id === placing.main);
+    if (!a) return;
+    if (narrow()) { // a phone: the panels lie over the drawing
+      setPanel('left', false);
+      setPanel('right', false);
+    }
+    select(a.id, narrow());
+    const r = state.pages[a.page].el.getBoundingClientRect(), v = viewer.getBoundingClientRect(), b = G.bbox(a.points), s = state.scale;
+    if (r.left + b.x * s < v.left || r.top + b.y * s < v.top || r.left + (b.x + b.w) * s > v.right || r.top + (b.y + b.h) * s > v.bottom) zoomToMarkup(a);
+    updatePlaceBar();
+  }
+  function updatePlaceBar() {
+    const bar = $('#place-bar'), q = placing;
+    bar.hidden = !q;
+    if (!q) return;
+    const a = state.annots.find((x) => x.id === q.src[0]), n = q.ids.length - 1, name = (a && a.space.name) || 'Space';
+    $('#place-info').innerHTML = q.draw ? `Draw <b>${esc(name)}</b> on ${esc(sheetShort(q.page))}: tap its corners, then ✓ Done` : `<b>${esc(name)}</b>${n > 0 ? ` and the ${n > 1 ? `${n} spaces` : 'space'} in it` : ''} on ${esc(sheetShort(q.page))}: drag it into place`;
+    for (const k of ['smaller', 'bigger', 'draw']) bar.querySelector(`[data-place="${k}"]`).hidden = q.draw;
+    const ok = bar.querySelector('[data-place="done"]');
+    ok.hidden = q.draw;
+    ok.textContent = q.queue.length ? `Next: ${sheetShort(q.queue[0])} ›` : '✓ Done';
+  }
+  function dropPlaced() {
+    const gone = new Set(placing.ids);
+    state.annots = state.annots.filter((x) => !gone.has(x.id));
+    if (gone.has(state.sel)) state.sel = null;
+    placing.ids = [];
+  }
+  /** Drawn afresh on that sheet, in its place there. */
+  function placedDrawn(pts) {
+    const q = placing, s = state.annots.find((x) => x.id === q.src[0]);
+    if (!s) return endPlacing();
+    pushUndo();
+    s.space.tie = s.space.tie || s.id;
+    const b = newSpace(q.page, pts, s.space.name, s.space.tier);
+    b.style = clone(s.style);
+    b.space = clone(s.space);
+    state.annots.push(b);
+    Object.assign(q, { ids: [b.id], main: b.id, draw: false });
+    changed([q.page]);
+    nextPlacing();
+  }
+  function endPlacing(said) {
+    const q = placing;
+    placing = null;
+    updatePlaceBar();
+    if (!q || !said) return;
+    const a = state.annots.find((x) => x.id === q.src[0]);
+    if (!a) return;
+    const l = tieMembers(a);
+    if (q.main && state.annots.some((x) => x.id === q.main)) select(q.main, narrow());
+    if (l.length > 1) toast(`${a.space.name} is one space on ${andList(l.map((x) => sheetShort(x.page)))}: what's marked up in it counts together${q.tied.length ? ` (it was drawn on ${andList(q.tied.map(sheetShort))} already: tied)` : ''}`, 6000);
+  }
+  function placeAct(act) {
+    const q = placing;
+    if (!q) return;
+    if (act === 'done') return nextPlacing();
+    if (act === 'cancel') {
+      // not on this sheet, nor the ones after it: the sheets already done stay
+      dropPlaced();
+      if (state.tool !== 'select') setTool('select');
+      changed([q.page]);
+      return endPlacing(q.done.length > 1);
+    }
+    if (act === 'draw') {
+      dropPlaced();
+      q.draw = true;
+      changed([q.page]);
+      setTool('space');
+      return updatePlaceBar();
+    }
+    const list = placedNow(), main = list.find((x) => x.id === q.main) || list[0], f = act === 'bigger' ? 1.05 : 1 / 1.05;
+    if (!main) return;
+    const b = G.bbox(main.points), c = [b.x + b.w / 2, b.y + b.h / 2];
+    pushUndo();
+    for (const x of list) x.points = x.points.map((p) => [Math.round((c[0] + (p[0] - c[0]) * f) * 100) / 100, Math.round((c[1] + (p[1] - c[1]) * f) * 100) / 100]);
+    changed([q.page]);
+  }
+  $('#place-bar').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-place]');
+    if (b) placeAct(b.dataset.place);
+  });
+  window.addEventListener('keydown', (e) => {
+    if (!placing || state.draft || document.querySelector('dialog[open]') || (e.key !== 'Enter' && e.key !== 'Escape') || /^(INPUT|TEXTAREA|SELECT)$/.test((e.target && e.target.tagName) || '')) return;
+    e.preventDefault();
+    e.stopPropagation();
+    placeAct(e.key === 'Enter' && !placing.draw ? 'done' : 'cancel');
+  }, true);
   function setShowSpaces(on) {
     state.showSpaces = on;
     store.set('pe:showSpaces', on);
@@ -6130,7 +6427,7 @@
     if (a.type === 'viewport') return true;
     if (a.type === 'link') return linksShown();
     // spaces show while you draw them, and while you mark up an item (to see which room you're in)
-    if (a.type === 'space') return state.showSpaces !== false || state.tool === 'space' || state.tool === 'spacerect' || !!(state.preset && state.preset.item) || !!state.pickRoom;
+    if (a.type === 'space') return state.showSpaces !== false || !!(placing && placing.ids.includes(a.id)) || state.tool === 'space' || state.tool === 'spacerect' || !!(state.preset && state.preset.item) || !!state.pickRoom;
     if (a.hidden) return false;
     if (!isMaterial(a)) return true;
     const key = markupTypeKey(a);
@@ -9719,7 +10016,7 @@
     for (const e of list) {
       const pg = state.pages[e.page];
       if (!pg) continue;
-      const v = pg.vp, last = e.path[e.path.length - 1], sp = last && state.annots.find((a) => a.id === last.id);
+      const v = pg.vp, last = e.path[e.path.length - 1], sp0 = last && state.annots.find((a) => a.id === last.id), sp = sp0 && (tieMembers(sp0).find((a) => a.page === e.page) || sp0);
       const b = sp && sp.page === e.page ? geo(sp).bbox : null, most = Math.max(220, v.width * 0.4);
       let w = b ? Math.max(b.w * 1.25, b.h * 1.25 * 1.5, 220) : Math.max(220, v.width * 0.22);
       const whole = b && w <= most;
@@ -10395,6 +10692,15 @@
       }
       if (state.sel) select(null);
     }
+    // a space being put in place on this sheet: dragged from anywhere in it (its corners and + still reshape it)
+    if (t === 'select' && placing && placing.page === i && inPlaced(p)) {
+      const a = selected(), near = reach(e, 7) / state.scale;
+      if (!a || a.page !== i || !(handlePoints(a).some((h) => G.dist(h, p) <= near) || midpointHit(a, p, e) >= 0)) {
+        const list = placedNow();
+        state.drag = { kind: 'movemany', list, held: 0, tap: null, start: p, undone: false, page: i, pointerId: e.pointerId, pointerType: e.pointerType, orig: new Map(list.map((x) => [x.id, { points: clone(x.points), holes: null }])) };
+        return;
+      }
+    }
     if (t === 'select' || t === 'selectbox') {
       // several selected (or one, with Select Multiple): drag any of them to move them all
       const addKey = e.shiftKey || e.ctrlKey || e.metaKey;
@@ -10628,6 +10934,7 @@
         lastPointTap = null;
         return finishDraft();
       }
+      delete dd.back; // (a new point: nothing to put back)
       if (t === 'count') dd.points.push(p);
       else {
         const last = e.shiftKey && !snapped ? constrain(dd.points[dd.points.length - 2], p) : p;
@@ -10655,17 +10962,26 @@
   function undoDraftPoint() {
     const d = state.draft;
     if (!d || !MULTI_TOOLS.has(d.type)) return;
-    const keep = d.type === 'count' ? 1 : 2;
-    if (d.points.length > keep) {
-      d.points.splice(d.points.length - (d.type === 'count' ? 1 : 2), 1);
+    const count = d.type === 'count';
+    lastPointTap = null; // the next tap is a point, not the second of a double tap
+    if (d.points.length > (count ? 1 : 2)) {
+      (d.back = d.back || []).push(d.points.splice(d.points.length - (count ? 1 : 2), 1)[0]);
       renderDraft();
     } else cancelDraft();
+  }
+  /** The last point taken back, put back (Ctrl+Y). */
+  function redoDraftPoint() {
+    const d = state.draft, p = d && d.back && d.back.pop();
+    if (!p) return;
+    d.points.splice(d.points.length - (d.type === 'count' ? 0 : 1), 0, p);
+    renderDraft();
   }
   /** ✓ Done / Undo point / Cancel while a point-by-point shape is being drawn (there's no Enter key on an iPad). */
   function updateDraftBar() {
     const d = state.draft, bar = $('#draft-bar');
     const on = !!(d && MULTI_TOOLS.has(d.type));
     bar.hidden = !on;
+    updateUndoButtons();
     if (!on) return;
     const n = d.type === 'count' ? d.points.length : d.points.length - 1;
     const need = MIN_POINTS[d.type] || 2;
@@ -10977,7 +11293,7 @@
       if (dg.undone) {
         for (const a of dg.list) a.points = a.points.map((q) => [Math.round(q[0] * 100) / 100, Math.round(q[1] * 100) / 100, ...q.slice(2)]);
         changed([dg.page]);
-      } else if (e.type === 'pointerup') {
+      } else if (e.type === 'pointerup' && dg.tap) {
         // a tap on one of them: Select Multiple takes it out, Select picks just that one
         if (state.tool === 'selectbox') toggleSel(dg.tap.id);
         else select(dg.tap.id);
@@ -11490,18 +11806,14 @@
     viewer.scrollLeft = t.sl;
     viewer.scrollTop = t.st;
     if (t.n >= 3) {
-      if (!state.redo.length) return toast('Nothing to redo', 1200);
+      if (state.draft ? !(state.draft.back || []).length : !state.redo.length) return toast('Nothing to redo', 1200);
       redo();
       return toast('Redo', 1000);
     }
     const d = state.draft;
     if (d && MULTI_TOOLS.has(d.type)) {
       // drawing a polyline/area: take back the last point
-      const keep = d.type === 'count' ? 1 : 2;
-      if (d.points.length > keep) {
-        d.points.splice(d.points.length - (d.type === 'count' ? 1 : 2), 1);
-        renderDraft();
-      } else cancelDraft();
+      undoDraftPoint();
       return toast('Undo', 1000);
     }
     if (d) {
@@ -11516,7 +11828,7 @@
   function startPinch() {
     const [a, b] = [...touches.values()];
     const mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
-    state.gesture = { d0: Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, s0: state.scale, anchor: pointAtClient(mid[0], mid[1]), mid0: mid, sl: viewer.scrollLeft, st: viewer.scrollTop };
+    state.gesture = { d0: Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, s0: state.scale, anchor: pointAtClient(mid[0], mid[1]), mid0: mid, sl: viewer.scrollLeft, st: viewer.scrollTop, one: state.viewMode === 'single', zooming: false, spent: false };
   }
   let pinchRaf = 0;
   function pinchMove() {
@@ -11524,21 +11836,29 @@
     pinchRaf = requestAnimationFrame(() => {
       pinchRaf = 0;
       const g = state.gesture;
-      if (!g || touches.size < 2) return;
+      if (!g || g.spent || touches.size < 2) return;
       const [a, b] = [...touches.values()];
       const mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
-      const d = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+      let d = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+      if (g.one) {
+        // one sheet at a time: two fingers moved together turn it, so they zoom only once they're clearly spread or
+        // pinched (from there it catches up with them, without a jump)
+        const by = d - g.d0, slack = 26, over = Math.abs(by) - slack;
+        if (over > 0) g.zooming = true;
+        d = over > 0 ? d - Math.sign(by) * slack * Math.max(0, 1 - over / (3 * slack)) : g.d0;
+      }
       const s = Math.max(0.05, Math.min(16, (g.s0 * d) / g.d0));
       if (state.pages.length && Math.abs(s - state.scale) > 1e-4) setZoom(s, null, true);
       const vr = viewer.getBoundingClientRect();
+      const want = [g.sl - (mid[0] - g.mid0[0]), g.st - (mid[1] - g.mid0[1])];
       if (g.anchor && state.pages[g.anchor.page]) {
         const el = state.pages[g.anchor.page].el;
-        viewer.scrollLeft = el.offsetLeft + g.anchor.pt[0] * state.scale - (mid[0] - vr.left);
-        viewer.scrollTop = el.offsetTop + g.anchor.pt[1] * state.scale - (mid[1] - vr.top);
-      } else {
-        viewer.scrollLeft = g.sl - (mid[0] - g.mid0[0]);
-        viewer.scrollTop = g.st - (mid[1] - g.mid0[1]);
+        want[0] = el.offsetLeft + g.anchor.pt[0] * state.scale - (mid[0] - vr.left);
+        want[1] = el.offsetTop + g.anchor.pt[1] * state.scale - (mid[1] - vr.top);
       }
+      viewer.scrollLeft = want[0];
+      viewer.scrollTop = want[1];
+      if (g.one && !g.zooming) fingersTurn(g, want, mid);
     });
   }
 
@@ -11664,6 +11984,7 @@
   /** Is this finger on a handle of the selected markup, or on a selected photo (to move it)? */
   function fingerOnSelection(e) {
     const a = selected();
+    if (placing && !placing.draw && state.tool === 'select' && touches.size <= 1 && state.pages[placing.page] && state.pages[placing.page].svg && inPlaced(pagePoint(e, placing.page))) return true;
     if (!a || a.locked || (state.tool !== 'select' && !(state.tool === 'link' && a.type === 'link')) || touches.size > 1) return false;
     // its own sheet's point (not the sheet under the finger: a handle beyond the sheet's edge — a photo hanging off it — counts)
     const i = a.page;
@@ -11790,12 +12111,14 @@
         return wheelZoom(Math.min(1.25, Math.max(0.8, Math.exp(-w.dy / 100))), viewerAt(e));
       }
       if (state.viewMode !== 'single') return; // continuous: the wheel scrolls
-      if (e.shiftKey || Math.abs(w.dx) > Math.abs(w.dy) || (e.target.closest && e.target.closest('input, textarea, select'))) return;
-      if (fromMouseWheel(e, w)) {
+      if (e.shiftKey || (e.target.closest && e.target.closest('input, textarea, select'))) return;
+      const sideways = Math.abs(w.dx) > Math.abs(w.dy);
+      if (sideways && w.mode !== 0) return;
+      if (!sideways && fromMouseWheel(e, w)) {
         e.preventDefault();
         return wheelZoom(Math.min(2, Math.max(0.5, Math.exp(-w.dy * 0.0022))), viewerAt(e));
       }
-      if (state.pages.length > 1) wheelPage(e);
+      if (state.pages.length > 1) wheelPage(e, w);
     },
     { passive: false },
   );
@@ -11894,7 +12217,9 @@
     state.annots = state.annots.filter((x) => x !== a);
     state.sel = null;
     changed([a.page]);
-    if (touchy()) toastAction(`${a.subject || G.TYPE_NAMES[a.type]} deleted`, 'Undo', undo, 4000);
+    const left = a.space && a.space.tie ? state.annots.filter((x) => x.space && x.space.tie === a.space.tie) : [];
+    if (left.length) toastAction(`${a.space.name} is off ${sheetShort(a.page)}. It's still on ${andList(left.map((x) => sheetShort(x.page)))}`, 'Undo', undo, 6000);
+    else if (touchy()) toastAction(`${a.subject || G.TYPE_NAMES[a.type]} deleted`, 'Undo', undo, 4000);
   }
   /** Cut: copied, then deleted (locked ones stay). */
   function cutSelection() {
@@ -11912,7 +12237,7 @@
   selBar.hidden = true;
   selBar.setAttribute('role', 'toolbar');
   selBar.setAttribute('aria-label', 'Selected markup');
-  selBar.innerHTML = '<button type="button" data-action="cut">Cut</button><button type="button" data-action="copy">Copy</button><button type="button" class="del" data-action="delete"><i data-icon="trash"></i> Delete</button>';
+  selBar.innerHTML = '<button type="button" data-action="cut">Cut</button><button type="button" data-action="copy">Copy</button><button type="button" data-action="space-to-sheets" id="sel-sheets" hidden>Other sheets…</button><button type="button" class="del" data-action="delete"><i data-icon="trash"></i> Delete</button>';
   document.body.append(selBar);
   selBar.addEventListener('mousedown', (e) => e.preventDefault());
   let selBarT = 0;
@@ -11926,7 +12251,7 @@
     const list = selection().filter((a) => state.pages[a.page] && state.pages[a.page].el && markupShown(a));
     if (!list.length || (state.tool !== 'select' && state.tool !== 'selectbox')) return;
     if (state.drag || state.gesture) return (selBarT = setTimeout(showSelBar, 200)); // when it's let go
-    if (state.draft || state.inlineEditor || HW.open) return;
+    if (state.draft || state.inlineEditor || HW.open || placing) return;
     const v = viewer.getBoundingClientRect(), u = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
     for (const a of list) {
       const b = geo(a).bbox, r = state.pages[a.page].el.getBoundingClientRect(), s = state.scale;
@@ -11935,6 +12260,7 @@
       u.y0 = Math.min(u.y0, r.top + b.y * s); u.y1 = Math.max(u.y1, r.top + (b.y + b.h) * s);
     }
     if (!(u.x1 > v.left && u.x0 < v.right && u.y1 > v.top && u.y0 < v.bottom)) return;
+    selBar.querySelector('#sel-sheets').hidden = !(list.length === 1 && list[0].type === 'space' && state.pages.length > 1);
     selBar.hidden = false;
     const w = selBar.offsetWidth, h = selBar.offsetHeight, gap = 26; // clear of the handles
     const y = u.y0 - gap - h >= v.top + 2 ? u.y0 - gap - h : u.y1 + gap + h <= v.bottom - 2 ? u.y1 + gap : v.top + 6;
@@ -11953,6 +12279,7 @@
     b.created = new Date().toISOString();
     delete b.origin;
     delete b.locked; // a copy is free to move
+    if (b.space) delete b.space.tie; // and a space of its own
     if (b.seq && isFinite(b.seq.n)) {
       const n = nextSeq(b.seq.fmt, 1);
       b.seq = { ...b.seq, n, text: fmtSeq(b.seq.fmt, n) };
@@ -12300,7 +12627,9 @@
     const tiers = spaceTiers();
     sel.innerHTML = [...tiers.map((n, i) => `<option value="${i}">${i + 1}. ${esc(n)}</option>`), ...(a.space.tier >= tiers.length ? [`<option value="${a.space.tier}">${a.space.tier + 1}. Level ${a.space.tier + 1}</option>`] : [])].join('');
     sel.value = String(a.space.tier);
-    const inside = state.annots.filter((x) => listed(x) && spacePath(x).some((y) => y.id === a.id));
+    const hid = tieHead(a).id, inside = state.annots.filter((x) => listed(x) && spacePath(x).some((y) => y.id === hid)), on2 = tieMembers(a);
+    $('#p-space-sheets').innerHTML = on2.length > 1 ? `<span class="muted small">One space on</span> ${on2.map((x) => `<button type="button" class="btn small${x === a ? ' active' : ''}" data-sp-go="${esc(x.id)}" title="${esc(sheetText(x.page))}">${esc(sheetShort(x.page))}</button>`).join('')}` : '';
+    $('#p-space-sheets').hidden = on2.length < 2;
     const m = G.measure({ type: 'area', points: a.points }, scaleFor(a.page, a));
     const on = !!(state.showIn && state.showIn[spaceKeyOf(a)]), sb = $('#p-space-showin');
     sb.classList.toggle('on', on);
@@ -12309,6 +12638,13 @@
     $('#p-space-info').innerHTML = `${path.length > 1 ? `In <b>${esc(spaceText(path.slice(0, -1)))}</b><br>` : ''}Location <b>${esc(spaceLocation(path))}</b><br>${inside.length} markup${inside.length === 1 ? '' : 's'} inside${inside.some((x) => x.punch) ? ` · ${inside.filter((x) => x.punch).length} punch` : ''}${m ? ` · ${esc(m.text)}` : ''}`;
     renderSpaceFin(a);
   }
+  $('#p-space-sheets').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-sp-go]'), a = b && state.annots.find((x) => x.id === b.dataset.spGo);
+    if (!a) return;
+    if (a.page !== state.current) switchSheetKeepView(a.page);
+    select(a.id);
+    zoomToMarkup(a);
+  });
   /** A space's floor, wall, base and ceiling: typed here (rooms inside an apartment use the apartment's unless they have their own). */
   function renderSpaceFin(a) {
     const row = spaceRowOf(a);
@@ -19420,7 +19756,7 @@
     const spaces = state.annots.filter((a) => a.type === 'space' && a.space);
     const spacesJson = spaces.length || state.spaceTiers ? JSON.stringify({
       v: 1, tiers: spaceTiers(), locFrom: locFrom(), order: normSpaceOrder(state.spaceOrder) || undefined,
-      spaces: spaces.map((a) => ({ id: a.id, page: a.page, points: a.points, name: a.space.name, tier: a.space.tier, fin: a.space.fin || undefined, style: a.style, author: a.author, created: a.created })),
+      spaces: spaces.map((a) => ({ id: a.id, page: a.page, points: a.points, name: a.space.name, tier: a.space.tier, tie: a.space.tie || undefined, fin: a.space.fin || undefined, style: a.style, author: a.author, created: a.created })),
     }) : null;
     const punchWhere = (a) => ({ loc: punchLoc(a), above: aboveText(spacePath(a)) });
     const phases = normPhases(state.phases);
@@ -21314,6 +21650,7 @@
       if (a && state.activeVertex && state.activeVertex.id === a.id) removeVertex(a, state.activeVertex.k);
     },
     'space-sheet': spaceWholeSheet,
+    'space-to-sheets': () => spaceToSheets(),
     'space-levels': editSpaceLevels,
     'space-order': spaceOrderDialog,
     'space-from': spaceFromMarkup,
@@ -21828,6 +22165,13 @@
     }
     if (mod && key === 'o') { e.preventDefault(); return pickAndOpen(); }
     if (mod && key === 's') { e.preventDefault(); return e.shiftKey ? saveAs() : save(); }
+    if (mod && (key === 'z' || key === 'y') && inField && !$('#dlg').open && state.pages.length) {
+      const f = document.activeElement, typing = f.tagName === 'TEXTAREA' || (f.tagName === 'INPUT' && !/^(checkbox|radio|range|color|button|file)$/.test(f.type));
+      if (state.draft || !typing) {
+        e.preventDefault();
+        return key === 'z' && !e.shiftKey ? undo() : redo();
+      }
+    }
     if (inField) return;
     // back to where you were before following a link (Alt+←, or Cmd+[ on a Mac)
     if (((e.altKey && e.key === 'ArrowLeft') || (mod && e.key === '[')) && viewHistory.length) {
@@ -21933,7 +22277,7 @@
     setPanel('left', panelPrefs.left !== false);
     setPanel('right', panelPrefs.right !== false);
   }
-  setViewMode(store.get('pe:viewMode', 'continuous'), true);
+  setViewMode(store.get('pe:view', 'single'), true);
   renderChest();
   renderProjects();
   PE.cloud.resume().then(async (p) => {

@@ -35,6 +35,7 @@
     spacerect: ['spacerect', 'Space Rect', 'Space — drag a rectangle over the room'],
     'action:space-sheet': ['spacesheet', 'Sheet Space', 'The whole sheet as a space (a floor) — on one or more sheets'],
     'action:space-from': ['spacefrom', 'From Markup', 'Make a space from the selected shape — a rectangle, polygon, area, cloud, polyline or pen outline'],
+    'action:space-to-sheets': ['spacesheets', 'Other Sheets', "Add the selected space to another discipline's sheet (plumbing, mechanical, electrical…) — it stays one space in the matrix, Excel and the reports"],
     'action:spaces': ['spacetree', 'Space List', 'Spaces: the levels (Floor › Apartment › Room…) and every space — tap one to go to it'],
     'action:space-levels': ['levels', 'Levels', 'Name the levels: Floor, Apartment, Room, Closet… and where a location starts'],
     'action:show-here': ['roomeye', "What's Here", "Everything already marked up in a room, even materials hidden elsewhere: tap here, then tap rooms on the plan (or select a space first)"],
@@ -135,8 +136,8 @@
     ],
     // floors, apartments, rooms… and what's marked up in them
     spaces: [
-      G('Select', ['select', 'selectbox', 'pan']),
-      G('Draw', ['space', 'spacerect', 'action:space-sheet', 'action:space-from']),
+      G('Select', ['select', 'pan']),
+      G('Draw', ['space', 'spacerect', 'action:space-sheet', 'action:space-from', 'action:space-to-sheets']),
       G('Organize', ['action:spaces', 'action:space-levels']),
       G('Show', ['action:show-spaces', 'action:show-materials', 'action:show-here']),
       G('Completion', ['action:completion', 'action:export-completion']),

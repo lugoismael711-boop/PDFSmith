@@ -246,7 +246,7 @@
         </div>
         <div id="draft-bar" class="draft-bar" hidden>
           <span id="draft-info"></span>
-          <button class="btn small" data-draft="undo" title="Take back the last point (Backspace)">↶ Undo point</button>
+          <button class="btn small" data-draft="undo" title="Take back the last point (Ctrl+Z)">↶ Undo point</button>
           <button class="btn small" data-draft="cancel" title="Stop without keeping it (Esc)">Cancel</button>
           <button class="btn small primary" id="draft-done" data-draft="done" title="Finish (Enter)">✓ Done</button>
         </div>
@@ -254,6 +254,14 @@
           <span id="here-info"></span>
           <button class="btn small" data-here="clear" id="here-clear" title="Back to showing only what's shown everywhere">Hide all</button>
           <button class="btn small primary" data-here="done" title="Stop picking rooms (Esc) — what's shown stays shown">✓ Done</button>
+        </div>
+        <div id="place-bar" class="draft-bar place-bar" hidden>
+          <span id="place-info"></span>
+          <button class="btn small" data-place="smaller" title="A little smaller" aria-label="Smaller">−</button>
+          <button class="btn small" data-place="bigger" title="A little bigger" aria-label="Bigger">＋</button>
+          <button class="btn small" data-place="draw" title="Tap its corners on this sheet instead">Draw it instead</button>
+          <button class="btn small" data-place="cancel" title="Don't put it on this sheet (Esc)">Cancel</button>
+          <button class="btn small primary" data-place="done" title="It's in place (Enter)">✓ Done</button>
         </div>
         <div id="link-back" class="link-back" hidden>
           <button class="btn small primary" data-action="view-back" title="Back to where you were before following the link (Alt+←)">← Back to <b id="link-back-to"></b></button>
@@ -365,6 +373,8 @@
               <label class="block">Space name <input type="text" id="p-space-name" autocomplete="off" /></label>
               <label class="block">Level <select id="p-space-tier"></select></label>
               <div class="muted small" id="p-space-info"></div>
+              <div class="space-sheets" id="p-space-sheets" hidden></div>
+              <button type="button" class="btn small space-tosheets" data-action="space-to-sheets" title="Put this space on the plumbing, mechanical, electrical… sheets too: one space in the matrix, Excel and the reports">＋ Add to other disciplines' sheets…</button>
               <button type="button" class="btn small space-showin" id="p-space-showin" data-action="space-show-here" aria-pressed="false" title="Every markup in this space on the drawing — even what's hidden elsewhere">👁 Show what's marked up here</button>
               <div class="space-fin" id="p-space-fin">
                 <div class="sf-head"><b>Finishes</b> <span class="muted small" id="p-fin-note"></span></div>

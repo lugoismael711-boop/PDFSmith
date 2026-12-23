@@ -14,6 +14,8 @@
 - Its own window and icon; works offline from the start.
 - PDFs open by double-click (Open with › PDFSmith), by dragging them in, or with **Open**; **Save** (Ctrl+S) writes your markups straight back into the PDF; **Save As** asks where.
 - **Say it instead of typing it:** tap the microphone in a photo's description, or a new punch item's, and talk. It downloads its speech model once (50 MB); after that it works offline, and what you say stays on your PC.
+- **One sheet at a time:** two fingers forward or back on the trackpad turn the sheets.
+- **The same space on every discipline's sheet:** draw the room once, add it to the plumbing, mechanical and electrical sheets, and the matrix, Excel and the reports count it as one.
 - **Open items report:** what's still open on the completion list, with its photos and descriptions, to print or save as a PDF: a photo log with a section for each apartment (*3rd Floor › 3F*), or a sheet for each trade to check off and sign, in your own order of spaces. Pick what's printed, and send a contractor only their items.
 - **Contractors:** beside the trade on every photo description and punch item; the names are kept in the PDF to pick from.
 - **Autosave:** turned on once, your markups go into the PDF a few seconds after you stop. Keep it in your OneDrive folder and open it with the OneDrive button on the iPad: both work on the same file, and each opens the other's changes by itself.
