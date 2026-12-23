@@ -137,16 +137,22 @@ function onScreen(b) {
   return screen.getAllDisplays().some(({ workArea: a }) =>
     Math.min(b.x + b.width, a.x + a.width) - Math.max(b.x, a.x) >= 160 && b.y >= a.y - 20 && b.y <= a.y + a.height - 60);
 }
+/** A window that's off every screen: moved to the middle of the main one. */
+function keepOnScreen() {
+  if (!win || win.isDestroyed() || win.isMinimized() || !win.isVisible() || onScreen(win.getBounds())) return;
+  const a = screen.getPrimaryDisplay().workArea, b = win.getNormalBounds(), big = win.isMaximized();
+  if (win.isFullScreen()) win.setFullScreen(false);
+  if (big) win.unmaximize();
+  const width = Math.min(b.width, a.width), height = Math.min(b.height, a.height);
+  win.setBounds({ x: a.x + Math.round((a.width - width) / 2), y: a.y + Math.round((a.height - height) / 2), width, height });
+  if (big) win.maximize();
+}
 /** The window in front of you: shown, not minimized, on a screen that's there. */
 function bringUp() {
   if (!win || win.isDestroyed()) return;
   if (win.isMinimized()) win.restore();
-  if (!win.isMaximized() && !win.isFullScreen() && !onScreen(win.getBounds())) {
-    const a = screen.getPrimaryDisplay().workArea, b = win.getBounds();
-    const width = Math.min(b.width, a.width), height = Math.min(b.height, a.height);
-    win.setBounds({ x: a.x + Math.round((a.width - width) / 2), y: a.y + Math.round((a.height - height) / 2), width, height });
-  }
   win.show();
+  keepOnScreen();
   win.focus();
 }
 function saveWindowState() {
@@ -166,6 +172,9 @@ function createWindow() {
   });
   if (st.maximized) win.maximize();
   win.once('ready-to-show', () => win.show());
+  // clicked on the taskbar, or a monitor unplugged while it's open: never left where nobody can see it
+  const look = () => setTimeout(keepOnScreen, 200);
+  for (const ev of ['focus', 'restore', 'show']) win.on(ev, look);
   // shown in any case after a few seconds: a page slow to draw isn't a program that doesn't open
   setTimeout(() => win && !win.isDestroyed() && !win.isVisible() && win.show(), 5000);
   // pages that don't come up (a damaged download of a newer version): the program's own are used instead
@@ -525,6 +534,7 @@ app.whenReady().then(() => {
   serve();
   menu();
   createWindow();
+  for (const ev of ['display-removed', 'display-metrics-changed']) screen.on(ev, () => setTimeout(keepOnScreen, 1000));
   pdfArgs(process.argv).forEach(sendPdf);
   // a newer version of the app's pages: fetched quietly a few seconds after it starts
   if (!process.env.PDFSMITH_NO_UPDATE) setTimeout(() => checkForUpdate(false).catch(() => {}), 8000);

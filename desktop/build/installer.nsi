@@ -65,15 +65,37 @@ Function WelcomeInstall
   SendMessage $0 ${WM_SETTEXT} 0 "STR:&Install"
 FunctionEnd
 
-; PDFSmith open: closed first (your unsaved work is yours to save)
-!macro WAIT_CLOSED
-  retry:
+; PDFSmith running: closed first — by the installer, when you say so (its window may be where you can't see it). Asked to
+; close as its X does, which saves with autosave on; one that doesn't answer in a few seconds is ended. The work is kept
+; on this computer as you go, either way. (A silent install doesn't close it: it stops.)
+!ifndef CLOSE_SD
+  !define CLOSE_SD IDCANCEL
+!endif
+!macro IS_RUNNING
     nsExec::ExecToStack 'cmd /c tasklist /FI "IMAGENAME eq ${EXE}" /NH | find /I "${EXE}"'
     Pop $0
     Pop $1
+!macroend
+!macro WAIT_CLOSED
+  look:
+    !insertmacro IS_RUNNING
     StrCmp $0 "0" 0 closed
-    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "PDFSmith is open.$\r$\n$\r$\nSave your work and close PDFSmith, then click Retry." /SD IDCANCEL IDRETRY retry
+    MessageBox MB_OKCANCEL|MB_ICONINFORMATION "PDFSmith is running, even if you can't see its window.$\r$\n$\r$\nClick OK to close it and go on. Your drawings and markups are kept on this computer." /SD ${CLOSE_SD} IDOK closeit
     Abort
+  closeit:
+    nsExec::Exec 'taskkill /IM "${EXE}"'
+    Pop $0
+    StrCpy $2 0
+  waiting:
+    Sleep 500
+    !insertmacro IS_RUNNING
+    StrCmp $0 "0" 0 closed
+    IntOp $2 $2 + 1
+    IntCmp $2 12 0 waiting 0
+    nsExec::Exec 'taskkill /F /T /IM "${EXE}"'
+    Pop $0
+    Sleep 1000
+    Goto look
   closed:
 !macroend
 
