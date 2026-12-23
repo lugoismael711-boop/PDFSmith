@@ -238,7 +238,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.99.15';
+  const APP_VERSION = '1.99.16';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -717,6 +717,9 @@
       state.tradesWhen = (useFT ? fileT.when : myT && myT.when) || null;
       schedVer++;
       state.spaceTiers = (saved && saved.spaceTiers) || null;
+      // the order of the spaces: this device's, or the PDF's — whichever was changed last
+      const myO = normSpaceOrder(saved && saved.spaceOrder), fileO = normSpaceOrder(fileSpaces && fileSpaces.order);
+      state.spaceOrder = fileO && (!myO || fileO.when > myO.when) ? fileO : myO;
       state.spaceLocFrom = saved && saved.spaceLocFrom != null ? saved.spaceLocFrom : null;
       // item details (specification, submittals, delivery): this device's, else the ones saved in the PDF
       state.matVis = (saved && saved.matVis) || {};
@@ -2358,7 +2361,7 @@
 
   /* ---------------- history & persistence ---------------- */
   function snapshot() {
-    return JSON.stringify({ annots: state.annots, scales: state.scales, itemTypes: state.itemTypes || {}, phases: state.phases || null, labels: state.pageLabels || null, labelsEdited: !!state.labelsEdited, bookmarks: state.bookmarks || null, bookmarksEdited: !!state.bookmarksEdited, sheetIndex: state.sheetIndex || null, sheetRuns: state.sheetRuns || [], schedules: state.schedules || [] });
+    return JSON.stringify({ annots: state.annots, scales: state.scales, itemTypes: state.itemTypes || {}, phases: state.phases || null, spaceOrder: state.spaceOrder || null, labels: state.pageLabels || null, labelsEdited: !!state.labelsEdited, bookmarks: state.bookmarks || null, bookmarksEdited: !!state.bookmarksEdited, sheetIndex: state.sheetIndex || null, sheetRuns: state.sheetRuns || [], schedules: state.schedules || [] });
   }
   function pushUndo() {
     state.undo.push(snapshot());
@@ -2375,6 +2378,7 @@
       state.phases = o.phases || { list: [], of: {} };
       refreshPhaseNames();
     }
+    if ('spaceOrder' in o) state.spaceOrder = o.spaceOrder;
     if ('labels' in o) {
       const was = JSON.stringify(state.pageLabels || null);
       state.pageLabels = o.labels;
@@ -2530,7 +2534,7 @@
     if (!state.docKey || docLoading) return persisting;
     if (state.projectId) projectsDB.patch(state.projectId, state.cloud && state.dirty ? { markups: nMarkups(), unsynced: true } : { markups: nMarkups() });
     const docFiles = { added: state.docFilesAdded || [], removed: state.docFilesRemoved || [], edits: state.docFilesEdits || {} };
-    const key = state.docKey, data = { annots: state.annots, scales: state.scales, imported: state.importedIds || [], importVersion: IMPORT_VERSION, docFiles, spaceTiers: state.spaceTiers || null, spaceLocFrom: state.spaceLocFrom != null ? state.spaceLocFrom : null, itemTypes: state.itemTypes || {}, phases: normPhases(state.phases), matVis: state.matVis || {}, showIn: state.showIn || {}, layers: state.layers, layersDropped: state.layersDropped, activeLayer: state.activeLayer, labels: state.labelsEdited ? state.pageLabels || false : null, bookmarks: state.bookmarksEdited ? state.bookmarks || [] : null, sheetIndex: state.sheetIndex || null, sheetRuns: state.sheetRuns || [], schedules: state.schedules || [], schedulesWhen: state.schedulesWhen || null, trades: state.trades || [], tradesWhen: state.tradesWhen || null, name: state.fileName, t: Date.now() };
+    const key = state.docKey, data = { annots: state.annots, scales: state.scales, imported: state.importedIds || [], importVersion: IMPORT_VERSION, docFiles, spaceTiers: state.spaceTiers || null, spaceOrder: normSpaceOrder(state.spaceOrder), spaceLocFrom: state.spaceLocFrom != null ? state.spaceLocFrom : null, itemTypes: state.itemTypes || {}, phases: normPhases(state.phases), matVis: state.matVis || {}, showIn: state.showIn || {}, layers: state.layers, layersDropped: state.layersDropped, activeLayer: state.activeLayer, labels: state.labelsEdited ? state.pageLabels || false : null, bookmarks: state.bookmarksEdited ? state.bookmarks || [] : null, sheetIndex: state.sheetIndex || null, sheetRuns: state.sheetRuns || [], schedules: state.schedules || [], schedulesWhen: state.schedulesWhen || null, trades: state.trades || [], tradesWhen: state.tradesWhen || null, name: state.fileName, t: Date.now() };
     persisting = persisting.then(() => docStore.set(key, data)).then((where) => {
       if (where) {
         if (persistFailed) toast('Your changes are kept on this device again', 4000);
@@ -4733,7 +4737,8 @@
         kids.get(parent).push(sp);
       } else roots.push(sp);
     }
-    const byName = (x, y) => x.page - y.page || x.space.tier - y.space.tier || x.space.name.localeCompare(y.space.name, undefined, { numeric: true });
+    const bySpace = spaceSorter(), pathOf = new Map(spaces.map((sp) => [sp, spacePath(sp)])), pages = state.spaceOrder && state.spaceOrder.by === 'page';
+    const inOrder = (x, y) => (pages ? x.page - y.page : 0) || bySpace(pathOf.get(x), pathOf.get(y), x.page, y.page) || x.page - y.page;
     const pagesUsed = new Set(spaces.map((x) => x.page));
     let html = '';
     const row = (sp, depth) => {
@@ -4742,9 +4747,9 @@
         `<button type="button" class="sp-del" data-sp-del="${esc(sp.id)}" tabindex="-1" title="Delete this space (the markups inside stay)">Delete</button><div class="sp-slide">` +
         `<span class="sp-dot" style="background:${esc(sp.style.stroke)}"></span><span class="sp-name"><b>${esc(sp.space.name)}</b><span class="muted small">${esc(tierName(sp.space.tier))}${pagesUsed.size > 1 && !depth ? ' · ' + esc(pageLabel(sp.page)) : ''}</span></span>` +
         `<span class="sp-n muted small">${n ? n + ' markup' + (n > 1 ? 's' : '') : ''}${pn ? ` · 📍${pn}` : ''}</span></div></div>`;
-      for (const c of (kids.get(sp.id) || []).sort(byName)) row(c, depth + 1);
+      for (const c of (kids.get(sp.id) || []).sort(inOrder)) row(c, depth + 1);
     };
-    roots.sort(byName).forEach((sp) => row(sp, 0));
+    roots.sort(inOrder).forEach((sp) => row(sp, 0));
     $('#sp-tree').innerHTML = html;
   }
 
@@ -4867,6 +4872,193 @@
     const d = iso ? new Date(iso) : null;
     return d && !isNaN(d) ? d.toLocaleDateString() : '';
   };
+  /* ---------------- the order of the spaces ----------------
+   * state.spaceOrder = { by, list, when }: 'up' (the floors from the lowest; each one's rooms by name and number), 'down'
+   * (from the highest), 'page' (as they come on the sheets) or 'mine' (list: their keys, as put in order). For the matrix,
+   * the Spaces tab and Excel. Saved with the session, with undo, and in the PDF with the spaces. */
+  const SPACE_ORDERS = { up: 'Lowest floor first', down: 'Highest floor first', page: 'As on the sheets', mine: 'My own order' };
+  function normSpaceOrder(o) {
+    if (!o || typeof o !== 'object' || !SPACE_ORDERS[o.by]) return null;
+    return { by: o.by, list: o.by === 'mine' && Array.isArray(o.list) ? o.list.filter((k) => typeof k === 'string').slice(0, 20000) : [], when: String(o.when || '') };
+  }
+  /** Where a floor is in the building, by its name (Cellar, Ground Floor, 5th Floor, Level 2, Roof…); others after them. */
+  const FLOOR_RANK = { SITE: -9, SUBCELLAR: -8, CELLAR: -1, GROUND: 0.5, MEZZ: 1.5, TYP: 800, PH: 900, ATTIC: 910, ROOF: 920 };
+  const floorRanks = new Map();
+  function floorRank(name) {
+    const k = String(name || '');
+    if (!floorRanks.has(k)) {
+      const f = floorFromInput(k), key = f ? f.key : '', m = /^([FB])(\d+)/.exec(key);
+      floorRanks.set(k, key in FLOOR_RANK ? FLOOR_RANK[key] : m ? (m[1] === 'F' ? +m[2] : -1 - +m[2] / 2) : 1000);
+    }
+    return floorRanks.get(k);
+  }
+  /** Two spaces' paths in the order chosen: (path, path, sheet, sheet) → before or after. A floor's own row before its rooms'. */
+  function spaceSorter(order) {
+    const o = order || state.spaceOrder || { by: 'up', list: [] };
+    const at = o.by === 'mine' ? new Map(o.list.map((k, i) => [k, i])) : null;
+    return (px, py, gx, gy) => {
+      if (!px.length || !py.length) return (!px.length) - (!py.length); // not in a space: last
+      for (let k = 0; ; k++) {
+        const a = px[k], b = py[k];
+        if (!a || !b) return (!!a) - (!!b);
+        if (a.tier === b.tier && a.name.trim().toLowerCase() === b.name.trim().toLowerCase()) continue;
+        if (at) {
+          const i = at.get(spKey(px.slice(0, k + 1))), j = at.get(spKey(py.slice(0, k + 1)));
+          if (i != null || j != null) return (i == null ? 1e9 : i) - (j == null ? 1e9 : j); // new ones after the ones put in order
+        }
+        if (!k && o.by === 'page' && gx !== gy) return gx - gy;
+        const up = b.tier - a.tier || floorRank(a.name) - floorRank(b.name) || cmCmp(a.name, b.name);
+        return !k && o.by === 'down' ? -up : up;
+      }
+    };
+  }
+  /** A space renamed keeps its place in your own order (and so do the rooms in it). */
+  function spaceOrderRenamed(from, to) {
+    const o = state.spaceOrder;
+    if (!o || o.by !== 'mine' || from === to) return;
+    const a = JSON.parse(from), b = JSON.parse(to);
+    if (o.list.includes(to)) return; // joined another of that name
+    o.list = o.list.map((k) => {
+      const p = JSON.parse(k);
+      return a.every((x, i) => p[i] && p[i][0] === x[0] && p[i][1] === x[1]) ? JSON.stringify([...b, ...p.slice(a.length)]) : k;
+    });
+  }
+  /** ⇅ Order…: how the spaces are listed — by floor, as on the sheets, or your own order: drag them, or ▲ ▼. */
+  async function spaceOrderDialog() {
+    const sg = spaceGroups();
+    if (!sg.byKey.size) return toast('Draw the spaces first (Spaces tab): floors, apartments, rooms');
+    const nodes = new Map(), root = { kids: [] };
+    for (const e of sg.byKey.values()) {
+      let up = root;
+      e.path.forEach((x, k) => {
+        const path = e.path.slice(0, k + 1), key = spKey(path);
+        let n = nodes.get(key);
+        if (!n) {
+          nodes.set(key, (n = { key, path, name: x.name, kids: [], up, page: Infinity, depth: k }));
+          up.kids.push(n);
+        }
+        for (const sp of e.spaces) n.page = Math.min(n.page, sp.page);
+        up = n;
+      });
+    }
+    let by = (state.spaceOrder && state.spaceOrder.by) || 'up';
+    const open = new Set(nodes.size <= 60 ? nodes.keys() : []);
+    const sortBy = (order) => {
+      const cmp = spaceSorter(order), go = (n) => { n.kids.sort((x, y) => cmp(x.path, y.path, x.page, y.page)); n.kids.forEach(go); };
+      go(root);
+    };
+    sortBy(state.spaceOrder);
+    const p = dialog({
+      title: 'Order of the spaces',
+      html: `<div class="so-by" role="group" aria-label="Order">${Object.entries(SPACE_ORDERS).map(([k, t]) => `<button type="button" class="btn small" data-so-by="${k}">${t}</button>`).join('')}</div>` +
+        '<p class="muted small">For your own order, drag ☰ up or down, or use ▲ ▼. An apartment or room moves within its floor. The matrix, the Spaces tab and Excel all follow it.</p><div class="so-list" id="so-list"></div>',
+      ok: 'Save',
+      focus: false,
+    });
+    const list = $('#so-list');
+    let held = null;
+    const draw = () => {
+      $$('[data-so-by]').forEach((b) => { b.classList.toggle('active', b.dataset.soBy === by); b.setAttribute('aria-pressed', b.dataset.soBy === by); });
+      let h = '';
+      const row = (n, i, sibs) => {
+        const many = n.kids.length;
+        h += `<div class="so-row${held && held.n === n ? ' held' : ''}" data-so="${esc(n.key)}" style="--d:${n.depth}"><span class="so-grip" title="Drag it up or down" aria-hidden="true">☰</span>` +
+          (many ? `<button type="button" class="so-fold" data-so-fold aria-expanded="${open.has(n.key)}" aria-label="${open.has(n.key) ? 'Hide' : 'Show'} what's in ${esc(n.name)}">${open.has(n.key) ? '▾' : '▸'}</button>` : '<span class="so-fold"></span>') +
+          `<span class="so-name">${esc(n.name)}${many && !open.has(n.key) ? ` <span class="muted small">${many} inside</span>` : ''}</span>` +
+          `<button type="button" class="btn small so-mv" data-so-mv="-1"${i ? '' : ' disabled'} aria-label="Move ${esc(n.name)} up">▲</button><button type="button" class="btn small so-mv" data-so-mv="1"${i < sibs.length - 1 ? '' : ' disabled'} aria-label="Move ${esc(n.name)} down">▼</button></div>`;
+        if (open.has(n.key)) n.kids.forEach(row);
+      };
+      root.kids.forEach(row);
+      const st = list.scrollTop;
+      list.innerHTML = h;
+      list.scrollTop = st;
+    };
+    const move = (n, d) => {
+      const s = n.up.kids, i = s.indexOf(n), j = i + d;
+      if (j < 0 || j >= s.length) return false;
+      s.splice(j, 0, s.splice(i, 1)[0]);
+      by = 'mine';
+      draw();
+      return true;
+    };
+    $('.so-by').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-so-by]');
+      if (!b) return;
+      by = b.dataset.soBy;
+      if (by !== 'mine') sortBy({ by, list: [] });
+      else if (state.spaceOrder && state.spaceOrder.by === 'mine') sortBy(state.spaceOrder);
+      draw();
+    });
+    const nodeAt = (el) => { const r = el && el.closest && el.closest('.so-row'); return r ? nodes.get(r.dataset.so) : null; };
+    list.addEventListener('click', (e) => {
+      const n = nodeAt(e.target), mv = e.target.closest('[data-so-mv]');
+      if (!n) return;
+      if (mv) {
+        move(n, +mv.dataset.soMv);
+        const again = list.querySelector(`.so-row[data-so="${CSS.escape(n.key)}"] [data-so-mv="${mv.dataset.soMv}"]`);
+        if (again && !again.disabled) again.focus({ preventScroll: true });
+      } else if (e.target.closest('[data-so-fold]')) {
+        if (!open.delete(n.key)) open.add(n.key);
+        draw();
+      }
+    });
+    // dragged by ☰: it changes places with the ones it passes, taking what's in it along
+    const block = (n) => { // from its row to the last row inside it
+      const top = list.querySelector(`.so-row[data-so="${CSS.escape(n.key)}"]`).getBoundingClientRect().top;
+      let last = n;
+      while (open.has(last.key) && last.kids.length) last = last.kids[last.kids.length - 1];
+      return [top, list.querySelector(`.so-row[data-so="${CSS.escape(last.key)}"]`).getBoundingClientRect().bottom];
+    };
+    const follow = () => {
+      if (!held) return;
+      const box = list.getBoundingClientRect(), edge = 34;
+      if (held.y < box.top + edge) list.scrollTop -= 7;
+      else if (held.y > box.bottom - edge) list.scrollTop += 7;
+      for (let k = 0; k < 50; k++) {
+        const s = held.n.up.kids, i = s.indexOf(held.n), prev = s[i - 1], next = s[i + 1];
+        const pb = prev && block(prev), nb = next && block(next), me = block(held.n)[1] - block(held.n)[0];
+        if (pb && held.y < pb[0] + Math.min((pb[1] - pb[0]) / 2, me)) move(held.n, -1);
+        else if (nb && held.y > nb[1] - Math.min((nb[1] - nb[0]) / 2, me)) move(held.n, 1);
+        else break;
+      }
+      held.raf = requestAnimationFrame(follow);
+    };
+    list.addEventListener('pointerdown', (e) => {
+      const n = e.target.closest('.so-grip') && nodeAt(e.target);
+      if (!n || (e.pointerType === 'mouse' && e.button)) return;
+      e.preventDefault();
+      held = { n, y: e.clientY, id: e.pointerId };
+      try { list.setPointerCapture(e.pointerId); } catch (err) { /* let go already */ }
+      draw();
+      held.raf = requestAnimationFrame(follow);
+    });
+    list.addEventListener('pointermove', (e) => { if (held && e.pointerId === held.id) held.y = e.clientY; });
+    const drop = (e) => {
+      if (!held || e.pointerId !== held.id) return;
+      cancelAnimationFrame(held.raf);
+      held.y = e.type === 'pointerup' ? e.clientY : held.y;
+      follow();
+      cancelAnimationFrame(held.raf);
+      held = null;
+      draw();
+    };
+    for (const t of ['pointerup', 'pointercancel']) list.addEventListener(t, drop);
+    draw();
+    const r = await p;
+    if (held) cancelAnimationFrame(held.raf);
+    if (!r) return;
+    const keys = [], all = (n) => n.kids.forEach((x) => { keys.push(x.key); all(x); });
+    if (by === 'mine') all(root);
+    const now = { by, list: keys }, was = normSpaceOrder(state.spaceOrder) || { by: 'up', list: [] };
+    if (was.by === now.by && JSON.stringify(was.list) === JSON.stringify(now.list)) return;
+    pushUndo();
+    state.spaceOrder = { ...now, when: new Date().toISOString() };
+    changed([]);
+    renderSpaces();
+    renderCompletion();
+    toast(by === 'mine' ? 'Your order is saved with the drawing' : `Spaces: ${SPACE_ORDERS[by].toLowerCase()}`, 2500);
+  }
+
   /* ---------------- phases: the order the work goes in (Rough-in, Drywall, Finishes…), each item in one ----------------
    * state.phases = { list: [names in order], of: { columnKey: name } } — a column is a subject (grab bars) or a
    * finish column (fin:floor). Saved with the session, with undo, and in the PDF with the item details. */
@@ -5259,16 +5451,11 @@
       g.n += r.n;
       g.done += r.done;
     }
-    const groups = [...gmap.values()].sort((x, y) => (!x.key) - (!y.key) || x.page - y.page || cmCmp(x.name, y.name));
+    const bySpace = spaceSorter(), top = (g) => (g.key ? [g.rows[0].path[0]] : []);
+    const groups = [...gmap.values()].sort((x, y) => bySpace(top(x), top(y), x.page, y.page));
     const ordered = [];
     for (const g of groups) {
-      g.rows.sort((x, y) => {
-        for (const t of tierCols) {
-          const c = cmCmp(nameAt(x, t), nameAt(y, t));
-          if (c) return c;
-        }
-        return 0;
-      });
+      g.rows.sort((x, y) => bySpace(x.path, y.path, 0, 0));
       for (const r of g.rows) {
         r.i = ordered.length;
         ordered.push(r);
@@ -7117,7 +7304,7 @@
         h += '<th class="cm-pcol cm-phc"></th></tr>';
       }
       h += '<tr>';
-      T.forEach((t, k) => (h += `<th class="cm-tc cm-corner${k === nT - 1 ? ' last' : ''}" style="${pin(k)}">${esc(tierName(t))}</th>`));
+      T.forEach((t, k) => (h += `<th class="cm-tc cm-corner${k === nT - 1 ? ' last' : ''}" style="${pin(k)}"${M.hasSpaces ? ' data-cm-order title="The order of the spaces…"' : ''}>${esc(tierName(t))}</th>`));
       M.cols.forEach((c, j) => {
         h += `<th class="cm-col${c.fin ? ' fin' : ''}${cur.col === c.key && cur.row == null ? ' cur' : ''}${pc(j)}" data-c="${j}" title="${esc(c.obs ? `What the photos show for ${c.name}, in every space` : `${c.name} in every space`)}${c.phase ? ` · ${esc(c.phase)}` : ''}">${!phased && c.phase ? `<span class="cm-cph">${esc(c.phase)}</span>` : ''}<span class="cm-cn">${c.fin ? '' : styleSwatch(c.key)}${c.obs ? '<i class="cm-cam" aria-hidden="true">📷</i>' : ''}${esc(c.name)}</span><span class="cm-cc">${c.done}/${c.n}</span>${(c.kind === 'area' || c.kind === 'length') && c.qTot.size ? `<span class="cm-cq">${esc(fmtQ(c.qTot))}</span>` : ''}${cmBar(c.done, c.n)}${c.fin ? '' : typeChips(typeDetails(c.key))}` +
           (!c.fin && c.kind ? `<button type="button" class="cm-eye${materialShown(c.key) ? ' on' : ''}" data-vis="${esc(c.key)}" title="${materialShown(c.key) ? 'Shown on the drawing — tap to hide' : 'Hidden on the drawing — tap to show'}">${materialShown(c.key) ? '👁' : '🚫'}</button>` : '') + '</th>';
@@ -7631,6 +7818,7 @@
     store.set('pe:cmSort', e.target.value);
     renderCompletion();
   });
+  $('#cm-order').addEventListener('click', spaceOrderDialog);
   $('#cm-cols').addEventListener('click', cmColumnsDialog);
   $('#cm-add').addEventListener('click', addItemDialog);
   $('#cm-obs').addEventListener('click', () => obsToMatrix());
@@ -7653,6 +7841,7 @@
     }
     if (e.target.closest('[data-cm-cols]')) return cmColumnsDialog();
     if (e.target.closest('[data-cm-obs]')) return obsToMatrix();
+    if (e.target.closest('[data-cm-order]')) return spaceOrderDialog();
     const phh = e.target.closest('th[data-ph]');
     if (phh || e.target.closest('[data-ph-all]')) {
       cm.phase = phh && cm.phase !== phh.dataset.ph ? phh.dataset.ph : '';
@@ -11596,6 +11785,18 @@
     if (!b || !a || a.type !== 'space') return;
     const row = spaceRowOf(a), fin = b.dataset.finChk, d = finDone(row.spaces, fin);
     setDone([{ fin, spaces: row.spaces, a, k: -1, done: !!d }], !d);
+  });
+  // renamed: it keeps its place in your own order (once it's named, not letter by letter)
+  let spWas = null;
+  $('#p-space-name').addEventListener('focus', () => { const a = selected(); spWas = a && a.space ? { id: a.id, key: spKey(spacePath(a)) } : null; });
+  $('#p-space-name').addEventListener('change', () => {
+    const a = spWas && state.annots.find((x) => x.id === spWas.id), was = spWas;
+    if (!a || !a.space) return;
+    const now = spKey(spacePath(a)), before = JSON.stringify(state.spaceOrder || null);
+    spWas = { id: a.id, key: now };
+    if (now === was.key || spaceGroups().byKey.has(was.key)) return; // (others keep the old name)
+    spaceOrderRenamed(was.key, now);
+    if (JSON.stringify(state.spaceOrder || null) !== before) changed([]);
   });
   $('#p-space-name').addEventListener('input', (e) => applyProp((s2, a) => a && a.space && (a.space.name = e.target.value)));
   $('#p-space-tier').addEventListener('change', (e) => applyProp((s2, a) => {
@@ -17318,7 +17519,7 @@
     if (!ex || !ex.list.length) return;
     const S = PE.xlsx.ST;
     const rows = ex.list.map((a) => rowData(a, ex.all.indexOf(a))); // numbered as in the markups list
-    const hasSpaces = state.annots.some((a) => a.type === 'space');
+    const hasSpaces = state.annots.some((a) => a.type === 'space'), bySpace = spaceSorter();
     const tiers = hasSpaces ? tierList() : [];
     const withDetails = state.annots.some((a) => holdsDetails(a) && hasDetails(detailsOf(a)));
     const withPh = state.annots.some((a) => isTracked(a) && phaseOf(markupTypeKey(a)));
@@ -17401,7 +17602,7 @@
         e.items++;
         if (kind) e.value += r.q.value;
       }
-      const xGroups = [...xg.values()].sort((x, y) => (x.r.space || '~').localeCompare(y.r.space || '~', undefined, { numeric: true }) || x.r.subject.localeCompare(y.r.subject));
+      const xGroups = [...xg.values()].sort((x, y) => bySpace(x.r.spacePath || [], y.r.spacePath || [], x.r.page, y.r.page) || x.r.subject.localeCompare(y.r.subject));
       const xCols = [...tiers.map((t) => [t, 16]), ['Subject', 24], ['Label', 20], ['Items', 8, S.int], ['Measure', 10], ['Quantity', 14], ['Unit', 8]].map(([header, width, style]) => ({ header, width, style }));
       const xRows = xGroups.map((e) => [...spaceColumns(e.r.spacePath), e.r.subject, e.r.a.label || '', e.items, e.kind, e.kind ? n4(e.value) : null, e.kind ? e.r.q.unit : '']);
       const xStyles = xGroups.map((e) => { const st = []; st[tiers.length + 4] = e.kind === 'Count' ? S.int : S.num; return st; });
@@ -17458,7 +17659,7 @@
       }
     }
     const order = new Map(tradeChoices().map((t, k) => [t.toLowerCase(), k]));
-    const tGroups = [...tg.values()].sort((x, y) => (x.r.space || '~').localeCompare(y.r.space || '~', undefined, { numeric: true }) ||
+    const tGroups = [...tg.values()].sort((x, y) => bySpace(x.r.spacePath || [], y.r.spacePath || [], x.r.page, y.r.page) ||
       (order.has(x.trade.toLowerCase()) ? order.get(x.trade.toLowerCase()) : 999) - (order.has(y.trade.toLowerCase()) ? order.get(y.trade.toLowerCase()) : 999) || x.trade.localeCompare(y.trade));
     const tCols = [...tiers.map((t) => [t, 14]), ['Trade', 18], ['Status', 14], ['Notes', 70, S.wrap], ['Photos', 8, S.int], ['Date', 17, S.date]].map(([header, width, style]) => ({ header, width, style }));
     const tRows = tGroups.map((e) => [...(hasSpaces ? spaceColumns(e.r.spacePath) : []), e.trade || '—', [e.n ? doneText(e.n, e.done) : '', ...(e.n ? [] : e.status)].filter(Boolean).join(', '), e.notes.map((t) => '• ' + t).join('\n'), e.photos.size || null, e.last ? new Date(e.last) : null]);
@@ -18619,7 +18820,7 @@
     const media = await mediaForSave(pre.keep);
     const spaces = state.annots.filter((a) => a.type === 'space' && a.space);
     const spacesJson = spaces.length || state.spaceTiers ? JSON.stringify({
-      v: 1, tiers: spaceTiers(), locFrom: locFrom(),
+      v: 1, tiers: spaceTiers(), locFrom: locFrom(), order: normSpaceOrder(state.spaceOrder) || undefined,
       spaces: spaces.map((a) => ({ id: a.id, page: a.page, points: a.points, name: a.space.name, tier: a.space.tier, fin: a.space.fin || undefined, style: a.style, author: a.author, created: a.created })),
     }) : null;
     const punchWhere = (a) => ({ loc: punchLoc(a), above: aboveText(spacePath(a)) });
@@ -20055,6 +20256,7 @@
     },
     'space-sheet': spaceWholeSheet,
     'space-levels': editSpaceLevels,
+    'space-order': spaceOrderDialog,
     'space-from': spaceFromMarkup,
     spaces: () => activateTab('spaces'),
     completion: openCompletion,

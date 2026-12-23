@@ -304,6 +304,12 @@ the kitchens. When the work is nearly done, what's left becomes the punch list.
 - **Open it:** **▦ Completion matrix** at the top of the space list on the left, **Completion** in
   the ribbon's Spaces tab, or **⋯ → Completion matrix**. **Matrix Excel** in the ribbon's
   Spaces tab saves the workbook without opening the matrix.
+- **The order of the floors:** from the lowest up (Cellar, Ground, 2nd, 3rd… Roof), each floor's
+  apartments and rooms by name, whatever order you drew them in. **⇅ Order…** on the bar (or tap the
+  *Floor* heading; also in the Spaces tab) changes it: **Highest floor first**, **As on the sheets**, or
+  **My own order** — drag a floor by ☰ (what's in it comes along) or use ▲ ▼; an apartment or room moves
+  within its floor. The matrix, the Spaces tab and Excel follow it. It's kept in the PDF, and Undo takes
+  it back. A floor you rename keeps its place; one drawn later goes after the ones you put in order.
 - **Reading it:** one row per room, with each of its levels in its own column, for example
   *Floor 1 | Room 303 | Kitchen*. A space with fewer levels leaves the rest blank, for example
   *Floor 1 | Corridor |* (blank). Next come **Floor finish**, **Wall finish**, **Base** and **Ceiling**, one
