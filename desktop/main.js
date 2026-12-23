@@ -199,6 +199,12 @@ function createWindow() {
   });
   // unsaved changes: asked before closing or reloading (as the browser does)
   win.webContents.on('will-prevent-unload', (e) => {
+    // autosave on: it's saved first, then closed (or reloaded) by itself
+    if (autoPending && !finishing) {
+      finishing = true;
+      win.webContents.send('desk:finish', Date.now() - closeAsked < 3000 ? 'close' : 'reload');
+      return;
+    }
     const r = dialog.showMessageBoxSync(win, {
       type: 'question', buttons: ['Leave', 'Stay'], defaultId: 1, cancelId: 1, title: 'PDFSmith',
       message: 'You have unsaved changes.',
@@ -211,9 +217,22 @@ function createWindow() {
     if (!p.isEditable && !p.selectionText) return;
     Menu.buildFromTemplate([{ role: 'cut', enabled: p.isEditable }, { role: 'copy' }, { role: 'paste', enabled: p.isEditable }, { type: 'separator' }, { role: 'selectAll' }]).popup({ window: win });
   });
-  win.on('close', saveWindowState);
+  win.on('close', () => {
+    closeAsked = Date.now();
+    saveWindowState();
+  });
   win.on('closed', () => (win = null));
 }
+
+// autosave: whether the page has changes it's about to save into their file; a close waiting for that
+let autoPending = false, finishing = false, closeAsked = 0;
+ipcMain.on('desk:autosaving', (e, on) => (autoPending = !!on));
+ipcMain.on('desk:finished', (e, how) => {
+  if (!win || win.isDestroyed() || !finishing) return;
+  if (how === 'reload') win.webContents.reload();
+  else win.close(); // (still unsaved, a file held elsewhere: asked now)
+  setTimeout(() => (finishing = false), 1500);
+});
 
 /** The pages that came with the program, when a fetched copy doesn't work (it's put aside, and fetched again later). */
 function ownPages() {
@@ -274,6 +293,12 @@ ipcMain.handle('desk:save-dialog', async (e, suggested) => {
 ipcMain.handle('desk:read', async (e, p) => {
   if (!isPdfPath(p)) throw new Error('Not a PDF');
   return fsp.readFile(p);
+});
+/** When a PDF was last changed, and its size (autosave: changed by another device?); null if it isn't there. */
+ipcMain.handle('desk:stat', async (e, p) => {
+  if (!isPdfPath(p)) throw new Error('Not a PDF');
+  const s = await fsp.stat(p).catch(() => null);
+  return s ? { mtime: s.mtimeMs, size: s.size } : null;
 });
 // a file another program holds (open in Bluebeam or Acrobat, OneDrive or a virus scan busy with it), or marked read-only
 const HELD = new Set(['EBUSY', 'EPERM', 'EACCES']);

@@ -529,6 +529,13 @@ dialog ol.steps li { margin: 4px 0; }
 .st-pill.waiting { background: #fff4d6; color: #8a5a00; cursor: pointer; }
 :root[data-theme='dark'] .st-pill.offline { background: #4a1f1c; color: #ffb4ab; }
 :root[data-theme='dark'] .st-pill.waiting { background: #4a3a10; color: #ffd98a; }
+.st-pill.auto { background: transparent; border: 1px solid var(--border); color: var(--muted); cursor: pointer; font-family: inherit; line-height: 1.5; flex: none; }
+.st-pill.auto.on { color: #1a7f37; border-color: #9fd3ae; }
+.st-pill.auto.busy { color: var(--accent); }
+.st-pill.auto.stuck { background: #fff4d6; color: #8a5a00; border-color: #e8cf8f; }
+:root[data-theme='dark'] .st-pill.auto.on { color: #7ee2a0; border-color: #2f6b43; }
+:root[data-theme='dark'] .st-pill.auto.stuck { background: #4a3a10; color: #ffd98a; border-color: #7a6120; }
+#st-file { flex: none; max-width: min(280px, 32vw); overflow: hidden; text-overflow: ellipsis; }
 .outbox-bar { top: auto; bottom: 64px; flex-wrap: wrap; max-width: calc(100vw - 32px); }
 .update-bar .btn:not(.primary) { background: transparent; color: #fff; border-color: rgba(255, 255, 255, 0.5); } /* Later: readable on the dark bar */
 .outbox-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 0; border-top: 1px solid var(--border); flex-wrap: wrap; }

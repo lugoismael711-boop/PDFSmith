@@ -238,7 +238,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.99.17';
+  const APP_VERSION = '1.99.18';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -860,6 +860,8 @@
       state.fileHandle = null;
       state.projectId = null;
       state.cloud = null;
+      state.sync = null;
+      autoReset();
     }
     updateTitle();
     buildPages();
@@ -2532,7 +2534,7 @@
     clearTimeout(saveTimer);
     saveTimer = null;
     if (!state.docKey || docLoading) return persisting;
-    if (state.projectId) projectsDB.patch(state.projectId, state.cloud && state.dirty ? { markups: nMarkups(), unsynced: true } : { markups: nMarkups() });
+    if (state.projectId) projectsDB.patch(state.projectId, (state.cloud || state.fileHandle) && state.dirty ? { markups: nMarkups(), unsynced: true } : { markups: nMarkups() });
     const docFiles = { added: state.docFilesAdded || [], removed: state.docFilesRemoved || [], edits: state.docFilesEdits || {} };
     const key = state.docKey, data = { annots: state.annots, scales: state.scales, imported: state.importedIds || [], importVersion: IMPORT_VERSION, docFiles, spaceTiers: state.spaceTiers || null, spaceOrder: normSpaceOrder(state.spaceOrder), spaceLocFrom: state.spaceLocFrom != null ? state.spaceLocFrom : null, itemTypes: state.itemTypes || {}, phases: normPhases(state.phases), matVis: state.matVis || {}, showIn: state.showIn || {}, layers: state.layers, layersDropped: state.layersDropped, activeLayer: state.activeLayer, labels: state.labelsEdited ? state.pageLabels || false : null, bookmarks: state.bookmarksEdited ? state.bookmarks || [] : null, sheetIndex: state.sheetIndex || null, sheetRuns: state.sheetRuns || [], schedules: state.schedules || [], schedulesWhen: state.schedulesWhen || null, trades: state.trades || [], tradesWhen: state.tradesWhen || null, name: state.fileName, t: Date.now() };
     persisting = persisting.then(() => docStore.set(key, data)).then((where) => {
@@ -18011,15 +18013,22 @@
       });
     },
     async patch(id, fields) {
-      const m = id && (await this.get(id));
-      if (!m) return null;
-      Object.assign(m, fields);
-      let ok = await this.run(['projects'], 'readwrite', (t) => t.objectStore('projects').put(m));
-      if (!ok && m.handle) {
-        m.handle = null;
-        ok = await this.run(['projects'], 'readwrite', (t) => t.objectStore('projects').put(m));
-      }
-      return ok;
+      if (!id) return null;
+      // read and written in one go: two changes at once are both kept
+      const go = (extra) => this.run(['projects'], 'readwrite', (t) => {
+        const st = t.objectStore('projects'), g = st.get(id);
+        g.onsuccess = () => {
+          if (!g.result) return;
+          try {
+            st.put({ ...g.result, ...fields, ...extra });
+          } catch (e) {
+            t.abort(); // a file handle this browser can't store
+          }
+        };
+        return g;
+      });
+      const m = await go();
+      return m || (m === null && fields.handle ? go({ handle: null }) : m);
     },
     remove(id) {
       return this.run(['projects', 'files'], 'readwrite', (t) => {
@@ -18401,7 +18410,9 @@
     await refreshOutboxUI();
     renderProjects();
     toast(cloud
-      ? `No connection — ${entry.name} is saved on this device. It goes to ${cloud.where} only when you tap Upload now, once you're back online.`
+      ? autoOn()
+        ? `No connection — ${entry.name} is saved on this device. It goes into ${cloud.where} by itself once you're back online.`
+        : `No connection — ${entry.name} is saved on this device. It goes to ${cloud.where} only when you tap Upload now, once you're back online.`
       : `No connection — ${entry.name} is saved on this device. When you're back on Wi-Fi, PDFSmith will ask you to finish saving it.`, 8000);
     return true;
   }
@@ -18417,7 +18428,7 @@
     pill.title = navigator.onLine ? 'Saved on this device, waiting for you to upload — tap for details' : 'Saved on this device — upload when you are back online (tap for details)';
     const files = items.filter((i) => i.kind === 'files'), clouds = items.filter((i) => i.kind === 'cloud');
     const bar = $('#outbox-bar'), go = $('#outbox-go');
-    if (navigator.onLine && clouds.length && !outboxSnoozed) {
+    if (navigator.onLine && clouds.length && !outboxSnoozed && !autoOn()) {
       // the shared drive: only when you say — never by itself
       $('#outbox-msg').textContent = `${clouds[0].name}${clouds.length > 1 ? ` (and ${clouds.length - 1} more)` : ''} saved on this device, waiting for ${clouds[0].ref.where} — it uploads only when you tap Upload now.`;
       go.textContent = 'Upload now';
@@ -18454,14 +18465,14 @@
   async function flushOutbox() {
     if (flushing || !navigator.onLine) return;
     flushing = true;
+    if (auto.job) await auto.job;
     try {
       const items = await outbox.list();
       for (const it of items) {
         if (it.kind !== 'cloud') continue;
         const bytes = new Uint8Array(await it.blob.arrayBuffer());
         try {
-          const r = await PE.cloud.upload(it.ref, bytes, { expectCTag: it.ref.cTag, silent: true });
-          await uploadedFromOutbox(it, { ...it.ref, cTag: r.cTag || it.ref.cTag, eTag: r.eTag || it.ref.eTag });
+          await uploadedFromOutbox(it, await cloudPut(it.ref, bytes, { silent: true }));
           toast(`Back online — ${it.name} uploaded to ${it.ref.where}`, 6000);
         } catch (e) {
           if (e.code === 'offline') break;
@@ -18569,8 +18580,9 @@
     const prev = old.find((p) => p.id === id);
     const meta = {
       id, name: state.fileName, size: bytes.length, pages: state.pages.length, markups: nMarkups(),
-      opened: Date.now(), thumb: (prev && prev.thumb) || null, handle: handle || null, cloud: state.cloud || null,
+      opened: Date.now(), thumb: (prev && prev.thumb) || null, handle: handle || null, cloud: state.cloud || null, sync: state.sync ? { hash: state.sync.hash } : null,
     };
+    if (prev && prev.unsynced) meta.unsynced = true;
     const blob = new Blob([bytes], { type: 'application/pdf' });
     let ok = await projectsDB.put(meta, blob);
     if (!ok && meta.handle) {
@@ -18588,7 +18600,7 @@
     }
     state.projectId = id;
     // one entry per file name (an older copy of the same file is replaced)
-    for (const p of old) if (p.id !== id && p.name === meta.name) await projectsDB.remove(p.id);
+    for (const p of old) if (p.id !== id && p.name === meta.name) await (p.unsynced ? putAside(p) : projectsDB.remove(p.id));
     await pruneProjects();
     if (!meta.thumb) makeProjectThumb(id);
     if (navigator.storage && navigator.storage.persist && !rememberProject.asked) {
@@ -18596,6 +18608,14 @@
       navigator.storage.persist().catch(() => {});
     }
     renderProjects();
+  }
+
+  /** A recent file with work that never went into it, when a newer copy of it is opened: kept in Projects, under its own name. */
+  async function putAside(p) {
+    const day = new Date().toLocaleDateString([], { month: 'short', day: 'numeric' });
+    const name = `${p.name.replace(/\.pdf$/i, '')} (not saved, ${day}).pdf`;
+    await projectsDB.patch(p.id, { name, cloud: null, handle: null, sync: null, unsynced: false });
+    setTimeout(() => toast(`Work done here that never went into ${p.name} is kept in Projects: “${name}”`, 9000), 1500);
   }
 
   async function pruneProjects() {
@@ -18641,7 +18661,7 @@
           `<button class="proj-open" data-proj-open="${esc(p.id)}" title="Open ${esc(p.name)}">` +
           `<div class="proj-thumb">${p.thumb ? `<img src="${p.thumb}" alt="" />` : '<i data-icon="file"></i>'}</div>` +
           `<div class="proj-name">${p.cloud ? `<span class="cloud-tag">${esc(p.cloud.where || 'OneDrive')}</span>` : ''}${esc(p.name)}</div>` +
-          (waiting.has(p.id) ? '<div class="proj-wait">⏳ Save waiting for a connection</div>' : '') +
+          (waiting.has(p.id) ? '<div class="proj-wait">⏳ Save waiting for a connection</div>' : p.unsynced && autoOn() && p.id !== state.projectId ? '<div class="proj-wait">Not in the file yet — open it to save</div>' : '') +
           `<div class="proj-meta">${plural(p.pages || 0, 'page')} · ${plural(p.markups || 0, 'markup')}</div>` +
           `<div class="proj-date">${esc(fmtWhen(p.opened))}</div></button>` +
           `<button class="proj-remove" data-proj-remove="${esc(p.id)}" title="Remove from recent projects" aria-label="Remove ${esc(p.name)}">×</button></div>`).join('')
@@ -18659,6 +18679,7 @@
     if (state.doc && state.projectId === id) return showStart(false);
     const meta = await projectsDB.get(id);
     if (!meta) return renderProjects();
+    await savedFirst();
     if (state.doc && state.dirty && state.annots.length && !confirm(`You have unsaved changes in ${state.fileName}. Open ${meta.name} anyway?\n\n(Your markups stay in this browser and come back when you reopen it.)`)) return;
     let bytes = null;
     meta.handle = deskHandle(meta.handle);
@@ -18683,9 +18704,13 @@
     state.projectId = state.docKey;
     state.cloud = meta.cloud || null;
     await projectsDB.patch(state.projectId, { opened: Date.now(), pages: state.pages.length, markups: nMarkups() });
+    if (meta.handle && !state.cloud) state.sync = { hash: (meta.sync && meta.sync.hash) || id, stamp: null, old: !meta.sync };
+    if (meta.unsynced && autoOn() && canAuto()) state.dirty = true; // what was done here goes into its file now
     updateTitle();
     renderProjects();
     if (state.cloud) checkCloudNewer(meta);
+    else lookForNewer();
+    autoOffer();
   }
 
   async function removeProject(id) {
@@ -18714,6 +18739,7 @@
     st.title = state.doc ? (state.dirty ? 'Changes kept on this device — not saved into the file yet (Save when you choose: Ctrl+S)' : state.cloud ? `Saved in ${state.cloud.where}` : state.fileHandle ? 'Saved' : '') : '';
     st.classList.toggle('cloud', !!(state.doc && state.cloud));
     st.dataset.where = state.cloud ? state.cloud.where : '';
+    paintAuto();
   }
 
   async function openFile(file, handle) {
@@ -18723,14 +18749,17 @@
       return;
     }
     const buf = new Uint8Array(await file.arrayBuffer());
+    await savedFirst();
     if (state.doc && state.dirty && state.annots.length && !confirm(`You have unsaved changes in ${state.fileName}. Open another file anyway?\n\n(Your markups stay in this browser and come back when you reopen it.)`)) return;
     state.zoomMode = 'fit-width';
     const ok = await openBytes(buf, file.name);
     if (ok) {
       state.fileHandle = handle || null;
       state.savedInPlace = false;
+      if (handle) knowFile(handle, buf);
       rememberProject(buf, handle);
       updateTitle();
+      autoOffer();
     }
   }
 
@@ -18747,6 +18776,12 @@
     async queryPermission() { return 'granted'; }
     async requestPermission() { return 'granted'; }
     async getFile() { return new File([await desk.readFile(this.deskPath)], this.name, { type: 'application/pdf' }); }
+    /** When it was last changed, in short ('gone': it isn't there); null: this program can't say (before 1.99.18). */
+    async stamp() {
+      if (!desk.statFile) return null;
+      const s = await desk.statFile(this.deskPath);
+      return s ? `${s.mtime}:${s.size}` : 'gone';
+    }
     /** { unlock: true }: a PDF marked read-only saved into all the same (its mark taken off). */
     async createWritable(opts) {
       const parts = [], p = this.deskPath, unlock = !!(opts && opts.unlock);
@@ -18886,6 +18921,9 @@
 
   function markSaved(name) {
     state.dirty = false;
+    auto.stuck = '';
+    auto.savedAt = Date.now();
+    if (state.projectId) projectsDB.patch(state.projectId, { unsynced: false });
     updateTitle();
     toast(`Saved ${name}${state.saveNote || ''}`, state.saveNote ? 7000 : 2600);
     state.saveNote = '';
@@ -19128,11 +19166,22 @@
 
   async function save() {
     if (!state.doc) return toast('Open a PDF first');
-    if (state.cloud) return saveToCloud();
+    if (auto.job) await auto.job;
+    auto.manual++;
+    try {
+      return await saveHere();
+    } finally {
+      auto.manual--;
+      paintAuto();
+      autoSoon();
+    }
+  }
+  async function saveHere(force) {
+    if (state.cloud) return saveToCloud(force);
     const h = state.fileHandle;
     if ((!h || !h.createWritable) && isIOS && !window.showSaveFilePicker) return saveOnIOS();
     if (!h || !h.createWritable) return saveAs();
-    if (!state.savedInPlace) {
+    if (!state.savedInPlace && !autoOn()) {
       const ok = await dialog({
         title: 'Save',
         html: `<p>Save your markups into <b>${esc(h.name)}</b>? They stay editable here and in Bluebeam.</p><p class="muted small">To keep the original file unchanged, cancel and use Save As (Ctrl+Shift+S).</p>`,
@@ -19140,6 +19189,8 @@
       });
       if (!ok) return;
     }
+    const newer = !force && (await fileChanged(h).catch(() => null));
+    if (newer && newer.bytes) return bothChanged(fromFile(h, newer));
     const out = await buildPdf(false);
     if (!out) return;
     let unlock = false;
@@ -19150,7 +19201,8 @@
         await w.write(new Blob([out], { type: 'application/pdf' }));
         await w.close();
         state.savedInPlace = true;
-        projectsDB.patch(state.projectId, { handle: h });
+        await knowFile(h, out);
+        projectsDB.patch(state.projectId, { handle: h, sync: state.sync ? { hash: state.sync.hash } : null });
         return markSaved(h.name);
       } catch (e) {
         console.warn(e);
@@ -19214,7 +19266,8 @@
       state.fileHandle = h;
       state.savedInPlace = true;
       state.fileName = to.name;
-      projectsDB.patch(state.projectId, { handle: h, name: to.name }).then(renderProjects);
+      await knowFile(h, out);
+      projectsDB.patch(state.projectId, { handle: h, name: to.name, sync: state.sync ? { hash: state.sync.hash } : null }).then(renderProjects);
       return markSaved(to.name);
     }
     if (window.showSaveFilePicker) {
@@ -19227,7 +19280,8 @@
         state.fileHandle = h;
         state.savedInPlace = true;
         state.fileName = h.name;
-        projectsDB.patch(state.projectId, { handle: h, name: h.name }).then(renderProjects);
+        await knowFile(h, out);
+        projectsDB.patch(state.projectId, { handle: h, name: h.name, sync: state.sync ? { hash: state.sync.hash } : null }).then(renderProjects);
         return markSaved(h.name);
       } catch (e) {
         if (e && e.name === 'AbortError') return toast('Save cancelled');
@@ -19272,6 +19326,7 @@
       return;
     }
     if (!item) return;
+    await savedFirst();
     if (state.doc && state.dirty && state.annots.length && !confirm(`You have unsaved changes in ${state.fileName}. Open ${item.name} anyway?\n\n(Your markups stay in this browser and come back when you reopen it.)`)) return;
     toast(`Opening ${item.name}…`, 60000);
     let got;
@@ -19286,7 +19341,8 @@
     state.cloud = got.ref;
     rememberProject(got.bytes, null);
     updateTitle();
-    toast(`Opened from ${got.ref.where} — Save writes straight back to this file`, 4500);
+    toast(autoOn() ? `Opened from ${got.ref.where} — your markups save into this file by themselves` : `Opened from ${got.ref.where} — Save writes straight back to this file`, 4500);
+    autoOffer();
   }
 
   async function saveToCloud(force) {
@@ -19297,45 +19353,17 @@
     PE.cloud.returnTo = { action: 'save', projectId: state.projectId };
     toast(`Saving to ${ref.where}…`, 120000);
     try {
-      const r = await PE.cloud.upload(ref, out, {
-        expectCTag: force ? null : ref.cTag,
-        onProgress: (f) => toast(`Saving to ${ref.where}… ${Math.round(f * 100)}%`, 120000),
-      });
-      state.cloud = { ...ref, cTag: r.cTag || ref.cTag, eTag: r.eTag || ref.eTag };
-      if (state.projectId) projectsDB.patch(state.projectId, { cloud: state.cloud, unsynced: false });
+      const pid = state.projectId;
+      const now = await cloudPut(ref, out, { force, pid, onProgress: (f) => toast(`Saving to ${ref.where}… ${Math.round(f * 100)}%`, 120000) });
+      if (state.cloud === ref) state.cloud = now;
+      if (pid) projectsDB.patch(pid, { cloud: now, unsynced: false });
       outbox.remove(outboxId('cloud', ref)).then(refreshOutboxUI); // an older waiting copy is now out of date
       markSaved(`${ref.name} in ${ref.where}`);
     } catch (e) {
       if (e.code === 'signing-in') return;
       if (e.code === 'offline') return queueSave('cloud', out);
-      if (e.code === 'conflict') return cloudConflict(out, e);
+      if (e.code === 'conflict') return bothChanged(fromCloud(ref, e.cur));
       toast(`Couldn't save to ${ref.where}: ${e.message} — your markups are still kept in PDFSmith`, 7000);
-    }
-  }
-
-  async function cloudConflict(out, e) {
-    const ref = state.cloud;
-    const when = e.when ? new Date(e.when).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
-    const r = await dialog({
-      title: `${ref.name} changed in ${ref.where}`,
-      html: `<p>Someone${e.by ? ` (<b>${esc(e.by)}</b>)` : ''} saved this file${when ? ` on ${esc(when)}` : ''} after you opened it.</p>` +
-        `<p class="muted small">${esc(ref.where)} keeps earlier versions in Version history either way.</p>`,
-      fields: [{
-        name: 'how', label: 'What should PDFSmith do?', type: 'select', value: 'copy',
-        options: [{ value: 'copy', label: 'Save my version as a copy next to it' }, { value: 'overwrite', label: 'Overwrite it with my version' }],
-      }],
-      ok: 'Save',
-    });
-    if (!r) return toast('Not saved — your markups are still kept in PDFSmith');
-    if (r.how === 'overwrite') return saveToCloud(true);
-    try {
-      const copy = await PE.cloud.uploadCopy(ref, suggestedName(false), out);
-      state.cloud = copy;
-      state.fileName = copy.name;
-      if (state.projectId) projectsDB.patch(state.projectId, { cloud: copy, name: copy.name, unsynced: false }).then(renderProjects);
-      markSaved(`${copy.name} in ${copy.where}`);
-    } catch (err) {
-      if (err.code !== 'signing-in') toast(`Couldn't save the copy: ${err.message}`, 7000);
     }
   }
 
@@ -19343,8 +19371,12 @@
   async function checkCloudNewer(meta) {
     const ref = state.cloud;
     try {
+      if (autoOn()) {
+        await lookForNewer();
+        return autoSoon();
+      }
       const cur = await PE.cloud.meta(ref, true);
-      if (!cur.cTag || cur.cTag === ref.cTag || state.cloud !== ref) return;
+      if (!cur.cTag || cur.cTag === ref.cTag || state.cloud !== ref || (await isOurs(ref, cur))) return;
       if (meta.unsynced || state.dirty) {
         toast(`${ref.where} has a newer version of ${ref.name}. When you Save, you'll be asked whether to keep both.`, 7000);
         return;
@@ -19358,6 +19390,466 @@
       updateTitle();
     } catch (e) { /* offline or signed out: keep working on this copy */ }
   }
+
+  /* ---------------- autosave: the work goes into the file it was opened from ----------------
+   * On (you turn it on; remembered on this device): a few seconds after you stop, the markups are saved into the file
+   * itself: in OneDrive / SharePoint when it was opened from there (the iPad), or on this computer (the PC, its synced
+   * OneDrive folder). Back in the app, and every so often, it looks whether another device changed the file: the newer
+   * one is opened by itself when there's nothing unsaved here; when both changed, it asks. Nothing is written over
+   * unasked, and the work is always kept on this device first (persist). */
+  const AUTO_WAIT = { cloud: 4000, file: 2000 }; // after the last change
+  const AUTO_LATEST = 45e3; // working without a stop: saved at the next pause after this long
+  const AUTO_LOOK = { cloud: 45e3, file: 15e3 }; // how often it looks for a newer file
+  const auto = {
+    timer: null, job: null, manual: 0, seq: 0, since: 0, cost: 0, last: 0, savedAt: 0, looking: null, looked: 0, offered: '', newer: false, noted: false,
+    stuck: '', // why it can't save: '' | offline | retry | locked | failed (tried again) | signin | conflict | allow | gone (you're needed)
+    why: '',
+  };
+  const AUTO_YOU = new Set(['signin', 'conflict', 'allow', 'gone']);
+  const autoOn = () => store.get('pe:autosave', null) === true;
+  /** Whether the open PDF is in a file PDFSmith can save into by itself. */
+  const canAuto = () => !!(state.doc && (state.cloud || (state.fileHandle && state.fileHandle.createWritable)));
+  const fileWhere = () => (state.cloud ? state.cloud.where : 'the file');
+  // every change marks the drawing unsaved (state.dirty): that's what autosave goes by
+  {
+    let dirty = !!state.dirty;
+    Object.defineProperty(state, 'dirty', {
+      enumerable: true,
+      get: () => dirty,
+      set(v) {
+        dirty = !!v;
+        if (!dirty) return void (auto.since = 0);
+        auto.seq++;
+        auto.since = auto.since || Date.now();
+        autoSoon();
+        tellDesk();
+      },
+    });
+  }
+  /** Another drawing: nothing of the last one's saving left over. */
+  function autoReset() {
+    clearTimeout(auto.timer);
+    Object.assign(auto, { timer: null, stuck: '', why: '', savedAt: 0, last: 0, cost: 0, offered: '', newer: false, noted: false });
+    $('#auto-bar').hidden = true;
+  }
+
+  /** Saved a moment from now. A big set takes longer to write and send: its saves are further apart. */
+  function autoSoon(ms) {
+    if (!autoOn() || !state.dirty || !canAuto() || AUTO_YOU.has(auto.stuck) || (auto.stuck === 'offline' && !navigator.onLine)) return;
+    const now = Date.now();
+    let wait = ms != null ? ms : Math.min(AUTO_WAIT[state.cloud ? 'cloud' : 'file'], Math.max(0, (auto.since || now) + AUTO_LATEST - now));
+    if (ms == null) wait = Math.max(wait, auto.last + Math.min(180e3, auto.cost * 8) - now, auto.stuck === 'failed' ? 60e3 : auto.stuck && auto.stuck !== 'offline' ? 20e3 : 0);
+    clearTimeout(auto.timer);
+    auto.timer = setTimeout(() => autosave(), wait);
+  }
+  /** In the middle of something: a stroke, a shape half drawn, a drag, another save. */
+  const midWork = () => penBusy() || !!state.draft || !!state.drag || docBusy || prebuilding || flushing || auto.manual > 0;
+
+  function autosave(now) {
+    clearTimeout(auto.timer);
+    auto.timer = null;
+    if (auto.job) return auto.job;
+    if (!autoOn() || !state.dirty || !canAuto()) return Promise.resolve();
+    if (docBusy || auto.manual || flushing || (!now && midWork())) {
+      autoSoon(1000);
+      return Promise.resolve();
+    }
+    auto.job = autoRun()
+      .catch((e) => autoFailed(e))
+      .finally(() => {
+        auto.job = null;
+        paintAuto();
+        autoSoon();
+      });
+    paintAuto();
+    return auto.job;
+  }
+  async function autoRun() {
+    const cloud = state.cloud, h = cloud ? null : state.fileHandle, pid = state.projectId, seq = auto.seq, t0 = Date.now();
+    const same = () => state.doc && state.cloud === cloud && (cloud || state.fileHandle === h);
+    if (cloud && !navigator.onLine) return void (auto.stuck = 'offline');
+    if (h) {
+      if ((await h.queryPermission({ mode: 'readwrite' })) !== 'granted') return void (auto.stuck = 'allow');
+      const n = await fileChanged(h);
+      if (n && n.gone) return void (auto.stuck = 'gone');
+      if (n) return void bothChanged(fromFile(h, n));
+    }
+    const o = await saveOpts();
+    const out = await PE.pdfio.annotate(state.bytes, state.annots, state.pages.map((p) => p.vp), scaleFor, o);
+    if (!same()) return; // another drawing opened meanwhile
+    noteMissing(o.report);
+    if (cloud) {
+      const now = await cloudPut(cloud, out, { silent: true, pid });
+      if (same()) state.cloud = now;
+      if (pid) await projectsDB.patch(pid, { cloud: now });
+      if (outboxCount) outbox.remove(outboxId('cloud', cloud)).then(refreshOutboxUI);
+      if (state.cloud !== now) return;
+    } else {
+      const w = await h.createWritable();
+      await w.write(new Blob([out], { type: 'application/pdf' }));
+      await w.close();
+      if (!same()) return;
+      await knowFile(h, out);
+      if (pid) await projectsDB.patch(pid, { handle: h, sync: state.sync ? { hash: state.sync.hash } : null });
+      state.savedInPlace = true;
+    }
+    auto.stuck = auto.why = '';
+    auto.savedAt = auto.last = Date.now();
+    auto.cost = auto.last - t0;
+    if (state.saveNote && !auto.noted) {
+      auto.noted = true;
+      toast(`Saved ${state.fileName}${state.saveNote}`, 7000);
+    }
+    state.saveNote = '';
+    if (auto.seq !== seq) return; // changed while it was being saved: those go with the next one
+    state.dirty = false;
+    if (pid) await projectsDB.patch(pid, { unsynced: state.dirty });
+    updateTitle();
+  }
+  function autoFailed(e) {
+    console.warn('Autosave', e);
+    auto.why = '';
+    auto.last = Date.now();
+    if (e.code === 'conflict') return void bothChanged(fromCloud(state.cloud, e.cur)); // (asked; the saving itself is over)
+    if (e.code === 'needs-signin' || e.code === 'signing-in' || e.status === 401) {
+      if (auto.stuck !== 'signin') toast('Sign in to Microsoft again to keep saving into OneDrive — tap “Sign in to save” below. Your changes are kept on this device.', 7000);
+      auto.stuck = 'signin';
+    } else if (e.code === 'offline') auto.stuck = navigator.onLine ? 'retry' : 'offline';
+    else if (heldElsewhere(e) || e.status === 423) auto.stuck = 'locked';
+    else if (state.cloud && (e.status === 429 || e.status >= 500)) auto.stuck = 'retry';
+    else if (e.status === 404) auto.stuck = 'gone';
+    else {
+      auto.stuck = 'failed';
+      auto.why = state.cloud ? e.message || String(e) : whyNotSaved(e);
+    }
+  }
+  /** Before another drawing is opened: this one's changes into its file (no connection: kept to go later). */
+  async function savedFirst() {
+    if (!state.doc || !state.dirty || !autoOn() || !canAuto()) return;
+    if (state.draft) await finishDraft();
+    toast(`Saving ${state.fileName}…`, 60000);
+    if (auto.job) await auto.job;
+    if (state.dirty && !AUTO_YOU.has(auto.stuck)) await autosave(true);
+    if (state.dirty && state.cloud && (auto.stuck === 'offline' || auto.stuck === 'retry')) {
+      const out = await buildPdf(false);
+      if (out) await queueSave('cloud', out);
+    }
+    $('#toast').hidden = true;
+  }
+
+  /* ---- what's in the file now, and whose it is ---- */
+  const wholePdf = (b) => b.length > 100 && String.fromCharCode(...b.subarray(0, 1024)).includes('%PDF') && String.fromCharCode(...b.subarray(-2048)).includes('%%EOF');
+  async function stampOf(h) {
+    if (h.stamp) return h.stamp();
+    try {
+      const f = await h.getFile();
+      return `${f.lastModified}:${f.size}`;
+    } catch (e) {
+      return e && e.name === 'NotFoundError' ? 'gone' : null;
+    }
+  }
+  /** This device knows the file as it is now (just opened, or just saved). */
+  async function knowFile(h, bytes) {
+    const sync = (state.sync = { hash: hashBytes(bytes), stamp: null });
+    sync.stamp = await stampOf(h).catch(() => null);
+  }
+  /** The file on this computer changed since: null (it hasn't), { gone }, or { bytes }. Half written: null for now. */
+  async function fileChanged(h) {
+    const sync = state.sync;
+    if (!sync) return null;
+    const stamp = await stampOf(h);
+    if (stamp === 'gone') return { gone: true };
+    if (stamp && stamp === sync.stamp) return null;
+    const b = new Uint8Array(await (await h.getFile()).arrayBuffer());
+    if (hashBytes(b) === sync.hash) {
+      sync.stamp = stamp; // only its date changed (OneDrive does that)
+      return null;
+    }
+    if (!wholePdf(b)) throw new Error('LOCKED: still being written');
+    return { bytes: b };
+  }
+  /** What's in OneDrive is what this device put there: the same contents, or its last upload (whose answer was lost). */
+  async function isOurs(ref, cur) {
+    if (ref.hash && cur.hash) return ref.hash === cur.hash || (!!ref.sent && ref.sent.size === cur.size && (await sameAsSent(ref)));
+    return !!ref.sent && ref.sent.size === cur.size && (await sameAsSent(ref));
+  }
+  const sameAsSent = async (ref) => hashBytes((await PE.cloud.download(ref, null, true)).bytes) === ref.sent.hash;
+  /** Saved into the file in OneDrive / SharePoint, unless it changed there meanwhile ({ code: 'conflict', cur }). */
+  async function cloudPut(ref, out, o) {
+    if (!o.force) {
+      const cur = await PE.cloud.meta(ref, o.silent);
+      if (cur.cTag && ref.cTag && cur.cTag !== ref.cTag && !(await isOurs(ref, cur))) throw Object.assign(new Error('changed'), { code: 'conflict', cur, by: cur.by, when: cur.modified });
+    }
+    ref.sent = { size: out.length, hash: hashBytes(out) }; // noted first: the app may be put away before the answer comes
+    if (o.pid) await projectsDB.patch(o.pid, { cloud: ref });
+    let r = await PE.cloud.upload(ref, out, { silent: o.silent, onProgress: o.onProgress });
+    if (!r.cTag) r = await PE.cloud.meta(ref, o.silent);
+    return { ...ref, cTag: r.cTag, eTag: r.eTag, hash: r.hash || '' };
+  }
+
+  /* ---- the other device's changes ---- */
+  const fromCloud = (ref, cur) => ({
+    where: ref.where, by: cur && cur.by, when: cur && cur.modified, get: () => PE.cloud.download(ref, null, true),
+    copy: async (out) => {
+      const copy = await PE.cloud.uploadCopy(ref, suggestedName(false), out);
+      state.cloud = copy;
+      state.fileName = copy.name;
+      if (state.projectId) projectsDB.patch(state.projectId, { cloud: copy, name: copy.name, unsynced: false }).then(renderProjects);
+      markSaved(`${copy.name} in ${copy.where}`);
+    },
+  });
+  const fromFile = (h, n) => ({ where: 'its folder', get: async () => ({ bytes: n.bytes, handle: h }), copy: (out) => saveAs(out) });
+  /** Something open on top, or being typed: the drawing isn't changed under it. (The Completion matrix is drawn again.) */
+  const inFront = () => $('#dlg').open || ['#cam', '#photo-viewer', '#photo-editor', '#print-preview', '#stamps', '#stamp-studio', '#as-review', '#sheet-report', '#schedules', '#compare', '#hw'].some((q) => !$(q).hidden) ||
+    !!$('.cloud-modal:not([hidden])') || (document.activeElement && document.activeElement.matches('textarea, input[type="text"], input:not([type]), [contenteditable="true"]'));
+  /** Whether another device changed the file since: the newer one is opened by itself (autosave on) or offered. */
+  function lookForNewer() {
+    if (auto.looking) return auto.looking;
+    if (!canAuto() || auto.job || auto.manual || flushing || auto.stuck === 'conflict' || document.visibilityState !== 'visible') return Promise.resolve();
+    auto.looked = Date.now();
+    auto.looking = lookNow().catch((e) => console.warn('Looking for a newer file', e.message || e)).finally(() => {
+      auto.looking = null;
+      paintAuto();
+    });
+    return auto.looking;
+  }
+  async function lookNow() {
+    const ref = state.cloud, h = ref ? null : state.fileHandle;
+    const same = () => state.doc && state.cloud === ref && (ref || state.fileHandle === h) && !auto.job && !auto.manual;
+    let x = null, id = '';
+    if (ref) {
+      if (!navigator.onLine || !PE.cloud.configured()) return;
+      const cur = await PE.cloud.meta(ref, true);
+      if (!same() || !cur.cTag || cur.cTag === ref.cTag) return void (auto.newer = false);
+      if (await isOurs(ref, cur)) {
+        if (same()) Object.assign(ref, { cTag: cur.cTag, eTag: cur.eTag, hash: cur.hash || ref.hash });
+        if (same() && state.projectId) projectsDB.patch(state.projectId, { cloud: ref });
+        return;
+      }
+      x = fromCloud(ref, cur);
+      id = cur.cTag;
+    } else {
+      if ((await h.queryPermission({ mode: 'read' })) !== 'granted') return;
+      const n = await fileChanged(h);
+      if (!same() || !n || n.gone) return void (auto.newer = false);
+      x = fromFile(h, n);
+      id = hashBytes(n.bytes);
+    }
+    if (!same()) return;
+    if (state.dirty) return autoOn() ? void bothChanged(x) : undefined; // (autosave off: asked when you save)
+    if (!autoOn()) {
+      if (auto.offered === id) return;
+      auto.offered = id;
+      return toastAction(`${state.fileName} was changed on another device.`, 'Open the newer one', () => !state.dirty && takeNewer(x), 15000);
+    }
+    if (h && state.sync && state.sync.old && state.projectId) await projectsDB.patch(state.projectId, { unsynced: true }); // kept before 1.99.18: whether all of it went into the file isn't known
+    auto.newer = true;
+    if (inFront() || midWork()) return void setTimeout(lookForNewer, 3000); // once you're back on the drawing
+    await takeNewer(x);
+  }
+  /** The file as another device saved it, opened in place: the same page, zoom and spot. */
+  async function takeNewer(x) {
+    const cloud = state.cloud, h = state.fileHandle, name = state.fileName, oldKey = state.docKey, oldId = state.projectId, n = state.pages.length;
+    const got = await x.get();
+    if (state.docKey !== oldKey || state.cloud !== cloud || (state.dirty && !x.dropped)) return false;
+    const old = oldId && (await projectsDB.get(oldId)), clean = !state.dirty && !(old && old.unsynced);
+    // how this device shows it (what's hidden, the scales of sheets with nothing on them) goes along
+    const key = hashBytes(got.bytes);
+    if (saveTimer) await persistNow();
+    if (!(await docStore.get(key).catch(() => null))) {
+      await docStore.set(key, { annots: [], imported: [], importVersion: IMPORT_VERSION, scales: state.scales, matVis: state.matVis || {}, showIn: state.showIn || {}, activeLayer: state.activeLayer, t: Date.now() });
+    }
+    const at = { page: state.current, left: viewer.scrollLeft, top: viewer.scrollTop };
+    state.dirty = false;
+    if (!(await openBytes(got.bytes, got.ref ? got.ref.name : name, { keepPage: at.page }))) return false;
+    state.cloud = got.ref || null;
+    state.fileHandle = got.handle || null;
+    state.savedInPlace = true;
+    if (h && got.handle) await knowFile(h, got.bytes);
+    auto.newer = false;
+    if (state.pages.length === n) {
+      viewer.scrollLeft = at.left;
+      viewer.scrollTop = at.top;
+    }
+    await rememberProject(got.bytes, got.handle || null);
+    if (clean && oldKey !== state.docKey) {
+      await docStore.del(oldKey); // all of it is in the file
+      if (oldId && oldId !== state.projectId) await projectsDB.remove(oldId);
+    }
+    updateTitle();
+    if (!$('#completion').hidden) renderCompletion();
+    toast(`${state.fileName}: opened with the changes from your other device`, 4500);
+    return true;
+  }
+  /** Changed here and somewhere else since it was last the same: you say what happens to each. */
+  async function bothChanged(x) {
+    auto.stuck = 'conflict';
+    paintAuto();
+    if (!x || $('#dlg').open || bothChanged.asking) return;
+    bothChanged.asking = true;
+    const when = x.when ? new Date(x.when).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
+    const cloud = state.cloud, h = state.fileHandle, name = state.fileName;
+    const r = await dialog({
+      title: `${name} changed in ${x.where} too`,
+      html: `<p>Another device or person${x.by ? ` (<b>${esc(x.by)}</b>)` : ''} saved this file${when ? ` on ${esc(when)}` : ''}, and this device has changes that aren't in it yet.</p>` +
+        (state.cloud ? `<p class="muted small">${esc(x.where)} keeps earlier versions in Version history either way.</p>` : ''),
+      fields: [{
+        name: 'how', label: 'What should PDFSmith do?', type: 'select', value: 'copy',
+        options: [
+          { value: 'copy', label: 'Save my version as a copy next to it' },
+          { value: 'theirs', label: 'Open the newer file, and keep mine in Projects' },
+          { value: 'overwrite', label: 'Overwrite it with my version' },
+        ],
+      }],
+      ok: 'Continue',
+    }).finally(() => (bothChanged.asking = false));
+    if (state.cloud !== cloud || state.fileHandle !== h) return;
+    if (!r) return toast('Not saved into the file yet — your markups are kept in PDFSmith', 5000);
+    auto.stuck = '';
+    auto.manual++;
+    try {
+      if (r.how === 'overwrite') return await saveHere(true);
+      if (r.how === 'copy') {
+        const out = await buildPdf(false);
+        if (out) await x.copy(out);
+        return;
+      }
+      toast(`Opening the newer ${name}…`, 60000);
+      await persistNow();
+      if (state.projectId) await projectsDB.patch(state.projectId, { unsynced: true }); // so opening the newer one puts it aside
+      await takeNewer({ ...x, dropped: true });
+    } catch (e) {
+      if (e.code !== 'signing-in') toast(`That didn't work: ${e.message || e} — your markups are still kept in PDFSmith`, 7000);
+    } finally {
+      auto.manual--;
+      paintAuto();
+      autoSoon();
+    }
+  }
+
+  /* ---- the switch, and what it says ---- */
+  function setAuto(on) {
+    store.set('pe:autosave', !!on);
+    $('#auto-bar').hidden = true;
+    if (!on) {
+      clearTimeout(auto.timer);
+      auto.stuck = '';
+      toast('Autosave is off: Save puts your markups into the file. Turn it on any time in the ⋯ menu.', 5000);
+    } else {
+      toast(canAuto() ? `Autosave is on: your markups go into ${state.fileName} a few seconds after you stop` : 'Autosave is on', 5000);
+      if (canAuto()) {
+        // a tap: the browser may ask for permission to save into the file
+        const h = state.cloud ? null : state.fileHandle;
+        Promise.resolve(h ? h.requestPermission({ mode: 'readwrite' }) : null).catch(() => null).then(() => lookForNewer()).then(() => autoSoon(300));
+      }
+    }
+    paintAuto();
+    refreshOutboxUI();
+  }
+  /** Asked once, when a file it can save into is opened. */
+  function autoOffer() {
+    if (store.get('pe:autosave', null) != null || !canAuto()) return;
+    $('#auto-msg').innerHTML = `Save your markups into <b>${esc(state.fileName)}</b> as you work, so your other devices have them?`;
+    $('#auto-bar').hidden = false;
+    $('#toast').hidden = true; // (it would be under the question)
+  }
+  const AUTO_SAYS = {
+    offline: ['Offline: saves later', "No connection: your changes are kept on this device and go into the file once you're back online."],
+    retry: ['Saving again soon…', "OneDrive didn't answer. Your changes are kept on this device; PDFSmith tries again by itself."],
+    locked: ['Waiting for the file', 'The file is open in another program, or busy. PDFSmith tries again by itself.'],
+    failed: ["Couldn't save", ''],
+    signin: ['Sign in to save', 'Microsoft wants you to sign in again. Tap to do it; your changes are kept on this device.'],
+    conflict: ['Changed elsewhere too', 'The file was changed on another device while this one had changes. Tap to choose what to do.'],
+    allow: ['Tap to allow saving', 'The browser asks once before PDFSmith saves into this file.'],
+    gone: ['File not found', "The file isn't where it was (moved, renamed or deleted). Tap to save it again."],
+  };
+  /** The Windows program told whether changes are on their way into the file: closing it waits for them. */
+  function tellDesk() {
+    const on = !!(state.doc && state.dirty && autoOn() && canAuto() && !AUTO_YOU.has(auto.stuck));
+    if (on === auto.told || !desk || !desk.autosaving) return;
+    auto.told = on;
+    desk.autosaving(on);
+  }
+  if (desk && desk.onFinish) {
+    desk.onFinish(async () => {
+      if (state.draft) await finishDraft();
+      toast(`Saving ${state.fileName}…`, 20000);
+      if (auto.job) await auto.job;
+      if (state.dirty) await autosave(true);
+      $('#toast').hidden = true;
+    });
+  }
+  function paintAuto() {
+    tellDesk();
+    const b = $('#st-auto'), on = autoOn(), can = canAuto();
+    b.hidden = !state.doc;
+    let text = 'Autosave off', tip = 'Tap to save your markups into the file as you work', cls = '';
+    if (on && !can) {
+      text = 'Not autosaved';
+      tip = "This PDF isn't open from a file PDFSmith can save into by itself — tap for how";
+    } else if (on) {
+      cls = 'on';
+      if (auto.job) [text, tip, cls] = ['Saving…', `Saving into ${fileWhere()}`, 'on busy'];
+      else if (auto.stuck && state.dirty) [text, tip, cls] = [AUTO_SAYS[auto.stuck][0], AUTO_SAYS[auto.stuck][1] || `${auto.why}. Tap to try again.`, 'stuck'];
+      else if (auto.newer) [text, tip] = ['Newer file ready', 'Your other device changed the file: it opens once you are back on the drawing'];
+      else if (auto.savedAt && !state.dirty) [text, tip] = [`✓ Saved ${new Date(auto.savedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`, `Everything is in ${fileWhere()}. Tap to turn autosave off.`];
+      else [text, tip] = ['Autosave on', `Your markups go into ${fileWhere()} a few seconds after you stop. Tap to turn it off.`];
+    }
+    if (b.textContent !== text) b.textContent = text;
+    b.title = tip;
+    b.className = `st-pill auto ${cls}`;
+    $('#menu-auto').textContent = `Autosave into the file: ${on ? 'on' : 'off'}`;
+  }
+  /** The pill, and ⋯ › Autosave: turned on or off — or what it's waiting for, done. */
+  async function autoTap() {
+    if (autoOn() && canAuto() && state.dirty && auto.stuck) {
+      if (auto.stuck === 'signin') {
+        await persistNow();
+        return PE.cloud.signIn({ action: 'save', projectId: state.projectId });
+      }
+      if (auto.stuck === 'conflict') {
+        auto.stuck = '';
+        return state.cloud ? autosave(true) : save();
+      }
+      if (auto.stuck === 'offline') return toast(AUTO_SAYS.offline[1], 5000);
+      auto.stuck = '';
+      return save();
+    }
+    if (state.doc && !canAuto()) {
+      const r = await dialog({
+        title: 'Autosave needs a file it can save into',
+        html: isIOS
+          ? "<p>iPad doesn't let web apps save back into a PDF opened from Files or an email. Open the PDF from OneDrive or SharePoint here in PDFSmith instead: then every device works on that same file.</p>"
+          : '<p>Save this PDF once (Ctrl+S), or open it from a folder on this computer or from OneDrive / SharePoint. From then on your markups go into that file.</p>',
+        fields: [{ name: 'on', label: 'Autosave files opened that way', type: 'checkbox', value: store.get('pe:autosave', null) !== false }],
+        ok: isIOS ? 'Open from OneDrive…' : 'OK',
+      });
+      if (!r) return;
+      if (r.on !== autoOn()) setAuto(r.on);
+      if (isIOS) openFromCloud();
+      return;
+    }
+    if (!autoOn()) return setAuto(true);
+    const r = await dialog({
+      title: 'Autosave is on',
+      html: `<p>Your markups go into the file a few seconds after you stop, and changes from your other devices open here by themselves.${auto.savedAt ? ` Last saved ${esc(new Date(auto.savedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }))}.` : ''}</p>`,
+      ok: 'Turn off',
+      cancel: true,
+    });
+    if (r) setAuto(false);
+  }
+  // back in the app, or in its window: is there a newer file? Leaving it: what isn't saved yet goes now
+  const autoBack = () => {
+    if (document.visibilityState !== 'visible' || !canAuto() || Date.now() - auto.looked < 3000) return;
+    lookForNewer().then(() => autoSoon(1000));
+  };
+  document.addEventListener('visibilitychange', () => (document.visibilityState === 'visible' ? autoBack() : state.dirty && !AUTO_YOU.has(auto.stuck) && autosave(true)));
+  window.addEventListener('focus', autoBack);
+  setInterval(() => {
+    if (!autoOn() || !canAuto() || document.visibilityState !== 'visible') return;
+    if (!state.cloud && desk && !desk.statFile) return; // an older Windows program: only when you come back to it
+    if (Date.now() - auto.looked >= AUTO_LOOK[state.cloud ? 'cloud' : 'file']) lookForNewer();
+  }, 5000);
 
   function savePdf(flat) {
     return flat ? saveAs(null, true) : save();
@@ -20062,6 +20554,7 @@
 
   async function newBlank() {
     const bytes = new Uint8Array(await PE.pdfio.newDocument());
+    await savedFirst();
     state.zoomMode = 'fit-width';
     if (await openBytes(bytes, 'Untitled.pdf')) rememberProject(bytes, null);
   }
@@ -20388,6 +20881,9 @@
     },
     'outbox-signin': () => PE.cloud.signIn({ action: 'flush' }),
     'cloud-open': openFromCloud,
+    autosave: () => autoTap(),
+    'auto-yes': () => setAuto(true),
+    'auto-no': () => setAuto(false),
     'backup-all': () => backupAll(),
     'restore-backup': () => {
       const i = $('#backup-input');
@@ -20621,7 +21117,7 @@
     if (panelOpen('right')) setPanel('right', false);
   }, { capture: true });
   window.addEventListener('beforeunload', (e) => {
-    if (state.dirty && state.annots.length) {
+    if (state.dirty && (state.annots.length || (autoOn() && canAuto()))) {
       e.preventDefault();
       e.returnValue = '';
     }
@@ -20877,7 +21373,7 @@
     if (p.action === 'error') return toast(`Microsoft sign-in didn't finish: ${p.message}`, 8000);
     if (p.projectId) {
       await openProject(p.projectId);
-      if (p.action === 'save' && state.cloud) saveToCloud();
+      if (p.action === 'save' && state.cloud) save();
       return;
     }
     if (p.action === 'flush') return flushOutbox();
@@ -20885,16 +21381,28 @@
   });
   updateNetUI();
   // saves waiting for the shared drive go when you tap Upload now — not at start, not back online, not by themselves
-  refreshOutboxUI();
+  // (unless autosave is on)
+  refreshOutboxUI().then((items) => autoOn() && (items || []).some((i) => i.kind === 'cloud') && flushOutbox());
   window.addEventListener('online', () => {
     updateNetUI();
     outboxSnoozed = false;
+    if (autoOn()) {
+      refreshOutboxUI().then(async (items) => {
+        if ((items || []).some((i) => i.kind === 'cloud')) await flushOutbox();
+        else toast('Back online', 3000);
+        if (auto.stuck === 'offline') auto.stuck = '';
+        await lookForNewer();
+        autoSoon(500);
+      });
+      return;
+    }
     refreshOutboxUI().then((items) => toast((items || []).some((i) => i.kind === 'cloud') ? 'Back online — your waiting save stays on this device until you tap Upload now' : 'Back online', 4000));
   });
   window.addEventListener('offline', () => {
     updateNetUI();
     refreshOutboxUI();
-    toast("You're offline — keep working: your changes are kept on this device. You save to the shared drive when you choose.", 5000);
+    toast(autoOn() ? "You're offline — keep working: your changes are kept on this device, and go into the file once you're back online." : "You're offline — keep working: your changes are kept on this device. You save to the shared drive when you choose.", 5000);
+    paintAuto();
   });
   document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && outboxCount && refreshOutboxUI());
   // leaving the app (another app, the Home screen, closing it): this drawing's last changes kept on the device now
@@ -20960,5 +21468,5 @@
   };
 
   // expose for debugging / automation
-  PE.app = { state, photoList, openMarkupPhotos, closeViewer, undo, tradeChoices, obsToMatrix, cmModel, setDone, exportCompletionExcel, editFileTrades, changed, docSaved: () => docStore.get(state.docKey), keepNow: () => persistNow(), deskUpdateCheck, flushOutbox, showOutbox, openFromCloud, openBytes, openFile, save, saveAs, savePdf, buildPdf, sampleDrawing, setTool, setZoom, goToPage, exportCSV, exportExcel, activatePreset, select, selectMany, multiSel, flattenMarkups, unflattenOps, mediaStore, openCompletion, trackItems, activateTab, autoSheets, findSheets, pageWords, linkAt, followLink, goBack, titleCase, sheetNoOf, openSheetReport, sheetReportData, sheetGroups, floorOf, disciplineOf, schedules: { list: () => state.schedules, read: readScheduleIn, readTable: readTableAt, tagAt, open: openSchedules, startRead: startReadSchedule, kinds: SCHED_KINDS, tables: (id) => tablesOf(schedById(id)).map((t) => t.id) }, stamps: { list: allStamps, mine: () => myStamps, use: useStamp, current: currentStamp, standard: STD_STAMPS } };
+  PE.app = { state, auto, autosave, lookForNewer, setAuto, photoList, openMarkupPhotos, closeViewer, undo, tradeChoices, obsToMatrix, cmModel, setDone, exportCompletionExcel, editFileTrades, changed, docSaved: () => docStore.get(state.docKey), keepNow: () => persistNow(), deskUpdateCheck, flushOutbox, showOutbox, openFromCloud, openBytes, openFile, save, saveAs, savePdf, buildPdf, sampleDrawing, setTool, setZoom, goToPage, exportCSV, exportExcel, activatePreset, select, selectMany, multiSel, flattenMarkups, unflattenOps, mediaStore, openCompletion, trackItems, activateTab, autoSheets, findSheets, pageWords, linkAt, followLink, goBack, titleCase, sheetNoOf, openSheetReport, sheetReportData, sheetGroups, floorOf, disciplineOf, schedules: { list: () => state.schedules, read: readScheduleIn, readTable: readTableAt, tagAt, open: openSchedules, startRead: startReadSchedule, kinds: SCHED_KINDS, tables: (id) => tablesOf(schedById(id)).map((t) => t.id) }, stamps: { list: allStamps, mine: () => myStamps, use: useStamp, current: currentStamp, standard: STD_STAMPS } };
 })();

@@ -31,6 +31,7 @@
               <button data-action="new">New blank document</button>
               <button data-action="cloud-open">Open from OneDrive / SharePoint…</button>
               <button data-action="save-as">Save As… <kbd>Ctrl+Shift+S</kbd></button>
+              <button data-action="autosave" id="menu-auto">Autosave into the file: off</button>
               <button data-action="save-flat">Save flattened copy (markups burned in)</button>
               <button data-action="flatten">Flatten markups into the drawing…</button>
               <button data-action="unflatten">Unflatten: bring flattened markups back…</button>
@@ -549,6 +550,7 @@
 
     <footer class="statusbar">
       <span id="st-file">No document</span>
+      <button id="st-auto" class="st-pill auto" data-action="autosave" hidden></button>
       <span id="st-net" class="st-pill offline" title="No internet connection — your work is kept on this device" hidden>Offline</span>
       <button id="st-outbox" class="st-pill waiting" data-action="outbox" hidden>⏳ 1 save waiting</button>
       <span class="sep"></span>
@@ -932,6 +934,7 @@
 
   <div id="toast" class="toast" hidden></div>
   <div id="outbox-bar" class="update-bar outbox-bar" hidden><span id="outbox-msg"></span> <button class="btn small primary" id="outbox-go" data-outbox-share="">Save to Files</button><button class="btn small primary" id="outbox-signin" data-action="outbox-signin" hidden>Sign in</button><button class="btn small" data-action="outbox-later">Later</button></div>
+  <div id="auto-bar" class="update-bar outbox-bar" hidden><span id="auto-msg"></span> <button class="btn small primary" data-action="auto-yes">Turn on autosave</button><button class="btn small" data-action="auto-no">Not now</button></div>
   <div id="moved-bar" class="update-bar moved-bar" hidden>PDFSmith isn't at this web address any more. Your work is still on this device: back it up, then restore it in PDFSmith at its new address. <button class="btn small primary" data-action="backup-all">Back up everything</button></div>
   <div id="update-bar" class="update-bar" hidden>A new version of PDFSmith is ready. <button class="btn small primary" data-action="reload-app">Reload</button></div>
   <div id="desk-update-bar" class="update-bar" hidden>A newer PDFSmith is out, with the latest fixes. <button class="btn small primary" data-action="desk-update">Update</button><button class="btn small" data-action="desk-update-later">Not now</button></div>

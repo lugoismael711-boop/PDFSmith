@@ -19,8 +19,20 @@ if (location.origin === 'app://pdfsmith') {
     },
     saveDialog: (suggestedName) => ipcRenderer.invoke('desk:save-dialog', suggestedName),
     readFile: async (p) => bytesOf(await ipcRenderer.invoke('desk:read', p)),
+    /** When it was last changed, and its size: { mtime, size }, or null when it isn't there. */
+    statFile: (p) => ipcRenderer.invoke('desk:stat', p),
     /** Saved over the PDF there; { unlock: true }: one marked read-only too (its mark taken off). */
     writeFile: (p, bytes, opts) => ipcRenderer.invoke('desk:write', p, bytesOf(bytes), { unlock: !!(opts && opts.unlock) }),
+    /** Autosave: changes on their way into the file (true), or none. */
+    autosaving: (on) => ipcRenderer.send('desk:autosaving', !!on),
+    /** The window is being closed (or reloaded) with changes on their way: cb saves them, then it goes on. */
+    onFinish: (cb) => ipcRenderer.on('desk:finish', async (e, how) => {
+      try {
+        await cb();
+      } finally {
+        ipcRenderer.send('desk:finished', how === 'reload' ? 'reload' : 'close');
+      }
+    }),
     checkForUpdates: () => ipcRenderer.invoke('desk:check-updates'),
     /** The app that opens PDFs: 'status' → { windows, isDefault }; 'set' → Windows' Settings opened to choose PDFSmith. */
     defaultApp: (what) => ipcRenderer.invoke('desk:default-app', what === 'set' ? 'set' : 'status'),

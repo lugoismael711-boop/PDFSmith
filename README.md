@@ -116,8 +116,9 @@ PDFSmith works without a connection. The app, your projects and your markups are
 device, and your work is kept on it as you go — a moment after each change, and at once when you
 switch to another app or close it — in the device's own database (room for big sets: a browser
 storage full of other things doesn't stop it), and the browser is asked to keep it. Close the app
-offline, open it again: it's all there. **Nothing goes to the shared drive (OneDrive, SharePoint)
-until you say** — Save, or Upload now for a save made offline. If the device ever can't keep your
+offline, open it again: it's all there. **With autosave off, nothing goes to the shared drive
+(OneDrive, SharePoint) until you say** — Save, or Upload now for a save made offline. With
+[autosave](#autosave-one-file-on-every-device) on, it goes there by itself. If the device ever can't keep your
 latest changes (its storage full), PDFSmith says so and keeps trying with each change: save the PDF
 then.
 
@@ -125,8 +126,9 @@ then.
   even if you close the app. The bottom bar shows **⏳ save waiting** and an **Offline** badge, and
   the project card says *Save waiting for a connection*.
 - **PDFs opened from OneDrive inside PDFSmith:** when the connection returns, a bar says the save
-  is waiting — **Upload now** puts it in the same file, when you choose; it never uploads by itself
-  (not when the connection returns, not when you come back to the app). **Later** hides the bar;
+  is waiting — **Upload now** puts it in the same file, when you choose; with autosave off it never
+  uploads by itself (not when the connection returns, not when you come back to the app). With
+  autosave on, it goes into the file as soon as the connection returns. **Later** hides the bar;
   the save stays on the device. If someone changed the file meanwhile, PDFSmith asks whether to
   overwrite it or upload yours as a copy.
 - **PDFs opened from the Files app:** when the connection returns, a bar appears. Tap **Save to
@@ -886,6 +888,8 @@ and SharePoint keep earlier versions in Version history.
 
 - If someone else saved the file after you opened it, PDFSmith asks whether to overwrite it or
   save your version as a copy next to it.
+- Save as you work, and work on one file from the iPad and the PC: see
+  [Autosave](#autosave-one-file-on-every-device).
 - When you reopen the file from Recent projects and a newer version is online, PDFSmith offers to
   open the latest.
 
@@ -910,6 +914,32 @@ This takes a Microsoft 365 admin, or anyone allowed to register apps in your org
 
 PDFSmith only gets access after a person signs in, and only to the files that person can already
 open. Nothing is stored on a server, and the client ID is not a secret.
+
+## Autosave: one file on every device
+
+Keep the PDF in OneDrive (or SharePoint) and work on that same file on the iPad and the PC:
+
+- **On the iPad or iPhone:** open it with the **OneDrive** button in PDFSmith. (iPad doesn't let web
+  apps save back into a PDF opened from the Files app or an email.)
+- **On the PC:** open it from your synced OneDrive folder, by double-click or **Open**.
+
+The first time, PDFSmith asks whether to save as you work: **Turn on autosave**. From then on, on
+that device, your markups go into the file a few seconds after you stop (a very large set: less
+often). The bottom bar says **✓ Saved** with the time. Tap it, or **⋯ › Autosave into the file**, to
+turn autosave off or on. PDFs you only look at are not written to.
+
+- **Changes from your other device open by themselves:** when you come back to PDFSmith, and every
+  so often while it's open, on the same page and zoom. Not while you're typing or in the middle of
+  a markup.
+- **Changed on both before either had the other's:** PDFSmith asks. Save yours as a copy next to
+  it, open the newer file (yours stays in **Projects**, marked *not saved*), or overwrite it.
+- **No connection:** keep working. It goes into the file once you're back online.
+- **When it needs you, the bottom bar says so:** *Sign in to save* (Microsoft asks again now and
+  then), *Waiting for the file* (it's open in Bluebeam: close it there), *File not found* (it was
+  moved or renamed).
+- **Closing the Windows app** right after a change: it saves first, then closes.
+- **Off:** Save puts your markups into the file, as before. If another device changed the file,
+  PDFSmith offers to open the newer one, and asks before writing over it.
 
 ## Recent projects
 

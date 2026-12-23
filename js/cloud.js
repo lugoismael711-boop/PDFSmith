@@ -191,6 +191,7 @@
       size: it.size || r.size || 0, modified: it.lastModifiedDateTime || r.lastModifiedDateTime,
       by: ((it.lastModifiedBy || r.lastModifiedBy || {}).user || {}).displayName || '',
       cTag: r.cTag || it.cTag, eTag: r.eTag || it.eTag, webUrl: it.webUrl || r.webUrl,
+      hash: (((r.file || it.file) || {}).hashes || {}).quickXorHash || '', // what's in it (cTag can change without it)
     };
   }
   const placeOf = (driveType) => (driveType === 'documentLibrary' ? 'SharePoint' : 'OneDrive');
@@ -201,9 +202,9 @@
   }
 
   /** Download a PDF; returns {bytes, ref}. */
-  async function download(item, onProgress) {
-    const m = await meta(item);
-    const res = m.downloadUrl ? await net(m.downloadUrl) : await graph(`/drives/${m.driveId}/items/${m.id}/content`);
+  async function download(item, onProgress, silent) {
+    const m = await meta(item, silent);
+    const res = m.downloadUrl ? await net(m.downloadUrl) : await graph(`/drives/${m.driveId}/items/${m.id}/content`, { silent });
     if (!res.ok) throw new Error(`Download failed (${res.status})`);
     const total = +res.headers.get('content-length') || m.size || 0;
     let bytes;
@@ -225,7 +226,7 @@
       }
       bytes = bytes.subarray(0, got);
     } else bytes = new Uint8Array(await res.arrayBuffer());
-    const ref = { driveId: m.driveId, id: m.id, parentId: m.parentId, name: m.name, cTag: m.cTag, eTag: m.eTag, webUrl: m.webUrl, where: placeOf(m.driveType) };
+    const ref = { driveId: m.driveId, id: m.id, parentId: m.parentId, name: m.name, cTag: m.cTag, eTag: m.eTag, hash: m.hash, webUrl: m.webUrl, where: placeOf(m.driveType) };
     return { bytes, ref };
   }
 
@@ -256,7 +257,7 @@
       }
     }
     const n = item ? norm(item) : {};
-    return { cTag: n.cTag || null, eTag: n.eTag || null };
+    return { cTag: n.cTag || null, eTag: n.eTag || null, hash: n.hash || '' };
   }
 
   /** Save as a new file next to the original (name made unique if taken). */
@@ -265,7 +266,7 @@
       method: 'PUT', headers: { 'Content-Type': 'application/pdf' }, body: bytes, silent,
     })).json();
     const n = norm(j);
-    return { ...ref, id: n.id, name: n.name, cTag: n.cTag, eTag: n.eTag, webUrl: n.webUrl };
+    return { ...ref, id: n.id, name: n.name, cTag: n.cTag, eTag: n.eTag, hash: n.hash, sent: undefined, webUrl: n.webUrl };
   }
 
   /* ---------- file browser ---------- */
