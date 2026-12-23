@@ -52,10 +52,39 @@
   }
   /** Whether the model is on this device. */
   const start = () => ready || (ready = call('start', { files: FILES, base }).catch((e) => { ready = null; throw e; }));
-  /** Not used for a while: its memory goes back to the drawing. */
+  /** No box to talk in for a while: its memory goes back to the drawing. */
   function rest() {
     clearTimeout(idle);
-    idle = setTimeout(() => !S.on && !calls.size && drop(), 90000);
+    idle = setTimeout(() => {
+      if (S.on || calls.size) return;
+      if (open()) return rest();
+      drop();
+      if (engine) engine.ctx.close().catch(() => {});
+      engine = null;
+    }, 90000);
+  }
+  /** A box with a microphone is on the screen. */
+  const boxes = new Set();
+  function open() {
+    for (const b of boxes) if (!b.ta.isConnected) boxes.delete(b);
+    return [...boxes].some((b) => b.ta.getClientRects().length);
+  }
+  /** What takes time is done before the tap, as soon as there's a box to talk in: the model read in, the sound's way in made.
+   *  (Only where it's used: the model is on this device, and someone talked in the last two weeks. The microphone itself
+   *  stays off until it's tapped.) */
+  let warming = 0;
+  function warm() {
+    clearTimeout(warming);
+    warming = setTimeout(() => {
+      let said = 0;
+      try { said = +localStorage.getItem('pe:said'); } catch (e) { /* as if just now */ }
+      if (S.on || S.busy || !flag() || (said && Date.now() - said > 14 * 864e5) || !open()) return;
+      if (!engine) {
+        engine = makeEngine();
+        engine.ctx.suspend().catch(() => {}); // (a computer would start it here and now)
+      }
+      start().then((here) => here && call('load')).then(rest, rest);
+    }, 150);
   }
 
   /* ---------- a box with its microphone ---------- */
@@ -71,6 +100,8 @@
     wrap.append(ta, btn, bar);
     const box = { ta, btn, bar, wrap };
     boxOf.set(ta, box);
+    boxes.add(box);
+    warm();
     for (const n of [btn, bar]) n.addEventListener('pointerdown', (e) => e.preventDefault()); // the keyboard stays as it is
     btn.addEventListener('click', (e) => { e.preventDefault(); tap(box); });
     bar.addEventListener('click', (e) => {
@@ -90,6 +121,7 @@
     box.btn.setAttribute('aria-label', on ? 'Stop listening' : 'Say it: the words are typed for you');
     box.btn.title = on ? 'Stop' : 'Say it: the words are typed for you';
     box.wrap.classList.toggle('on', on);
+    document.dispatchEvent(new CustomEvent('pe:speech')); // (the full keyboard's own microphone key)
   }
   function show(box, html, cls = '') {
     if (!box) return;
@@ -145,23 +177,32 @@
       return true;
     }
   });`;
+  /** The sound's way in, but for the microphone: made ahead, it starts at the tap. */
+  let engine = null;
+  function makeEngine() {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)(), url = URL.createObjectURL(new Blob([TAP], { type: 'text/javascript' }));
+    const tapIn = ctx.audioWorklet.addModule(url).then(() => URL.revokeObjectURL(url));
+    tapIn.catch(() => {});
+    return { ctx, tapIn };
+  }
   async function listen(box) {
     if (S.busy) return;
     S.busy = 'mic';
     S.box = box;
     show(box, '<p>Starting the microphone…</p>');
-    const Ctx = window.AudioContext || window.webkitAudioContext, m = { ctx: null, stream: null };
+    const m = { ctx: null, stream: null };
+    clearTimeout(warming);
     try {
-      m.ctx = new Ctx(); // right from the tap: iPad lets it run then
-      m.ctx.resume().catch(() => {});
+      // said first, so the iPad sets its sound up once: for talking
+      try { if (navigator.audioSession) navigator.audioSession.type = 'play-and-record'; } catch (e) { /* as it is */ }
+      const { ctx, tapIn } = engine && engine.ctx.state !== 'closed' ? engine : makeEngine();
+      engine = null;
+      m.ctx = ctx;
+      m.ctx.resume().catch(() => {}); // right from the tap: iPad lets it run then
       const here = start(); // the model loads while you're already talking
       here.catch(() => {});
-      const url = URL.createObjectURL(new Blob([TAP], { type: 'text/javascript' })), tapIn = m.ctx.audioWorklet.addModule(url);
-      tapIn.catch(() => {});
-      try { if (navigator.audioSession) navigator.audioSession.type = 'play-and-record'; } catch (e) { /* as it is */ }
       m.stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
       await tapIn;
-      URL.revokeObjectURL(url);
       m.node = new AudioWorkletNode(m.ctx, 'pe-mic', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1] });
       m.src = m.ctx.createMediaStreamSource(m.stream);
       m.src.connect(m.node).connect(m.ctx.destination); // (silent: Safari only runs what's connected)
@@ -171,6 +212,7 @@
       m.ctx.addEventListener('statechange', () => S.mic === m && m.ctx.state !== 'running' && m.ctx.state !== 'closed' && m.ctx.resume().catch(() => {}));
       // from the very first word, whatever the model is still doing
       Object.assign(S, { mic: m, on: true, busy: '', seg: null, pre: [], floor: 0.004 });
+      try { localStorage.setItem('pe:said', Date.now()); } catch (e) { /* not kept */ }
       label(box);
       listening('');
       if (!(await here)) {
@@ -289,6 +331,7 @@
       ending = null;
       if (!box.failed && !(S.on && S.box === box)) show(box, '');
       rest();
+      warm(); // ready for the next tap
     });
     return ending;
   }
@@ -342,6 +385,9 @@
 
   PE.speech = {
     can, mic, move, finish, tidy,
+    /** This box has a microphone; and a tap on it, from elsewhere. */
+    has: (ta) => !!ta && boxOf.has(ta),
+    tap: (ta) => boxOf.has(ta) && tap(boxOf.get(ta)),
     /** Listen for this box (as a tap on its 🎤 would). */
     listen: (ta) => boxOf.has(ta) && !S.on && !S.busy && flag() && listen(boxOf.get(ta)),
     /** Listening now (or still writing the last words). */

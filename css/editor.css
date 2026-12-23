@@ -1,5 +1,5 @@
 :root {
-  --osk-bg: #cfd4dc; --osk-key: #ffffff; --osk-fn: #aab2bf; --osk-ink: #111111;
+  --osk-bg: #d1d3d9; --osk-key: #ffffff; --osk-fn: #abb0ba; --osk-ink: #000000; --osk-edge: #898a8d; --osk-on: #ffffff; --osk-on-ink: #000000;
   --onsite-bg: #e3f2fd; --onsite-bd: #90caf9; --onsite-tx: #0d47a1;
   --cm-all: #e2f3e4; --cm-all-t: #1b5e20; --cm-part: #fff2d4; --cm-part-t: #8a5300; --cm-none: #fdeaea; --cm-none-t: #a3191f;
   --bg: #eef1f5;
@@ -18,7 +18,7 @@
   color-scheme: light;
 }
 :root[data-theme='dark'] {
-  --osk-bg: #2a303a; --osk-key: #59616e; --osk-fn: #3d4450; --osk-ink: #ffffff;
+  --osk-bg: #2b2b2d; --osk-key: #6b6b6d; --osk-fn: #464649; --osk-ink: #ffffff; --osk-edge: #1a1a1b; --osk-on: #ffffff; --osk-on-ink: #000000;
   --onsite-bg: #12304d; --onsite-bd: #1e4f80; --onsite-tx: #9ccaff;
   --cm-all: #173b22; --cm-all-t: #9be3a6; --cm-part: #3d2f10; --cm-part-t: #ffd27a; --cm-none: #3d1a1c; --cm-none-t: #ffaaa5;
   --bg: #161b22;
@@ -36,7 +36,7 @@
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
-    --osk-bg: #2a303a; --osk-key: #59616e; --osk-fn: #3d4450; --osk-ink: #ffffff;
+    --osk-bg: #2b2b2d; --osk-key: #6b6b6d; --osk-fn: #464649; --osk-ink: #ffffff; --osk-edge: #1a1a1b; --osk-on: #ffffff; --osk-on-ink: #000000;
     --onsite-bg: #12304d; --onsite-bd: #1e4f80; --onsite-tx: #9ccaff;
     --cm-all: #173b22; --cm-all-t: #9be3a6; --cm-part: #3d2f10; --cm-part-t: #ffd27a; --cm-none: #3d1a1c; --cm-none-t: #ffaaa5;
     --bg: #161b22;
@@ -432,7 +432,8 @@ input.inline-edit::placeholder { color: #8a94a3; font-weight: 400; }
 .rb-right { display: flex; align-items: center; gap: 4px; margin-left: auto; }
 .rb-quick, .rb-right-tools { display: flex; align-items: center; gap: 1px; }
 .rb-quick { padding: 0 6px; border-right: 1px solid var(--border); }
-.rb-tabs { display: flex; gap: 2px; padding-left: 6px; }
+.rb-tabs { display: flex; gap: 2px; padding-left: 6px; min-width: 0; max-width: 100%; }
+@media (max-width: 520px) { .rb-tabs { padding-left: 0; gap: 0; overflow-x: auto; scrollbar-width: none; } .rb-tabs::-webkit-scrollbar { display: none; } .rb-tabs .rb-tab { flex: none; padding-left: 7px; padding-right: 7px; } } /* a phone: all of them on the screen, or swiped to (never a page wider than the screen) */
 .rb-tab { border: 0; background: none; padding: 7px 12px 5px; cursor: pointer; color: var(--muted); font-weight: 600; border-bottom: 2px solid transparent; border-radius: 6px 6px 0 0; }
 .rb-tab:hover { background: var(--tool-hover); color: var(--text); }
 .rb-tab.active { color: var(--accent); border-bottom-color: var(--accent); }
@@ -1010,15 +1011,18 @@ canvas.asr-crop.block.sm { height: 150px; margin: 6px 0; }
 .kbd-chip svg { width: 20px; height: 20px; }
 .kbd-chip.over-bar { bottom: calc(92px + env(safe-area-inset-bottom, 0px)); } /* above the iPad's own bar for Apple Pencil */
 /* PDFSmith's on-screen keyboard (js/keyboard.js) */
-.osk { position: fixed; inset: auto 0 0 0; z-index: 310; width: 100%; max-width: none; margin: 0; border: 0; box-sizing: border-box; padding: 8px 6px calc(8px + env(safe-area-inset-bottom, 0px)); display: flex; flex-direction: column; align-items: center; gap: 6px; overflow: hidden; background: var(--osk-bg); color: var(--osk-ink); box-shadow: 0 -2px 14px rgba(0, 0, 0, 0.22); touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
-.osk.over-bar { padding-bottom: calc(82px + env(safe-area-inset-bottom, 0px)); }
-.osk-row { display: flex; gap: 6px; width: 100%; max-width: 1400px; } /* as wide as the screen */
-.osk-tools { gap: 6px; }
-.osk-t { flex: 1 1 auto; min-width: 0; height: 34px; padding: 0 8px; border: 0; border-radius: 8px; background: transparent; color: var(--osk-ink); font: inherit; font-size: 14.5px; font-weight: 600; white-space: nowrap; touch-action: none; -webkit-user-select: none; user-select: none; }
-.osk-t.off { opacity: 0.35; }
-.osk-t-del:not(.off) { background: #d32f2f; color: #fff; }
-.osk-t-other { font-weight: 400; opacity: 0.75; }
-.osk-t.down { background: #8f99a8; color: #fff; }
+.osk { position: fixed; inset: auto 0 0 0; z-index: 310; width: 100%; max-width: none; margin: 0; border: 0; box-sizing: border-box; padding: 4px 3px calc(4px + env(safe-area-inset-bottom, 0px)); overflow: visible; background: var(--osk-bg); color: var(--osk-ink); font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif; box-shadow: 0 -1px 0 rgba(0, 0, 0, 0.1); touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.osk.over-bar { padding-bottom: calc(80px + env(safe-area-inset-bottom, 0px)); }
+.osk-row { display: flex; width: 100%; } /* as wide as the screen; no dead space between the keys */
+.osk-set[hidden] { display: none; }
+.osk-tools { height: 40px; align-items: center; justify-content: space-between; padding: 0 4px; box-sizing: border-box; }
+.osk-tools > span { display: flex; align-items: center; }
+.osk-t { min-width: 44px; height: 40px; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; color: var(--osk-ink); font: inherit; font-size: 16px; white-space: nowrap; touch-action: none; -webkit-user-select: none; user-select: none; }
+.osk-t svg { display: block; margin: auto; width: 22px; height: 22px; }
+.osk-q { font-size: 19px; }
+.osk-t.off { opacity: 0.32; }
+.osk-t-del:not(.off) { color: #d70015; font-weight: 600; }
+.osk-t.down { background: var(--osk-fn); }
 body.osk-on .hw-hint { display: none; } /* room for the writing pad above it */
 /* what's selected on the drawing: Cut, Copy, Delete beside it (tablets and phones) */
 .sel-bar { position: fixed; z-index: 30; display: flex; align-items: stretch; border-radius: 10px; overflow: hidden; background: #222b36; color: #fff; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35); touch-action: manipulation; }
@@ -1026,16 +1030,37 @@ body.osk-on .hw-hint { display: none; } /* room for the writing pad above it */
 .sel-bar button:first-child { border-left: 0; }
 .sel-bar .del { background: #c62828; font-weight: 600; }
 .sel-bar svg { width: 16px; height: 16px; vertical-align: -3px; }
-.osk-k { flex: 1 1 0; min-width: 0; height: 46px; padding: 0; border: 0; border-radius: 8px; background: var(--osk-key); color: var(--osk-ink); font: inherit; font-size: 20px; box-shadow: 0 1px 0 rgba(0, 0, 0, 0.3); touch-action: none; -webkit-user-select: none; user-select: none; }
-.osk-shift, .osk-bksp, .osk-sym, .osk-abc, .osk-left, .osk-right, .osk-enter, .osk-hide { background: var(--osk-fn); font-size: 17px; }
-.osk-shift, .osk-bksp, .osk-sym, .osk-abc, .osk-enter { flex-grow: 1.5; }
-.osk-space { flex-grow: 5; font-size: 15px; opacity: 0.85; }
-.osk-shift, .osk-bksp, .osk-hide { font-size: 21px; }
-.osk-enter { background: var(--accent); color: #fff; font-weight: 600; }
-.osk-k.down { background: #8f99a8; color: #fff; }
-.osk-shift.on { background: var(--osk-key); }
-.osk-shift.lock { background: var(--osk-ink); color: var(--osk-bg); }
-@media (max-width: 600px) { .osk { padding-left: 3px; padding-right: 3px; } .osk-tools { gap: 2px; } .osk-t { font-size: 12.5px; padding: 0 4px; } .osk-t-other { overflow: hidden; text-overflow: ellipsis; } .osk-row { gap: 4px; } .osk-k { height: 42px; font-size: 18px; border-radius: 6px; } }
+/* a key: all of its place takes the tap (.osk-k), its cap is what's seen (.osk-c) */
+.osk-k { flex: 1 1 0; min-width: 0; height: 62px; padding: 4px 5px; box-sizing: border-box; border: 0; background: none; color: inherit; font: inherit; touch-action: none; -webkit-user-select: none; user-select: none; }
+.osk-k[hidden] { display: none; }
+.osk-gap { flex: 1 1 0; }
+.osk-c { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100%; border-radius: 8px; background: var(--osk-key); box-shadow: 0 1px 0 var(--osk-edge); font-size: 23px; line-height: 1; }
+.osk-k.same i { visibility: hidden; } /* shift on: it says it already */
+.osk-c b { font-weight: 400; transition: transform 0.08s, opacity 0.08s; }
+.osk-c i { margin: 0 0 5px; font-style: normal; font-size: 14px; opacity: 0.45; transition: transform 0.08s, opacity 0.08s; }
+.osk-c svg { display: block; }
+.osk-shift .osk-c, .osk-bksp .osk-c, .osk-num .osk-c, .osk-sym .osk-c, .osk-abc .osk-c, .osk-enter .osk-c, .osk-hide .osk-c, .osk-globe .osk-c, .osk-mic .osk-c { background: var(--osk-fn); font-size: 17px; }
+.osk-k.down .osk-c { background: var(--osk-fn); }
+.osk-shift.down .osk-c, .osk-bksp.down .osk-c, .osk-num.down .osk-c, .osk-sym.down .osk-c, .osk-abc.down .osk-c, .osk-enter.down .osk-c, .osk-hide.down .osk-c, .osk-globe.down .osk-c, .osk-mic.down .osk-c { background: var(--osk-key); }
+.osk-k.osk-shift.on .osk-c { background: var(--osk-on); color: var(--osk-on-ink); }
+.osk-k.osk-enter.go .osk-c { background: #007aff; color: #fff; }
+.osk-k.osk-mic.rec .osk-c { background: #e5383b; color: #fff; }
+.osk-k.flick i { opacity: 1; transform: translateY(9px) scale(1.6); }
+.osk-k.flick b { opacity: 0; transform: translateY(10px); }
+.osk.track .osk-c > * { opacity: 0.12; }
+.osk-like { position: absolute; z-index: 2; display: flex; padding: 5px; border-radius: 10px; background: var(--osk-key); box-shadow: 0 2px 14px rgba(0, 0, 0, 0.35); }
+.osk-like b { display: grid; place-items: center; height: 46px; border-radius: 7px; font-weight: 400; font-size: 23px; }
+.osk-like b.on { background: #007aff; color: #fff; }
+/* an iPhone's: no gray characters, the key shown above the finger */
+.osk.phone { padding-left: 0; padding-right: 0; }
+.osk.phone .osk-k { height: 54px; padding: 6px 3px; }
+.osk.phone .osk-c { border-radius: 6px; }
+.osk.phone .osk-enter .osk-c, .osk.phone .osk-num .osk-c, .osk.phone .osk-abc .osk-c, .osk.phone .osk-sym .osk-c { font-size: 16px; }
+.osk.phone .osk-t { min-width: 36px; padding: 0 7px; font-size: 15px; }
+.osk.phone .osk-k.down:not([class*="osk-k osk-"]) .osk-c { background: var(--osk-key); }
+.osk.phone .osk-k.down:not([class*="osk-k osk-"]) .osk-c b { position: absolute; z-index: 1; bottom: calc(100% - 2px); left: 50%; width: 52px; height: 54px; margin-left: -26px; display: grid; place-items: center; border-radius: 10px; background: var(--osk-key); box-shadow: 0 0 6px rgba(0, 0, 0, 0.3); font-size: 34px; }
+@media (max-height: 480px) { .osk-tools { height: 32px; } .osk-t { height: 32px; } .osk .osk-k, .osk.phone .osk-k { height: 40px; padding-top: 3px; padding-bottom: 3px; } }
+@media (min-width: 1000px) and (min-height: 800px) { .osk-k { height: 68px; } } /* the larger iPads */
 body.osk-on dialog[open] { margin-top: 8px; margin-bottom: auto; max-height: calc(100dvh - var(--osk-h, 0px) - 16px); }
 body.osk-on .toast { bottom: calc(var(--osk-h, 0px) + 12px); z-index: 311; }
 /* a length or dimension: pull its line out (its ends stay pinned) */

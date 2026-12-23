@@ -145,6 +145,8 @@ then.
   *apartment 401*). Always read it over: noise and names can come out wrong.
   - The first time on each device it downloads its speech model (50 MB, best on Wi-Fi). After that it
     works with no connection.
+  - Once you use it, it gets ready by itself whenever a description is open, so it listens as soon as you tap. The microphone
+    stays off until then.
   - What you say is turned into words on your device. No sound or text is sent anywhere, and there is
     nothing to pay. English only.
   - If the microphone is blocked: on Windows, **Settings › Privacy & security › Microphone**; on iPad
@@ -1540,11 +1542,16 @@ Works with Apple Pencil (iPad), Surface Pen, Wacom and other styluses in Chrome,
   small floating keyboard), and with a keyboard case, a Bluetooth keyboard or a Mac nearby (Universal
   Control) its keyboard stays hidden. Tap **⌨ Full keyboard**, just above that bar, or turn on **⋯ → Full
   keyboard in every box**: PDFSmith's own keyboard comes up, as wide as the screen, in every box from
-  then on. It has letters, numbers, signs (**#+=**: °, ½, ×, inches) and accents (ñ, á…); **⇧** twice
-  keeps capitals on, hold **⌫** to keep deleting, **‹ ›** move the cursor, and in a dialog **Next** goes
-  to the next box. The row above the keys has **Undo**, **Select all**, **Cut**, **Copy**, **Paste** and
-  **Delete** (for what's selected). **⌄** puts it away for that box; **iPad keyboard** goes back to the
-  iPad's own. The writing pad's **Keyboard** key brings it up too.
+  then on. It's laid out like Apple's, on the iPad and on the iPhone, and works the same way:
+  - **Swipe down** on a key for the gray character above its letter (*1* on Q, *"* on L). **.?123** has the numbers and signs,
+    **#+=** more of them; a space after a number goes back to the letters.
+  - **Hold** a key for the characters like it: accents, and on **1** the fractions (½ ¼ ¾ ⅛).
+  - **Hold space** and slide to move the cursor. **Space twice** ends the sentence with a period. **⇧ twice** keeps capitals on.
+  - **🎤**, in a box you can talk to, starts and stops listening.
+  - The row above the keys: undo, redo, the cursor left and right, **Select all**, **Cut**, **Copy**, **Paste**, **Delete** (for what's
+    selected), and on the iPad ½ ¼ ¾ ° ×.
+  - The key in the corner with a small keyboard on it puts it away for that box; **🌐** goes back to the
+    iPad's own. The writing pad's **Keyboard** key brings it up too.
 - **Swipe to turn the page:** swipe left for the next page, right for the one before, in single page and
   continuous view (single page: up and down too). Zoomed in, a finger moves the drawing first; at its
   side, the next swipe turns the page. Once a Pencil has been used, it works with any tool.
