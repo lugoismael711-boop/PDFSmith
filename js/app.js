@@ -238,7 +238,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.99.22';
+  const APP_VERSION = '1.99.23';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -9623,7 +9623,7 @@
    * Two layouts (js/export.js draws them): the photo log, and a sheet for each trade to check off and sign. The items
    * come in the matrix's own order (floors and rooms as set with ⇅ Order…, then the trades), as in its Excel, or by
    * trade, by contractor, by date or by sheet. What shows on it, its logo and names stay on this device. */
-  const OPEN_SORTS = { floor: 'Floor and room (as in Excel)', trade: 'Trade', con: 'Contractor', old: 'Oldest first', sheet: 'Sheet' };
+  const OPEN_SORTS = { floor: 'Spaces, in your order', trade: 'Trade', con: 'Contractor', old: 'Oldest first', sheet: 'Sheet' };
   const NO_TRADE = 'No trade given', NO_CON = 'No contractor given';
   /** What can be left off it: [key, words, only in this layout] */
   const OPEN_SHOW = [
@@ -9676,8 +9676,21 @@
     for (const it of M.items) if (!shown.has(it) && !it.done && photosOf(it).length) left.hidden++;
     return { list: out, left, done };
   }
+  /** The section of the report an item is in: its floor and apartment, or what's right on the floor (Corridor); `rest`:
+   *  the room in it. (The levels are yours: Building, Floor, Apartment… is down to the apartment too.) */
+  function openPart(e) {
+    const names = e.path.map((x) => x.name), tiers = spaceTiers(), apt = tiers.findIndex((t) => /apart|\bapt|unit|suite|dwelling|flat/i.test(t)), fl = tiers.findIndex((t) => /floor|level|stor(e?)y/i.test(t));
+    const to = apt > 0 ? apt : Math.max(0, fl) + 1, n = e.path.findIndex((x) => x.tier >= to) + 1 || names.length;
+    return { name: names.length ? names.slice(0, n).join(' › ') : 'Not in a space', rest: names.slice(n).join(' › ') };
+  }
   /** Put in the order chosen, and numbered in it. */
   function sortOpen(list, sort) {
+    if (sort === 'floor') {
+      // (each section in one piece, where the first of it is)
+      const at = new Map();
+      for (const e of list) { e.part = openPart(e); if (!at.has(e.part.name)) at.set(e.part.name, at.size); }
+      list = list.slice().sort((x, y) => at.get(x.part.name) - at.get(y.part.name));
+    }
     const tr = (state.trades || []).map((t) => t.toLowerCase()), rank = (t) => (t === NO_TRADE ? 2e6 : tr.includes(t.toLowerCase()) ? tr.indexOf(t.toLowerCase()) : 1e6);
     const byTrade = (x, y) => rank(x.trade) - rank(y.trade) || cmCmp(x.trade, y.trade);
     const cl = conChoices(true).map((c) => c.toLowerCase()), crank = (c) => (c === NO_CON ? 1e6 : cl.indexOf(c.toLowerCase())), byCon = (x, y) => crank(x.con) - crank(y.con);
@@ -9770,7 +9783,7 @@
     }
     if (o.layout === 'log' && on('plan')) await openSpots(items, () => step('The spots on the plans…'));
     if (!step('Putting the pages together…')) return null;
-    const floor = (e) => (e.path.length ? e.path[0].name : 'Not in a space'), groupOf = { floor, trade: (e) => e.trade, con: (e) => e.con, sheet: (e) => sheetText(e.page), old: () => null }[sort];
+    const floor = (e) => (e.path.length ? e.path[0].name : 'Not in a space'), inParts = o.layout === 'log' && sort === 'floor', groupOf = { floor: (e) => e.part.name, trade: (e) => e.trade, con: (e) => e.con, sheet: (e) => sheetText(e.page), old: () => null }[sort];
     const floors = [...new Set((sort === 'floor' ? items : all.filter((e) => items.includes(e))).map(floor))], shownTrades = trades.filter((t) => items.some((e) => e.trade === t));
     const oldest = (l) => { const n = l.map((e) => age(e.added)).filter((x) => x != null); return n.length ? Math.max(...n) : '–'; };
     const has = (l, f) => l.filter(f).length || '–', wide = floors.length > 1 && floors.length <= 5;
@@ -9789,7 +9802,7 @@
         `${left.photo ? ` Another ${left.photo} open item${left.photo > 1 ? 's have' : ' has'} no photo and ${left.photo > 1 ? 'are' : 'is'} on the completion list only.` : ''} ${one ? 'It' : 'Each open item'} follows with its photo${[...(on('desc') ? ['what needs to be done'] : []), ...(on('plan') ? ['where it is on the plan'] : [])].map((t, i, l) => (i === l.length - 1 && i ? `, and ${t}` : i || l.length > 1 ? `, ${t}` : ` and ${t}`)).join('')}.`,
       trades: shownTrades, noTrade: NO_TRADE,
       items: items.map((e) => ({
-        no: e.no, trade: e.trade, con: e.con === NO_CON ? '' : e.con, group: groupOf(e), loc: e.path.length ? e.path.map((x) => x.name).join(' › ') : 'Not in a space', desc: [e.name && `${e.name}${e.n > 1 ? ` (${e.n} open)` : ''}`, e.desc].filter(Boolean).join('\n'),
+        no: e.no, trade: e.trade, con: e.con === NO_CON ? '' : e.con, group: groupOf(e), loc: inParts ? e.part.rest : e.path.length ? e.path.map((x) => x.name).join(' › ') : 'Not in a space', desc: [e.name && `${e.name}${e.n > 1 ? ` (${e.n} open)` : ''}`, e.desc].filter(Boolean).join('\n'),
         sheet: pageLabel(e.page), added: day(e.added), open: days(age(e.added)), punch: e.punch, photos: e.photos.map((id) => got.get(id) || { id }),
         plan: o.layout === 'log' && on('plan') && e.spot && pp.spots.has(e.spot.key) ? { bytes: pp.spots.get(e.spot.key), fx: e.spot.fx, fy: e.spot.fy } : null,
       })),

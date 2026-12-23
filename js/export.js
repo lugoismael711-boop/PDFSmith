@@ -1904,10 +1904,11 @@
       if (y - note.length * 14.5 < BOTTOM) add('');
       lines(note, M, y, 10.5, 14.5, font, mid);
     };
-    const PW = 261, PH = 196, TX = M + PW + 15, TW = W - M - TX, PLW = 126, PLH = 84;
+    // in sections (each apartment its own, say), the photos are a touch smaller: three still fit where new ones start on the page
+    const parts = data.items.some((it) => it.group != null), PW = parts ? 244 : 261, PH = parts ? 183 : 196, TX = M + PW + 15, TW = W - M - TX, PLW = 126, PLH = 84;
     const logItem = async (it, more) => {
       const name = on('trade') ? it.trade : on('con') ? it.con : '', head = on('no') || on('tag') || name ? 26 : 1;
-      const con = on('trade') && on('con') && it.con ? wrap(`Contractor: ${it.con}`, font, 10.5, TW) : [], loc = on('loc') ? wrap(it.loc, bold, 11.25, TW) : [], desc = on('desc') ? wrap(it.desc || 'No description', font, 11.25, TW) : [];
+      const con = on('trade') && on('con') && it.con ? wrap(`Contractor: ${it.con}`, font, 10.5, TW) : [], loc = on('loc') && it.loc ? wrap(it.loc, bold, 11.25, TW) : [], desc = on('desc') ? wrap(it.desc || 'No description', font, 11.25, TW) : [];
       const facts = [['Sheet', on('sheet') && it.sheet], ['Added', on('added') && it.added], ['Open', on('days') && it.open], ['Punch list', on('punch') && it.punch && `#${it.punch}`]].filter((f) => f[1]);
       const low = it.plan ? PLH : facts.length ? 26 : 0, above = head + (con.length ? con.length * 13 + 5 : 0), fixed = above + loc.length * 14 + 5 + 9 + low;
       // (a very long description goes on, on the next page, rather than being cut)
@@ -1967,25 +1968,38 @@
       let first = !!data.tables.length, bare = !first, group = null;
       for (const it of data.items) {
         const fresh = it.group !== group;
+        // its own bar: dark where a section starts, an outline where it goes on, on the next page
         const heading = (extra) => {
           if (it.group == null) return;
-          const n = data.items.filter((x) => x.group === it.group).length, t = fit(it.group || '', bold, 12.75, CW - 150);
-          text(t, M, y, 12.75, bold);
-          text(T(extra || (fresh ? `${n} open` : 'continued')), M + wide(t, bold, 12.75) + 7, y, 12.75, font, mid);
-          y -= 24;
+          const n = data.items.filter((x) => x.group === it.group).length, count = `${n} open item${n > 1 ? 's' : ''}`, on2 = fresh && !extra, color = on2 ? white : ink;
+          const said = on2 ? '' : T(`continued${extra || ''}`), room = CW - 18 - 14 - wide(count, font, 10.5) - (said ? wide(said, font, 10.5) + 8 : 0) - 11;
+          page.drawRectangle({ x: M, y: y - 28, width: CW, height: 28, ...(on2 ? { color: ink } : { borderColor: ink, borderWidth: 0.8 }) });
+          page.drawRectangle({ x: M, y: y - 28 - (on2 ? 0 : 0.4), width: 7, height: on2 ? 28 : 28.8, color: red });
+          let x = M + 18;
+          fit(it.group || '', bold, 15, room).split(' › ').forEach((t, i) => {
+            if (i) {
+              text('›', x + 6, y - 8.2, 15, font, on2 ? rule : mid);
+              x += 12 + wide('›', font, 15);
+            }
+            text(t, x, y - 8.4, 15, bold, color);
+            x += wide(t, bold, 15);
+          });
+          if (said) text(said, x + 8, y - 11.8, 10.5, font, mid);
+          right(count, W - M - 11, y - 10.2, 10.5, font, on2 ? white : mid);
+          y -= 38;
         };
-        const hh = it.group == null ? 0 : 24;
+        const hh = it.group == null ? 0 : 38, apart = !parts ? 24 : fresh ? 20 : 18; // (a new section stands well clear of the one before)
         await logItem(it, {
-          need: (h) => first || y - (bare ? 0 : 24) - (fresh ? hh : 0) - h < BOTTOM,
+          need: (h) => first || y - (bare ? 0 : apart) - (fresh ? hh : 0) - h < BOTTOM,
           start: (extra) => {
             add('');
             heading(extra);
           },
           gap: () => {
             if (!bare) {
-              y -= 12;
-              line(M, W - M, y);
-              y -= 12;
+              y -= apart / 2;
+              if (!parts || !fresh) line(M, W - M, y);
+              y -= apart / 2;
             }
             if (fresh) heading();
           },

@@ -398,12 +398,14 @@ A printed report of what's still open on the completion list, with its photos an
 **🖨 Open items report…** in the matrix, **Open Items** in the ribbon's Photos & Punch tab, or the ⋯ menu.
 Finished items are left out.
 
-- **Photo log:** a summary by trade and floor, then three items to a page: a large photo, what needs to be done, the room,
-  the sheet, how long it's been open, and its spot on the plan.
+- **Photo log:** a summary by trade and floor, then up to three items to a page: a large photo, what needs to be done, the
+  room, the sheet, how long it's been open, and its spot on the plan. Each apartment is its own section, under a dark bar
+  with its floor, its name and how many items it has open (*3rd Floor › 3F*); one that runs onto the next page starts
+  there with *continued*. In another order, the sections are the trades, contractors or sheets.
 - **By trade:** a sheet for each trade, with a box to check off, a date and initials for each item, and a line to sign.
   **For** picks one trade or one contractor, to send only theirs.
-- **Order:** **Floor and room** follows the matrix, the same as its Excel: the floors and rooms in the order you set.
-  **⇅ Floors…** changes it right there (lowest first, highest first, as on the sheets, or your own order). Or choose
+- **Order:** **Spaces, in your order** follows the matrix, the same as its Excel: the floors, apartments and rooms in the
+  order you set. **⇅ Spaces…** changes it right there (lowest first, highest first, as on the sheets, or your own order). Or choose
   **Trade**, **Contractor**, **Oldest first** or **Sheet**.
 - **☑ What to show…:** tick what's printed: item number, trade, contractor, location, description, spot on the plan, sheet,
   date added, days open, punch number, the summary table and the names at the top; on the trade sheets, the check box, date
