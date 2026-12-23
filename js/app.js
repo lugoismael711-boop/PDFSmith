@@ -166,7 +166,7 @@
     eraser: 'Drag over markups to erase them · the eraser end of a pen works with any tool',
     image: 'Tap where the photo goes, then take a photo or choose one · to attach photos to a markup, select it and tap Add photo',
     punch: 'Punch: tap the spot that needs fixing, then take a photo and describe it',
-    photopin: 'Photo Pin: tap the spot — take as many photos as you like, then ✓ Done · tap a pin to see its photos or add more',
+    photopin: 'Photo Pin: tap the spot — take as many photos as you like, then ✓ Done · tap a pin to see its photos or add more, drag it to move it',
     space: 'Space: tap each corner like a polyline · tap the first corner, double-tap or ✓ Done to finish · it snaps to the walls',
     spacerect: 'Space: drag a rectangle over the room or area',
     viewport: 'Viewport: drag a box around a detail drawn at its own scale — measurements you start inside it use that scale',
@@ -238,7 +238,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.99.8';
+  const APP_VERSION = '1.99.9';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -8776,7 +8776,32 @@
       if (hit.type === 'image' || hit.type === 'attachment' || ((hit.type === 'punch' || hit.type === 'photopin') && hit.photos)) return openMarkupPhotos(hit, 0);
     }
     if (state.tool !== 'select') setTool('select');
+    if (hit.type === 'photopin') return releasePin(hit);
     select(hit.id);
+  }
+
+  /** The Photo Pin under a mouse, a Pencil or a finger, with a tool that moves pins (Select, Photo Pin). */
+  function pinUnder(e) {
+    if ((state.tool !== 'select' && state.tool !== 'photopin') || state.pickRoom || state.pickSchedule || tagReview) return null;
+    const i = pageUnder(e);
+    if (i == null || !state.pages[i].vp) return null;
+    const p = pagePoint(e, i), hit = keepPhoto(i, p, hitAt(i, p, reach(e, 5) / state.scale));
+    return hit && hit.type === 'photopin' ? hit : null;
+  }
+  /** A Photo Pin pressed: dragged, it moves; let go where it was, its photos open. It's selected only then: Properties
+   *  opening while it's held would shift the drawing under the finger. */
+  function pressPin(e, i, p, a) {
+    state.drag = {
+      kind: 'move', pin: true, locked: !!a.locked, a, start: p, orig: clone(a.points), origHoles: null, undone: false, page: i, pointerId: e.pointerId, pointerType: e.pointerType, pull: null,
+      slack: e.pointerType === 'touch' ? 8 : e.pointerType === 'pen' ? 5 : 3, // a finger's tap wobbles: not a drag yet
+    };
+  }
+  /** …and let go. (On a phone Properties would cover the drawing: it stays shut.) */
+  function releasePin(a, moved) {
+    if (state.tool === 'select') select(a.id, narrow());
+    if (moved) return;
+    if ((a.photos || []).length) openMarkupPhotos(a, 0);
+    else if (state.tool === 'photopin') addPinPhotos(a);
   }
 
   /** A tap inside the selected photo stays with it: a fixture's marker (or any markup) drawn over it doesn't take it —
@@ -8956,6 +8981,7 @@
         return;
       }
       const hit = keepPhoto(i, p, hitAt(i, p, reach(e, 5) / state.scale));
+      if (hit && hit.type === 'photopin') return pressPin(e, i, p, hit);
       if (hit) {
         const wasSelected = state.sel === hit.id;
         select(hit.id);
@@ -8985,6 +9011,8 @@
       placeLegend(i, p);
       return;
     }
+    const onPin = t === 'photopin' && pinUnder(e);
+    if (onPin) return pressPin(e, i, p, onPin);
     if (t === 'image' || t === 'punch' || t === 'photopin' || t === 'write') {
       // acts when the tap ends (the iPad photo picker only opens then)
       state.drag = { kind: 'photo', tool: t, page: i, p, pointerId: e.pointerId, pointerType: e.pointerType, x: e.clientX, y: e.clientY };
@@ -9260,7 +9288,7 @@
       }
       if (!dg.undone) {
         // grabbed by its text: which way it goes decides (along the line or across), so a few pixels first
-        if (Math.hypot(dx, dy) * state.scale < (dg.pull && dg.pull.onLabel ? 6 : 2)) return;
+        if (Math.hypot(dx, dy) * state.scale < (dg.slack || (dg.pull && dg.pull.onLabel ? 6 : 2))) return;
         pushUndo();
         dg.undone = true;
       }
@@ -9470,8 +9498,7 @@
       }
       return;
     }
-    // a Photo Pin tapped: its photos at once (Add photo takes more)
-    if (dg.kind === 'move' && !dg.undone && e.type === 'pointerup' && state.tool === 'select' && dg.a.type === 'photopin' && (dg.a.photos || []).length) return openMarkupPhotos(dg.a, 0);
+    if (dg.pin && !dg.undone) return e.type === 'pointerup' && !dg.noted ? releasePin(dg.a) : undefined;
     if (dg.kind === 'move' && !dg.undone && dg.wasSelected && e.type === 'pointerup') {
       // tap a selected markup again to edit its text (or see its photo)
       if (dg.a.type === 'dimension') return openInlineEditor(dg.a, false);
@@ -9491,6 +9518,7 @@
         dg.a.points = dg.a.points.map((p) => [Math.round(p[0] * 100) / 100, Math.round(p[1] * 100) / 100, ...p.slice(2)]);
         if (dg.a.type === 'link') delete dg.a.auto; // put where you want it: Auto Sheets leaves it there
         changed([dg.a.page]);
+        if (dg.pin && e.type === 'pointerup') releasePin(dg.a, true);
       }
       return;
     }
@@ -10131,7 +10159,9 @@
         return;
       }
       const onPage = e.target.closest && e.target.closest('svg.overlay');
-      // with a pen around, one finger scrolls — except on the selected markup's handles or a selected photo
+      // with a pen around, one finger scrolls — except on a Photo Pin (it moves), the selected markup's handles or a
+      // selected photo
+      if (onPage && state.pages.length && pinUnder(e)) return;
       if (onPage && fingersScroll() && state.pages.length && fingerOnSelection(e)) return;
       if (onPage && state.pickSchedule && state.pages.length) return; // reading a schedule: one finger draws its box
       if (!onPage || fingersScroll() || !state.pages.length) {
@@ -10299,14 +10329,39 @@
     e.preventDefault();
     gest = null;
   });
+  /* the app itself never zooms (iPad and iPhone let a pinch zoom any page, whatever it says): its ribbon would go off the
+     top. The panels and bars take no pinch (css: touch-action; and Safari's gesture events here) — and a page zoomed all
+     the same is put back to its size */
+  const vport = window.visualViewport, vpMeta = $('meta[name="viewport"]');
+  const pageZoomed = () => !!vport && vport.scale > 1.02;
+  for (const t of ['gesturestart', 'gesturechange']) document.addEventListener(t, (e) => !pageZoomed() && e.preventDefault(), { passive: false });
+  if (vport && vpMeta) {
+    const VP = 'width=device-width, initial-scale=1, maximum-scale=1';
+    let t = 0;
+    const unzoom = () => {
+      document.documentElement.classList.toggle('page-zoomed', pageZoomed()); // still zoomed: a pinch takes it back
+      if (!pageZoomed()) return;
+      // the limits set anew, with the width a pixel off for a moment: the page is laid out again, and fitted to them
+      vpMeta.content = VP.replace('device-width', document.documentElement.clientWidth + 1) + ', minimum-scale=1, user-scalable=no';
+      setTimeout(() => {
+        vpMeta.content = VP;
+        window.scrollTo(0, 0);
+        document.documentElement.classList.toggle('page-zoomed', pageZoomed());
+      }, 120);
+    };
+    vport.addEventListener('resize', () => {
+      clearTimeout(t);
+      t = setTimeout(unzoom, 250);
+    });
+  }
   // the wheel pressed: no autoscroll (the drag pans)
   viewer.addEventListener('mousedown', (e) => {
     if (e.button === 1) e.preventDefault();
   });
 
   /* ---------------- selection & editing ---------------- */
-  function select(id) {
-    if (id) showProperties();
+  function select(id, quiet) {
+    if (id && !quiet) showProperties();
     const prevMulti = state.multi;
     state.multi = null;
     if (state.sel === id && !prevMulti) return;

@@ -53,6 +53,9 @@
 
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
+/* the drawing zooms, never the app: fingers scroll the panels, but a pinch or a double tap on them doesn't zoom the page
+   (on * and not just html: Safari starts afresh at every box that scrolls). Zoomed all the same: a pinch takes it back */
+:where(html:not(.page-zoomed)) :where(*) { touch-action: pan-x pan-y; }
 body {
   background: var(--bg);
   color: var(--text);

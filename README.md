@@ -140,8 +140,9 @@ then.
     swipe or use the arrows between them, give each its own description (**✎**), mark it up
     (**✏️ Markup**), or **📷 Add photo** to open the camera and add more (as many as you like). With
     the pin selected, its photos are also listed at the top of Properties.
-  - Drag a pin (mouse or finger) to move it; **Font size** in Properties sets its size. Deleting a pin's last photo
-    deletes the pin (**Undo** brings it back).
+  - Drag a pin to move it: with a finger, Apple Pencil or the mouse, with **Select** or the **Photo
+    Pin** tool. (A finger moves it even when fingers scroll the drawing.) **Font size** in Properties
+    sets its size. Deleting a pin's last photo deletes the pin (**Undo** brings it back).
   - The first time, iPad asks to let PDFSmith use the camera. If the camera isn't allowed, or there
     isn't one, **Take or choose photos** picks them instead.
   - On a keyboard: **Space** takes a photo, **Enter** is Done, **Esc** cancels.
@@ -1418,7 +1419,8 @@ Works with Apple Pencil (iPad), Surface Pen, Wacom and other styluses in Chrome,
 - **Erasing:** flip the pen to its eraser end to erase markups with any tool selected. Pens without
   an eraser end, such as Apple Pencil, use the **Eraser** tool (X). Undo brings markups back.
 - **Barrel button:** hold it and drag to pan.
-- **Two fingers:** pinch to zoom and drag to scroll, on any device.
+- **Two fingers:** pinch to zoom and drag to scroll, on any device. Only the drawing zooms: a pinch or a
+  double tap on the toolbar, the Markups bar or a panel does nothing, so the app always fills the screen.
 - **No on-screen keyboard in a box?** Tapped with Apple Pencil, iPad expects you to write in the box
   (Scribble) and shows a small bar at the bottom instead of the keyboard. With a keyboard case, a
   Bluetooth keyboard or a Mac nearby (Universal Control), it keeps the keyboard hidden. Whenever a
