@@ -238,7 +238,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.99.14';
+  const APP_VERSION = '1.99.15';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -1563,9 +1563,11 @@
     setZoom(state.scale * f, focal);
   }
 
+  let wentTo = null; // the page gone to in the continuous view, and where that scrolled to
   function goToPage(i, instant) {
     const pg = state.pages[i];
     if (!pg) return;
+    wentTo = null;
     if (state.viewMode === 'single') {
       const changedPage = i !== state.current || !pg.el.classList.contains('current');
       setCurrent(i);
@@ -1573,6 +1575,7 @@
       viewer.scrollTop = 0;
       return;
     }
+    wentTo = { i, top: Math.max(0, Math.min(viewer.scrollHeight - viewer.clientHeight, pg.el.offsetTop - 18)) };
     viewer.scrollTo({ top: pg.el.offsetTop - 18, behavior: instant ? 'auto' : 'smooth' });
     setCurrent(i);
   }
@@ -1628,6 +1631,33 @@
     }
   }
 
+  /** A finger (or the Pencil) that swiped across the drawing: the next page, or the one before. Only past the edge it was
+   *  at already: zoomed in, a drag moves the drawing until its side is reached. In single page view, up and down too.
+   *  True when it turned (or there was no page to turn to). */
+  function swipePage(dg, e) {
+    if (e.type !== 'pointerup' || e.pointerType === 'mouse' || state.draft || state.pages.length < 2 || touches.size) return false;
+    const dx = e.clientX - dg.x, dy = e.clientY - dg.y, ax = Math.abs(dx), ay = Math.abs(dy), quick = performance.now() - dg.t0 < 700;
+    const across = ax > ay * 1.7, along = state.viewMode === 'single' && ay > ax * 1.7;
+    if (!across && !along) return false;
+    const d = across ? dx : dy, size = across ? viewer.clientWidth : viewer.clientHeight;
+    if (Math.abs(d) < (quick ? 45 : size * 0.3)) return false;
+    const from = across ? dg.sl : dg.st, end = across ? viewer.scrollWidth - viewer.clientWidth : viewer.scrollHeight - viewer.clientHeight;
+    if ((d < 0 ? end - from : from) > 40) return false; // more of this page that way: it scrolled (a sliver doesn't count)
+    const step = d < 0 ? 1 : -1, to = state.current + step;
+    if (!state.pages[to]) {
+      toast(step > 0 ? 'This is the last page' : 'This is the first page', 1400);
+      return true;
+    }
+    const left = viewer.scrollLeft;
+    goToPage(to, true);
+    viewer.scrollLeft = left; // zoomed in: the same side of the next sheet
+    if (along && step < 0) viewer.scrollTop = viewer.scrollHeight; // back from its top: the end of the page before
+    pagesEl.classList.remove('turn-next', 'turn-prev', 'turn-up', 'turn-down');
+    void pagesEl.offsetWidth;
+    pagesEl.classList.add(across ? (step > 0 ? 'turn-next' : 'turn-prev') : step > 0 ? 'turn-up' : 'turn-down');
+    return true;
+  }
+
   /* ---------------- side panels ---------------- */
   const narrow = () => matchMedia('(max-width: 820px)').matches;
   const panelPrefs = store.get('pe:panels', { left: true, right: true });
@@ -1670,6 +1700,8 @@
     scrollRaf = requestAnimationFrame(() => {
       scrollRaf = 0;
       if (state.viewMode === 'single') return;
+      // where going to a page left it: that's the page, even with several in view (zoomed out) or no room to scroll to it
+      if (wentTo && state.pages[wentTo.i] && Math.abs(viewer.scrollTop - wentTo.top) < 2) return setCurrent(wentTo.i);
       const mid = viewer.scrollTop + viewer.clientHeight / 2;
       let cur = 0;
       for (const pg of state.pages) {
@@ -2228,6 +2260,7 @@
   }
 
   function renderSel() {
+    placeSelBar();
     for (const pg of state.pages) if (pg.layers && pg.layers.sel.firstChild) pg.layers.sel.innerHTML = '';
     const k = 1 / state.scale;
     const out = new Map(); // page -> what's drawn on it
@@ -10143,6 +10176,7 @@
       if (palmTouch(dg.t0)) return;
       return fingerTap(e);
     }
+    if (dg.kind === 'pan' && !(e.pointerType === 'touch' && palmTouch(dg.t0)) && swipePage(dg, e)) return;
     // a quick tap on a link with Select or Pan (a mouse, a pen): go to its sheet
     if (dg.kind === 'pan' && dg.link && e.type === 'pointerup' && Math.hypot(e.clientX - dg.x, e.clientY - dg.y) < reach(e, 6) && performance.now() - dg.t0 < 700) {
       followLink(dg.link);
@@ -11113,7 +11147,55 @@
     state.annots = state.annots.filter((x) => x !== a);
     state.sel = null;
     changed([a.page]);
+    if (touchy()) toastAction(`${a.subject || G.TYPE_NAMES[a.type]} deleted`, 'Undo', undo, 4000);
   }
+  /** Cut: copied, then deleted (locked ones stay). */
+  function cutSelection() {
+    const list = selection().filter((x) => !x.locked);
+    if (!list.length) return selection().length ? lockedNote() : toast('Select a markup first, then Cut');
+    copySelection();
+    state.clipboard = clone(list);
+    deleteSelected();
+  }
+
+  /* ---- a tablet or phone: what's selected on the drawing, with Cut, Copy and Delete beside it ---- */
+  function touchy() { return /iPad|iPhone|iPod/.test(navigator.userAgent) || navigator.maxTouchPoints > 1; }
+  const selBar = document.createElement('div');
+  selBar.className = 'sel-bar';
+  selBar.hidden = true;
+  selBar.setAttribute('role', 'toolbar');
+  selBar.setAttribute('aria-label', 'Selected markup');
+  selBar.innerHTML = '<button type="button" data-action="cut">Cut</button><button type="button" data-action="copy">Copy</button><button type="button" class="del" data-action="delete"><i data-icon="trash"></i> Delete</button>';
+  document.body.append(selBar);
+  selBar.addEventListener('mousedown', (e) => e.preventDefault());
+  let selBarT = 0;
+  function placeSelBar() {
+    if (!touchy()) return;
+    selBar.hidden = true;
+    clearTimeout(selBarT);
+    if (state.sel || state.multi) selBarT = setTimeout(showSelBar, 260);
+  }
+  function showSelBar() {
+    const list = selection().filter((a) => state.pages[a.page] && state.pages[a.page].el && markupShown(a));
+    if (!list.length || (state.tool !== 'select' && state.tool !== 'selectbox')) return;
+    if (state.drag || state.gesture) return (selBarT = setTimeout(showSelBar, 200)); // when it's let go
+    if (state.draft || state.inlineEditor || HW.open) return;
+    const v = viewer.getBoundingClientRect(), u = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+    for (const a of list) {
+      const b = geo(a).bbox, r = state.pages[a.page].el.getBoundingClientRect(), s = state.scale;
+      if (!r.width) continue; // a page not shown
+      u.x0 = Math.min(u.x0, r.left + b.x * s); u.x1 = Math.max(u.x1, r.left + (b.x + b.w) * s);
+      u.y0 = Math.min(u.y0, r.top + b.y * s); u.y1 = Math.max(u.y1, r.top + (b.y + b.h) * s);
+    }
+    if (!(u.x1 > v.left && u.x0 < v.right && u.y1 > v.top && u.y0 < v.bottom)) return;
+    selBar.hidden = false;
+    const w = selBar.offsetWidth, h = selBar.offsetHeight, gap = 26; // clear of the handles
+    const y = u.y0 - gap - h >= v.top + 2 ? u.y0 - gap - h : u.y1 + gap + h <= v.bottom - 2 ? u.y1 + gap : v.top + 6;
+    selBar.style.left = `${Math.round(Math.max(v.left + 6, Math.min(v.right - w - 6, (Math.max(u.x0, v.left) + Math.min(u.x1, v.right)) / 2 - w / 2)))}px`;
+    selBar.style.top = `${Math.round(y)}px`;
+  }
+  viewer.addEventListener('scroll', placeSelBar);
+  window.addEventListener('resize', placeSelBar);
 
   /** A copy of a markup, off by `off` (on `page` if given): a new markup, the current author's unless keepAuthor. */
   function copyOf(a, off, page, keepAuthor) {
@@ -18620,8 +18702,8 @@
   kbdChip.type = 'button';
   kbdChip.className = 'kbd-chip';
   kbdChip.hidden = true;
-  kbdChip.title = 'Bring up the on-screen keyboard';
-  kbdChip.innerHTML = '<i data-icon="keyboard"></i> Keyboard';
+  kbdChip.title = "PDFSmith's keyboard, as wide as the screen";
+  kbdChip.innerHTML = '<i data-icon="keyboard"></i> Full keyboard';
   document.body.append(kbdChip);
   const touchUI = isIOS || navigator.maxTouchPoints > 1;
   // keys from a real keyboard with no on-screen one up: there's one to type on. On an iPad only for a while (it may be put
@@ -18637,8 +18719,26 @@
   };
   PE.keyboard.takes = (el) => textBox(el) || (!!el && el.id === 'hw-text') || el === PE.keyboard.target();
   PE.keyboard.bar = () => isIOS && Math.min(screen.width, screen.height) >= 700 && !!state.penSeen;
-  PE.keyboard.onHide = () => {
-    store.set('pe:osk', false);
+  // PDFSmith's full keyboard in every box (⋯ menu, or the button): instead of the iPad's, which may be only its small bar, or
+  // its small floating keyboard
+  const fullKeyboard = () => touchUI && store.get('pe:osk', false);
+  function setFullKeyboard(on) {
+    store.set('pe:osk', !!on);
+    const b = $('#menu-more [data-action="full-keyboard"]');
+    b.hidden = !touchUI;
+    b.textContent = `Full keyboard in every box: ${on ? 'on' : 'off'}`;
+  }
+  let putAway = null; // ⌄: away from this box; the next one has it again
+  PE.keyboard.other = isIOS ? (/iPhone|iPod/.test(navigator.userAgent) ? 'iPhone keyboard' : 'iPad keyboard') : 'Device keyboard';
+  PE.keyboard.onOther = () => {
+    const el = PE.keyboard.target();
+    setFullKeyboard(false);
+    PE.keyboard.hide();
+    if (el) { el.blur(); el.focus({ preventScroll: true }); } // its own follows a fresh focus
+    toast(`${PE.keyboard.other} from now on. If only a small bar or a small keyboard comes, tap ⌨ Full keyboard.`, 5000);
+  };
+  PE.keyboard.onHide = (el) => {
+    putAway = el;
     if (HW.open && HW.mode === 'text' && HW.kbd) setPadKeyboard(false);
     checkKeyboard();
   };
@@ -18650,7 +18750,7 @@
       if (own && up) PE.keyboard.hide(); // the iPad's came after all
       const want = touchUI && !typing() && !up && !own;
       // PDFSmith's keyboard as you left it: shown, it comes by itself where the iPad's doesn't; the writing pad's Keyboard too
-      if (want && ((textBox(el) && store.get('pe:osk', false)) || (el && el.id === 'hw-text' && HW.open && HW.kbd))) return PE.keyboard.show(el);
+      if (want && el !== putAway && ((textBox(el) && fullKeyboard()) || (el && el.id === 'hw-text' && HW.open && HW.kbd))) return PE.keyboard.show(el);
       const show = want && textBox(el);
       // in a dialog, on top with it (a dialog is above everything else on the page)
       const host = (show && el.closest('dialog[open]')) || document.body;
@@ -18663,7 +18763,14 @@
     }, 700);
   }
   if ('popover' in kbdChip) kbdChip.popover = 'manual';
-  document.addEventListener('focusin', checkKeyboard);
+  // the full keyboard chosen: it's there as soon as the box is, so the iPad's doesn't come first
+  const ownNow = (el) => fullKeyboard() && !typing() && el !== PE.keyboard.target() && (textBox(el) || (!!el && el.id === 'hw-text' && HW.open && HW.kbd));
+  document.addEventListener('mousedown', (e) => ownNow(e.target) && e.target !== document.activeElement && PE.keyboard.show(e.target), true);
+  document.addEventListener('focusin', (e) => {
+    putAway = null;
+    if (ownNow(e.target)) PE.keyboard.show(e.target);
+    checkKeyboard();
+  });
   document.addEventListener('focusout', checkKeyboard);
   if (window.visualViewport) window.visualViewport.addEventListener('resize', checkKeyboard);
   document.addEventListener('keydown', (e) => {
@@ -18680,10 +18787,13 @@
     e.preventDefault();
     const el = document.activeElement;
     if (!textBox(el)) return;
-    store.set('pe:osk', true);
+    putAway = null;
+    setFullKeyboard(true);
     kbdChip.hidden = true;
     PE.keyboard.show(el);
   });
+
+  setFullKeyboard(store.get('pe:osk', false));
 
   /**
    * Hand a finished file to the iPad share sheet. The PDF is built first, then one tap on
@@ -19869,7 +19979,7 @@
       ['Shift+A', 'Perimeter'], ['Shift+R / Shift+E', 'Area (polygon / rectangle)'], ['Shift+V', 'Volume'], ['D', 'Diameter'], ['U', 'Angle'], ['O', 'Count'], ['Enter / double-click', 'Finish polyline, area, count'],
       ['Shift+D', 'Dimension (type your own value)'], ['X', 'Eraser (or flip the pen to its eraser end)'], ['Two fingers', 'Pinch to zoom, drag to scroll'], ['Esc', 'Cancel / deselect'], ['Delete', 'Delete selected'], ['Arrows (+Shift)', 'Nudge selected'],
       ['Shift-click / Ctrl-click', 'Add a markup to the selection (or take it out)'], ['Shift + drag on empty paper', 'Select the markups inside a box'], ['Ctrl+A', 'Select every markup on the page (in the markups list: every markup it shows)'],
-      ['Ctrl+Z / Ctrl+Y', 'Undo / Redo'], ['Two-finger tap / three-finger tap', 'Undo / Redo (iPad)'], ['Ctrl+C / Ctrl+V / Ctrl+D', 'Copy / Paste / Duplicate'], ['Ctrl+S', 'Save'], ['Ctrl+Shift+S', 'Save As'],
+      ['Ctrl+Z / Ctrl+Y', 'Undo / Redo'], ['Two-finger tap / three-finger tap', 'Undo / Redo (iPad)'], ['Ctrl+C / Ctrl+X / Ctrl+V / Ctrl+D', 'Copy / Cut / Paste / Duplicate'], ['Ctrl+S', 'Save'], ['Ctrl+Shift+S', 'Save As'],
       ['Ctrl+O', 'Open'], ['[ / ]', 'Hide or show the left / right panel'], ['Ctrl+← / Ctrl+→', 'Previous / next page'], ['← / → (single page view)', 'Previous / next page'], ['Home / End', 'First / last page'], ['PgUp / PgDn', 'Previous / next page'],
       ['Ctrl + wheel, pinch on a trackpad, Ctrl +/-', 'Zoom'], ['Mouse wheel (single page view)', 'Zoom about the pointer (two fingers on a trackpad scroll)'], ['Wheel pressed + drag', 'Pan'], ['Ctrl+0', 'Fit width'],
     ];
@@ -19906,6 +20016,11 @@
     'rotate-ccw': () => pageOp('rotate-ccw'),
     'delete-page': () => pageOp('delete-page'),
     delete: deleteSelected,
+    cut: () => cutSelection(),
+    'full-keyboard': () => {
+      setFullKeyboard(!store.get('pe:osk', false));
+      toast(store.get('pe:osk', false) ? "PDFSmith's full keyboard comes up in every box" : `${PE.keyboard.other} in every box; ⌨ Full keyboard is there when it doesn't come`, 4000);
+    },
     'select-all-page': () => selectAllOnPage(state.current),
     compare: () => compareDialog(),
     layers: () => activateTab('layers'),
@@ -20463,6 +20578,7 @@
         return inList ? selectListed() : selectAllOnPage(state.current);
       }
       if (key === 'c' && selection().length) return copySelection();
+      if (key === 'x' && selection().length) { e.preventDefault(); return cutSelection(); }
       if (key === 'v' && state.clipboard) {
         e.preventDefault();
         return pasteClipboard();

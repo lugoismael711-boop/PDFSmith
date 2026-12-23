@@ -121,6 +121,14 @@ i[data-icon] { display: inline-grid; place-items: center; font-style: normal; }
 .main > .panel.right { grid-column: 3; grid-row: 1; }
 /* single page view */
 #pages.single .page:not(.current) { display: none; }
+/* a page turned with a swipe comes in from that side */
+@media (prefers-reduced-motion: no-preference) {
+  #pages.turn-next { animation: turn 0.2s ease-out; --tx: 70px; }
+  #pages.turn-prev { animation: turn 0.2s ease-out; --tx: -70px; }
+  #pages.turn-up { animation: turn 0.2s ease-out; --ty: 70px; }
+  #pages.turn-down { animation: turn 0.2s ease-out; --ty: -70px; }
+}
+@keyframes turn { from { translate: var(--tx, 0) var(--ty, 0); opacity: 0.35; } }
 .panel { background: var(--panel); display: flex; flex-direction: column; min-height: 0; }
 .panel.left { border-right: 1px solid var(--border); }
 .panel.right { border-left: 1px solid var(--border); }
@@ -986,9 +994,22 @@ canvas.asr-crop.block.sm { height: 150px; margin: 6px 0; }
 .kbd-chip svg { width: 20px; height: 20px; }
 .kbd-chip.over-bar { bottom: calc(92px + env(safe-area-inset-bottom, 0px)); } /* above the iPad's own bar for Apple Pencil */
 /* PDFSmith's on-screen keyboard (js/keyboard.js) */
-.osk { position: fixed; inset: auto 0 0 0; z-index: 310; width: 100%; max-width: none; margin: 0; border: 0; box-sizing: border-box; padding: 8px 6px calc(8px + env(safe-area-inset-bottom, 0px)); display: flex; flex-direction: column; align-items: center; gap: 7px; overflow: hidden; background: var(--osk-bg); color: var(--osk-ink); box-shadow: 0 -2px 14px rgba(0, 0, 0, 0.22); touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.osk { position: fixed; inset: auto 0 0 0; z-index: 310; width: 100%; max-width: none; margin: 0; border: 0; box-sizing: border-box; padding: 8px 6px calc(8px + env(safe-area-inset-bottom, 0px)); display: flex; flex-direction: column; align-items: center; gap: 6px; overflow: hidden; background: var(--osk-bg); color: var(--osk-ink); box-shadow: 0 -2px 14px rgba(0, 0, 0, 0.22); touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .osk.over-bar { padding-bottom: calc(82px + env(safe-area-inset-bottom, 0px)); }
-.osk-row { display: flex; gap: 6px; width: 100%; max-width: 900px; }
+.osk-row { display: flex; gap: 6px; width: 100%; max-width: 1400px; } /* as wide as the screen */
+.osk-tools { gap: 6px; }
+.osk-t { flex: 1 1 auto; min-width: 0; height: 34px; padding: 0 8px; border: 0; border-radius: 8px; background: transparent; color: var(--osk-ink); font: inherit; font-size: 14.5px; font-weight: 600; white-space: nowrap; touch-action: none; -webkit-user-select: none; user-select: none; }
+.osk-t.off { opacity: 0.35; }
+.osk-t-del:not(.off) { background: #d32f2f; color: #fff; }
+.osk-t-other { font-weight: 400; opacity: 0.75; }
+.osk-t.down { background: #8f99a8; color: #fff; }
+body.osk-on .hw-hint { display: none; } /* room for the writing pad above it */
+/* what's selected on the drawing: Cut, Copy, Delete beside it (tablets and phones) */
+.sel-bar { position: fixed; z-index: 30; display: flex; align-items: stretch; border-radius: 10px; overflow: hidden; background: #222b36; color: #fff; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35); touch-action: manipulation; }
+.sel-bar button { min-height: 42px; padding: 0 15px; border: 0; border-left: 1px solid rgba(255, 255, 255, 0.16); background: none; color: inherit; font: inherit; font-size: 15px; cursor: pointer; }
+.sel-bar button:first-child { border-left: 0; }
+.sel-bar .del { background: #c62828; font-weight: 600; }
+.sel-bar svg { width: 16px; height: 16px; vertical-align: -3px; }
 .osk-k { flex: 1 1 0; min-width: 0; height: 46px; padding: 0; border: 0; border-radius: 8px; background: var(--osk-key); color: var(--osk-ink); font: inherit; font-size: 20px; box-shadow: 0 1px 0 rgba(0, 0, 0, 0.3); touch-action: none; -webkit-user-select: none; user-select: none; }
 .osk-shift, .osk-bksp, .osk-sym, .osk-abc, .osk-left, .osk-right, .osk-enter, .osk-hide { background: var(--osk-fn); font-size: 17px; }
 .osk-shift, .osk-bksp, .osk-sym, .osk-abc, .osk-enter { flex-grow: 1.5; }
@@ -998,7 +1019,7 @@ canvas.asr-crop.block.sm { height: 150px; margin: 6px 0; }
 .osk-k.down { background: #8f99a8; color: #fff; }
 .osk-shift.on { background: var(--osk-key); }
 .osk-shift.lock { background: var(--osk-ink); color: var(--osk-bg); }
-@media (max-width: 600px) { .osk { padding-left: 3px; padding-right: 3px; } .osk-row { gap: 4px; } .osk-k { height: 42px; font-size: 18px; border-radius: 6px; } }
+@media (max-width: 600px) { .osk { padding-left: 3px; padding-right: 3px; } .osk-tools { gap: 2px; } .osk-t { font-size: 12.5px; padding: 0 4px; } .osk-t-other { overflow: hidden; text-overflow: ellipsis; } .osk-row { gap: 4px; } .osk-k { height: 42px; font-size: 18px; border-radius: 6px; } }
 body.osk-on dialog[open] { margin-top: 8px; margin-bottom: auto; max-height: calc(100dvh - var(--osk-h, 0px) - 16px); }
 body.osk-on .toast { bottom: calc(var(--osk-h, 0px) + 12px); z-index: 311; }
 /* a length or dimension: pull its line out (its ends stay pinned) */

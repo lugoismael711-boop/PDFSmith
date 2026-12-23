@@ -1,6 +1,7 @@
 /* PDFSmith's own on-screen keyboard. An iPad keeps its keyboard away from a box tapped with Apple Pencil (it shows a small
  * bar to write with instead), or while it thinks another keyboard is connected, and a web app can't make it come. This one
- * always does: letters, numbers, signs, accents. It types where the cursor is, as if typed on a real one.
+ * always does, as wide as the screen: letters, numbers, signs, accents, and a row to undo, select, cut, copy, paste and
+ * delete. It types where the cursor is, as if typed on a real one.
  * PE.keyboard: show(box), hide(), height() (0 when it's away), target(); 'pe:keyboard' on document when it comes or goes. */
 (function () {
   'use strict';
@@ -13,7 +14,9 @@
   };
   const NAMES = { shift: '⇧', bksp: '⌫', sym: '#+=', abc: 'ABC', space: 'space', left: '‹', right: '›', enter: '⏎', hide: '⌄' };
   const SAY = { shift: 'Shift (twice: capitals stay on)', bksp: 'Delete', sym: 'Signs and accents', abc: 'Letters', space: 'Space', left: 'Cursor left', right: 'Cursor right', enter: 'Enter', hide: 'Hide the keyboard' };
-  let box = null, el = null, layer = 'abc', shift = 0, shiftAt = 0, mode = null, value0 = '', byHand = false, pressed = 0, moved = null, rep = 0;
+  const TOOLS = [['undo', 'Undo'], ['all', 'Select all'], ['cut', 'Cut'], ['copy', 'Copy'], ['paste', 'Paste'], ['del', 'Delete']];
+  let clip = ''; // what was cut or copied here (when the device's clipboard can't be read)
+  let box = null, el = null, layer = 'abc', shift = 0, shiftAt = 0, mode = null, value0 = '', byHand = false, pressed = 0, moved = null, rep = 0, tool = null;
 
   const isBox = (n) => !!n && (n.tagName === 'TEXTAREA' || n.tagName === 'INPUT');
   const height = () => (el && box && !box.hidden ? box.offsetHeight : 0);
@@ -35,6 +38,8 @@
       e.preventDefault();
       const b = e.target.closest('[data-k]');
       pressed = performance.now();
+      tool = e.target.closest('[data-t]');
+      if (tool) tool.classList.add('down');
       if (!b || !el) return;
       b.classList.add('down');
       const k = b.dataset.k;
@@ -45,20 +50,64 @@
         rep = setTimeout(again, 420);
       }
     });
+    // the row above the keys acts as the finger lifts (the clipboard is only open to a finished tap)
+    box.addEventListener('pointerup', (e) => {
+      const t = tool;
+      tool = null;
+      if (t && el && (e.target === t || t.contains(e.target))) { pressed = performance.now(); run(t.dataset.t); }
+    });
     const lift = (e) => {
       clearTimeout(rep);
       if (e.type !== 'pointerdown') box.querySelectorAll('.down').forEach((b) => b.classList.remove('down'));
     };
     for (const t of ['pointerup', 'pointercancel']) window.addEventListener(t, lift, true);
   }
+  /** Which of the row's can be used now: cut, copy and delete with something selected. */
+  function lit() {
+    if (!el || !box) return;
+    const [a, b] = caret(), some = a == null ? !!el.value : a !== b;
+    box.querySelectorAll('[data-t]').forEach((t) => {
+      if (/^(cut|copy|del)$/.test(t.dataset.t)) t.classList.toggle('off', !some);
+      if (t.dataset.t === 'all') t.classList.toggle('off', !el.value);
+    });
+  }
   function draw() {
     const up = shift > 0;
-    box.innerHTML = LAYERS[layer].map((r) => '<div class="osk-row">' + r.map((k) => {
+    box.innerHTML = '<div class="osk-row osk-tools">' + TOOLS.map(([t, s]) => `<button type="button" tabindex="-1" class="osk-t osk-t-${t}" data-t="${t}">${s}</button>`).join('') +
+      `<button type="button" tabindex="-1" class="osk-t osk-t-other" data-t="other">${PE.keyboard.other}</button></div>` + LAYERS[layer].map((r) => '<div class="osk-row">' + r.map((k) => {
       const named = NAMES[k], t = named || (up ? k.toUpperCase() : k);
       const label = k === 'enter' && nextBox() ? 'Next' : t;
       const on = k === 'shift' && up ? (shift === 2 ? ' lock' : ' on') : '';
       return `<button type="button" tabindex="-1" class="osk-k${named ? ' osk-' + k : ''}${on}" data-k="${k.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}" aria-label="${named ? SAY[k] : t.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}">${label.replace(/&/g, '&amp;')}</button>`;
     }).join('') + '</div>').join('');
+    lit();
+  }
+  async function run(t) {
+    if (t === 'other') return PE.keyboard.onOther(); // the device's own keyboard instead
+    hold();
+    const [a, b] = caret(), v = el.value, some = a == null ? v : v.slice(a, b);
+    if (t === 'undo') { try { document.execCommand('undo'); } catch (e) { /* nothing to undo */ } return lit(); }
+    if (t === 'all') { el.select(); return lit(); }
+    if (t === 'paste') {
+      const to = el;
+      let text = '';
+      try { text = await navigator.clipboard.readText(); } catch (e) { /* not allowed: what was copied here */ }
+      text = text || clip;
+      if (el !== to) return;
+      if (text) edit('insertText', to.tagName === 'INPUT' ? text.replace(/\s*[\r\n]+\s*/g, ' ').trim() : text.replace(/\r\n?/g, '\n'));
+      return lit();
+    }
+    if (!some) return;
+    if (t !== 'del') {
+      clip = some;
+      try { await navigator.clipboard.writeText(some); } catch (e) { try { document.execCommand('copy'); } catch (e2) { /* kept here */ } }
+      if (!el) return;
+    }
+    if (t === 'copy') return;
+    if (a == null) el.select();
+    edit('delete');
+    sentence();
+    lit();
   }
 
   /* ---------- typing ---------- */
@@ -96,14 +145,16 @@
     if (k === 'sym' || k === 'abc') { layer = k; return draw(); }
     if (k === 'shift') {
       const now = performance.now();
-      shift = shift && now - shiftAt < 380 ? 2 : shift ? 0 : 1;
+      shift = shift === 2 ? 0 : shift && now - shiftAt < 380 ? 2 : shift ? 0 : 1;
       shiftAt = now;
       return draw();
     }
+    shiftAt = 0; // (twice in a row, that is)
     hold();
     if (k === 'left' || k === 'right') {
       const [a, b] = caret();
       if (a == null) return;
+      setTimeout(lit, 0);
       const at = a !== b ? (k === 'left' ? a : b) : Math.max(0, Math.min(el.value.length, a + (k === 'left' ? -1 : 1)));
       el.setSelectionRange(at, at);
       return el.dispatchEvent(new Event('select', { bubbles: true }));
@@ -118,7 +169,7 @@
     } else if (k === 'bksp') {
       if (!appKey('Backspace')) edit('delete');
     } else edit('insertText', k === 'space' ? ' ' : shift ? k.toUpperCase() : k);
-    if (el) sentence(k);
+    if (el) { sentence(k); lit(); }
   }
   /** Shift goes off after a letter, and comes on by itself where a sentence starts. */
   function sentence(k) {
@@ -183,12 +234,13 @@
   function hide(why) {
     if (!box || box.hidden) return;
     clearTimeout(rep);
+    const was = el;
     leave();
     try { if (box.hidePopover && box.matches(':popover-open')) box.hidePopover(); } catch (e) { /* hidden below */ }
     box.hidden = true;
     if (box.parentNode !== document.body) document.body.append(box);
     fit();
-    if (why === 'key') PE.keyboard.onHide();
+    if (why === 'key') PE.keyboard.onHide(was);
   }
   // out of the box: to another (the keyboard goes along), or to none (it goes away)
   document.addEventListener('focusin', (e) => el && e.target !== el && PE.keyboard.takes(e.target) && show(e.target));
@@ -201,8 +253,11 @@
       hide();
     }, 60);
   });
+  document.addEventListener('pointerdown', (e) => { if (el && box && !box.contains(e.target)) pressed = 0; }, true); // tapped elsewhere: that's where to go
   window.addEventListener('resize', () => el && fit());
+  document.addEventListener('selectionchange', () => el && lit());
 
-  // takes(box): is it one to type in; bar(): the iPad's Pencil bar may be there; onHide(): put away with its own key
-  PE.keyboard = { show, hide, height, target: () => el, takes: isBox, bar: () => false, onHide() {} };
+  // takes(box): is it one to type in; bar(): the iPad's Pencil bar may be there; onHide(box): put away with its own key;
+  // other, onOther(): the key for the device's own keyboard
+  PE.keyboard = { show, hide, height, target: () => el, takes: isBox, bar: () => false, onHide() {}, other: 'Device keyboard', onOther() {} };
 })();
