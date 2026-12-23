@@ -4606,7 +4606,7 @@
       let works = false;
       for (const a of state.annots) {
         if (a.type !== 'space' || !a.space || a.points.length < 3) continue;
-        if (a.space.work) works = true;
+        if (a.space.work && !isNew(a.space.work)) works = true;
         if (!map.has(a.page)) map.set(a.page, []);
         map.get(a.page).push({ a, area: Math.abs(G.polyArea(a.points)) });
         if (a.space.tie) (ties.get(a.space.tie) || ties.set(a.space.tie, []).get(a.space.tie)).push(a);
@@ -4650,7 +4650,7 @@
     // in a space tied to other sheets: its floor and apartment are the space's own, though they aren't drawn on this one
     let k = list.length - 1;
     while (k >= 0 && tieMembers(list[k]).length < 2) k--;
-    return pathWork([...(k < 0 ? [] : tiedPath(list[k])), ...list.slice(k + 1).map((a) => ({ tier: a.space.tier || 0, name: a.space.name, id: a.id }))], workAt(page, pt, exclude, below));
+    return pathWork([...(k < 0 ? [] : tiedPath(list[k])), ...list.slice(k + 1).map((a) => ({ tier: a.space.tier || 0, name: a.space.name, id: a.id }))], workAt(page, pt, exclude, below) || (list.length && spaceIdx().works ? 'New' : ''));
   }
   /** A tied space's path, the same on each of its sheets: from the sheet with the most drawn around it (the first one's,
    *  when they're alike). */
@@ -4681,12 +4681,14 @@
   /* ---------------- Demo or New ----------------
    * One room can be on two plans of a sheet: the demolition plan and the new work plan beside it. It's still one space, one
    * row in the matrix; each outline says which of the two it is (space.work: Demo, New, Existing, or a word of your own),
-   * and so does everything marked up inside it, in the matrix, Excel, the punch list and the reports. A path carries it
+   * and so does everything marked up inside it, in the matrix, Excel, the punch list and the reports. New is what a space
+   * is unless it says otherwise, and with nothing but New there's nothing to tell apart: no label anywhere. A path carries it
    * (path.work), beside its names: the names alone still say which room it is. */
-  const WORKS = ['Demo', 'New', 'Existing'], WORK_COLORS = { existing: '#55606b', demo: '#b3261e', new: '#1b6e3c' }, WORK_ORDER = ['existing', 'demo', 'new'];
-  const WORK_HEAD = 'Demo / New', NO_WORK = 'Not marked';
+  const WORKS = ['New', 'Demo', 'Existing'], WORK_COLORS = { existing: '#55606b', demo: '#b3261e', new: '#1b6e3c' }, WORK_ORDER = ['existing', 'demo', 'new'];
+  const WORK_HEAD = 'Demo / New', NO_WORK = 'Not in a space';
   const cleanWork = (w) => String(typeof w === 'string' ? w : '').replace(/\s+/g, ' ').trim().slice(0, 30);
   const sameWord = (x, y) => String(x || '').trim().toLowerCase() === String(y || '').trim().toLowerCase();
+  const isNew = (w) => sameWord(w, 'New');
   const workColor = (w) => WORK_COLORS[String(w || '').toLowerCase()] || (w ? '#5b4a9c' : '#78838f');
   const workRank = (w) => (w ? (WORK_ORDER.indexOf(w.toLowerCase()) + 1 || 4) : 5);
   /** In the order the work goes: what's there, taken out, put in; then your own words, then what isn't marked. */
@@ -4694,7 +4696,7 @@
   const workPill = (w, none) => (w || none ? `<span class="wk" style="--wk:${workColor(w)}">${esc(w || none)}</span>` : '');
   const hasWorks = () => spaceIdx().works;
   const pathWork = (path, w) => { if (w) path.work = w; return path; };
-  /** What the spaces at a point are marked: the innermost one that is. */
+  /** What the spaces at a point are marked: the innermost one that is ('' when none is: New). */
   function workAt(page, pt, exclude, below = Infinity) {
     if (!spaceIdx().works) return '';
     let best = null;
@@ -4705,15 +4707,23 @@
     }
     return best ? best.w : '';
   }
-  /** A space's own, or else that of what it's in (all of the demolition plan's rooms, once the floor there is marked). */
-  const workOf = (a) => a.space.work || workAt(a.page, anchorOf(a), a, a.space.tier);
+  /** What a space is by what it's in, when that isn't just New (all of the demolition plan's rooms, once the floor there is marked). */
+  const workFrom = (a, tier = a.space.tier) => { const w = workAt(a.page, anchorOf(a), a, tier); return isNew(w) ? '' : w; };
+  /** Its own, or else that of what it's in, or else New. '' as long as everything is. */
+  const workOf = (a) => (!spaceIdx().works ? '' : a.space.work || workFrom(a) || 'New');
+  /** As it reads in a list to pick from: '' is "as what it's in". */
+  const workPicked = (a) => a.space.work || (workFrom(a) ? '' : 'New');
+  function putWork(a, w) {
+    if (w && !(isNew(w) && !workFrom(a))) a.space.work = w;
+    else delete a.space.work; // (New goes without saying)
+  }
   /** The words to choose from: Demo, New, Existing, and any of your own in use. */
   function workWords(...more) {
     const out = [...WORKS];
     for (const w of [...state.annots.map((a) => a.type === 'space' && a.space && a.space.work), ...more]) if (w && !out.some((x) => sameWord(x, w))) out.push(w);
     return out;
   }
-  const workOptions = (none, ...more) => [{ value: '', label: none || NO_WORK }, ...workWords(...more).map((w) => ({ value: w, label: w })), { value: '~', label: 'Another word…' }];
+  const workOptions = (from, ...more) => [...(from ? [{ value: '', label: `${from}, as what it's in` }] : []), ...workWords(...more).map((w) => ({ value: w, label: w })), { value: '~', label: 'Another word…' }];
   /** The same room elsewhere on its sheet: its name and level, with nothing at odds above it (another apartment's bathroom). */
   function twinsOf(a, path) {
     const p = path || spacePath(a);
@@ -4730,23 +4740,22 @@
     }
     spaceReindex();
   }
-  /** Rooms drawn on two plans of a sheet, each marked differently (one Demo, one New): one space. (Two Demo bathrooms
-   *  can't be told apart: left as they are.) */
+  /** Rooms drawn on two plans of a sheet, each something else (one Demo, one New): one space. (Two Demo bathrooms can't be
+   *  told apart: left as they are.) With the one marked, the other one's outline says New. */
   function tieTwins(page) {
     for (const { a } of spacesOnPage(page).slice()) {
       const l = [a, ...twinsOf(a)], w = l.map((x) => workOf(x).toLowerCase());
-      if (l.length > 1 && w.every(Boolean) && new Set(w).size === l.length && new Set(l.map((x) => x.space.tie || x.id)).size > 1) tieTogether(l);
+      if (l.length < 2 || !w.every(Boolean) || new Set(w).size < l.length) continue;
+      if (l.some((x) => x.space.work)) for (const x of l) if (!x.space.work && !workFrom(x)) x.space.work = 'New';
+      if (new Set(l.map((x) => x.space.tie || x.id)).size > 1) tieTogether(l);
     }
   }
   /** Mark outlines: [[space, word]…]. One step. */
   function setWorks(list) {
-    list = list.map(([a, w]) => [a, cleanWork(w)]).filter(([a, w]) => (a.space.work || '') !== w);
+    list = list.map(([a, w]) => [a, cleanWork(w)]).filter(([a, w]) => workPicked(a) !== w);
     if (!list.length) return;
     pushUndo();
-    for (const [a, w] of list) {
-      if (w) a.space.work = w;
-      else delete a.space.work;
-    }
+    for (const [a, w] of list) putWork(a, w);
     spaceReindex();
     const pages = [...new Set(list.map(([a]) => a.page))];
     pages.forEach(tieTwins);
@@ -4802,9 +4811,9 @@
     all.sort((p, q) => p.c[k] - q.c[k]);
     const titles = await planTitles(a.page), sug = await Promise.all(all.map((e) => workFromTitle(a.page, e.x.points))), ends = k ? ['At the top', 'At the bottom'] : ['On the left', 'On the right'];
     const fields = all.map((e, i) => {
-      const t = titles.list.length ? planTitleOf(titles, a.page, e.x.points) : null, now = e.x.space.work || '', from = workAt(a.page, anchorOf(e.x), e.x, e.x.space.tier);
+      const t = titles.list.length ? planTitleOf(titles, a.page, e.x.points) : null, now = e.x.space.work || '', from = workFrom(e.x);
       const where = all.length === 2 ? ends[i] : `${i + 1} of ${all.length}, from the ${k ? 'top' : 'left'}`;
-      return { name: `w${i}`, label: t ? `${where}: ${t.text}` : where, type: 'select', value: now || (from ? '' : sug[i]), options: workOptions(from ? `${from}, as what it's in` : '', now, sug[i]).filter((o) => o.value !== '~') };
+      return { name: `w${i}`, label: t ? `${where}: ${t.text}` : where, type: 'select', value: now || (from ? '' : sug[i] || 'New'), options: workOptions(from, now, sug[i]).filter((o) => o.value !== '~') };
     });
     const name = a.space.name || 'This space';
     const r = await dialog({
@@ -4857,18 +4866,18 @@
       { name: 'tier', label: 'Level', type: 'select', value: String(init.tier), options },
     ];
     if (init.pages != null) fields.push({ name: 'pages', label: 'On these pages (numbers or sheet names, e.g. 4, 12-13)', value: init.pages });
-    const at = init.at, from = at ? workAt(at.page, anchorOf(at)) : ''; // (at: the outline just drawn; from: what it's in is marked)
+    const at = init.at, from = at ? workFrom(at, Infinity) : ''; // (at: the outline just drawn; from: what it's in is marked)
     if (at) {
       const word = { attrs: { placeholder: 'e.g. Temporary, Phase 2, Alternate', autocomplete: 'off', maxlength: 30 } };
-      fields.push({ name: 'work', label: 'Demo or new', type: 'select', value: '', options: workOptions(from ? `${from}, as what it's in` : '') }, { name: 'word', label: 'Your own word', ...word },
-        { name: 'other', label: 'The one that was here', type: 'select', value: '', options: workOptions().filter((o) => o.value !== '~') });
+      fields.push({ name: 'work', label: 'Demo or new', type: 'select', value: from ? '' : 'New', options: workOptions(from) }, { name: 'word', label: 'Your own word', ...word },
+        { name: 'other', label: 'The one that was here', type: 'select', value: 'New', options: workOptions().filter((o) => o.value !== '~') });
     }
     const wait = dialog({ title, html: init.html || '', fields, ok: init.ok || 'Add space' });
     const twin = at ? spaceWorkFields(at, from) : null, r = await wait;
     if (!r || !r.name.trim()) return null;
     return { name: r.name.trim(), tier: +r.tier, pages: r.pages, work: at ? r.work === '~' ? ownWord(r.word) : r.work : '', twin: twin && twin(), other: at ? r.other : '' };
   }
-  /** Demo or new, in the box that names a space: filled in from the title of its plan, and, when the room is on the sheet
+  /** Demo or new, in the box that names a space: New, or what the title of its plan says, and, when the room is on the sheet
    *  already, asked for that one too. Gives back what finds the one there. */
   function spaceWorkFields(at, from) {
     const box = $('#dlg-body'), el = (n) => box.querySelector(`[name="${n}"]`), row = (n) => el(n).closest('label'), work = el('work'), other = el('other');
@@ -4876,31 +4885,30 @@
     note.className = 'muted small wk-note';
     row('work').before(note);
     let twin = null, sug = '', otherSug = '', mine = false, theirs = false;
-    const val = () => (work.value === '~' ? cleanWork(el('word').value) : work.value) || from;
-    const opp = (w) => (sameWord(w, 'Demo') ? 'New' : sameWord(w, 'New') ? 'Demo' : '');
+    const marked = (x) => x.space.work || workFrom(x);
     const show = () => {
       const l = el('name').value.trim() ? twinsOf(Object.assign(at, { space: { name: el('name').value, tier: +el('tier').value } })) : [];
       if ((twin && twin.id) !== (l[0] && l[0].id)) {
         otherSug = '';
-        if (l.length === 1 && !workOf(l[0])) workFromTitle(at.page, l[0].points).then((w) => { otherSug = w; if (note.isConnected) show(); }).catch(() => {});
+        if (l.length === 1 && !marked(l[0])) workFromTitle(at.page, l[0].points).then((w) => { otherSug = w; if (note.isConnected) show(); }).catch(() => {});
       }
       twin = l.length ? l[0] : null;
-      const has = twin ? workOf(twin) : '';
+      const has = twin ? marked(twin) : '';
       const tells = l.length > 0 || /^demo/i.test(sug) || new Set((((state.pages[at.page] || {}).planTitles || {}).list || []).map((t) => t.work).filter(Boolean)).size > 1 ||
         state.annots.some((x) => x.type === 'space' && x.space && x.space.work && sameWord(x.space.name, el('name').value));
-      if (!mine) work.value = from ? '' : (tells && sug) || (l.length === 1 ? opp(has || (theirs ? other.value : '')) : '');
+      if (!mine) work.value = from ? '' : (tells && sug) || 'New';
       row('other').hidden = !(l.length === 1 && !has);
-      if (!theirs) other.value = otherSug || opp(val());
+      if (!theirs) other.value = otherSug || 'New';
       row('word').hidden = work.value !== '~';
       note.hidden = !twin;
       if (twin) {
         const nm = `<b>${esc(twin.space.name)}</b>`;
-        note.innerHTML = l.length > 1 ? `${nm} is on this sheet ${l.length} times already.` : `${nm} is on this sheet already${has ? `, marked ${workPill(has)}` : ''}. The same room on two plans stays <b>one space</b>: say which plan is which, and the matrix, Excel and reports keep ${has ? 'the two' : 'them'} clear.`;
+        note.innerHTML = l.length > 1 ? `${nm} is on this sheet ${l.length} times already.` : `${nm} is on this sheet already${has ? `, marked ${workPill(has)}` : ''}. The same room on two plans stays <b>one space</b>: with one of them Demo and the other New, the matrix, Excel and reports keep the two clear.`;
       }
     };
     work.addEventListener('change', () => { mine = true; show(); if (work.value === '~') el('word').focus(); });
     other.addEventListener('change', () => { theirs = true; show(); });
-    for (const n of ['name', 'tier', 'word']) el(n).addEventListener('input', show);
+    for (const n of ['name', 'tier']) el(n).addEventListener('input', show);
     show();
     workFromTitle(at.page, at.points).then((w) => { sug = w; if (note.isConnected && w) show(); }).catch(() => {});
     return () => (row('other').hidden ? null : twin);
@@ -4919,12 +4927,12 @@
     const tmp = { type: 'space', page: d.page, points: pts, space: { tier: 99, name: '' } };
     const parents = spacePathAt(d.page, anchorOf(tmp));
     const tier = parents.length ? parents[parents.length - 1].tier + 1 : 0;
-    const r = await spaceDialog('New space', { tier, at: tmp, html: parents.length ? `<p class="muted small">Inside: <b>${esc(spaceText(parents))}</b></p>` : '' });
+    const r = await spaceDialog('New space', { tier, at: tmp, html: parents.length ? `<p class="muted small">Inside: <b>${esc(spaceText([...parents]))}${isNew(parents.work) || !parents.work ? '' : ` ${workPill(parents.work)}`}</b></p>` : '' });
     if (!r) return;
     const a = newSpace(d.page, pts, r.name, r.tier);
-    if (r.work) a.space.work = r.work;
+    putWork(a, r.work);
     place(a, () => {
-      if (r.twin && r.other && state.annots.includes(r.twin)) r.twin.space.work = r.other;
+      if (r.twin && r.other && state.annots.includes(r.twin)) putWork(r.twin, r.other);
       spaceReindex();
       if (hasWorks()) tieTwins(a.page);
     });
@@ -5049,7 +5057,7 @@
     const pagesUsed = new Set(spaces.map((x) => x.page));
     let html = '';
     const row = (sp, depth) => {
-      const n = counts.get(sp.id) || 0, pn = punches.get(sp.id) || 0, on = tieMembers(sp), sheets = [...new Set(on.map((x) => sheetShort(x.page)))], works = hasWorks() ? [...new Set(on.map(workOf))].filter(Boolean).sort(byWork) : [];
+      const n = counts.get(sp.id) || 0, pn = punches.get(sp.id) || 0, on = tieMembers(sp), sheets = [...new Set(on.map((x) => sheetShort(x.page)))], works = hasWorks() ? [...new Set(on.map(workOf))].filter((w, i, l) => l.length > 1 || !isNew(w)).sort(byWork) : [];
       html += `<div class="sp-row${on.some((x) => x.id === state.sel) ? ' sel' : ''}" data-sp="${esc(sp.id)}" style="--d:${depth}">` +
         `<button type="button" class="sp-del" data-sp-del="${esc(sp.id)}" tabindex="-1" title="Delete this space (the markups inside stay)">Delete</button><div class="sp-slide">` +
         `<span class="sp-dot" style="background:${esc(sp.style.stroke)}"></span><span class="sp-name"><b>${esc(sp.space.name)}</b><span class="muted small">${esc(tierName(sp.space.tier))}${works.length ? ` ${works.map((w) => workPill(w)).join(' ')}` : ''}${sheets.length > 1 ? ` · <b class="sp-on" title="The same space on these sheets">${esc(sheets.join(', '))}</b>` : pagesUsed.size > 1 && !depth ? ' · ' + esc(pageLabel(sp.page)) : ''}</span></span>` +
@@ -5170,7 +5178,7 @@
   }, {
     // (Demo can have a color of its own, and New another)
     was: new Map(), sig: (a) => JSON.stringify([a.style.stroke, a.style.fill]),
-    groups: (l) => [...new Set(l.map((a) => (a.space.work || '').toLowerCase()))].map((w) => l.filter((a) => (a.space.work || '').toLowerCase() === w)),
+    groups: (l) => [...new Set(l.map((a) => (a.space.work || 'new').toLowerCase()))].map((w) => l.filter((a) => (a.space.work || 'new').toLowerCase() === w)),
     copy(a, src) {
       a.style.stroke = src.style.stroke;
       a.style.fill = src.style.fill;
@@ -5284,7 +5292,7 @@
       q.busy = false;
       if (placing !== q) return;
       let hit = false;
-      now.forEach((x, i) => { if (said[i] && x.space.work && !sameWord(said[i], x.space.work)) { x.space.work = said[i]; hit = true; } });
+      now.forEach((x, i) => { if (said[i] && !sameWord(said[i], x.space.work || 'New') && (x.space.work || /^demo/i.test(said[i]))) { putWork(x, said[i]); hit = true; } });
       if (hit) { spaceReindex(); changed([q.page]); }
     }
     const list = q.src.map((id) => state.annots.find((x) => x.id === id)).filter(Boolean), a = list[0], t = q.queue.shift();
@@ -7938,7 +7946,7 @@
       for (const g of M.groups) {
         if (g.key) h += `<tr class="cm-grp"><th colspan="${nT + M.cols.length + 1}"><span class="cm-gname"><b>${esc(g.name)}</b>${g.n ? `<span class="cm-gsum">${g.done}/${g.n} done · ${cmPct(g.done, g.n)}%</span>` : ''}</span></th></tr>`;
         for (const r of g.rows) {
-          const isCur = cur.row === r.key && cur.col == null && cur.work == null, lone = !r.subs.length && r.works[0], deep = r.path.length ? r.path[r.path.length - 1].tier : -1;
+          const isCur = cur.row === r.key && cur.col == null && cur.work == null, lone = !r.subs.length && !isNew(r.works[0]) && r.works[0], deep = r.path.length ? r.path[r.path.length - 1].tier : -1;
           h += `<tr${isCur ? ' class="cur-row"' : ''}>`;
           if (!r.path.length) h += `<th class="cm-tc other last" colspan="${nT}" data-r="${r.i}" style="left:0">Not in a space</th>`;
           else {
@@ -12499,7 +12507,7 @@
     const left = a.space && a.space.tie ? state.annots.filter((x) => x.space && x.space.tie === a.space.tie) : []; // (before the last one's tie goes)
     changed([a.page]);
     const near = left.find((x) => x.page === a.page);
-    if (near) toastAction(`${a.space.name}${a.space.work ? ` (${a.space.work})` : ''} deleted. The other one on this sheet${workOf(near) ? ` (${workOf(near)})` : ''} stays`, 'Undo', undo, 6000);
+    if (near) toastAction(`${a.space.name}${a.space.work && (near.space.work || !isNew(a.space.work)) ? ` (${a.space.work})` : ''} deleted. The other one on this sheet${workOf(near) ? ` (${workOf(near)})` : ''} stays`, 'Undo', undo, 6000);
     else if (left.length) toastAction(`${a.space.name} is off ${sheetShort(a.page)}. It's still on ${andList([...new Set(left.map((x) => sheetShort(x.page)))])}`, 'Undo', undo, 6000);
     else if (touchy()) toastAction(`${a.subject || G.TYPE_NAMES[a.type]} deleted`, 'Undo', undo, 4000);
   }
@@ -12909,9 +12917,9 @@
     const tiers = spaceTiers();
     sel.innerHTML = [...tiers.map((n, i) => `<option value="${i}">${i + 1}. ${esc(n)}</option>`), ...(a.space.tier >= tiers.length ? [`<option value="${a.space.tier}">${a.space.tier + 1}. Level ${a.space.tier + 1}</option>`] : [])].join('');
     sel.value = String(a.space.tier);
-    const from = workAt(a.page, anchorOf(a), a, a.space.tier), wk = $('#p-space-work'), twins = twinsOf(a), marks = [a, ...twins].map((x) => workOf(x).toLowerCase());
-    wk.innerHTML = workOptions(from ? `${from}, as what it's in` : '').map((o) => `<option value="${esc(o.value)}">${esc(o.label)}</option>`).join('');
-    wk.value = workWords().find((w) => sameWord(w, a.space.work)) || '';
+    const wk = $('#p-space-work'), twins = twinsOf(a), marks = [a, ...twins].map((x) => workOf(x).toLowerCase());
+    wk.innerHTML = workOptions(workFrom(a)).map((o) => `<option value="${esc(o.value)}">${esc(o.label)}</option>`).join('');
+    wk.value = workWords().find((w) => sameWord(w, workPicked(a))) || '';
     const twice = twins.length > 0 && twins.length < 6 && (marks.some((w) => !w) || new Set(marks).size < marks.length), tw = $('#p-space-twice');
     tw.hidden = !twice;
     if (twice) tw.querySelector('span').innerHTML = `<b>${esc(a.space.name)}</b> is on this sheet ${twins.length > 1 ? `${twins.length + 1} times` : 'twice'}.`;

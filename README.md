@@ -306,11 +306,13 @@ from markups as attachments of the PDF.
   - A space already drawn there under the same name is tied to it as it is. It's all saved in the PDF.
 - **The same room on two plans of one sheet (Demo and New):** a demolition plan and a new work plan side by
   side both show the Boiler Room. It's still **one space**; each outline says which plan it's on.
+  - **Every space is New** unless you say otherwise, so there's nothing to set for new work.
   - **Drawing them:** draw the room on each plan and give both the same name. The *New space* box has
-    **Demo or new**, filled in from the plan's title (*CELLAR FLOOR DEMOLITION PLAN*, *… NEW WORK PLAN*).
+    **Demo or new**: it says New, or Demo when the plan's title does (*CELLAR FLOOR DEMOLITION PLAN*).
     Change it if it's wrong, or pick **Existing** or **Another word…** (*Temporary*, *Phase 2*).
   - **Already drawn:** select either outline. Properties says the room *is on this sheet twice*: tap **Which is
-    Demo, which is New…**. **Demo or new** in Properties marks one outline by itself.
+    Demo, which is New…**. Or set **Demo or new** in Properties to Demo on the one that is: the other is New.
+  - A file with no Demo in it shows no labels: they appear once there are two kinds of work to tell apart.
   - Mark a whole plan (say, the cellar's outline on the demolition plan), and the rooms inside it are too.
   - **On the drawing** each outline reads *Boiler Room (Demo)* or *Boiler Room (New)*, and so does the **Space** of
     what's marked up in it. The list on the left shows the room once, with both; tap it again for the other plan.
