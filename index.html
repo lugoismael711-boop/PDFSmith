@@ -263,6 +263,7 @@
           <button class="btn small" data-place="cancel" title="Don't put it on this sheet (Esc)">Cancel</button>
           <button class="btn small primary" data-place="done" title="It's in place (Enter)">✓ Done</button>
         </div>
+        <div id="work-bar" class="draft-bar work-bar" hidden></div>
         <div id="link-back" class="link-back" hidden>
           <button class="btn small primary" data-action="view-back" title="Back to where you were before following the link (Alt+←)">← Back to <b id="link-back-to"></b></button>
           <button class="mini" data-action="view-back-close" title="Hide" aria-label="Hide">✕</button>
@@ -278,6 +279,7 @@
         </div>
         <div class="tab-body" data-body="props">
           <div id="props-title" class="props-title">Pen</div>
+          <div id="p-space-work" class="work-sw p-work" role="group" aria-label="New or Demo" title="A room on the demolition plan and on the new work plan is one space: this outline is New, or Demo" hidden></div>
           <div id="p-sched" class="p-sched" hidden></div>
           <div class="field-grid" id="props">
             <label>Color <input type="color" id="p-stroke" /></label>
@@ -372,8 +374,6 @@
             <div id="p-space" class="space-box" hidden>
               <label class="block">Space name <input type="text" id="p-space-name" autocomplete="off" /></label>
               <label class="block">Level <select id="p-space-tier"></select></label>
-              <label class="block">Demo or new <select id="p-space-work" title="A room on a demolition plan and on a new work plan is one space: mark each outline, and what's in it says so in the matrix, Excel and the reports"></select></label>
-              <div class="space-twice" id="p-space-twice" hidden><span></span> <button type="button" class="btn small" data-action="space-works">Which is Demo, which is New…</button></div>
               <div class="muted small" id="p-space-info"></div>
               <div class="space-sheets" id="p-space-sheets" hidden></div>
               <button type="button" class="btn small space-tosheets" data-action="space-to-sheets" title="Put this space on the plumbing, mechanical, electrical… sheets too: one space in the matrix, Excel and the reports">＋ Add to other disciplines' sheets…</button>

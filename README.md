@@ -304,24 +304,20 @@ from markups as attachments of the PDF.
     sheet's own. Deleting it on the drawing takes it off that sheet only; deleting it in the list takes
     it off all of them.
   - A space already drawn there under the same name is tied to it as it is. It's all saved in the PDF.
-- **The same room on two plans of one sheet (Demo and New):** a demolition plan and a new work plan side by
-  side both show the Boiler Room. It's still **one space**; each outline says which plan it's on.
-  - **Every space is New** unless you say otherwise, so there's nothing to set for new work.
-  - **Drawing them:** draw the room on each plan and give both the same name. The *New space* box has
-    **Demo or new**: it says New, or Demo when the plan's title does (*CELLAR FLOOR DEMOLITION PLAN*).
-    Change it if it's wrong, or pick **Existing** or **Another word…** (*Temporary*, *Phase 2*).
-  - **Already drawn:** select either outline. Properties says the room *is on this sheet twice*: tap **Which is
-    Demo, which is New…**. Or set **Demo or new** in Properties to Demo on the one that is: the other is New.
-  - A file with no Demo in it shows no labels: they appear once there are two kinds of work to tell apart.
-  - Mark a whole plan (say, the cellar's outline on the demolition plan), and the rooms inside it are too.
-  - **On the drawing** each outline reads *Boiler Room (Demo)* or *Boiler Room (New)*, and so does the **Space** of
-    what's marked up in it. The list on the left shows the room once, with both; tap it again for the other plan.
+- **New or Demo:** a sheet with a demolition plan and a new work plan side by side shows the Boiler Room
+  twice. It's still **one space**; each outline is New or Demo.
+  - Draw the room on each plan and give both the same name. Every space is **New**, or **Demo** when its plan's
+    title says so (*CELLAR FLOOR DEMOLITION PLAN*).
+  - **To change one,** select it (tap its outline, or its row in the Space List; tap the row again for the other
+    plan) and tap **New | Demo**, at the bottom of the drawing or at the top of Properties.
+  - Set a whole plan to Demo (say, the cellar's outline on the demolition plan), and the rooms inside it are too.
   - **Completion matrix:** one row for the room, and under it a line for its **Demo** and one for its **New**, each
-    with its own check-offs and percentage. Tap a line for only that part of the work. The totals of each are at the top.
-  - **Finishes** belong to the new work. A room that's only on a demolition plan isn't asked for any,
-    unless you type one in.
+    with its own check-offs and percentage. The totals of each are at the top.
   - **Excel, the punch list and the open items report** say Demo or New on every item: a **Demo / New** column in
     Excel, a colored mark in the reports. In Bluebeam, a punch item's comment has it (*Work: Demo*).
+  - **Finishes** belong to the new work. A room that's only on a demolition plan isn't asked for any,
+    unless you type one in.
+  - With no Demo in a file, nothing says New either.
 - **Deleting a space:** in the Spaces list on the left, swipe its row to the left and tap
   **Delete**, as in Mail on the iPad. A long swipe deletes it at once. A mouse drag works too.
   The markups inside it stay. **Undo** on the note that appears (or ↶) brings the space back.

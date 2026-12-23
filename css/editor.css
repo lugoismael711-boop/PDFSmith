@@ -1301,10 +1301,16 @@ body.osk-on .toast { bottom: calc(var(--osk-h, 0px) + 12px); z-index: 311; }
 .space-sheets .btn.active { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
 .sp-on { font-weight: 600; color: var(--accent); }
 .wk { display: inline-block; padding: 0 7px; border-radius: 9px; background: var(--wk); color: #fff; font-size: 10.5px; font-weight: 700; line-height: 1.6; letter-spacing: 0; text-transform: none; white-space: nowrap; vertical-align: middle; max-width: 160px; overflow: hidden; text-overflow: ellipsis; }
-.wk-note { margin: 2px 0 8px; }
-.wk-note[hidden], .dlg-field[hidden] { display: none; }
-.space-twice { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 2px 0 8px; font-size: 12.5px; }
-.space-twice[hidden] { display: none; }
+.work-sw { display: inline-flex; border: 1px solid var(--border); border-radius: 9px; overflow: hidden; background: var(--panel-2); }
+.work-sw[hidden] { display: none; }
+.work-sw button { flex: 1 1 0; min-width: 76px; min-height: 36px; padding: 4px 14px; border: 0; background: none; color: var(--text); font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; }
+.work-sw button + button { border-left: 1px solid var(--border); }
+.work-sw button[aria-pressed="true"] { background: var(--wk); color: #fff; }
+.p-work, .dlg-field .work-sw { display: flex; }
+.p-work { margin: 0 0 10px; }
+.dlg-field .work-sw { margin-top: 4px; }
+.work-bar { font-size: 13px; font-weight: 600; padding: 6px 8px 6px 14px; }
+.draft-bar:not([hidden]) ~ .work-bar { display: none; }
 .cm-table tr.cm-sub > * { background: var(--panel-2); }
 .cm-table tr.cm-sub > .cm-c.all { background: var(--cm-all); }
 .cm-table tr.cm-sub > .cm-c.part { background: var(--cm-part); }
@@ -1317,6 +1323,7 @@ body.osk-on .toast { bottom: calc(var(--osk-h, 0px) + 12px); z-index: 311; }
 .cm-wsum { margin-left: 8px; }
 .cm-title .wk { color: #fff; font-size: 10.5px; }
 .sp-name .wk { overflow: visible; }
+.sp-name .wks { white-space: normal; line-height: 1.7; }
 /* a space being put in place on another sheet (drawn afresh there: the drawing bar has its place) */
 .place-bar { flex-wrap: wrap; justify-content: center; }
 .place-bar #place-info { font-size: 13px; }
