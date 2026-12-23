@@ -218,6 +218,12 @@ then.
   offers it, on any device that opens it. **⋯ → Trades in this file…** shows the list to add to,
   reorder or tidy, one per line. The trade shows with the photo's description, in the comment
   Bluebeam reads, and in Excel (a **Trade** column, the **Photos** sheet and the **By Trade** sheet).
+- **Contractors:** under the trade, a **Contractor** box: who does the work. Type a name once and it's kept in the PDF
+  itself, so every photo and punch item in that file offers it as a button, on any device that opens it (names from your other files
+  come up as you type). Pick a trade and the contractor you gave it before comes with it; pick another one to change it.
+  **⋯ → Contractors in this file…** shows the list to add to or tidy, and fills in a contractor for everything of a trade
+  that doesn't have one yet. The contractor shows in the matrix, the open items and punch reports, Excel (a **Contractor**
+  column) and Bluebeam (*[Electrical · A&R Elec.] GFI has a broken cover plate*).
 - **If PDFSmith closes with the camera open** (a call, iPad clearing memory), the photos already taken
   aren't lost: open the drawing again and it offers to put them where you were taking them. It also
   says so when a photo couldn't be kept, or when the device's storage is full.
@@ -393,10 +399,13 @@ Finished items are left out.
 - **Photo log:** a summary by trade and floor, then three items to a page: a large photo, what needs to be done, the room,
   the sheet, how long it's been open, and its spot on the plan.
 - **By trade:** a sheet for each trade, with a box to check off, a date and initials for each item, and a line to sign.
-  **For** picks one trade, to send only theirs.
+  **For** picks one trade or one contractor, to send only theirs.
 - **Order:** **Floor and room** follows the matrix, the same as its Excel: the floors and rooms in the order you set.
   **⇅ Floors…** changes it right there (lowest first, highest first, as on the sheets, or your own order). Or choose
-  **Trade**, **Oldest first** or **Sheet**.
+  **Trade**, **Contractor**, **Oldest first** or **Sheet**.
+- **☑ What to show…:** tick what's printed: item number, trade, contractor, location, description, spot on the plan, sheet,
+  date added, days open, punch number, the summary table and the names at the top; on the trade sheets, the check box, date
+  and initials, and the signature lines. Kept on this device.
 - **Logo and names…:** your logo and a line under it, the project's name and who it's from. Kept on this device.
 - Photos are printed whole, with the markups you drew on them, and a long description is never cut short. If something
   open isn't in the report (it has no photo, it's hidden in the matrix, or its description isn't in the matrix yet), the
@@ -592,7 +601,7 @@ saved inside the PDF with the spaces, for PDFSmith; Bluebeam doesn't show them.
   OneDrive, Mail, Teams).
 
 **In Bluebeam:** pins are numbered markups that look the same as in PDFSmith. Each item's comment
-starts with a line such as *Punch #12 · Open · Trade: Drywall · Location: Room 401 Bedroom Closet ·
+starts with a line such as *Punch #12 · Open · Trade: Drywall · Contractor: Tindel · Location: Room 401 Bedroom Closet ·
 Floor: 4th floor*, followed by the description, so the punch details show in Bluebeam's markups list. Photos are the camera icons
 beside each item. If someone changes that first line in Bluebeam, for example *Open* to *Closed*,
 PDFSmith picks up the change when the PDF comes back.

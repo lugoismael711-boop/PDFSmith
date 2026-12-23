@@ -238,7 +238,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.99.20';
+  const APP_VERSION = '1.99.21';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -636,6 +636,15 @@
     } catch (e) {
       fileTrades = null;
     }
+    // and the contractors
+    let fileCons = null;
+    try {
+      const meta = await doc.getMetadata();
+      const js = meta && meta.info && meta.info.Custom && meta.info.Custom.IshContractors;
+      if (js) fileCons = JSON.parse(js);
+    } catch (e) {
+      fileCons = null;
+    }
     // the record of the sheets Auto Sheets indexed (kept in the file itself)
     let fileIndex = null;
     try {
@@ -715,6 +724,11 @@
       const useFT = !!fileT && (!myT || String(fileT.when || '') > String(myT.when || ''));
       state.trades = ((useFT ? fileT.list : myT && myT.list) || []).map((t) => String(t || '').trim()).filter(Boolean);
       state.tradesWhen = (useFT ? fileT.when : myT && myT.when) || null;
+      // the contractors, the same way
+      const myC = saved && Array.isArray(saved.cons) ? { when: saved.consWhen || '', list: saved.cons } : null;
+      const nowC = fileCons && Array.isArray(fileCons.list) && (!myC || String(fileCons.when || '') > String(myC.when)) ? fileCons : myC;
+      state.cons = ((nowC && nowC.list) || []).map((t) => String(t || '').trim()).filter(Boolean);
+      state.consWhen = (nowC && nowC.when) || null;
       schedVer++;
       state.spaceTiers = (saved && saved.spaceTiers) || null;
       // the order of the spaces: this device's, or the PDF's — whichever was changed last
@@ -1115,9 +1129,9 @@
             text: m.type === 'text' || m.type === 'callout' ? g.text : m.text,
             style: { ...m.style, stroke: g.style.stroke, opacity: g.style.opacity, ...(it.ic ? { fill: g.style.fill } : {}) },
           }];
-          if (m.type === 'image' && (m.trade || m.obs)) {
-            const l = keepTracks((m.obs || []).map(cleanOb), parseObs(res[0].comment, m.trade));
-            putObs(res[0], 'comment', l.length || !m.trade || (m.obs && m.obs.length > 1) ? l : [{ trade: m.trade, text: '' }]);
+          if (m.type === 'image' && (m.trade || m.con || m.obs)) {
+            const l = keepTracks((m.obs || []).map(cleanOb), parseObs(res[0].comment, m.trade, m.con));
+            putObs(res[0], 'comment', l.length || !(m.trade || m.con) || (m.obs && m.obs.length > 1) ? l : [cleanOb({ trade: m.trade, con: m.con })]);
           }
         } else if (!j) {
           res.forEach((a) => {
@@ -1137,6 +1151,8 @@
         const pp = { ...(base || {}), no: (base && base.no) || pl.no, status: pl.status || (base && base.status) || 'Open', trade: pl.trade, loc: locSame ? '' : pl.loc };
         if (!(j && it.sigOk)) {
           res[0].punch = pp;
+          if (pl.con) pp.con = pl.con;
+          else delete pp.con;
           if (pp.status !== 'Closed') delete pp.closed;
           else pp.closed = pp.closed || new Date().toISOString();
         }
@@ -1176,9 +1192,9 @@
         if (!byMarkup.has(parent)) byMarkup.set(parent, []);
         // what it shows: as saved here, or as it was changed in Bluebeam
         const saved = Array.isArray(j.obs) ? j.obs.map(cleanOb) : [];
-        const list = !it.sigOk ? keepTracks(saved, parseObs(photoDescFrom(it.contents), j.trade ? String(j.trade) : ''))
+        const list = !it.sigOk ? keepTracks(saved, parseObs(photoDescFrom(it.contents), String(j.trade || ''), String(j.con || '')))
           : saved.length ? saved
-            : j.desc || j.trade ? [{ trade: String(j.trade || ''), text: String(j.desc || '') }] : [];
+            : j.desc || j.trade || j.con ? [cleanOb({ trade: j.trade, con: j.con, text: j.desc })] : [];
         const ph = { id, name: j.name || (it.file && it.file.name) || 'Photo.jpg', added: j.added || pdfDate(it.created) };
         putObs(ph, 'desc', list);
         if (j.orig && Array.isArray(j.marks)) Object.assign(ph, { orig: j.orig, marks: j.marks }); // re-editable where the original is
@@ -1224,16 +1240,17 @@
     return out;
   }
 
-  /** "Punch #12 · Open · Trade: Drywall · Location: Level 2" (first line of a punch item's comment). */
+  /** "Punch #12 · Open · Trade: Drywall · Contractor: Tindel · Location: Level 2" (first line of a punch item's comment). */
   function parsePunchLine(contents) {
     const c = String(contents || '').replace(/\r\n?/g, '\n');
     const m = /^Punch #(\d+)([^\n]*)(?:\n|$)/.exec(c);
     if (!m) return null;
-    const out = { no: +m[1], status: '', trade: '', loc: '', rest: c.slice(m[0].length) };
+    const out = { no: +m[1], status: '', trade: '', con: '', loc: '', rest: c.slice(m[0].length) };
     for (const part of m[2].split(' · ').map((x) => x.trim()).filter(Boolean)) {
       const st = PUNCH_STATUS.find((v) => v.toLowerCase() === part.toLowerCase());
       if (st) out.status = st;
       else if (/^trade:/i.test(part)) out.trade = part.replace(/^trade:\s*/i, '');
+      else if (/^contractor:/i.test(part)) out.con = part.replace(/^contractor:\s*/i, '');
       else if (/^location:/i.test(part)) out.loc = part.replace(/^location:\s*/i, '');
     }
     return out;
@@ -2536,7 +2553,7 @@
     if (!state.docKey || docLoading) return persisting;
     if (state.projectId) projectsDB.patch(state.projectId, (state.cloud || state.fileHandle) && state.dirty ? { markups: nMarkups(), unsynced: true } : { markups: nMarkups() });
     const docFiles = { added: state.docFilesAdded || [], removed: state.docFilesRemoved || [], edits: state.docFilesEdits || {} };
-    const key = state.docKey, data = { annots: state.annots, scales: state.scales, imported: state.importedIds || [], importVersion: IMPORT_VERSION, docFiles, spaceTiers: state.spaceTiers || null, spaceOrder: normSpaceOrder(state.spaceOrder), spaceLocFrom: state.spaceLocFrom != null ? state.spaceLocFrom : null, itemTypes: state.itemTypes || {}, phases: normPhases(state.phases), matVis: state.matVis || {}, showIn: state.showIn || {}, layers: state.layers, layersDropped: state.layersDropped, activeLayer: state.activeLayer, labels: state.labelsEdited ? state.pageLabels || false : null, bookmarks: state.bookmarksEdited ? state.bookmarks || [] : null, sheetIndex: state.sheetIndex || null, sheetRuns: state.sheetRuns || [], schedules: state.schedules || [], schedulesWhen: state.schedulesWhen || null, trades: state.trades || [], tradesWhen: state.tradesWhen || null, name: state.fileName, t: Date.now() };
+    const key = state.docKey, data = { annots: state.annots, scales: state.scales, imported: state.importedIds || [], importVersion: IMPORT_VERSION, docFiles, spaceTiers: state.spaceTiers || null, spaceOrder: normSpaceOrder(state.spaceOrder), spaceLocFrom: state.spaceLocFrom != null ? state.spaceLocFrom : null, itemTypes: state.itemTypes || {}, phases: normPhases(state.phases), matVis: state.matVis || {}, showIn: state.showIn || {}, layers: state.layers, layersDropped: state.layersDropped, activeLayer: state.activeLayer, labels: state.labelsEdited ? state.pageLabels || false : null, bookmarks: state.bookmarksEdited ? state.bookmarks || [] : null, sheetIndex: state.sheetIndex || null, sheetRuns: state.sheetRuns || [], schedules: state.schedules || [], schedulesWhen: state.schedulesWhen || null, trades: state.trades || [], tradesWhen: state.tradesWhen || null, cons: state.cons || [], consWhen: state.consWhen || null, name: state.fileName, t: Date.now() };
     persisting = persisting.then(() => docStore.set(key, data)).then((where) => {
       if (where) {
         if (persistFailed) toast('Your changes are kept on this device again', 4000);
@@ -4246,27 +4263,33 @@
     a.comment = v;
     changed([a.page]);
   }
-  /* What a photo shows: its observations, each for a trade ([{ trade, text }]). One is kept as the photo's description and
-   * trade; several are kept as a list too, and the description is then all of them, a line each ("[Trade] what").
+  /* What a photo shows: its observations, each for a trade, and its contractor ([{ trade, con, text }]). One is kept as the
+   * photo's description, trade and con; several are kept as a list too, and the description is then all of them, a line each
+   * ("[Trade · Contractor] what").
    * One in the Completion matrix has a track: { id, col (its column, when it isn't its trade's), at, by (checked off) }. */
   const cleanTrack = (t) => ({ id: String(t.id), ...(t.col ? { col: String(t.col) } : {}), ...(t.at ? { at: String(t.at), ...(t.by ? { by: String(t.by) } : {}) } : {}) });
-  const cleanOb = (o) => ({ trade: String(o.trade || ''), text: String(o.text || ''), ...(o.track && o.track.id ? { track: cleanTrack(o.track) } : {}) });
-  const obsLine = (o) => [o.trade ? `[${o.trade}]` : '', o.text].filter(Boolean).join(' ');
+  const cleanOb = (o) => ({ trade: String(o.trade || ''), ...(o.con ? { con: String(o.con) } : {}), text: String(o.text || ''), ...(o.track && o.track.id ? { track: cleanTrack(o.track) } : {}) });
+  const obsLine = (o) => [PE.pdfio.obsTag(o.trade, o.con), o.text].filter(Boolean).join(' ');
+  /** "Electrical · A&R Elec." */
+  const obsWho = (o) => [o.trade, o.con].filter(Boolean).join(' · ');
   const obsText = (list) => list.map(obsLine).join('\n');
   /** All of a photo's observations as one cell's text: a line each, with its trade (one alone: just its text). */
   const obsCell = (list) => (list.length > 1 ? obsText(list) : list.length ? list[0].text : '');
   /** A description as observations again: each line that starts with a trade in brackets begins one. */
-  function parseObs(text, trade) {
+  function parseObs(text, trade, con) {
     const out = [];
+    const who = (t) => { // "Electrical · A&R Elec.", "Contractor: A&R Elec." or "Electrical"
+      const c = /^contractor:\s*(.+)$/i.exec(t), k = t.indexOf(' · ');
+      return c ? { trade: '', con: c[1].trim() } : k > 0 ? { trade: t.slice(0, k).trim(), con: t.slice(k + 3).trim() } : { trade: t };
+    };
     for (const ln of String(text || '').replace(/\r\n?/g, '\n').split('\n')) {
-      const m = /^\[(?![xX ]\])([^\]\n]{1,60})\](?:\s+(.*))?$/.exec(ln); // ([X] and [ ]: a checkbox)
-      if (m && m[1].trim()) out.push({ trade: m[1].trim(), text: m[2] || '' });
+      const m = /^\[(?![xX ]\])([^\]\n]{1,140})\](?:\s+(.*))?$/.exec(ln); // ([X] and [ ]: a checkbox)
+      if (m && m[1].trim()) out.push({ ...who(m[1].trim()), text: m[2] || '' });
       else if (out.length) out[out.length - 1].text += '\n' + ln;
       else if (ln.trim()) out.push({ trade: '', text: ln });
     }
-    const list = out.map((o) => ({ trade: o.trade, text: o.text.trim() })).filter((o) => o.trade || o.text);
-    if (list.length === 1 && !list[0].trade && trade) list[0].trade = trade;
-    return list;
+    const list = out.map((o) => cleanOb({ ...o, text: o.text.trim() })).filter((o) => o.trade || o.con || o.text);
+    return list.length === 1 && !list[0].trade && !list[0].con ? [cleanOb({ trade, con, text: list[0].text })] : list;
   }
   /** Observations read again from a changed description: each stays in the matrix as it was (the same words, else the same place). */
   function keepTracks(was, now) {
@@ -4284,20 +4307,22 @@
     return now.map((o, i) => (got[i] ? cleanOb({ ...o, track: got[i] }) : o));
   }
   function obsOf(x, descKey = 'desc') {
-    const text = (x && x[descKey]) || '', trade = (x && x.trade) || '';
+    const text = (x && x[descKey]) || '', trade = (x && x.trade) || '', con = (x && x.con) || '';
     const list = x && Array.isArray(x.obs) ? x.obs.map(cleanOb) : [];
-    if (list.length > 1) return obsText(list) === text ? list : keepTracks(list, parseObs(text, trade)); // changed since (in Properties, in Bluebeam): as it says now
-    const one = text || trade ? [{ trade, text }] : [];
+    if (list.length > 1) return obsText(list) === text ? list : keepTracks(list, parseObs(text, trade, con)); // changed since (in Properties, in Bluebeam): as it says now
+    const one = text || trade || con ? [cleanOb({ trade, con, text })] : [];
     return list.length ? keepTracks(list, one) : one;
   }
   function putObs(x, descKey, list) {
-    const first = list.find((o) => o.trade), text = obsCell(list);
+    const first = list.find((o) => o.trade), by = list.find((o) => o.con), text = obsCell(list);
     if (list.length > 1 || (list[0] && list[0].track)) x.obs = list;
     else delete x.obs;
     if (text || descKey === 'comment') x[descKey] = text;
     else delete x[descKey];
     if (first) x.trade = first.trade;
     else delete x.trade;
+    if (by) x.con = by.con;
+    else delete x.con;
     return x;
   }
   /** `more`: more of the same writing — the same undo step. */
@@ -4372,7 +4397,7 @@
     obsSync(a);
   }
   /** "☐ A&R Elec. · GFI has a broken cover plate" (☑ once it's done; no box: not in the matrix) */
-  const obsShow = (a, o) => [o.track ? (obsDone(a, o) ? '☑' : '☐') : '', o.trade ? `${o.trade} ·` : '', o.text].filter(Boolean).join(' ');
+  const obsShow = (a, o) => [o.track ? (obsDone(a, o) ? '☑' : '☐') : '', obsWho(o) ? `${obsWho(o)} ·` : '', o.text].filter(Boolean).join(' ');
   /** The observations that aren't in the matrix yet: a markup's, or every one: [{ a, h, i, o }] */
   function looseObs(only) {
     const out = [];
@@ -4460,7 +4485,7 @@
     const order = [...groups].sort((p, q) => !p[0] - !q[0] || cmCmp(p[0], q[0]));
     const row = (k) => {
       const { a, h, o } = list[k];
-      return `<label class="ob-row"><input type="checkbox" data-ob="${k}" checked /><span class="ob-th" data-ob-thumb="${esc(h.media)}"></span><span class="ob-t">${o.trade ? `<b>${esc(o.trade)}</b> ` : ''}${esc(o.text || h.name)}<small>${esc(sheetText(a.page))}</small></span></label>`;
+      return `<label class="ob-row"><input type="checkbox" data-ob="${k}" checked /><span class="ob-th" data-ob-thumb="${esc(h.media)}"></span><span class="ob-t">${obsWho(o) ? `<b>${esc(obsWho(o))}</b> ` : ''}${esc(o.text || h.name)}<small>${esc(sheetText(a.page))}</small></span></label>`;
     };
     const wait = askColumn('Observations → Completion matrix',
       '<p class="muted small">Each one ticked becomes something to check off in its room. It stays on its photo: change it there and the matrix follows.</p>' +
@@ -7408,7 +7433,7 @@
       return `<div class="cm-it ob${it.done ? ' done' : ''}">` +
         `<button type="button" class="cm-chk" data-chk="${i}" aria-pressed="${it.done ? 'true' : 'false'}" aria-label="${it.done ? 'Done — tap to undo' : 'Check off'}"></button>` +
         `<button type="button" class="ob-th" data-ob-photo="${i}" data-ob-thumb="${esc(it.ph.media)}" title="Its photo, full screen"></button>` +
-        `<div class="cm-it-main" data-chk="${i}"><b>${esc(cmItemName(it))}</b><span class="muted small">${esc([it.ob.track.col && it.ob.trade ? it.ob.trade : '', cmDay(it.ph.added), sheetText(it.page)].filter(Boolean).join(' · '))}</span>` +
+        `<div class="cm-it-main" data-chk="${i}"><b>${esc(cmItemName(it))}</b><span class="muted small">${esc([it.ob.track.col && it.ob.trade ? it.ob.trade : '', it.ob.con, cmDay(it.ph.added), sheetText(it.page)].filter(Boolean).join(' · '))}</span>` +
         (it.done ? `<span class="cm-it-when">✓ Completed${info.when ? ' ' + esc(cmDay(info.when)) : ''}${info.by ? ' · ' + esc(info.by) : ''}</span>` : '') + '</div>' +
         (pin ? `<button type="button" class="cm-pin" data-pin="${esc(pin.id)}" style="--st:${G.PUNCH_COLORS[pin.punch.status || 'Open'] || '#777'}" title="Show punch item #${pin.punch.no}">#${pin.punch.no}</button>` : '') +
         `<div class="ob-acts"><button type="button" class="btn small" data-go="${i}">Show</button><button type="button" class="linkish small" data-ob-off="${i}" title="Out of the matrix (it stays on its photo)">Take off</button></div></div>`;
@@ -7644,12 +7669,13 @@
       fields: [
         { name: 'desc', label: 'Description', value: 'Not complete', attrs: { placeholder: 'e.g. Not installed', autocomplete: 'off' } },
         { name: 'trade', label: 'Trade / responsible (optional)', value: '', attrs: { list: 'punch-trades', autocomplete: 'off', placeholder: 'e.g. Carpentry' } },
+        { name: 'con', label: 'Contractor (optional)', value: '', attrs: { list: 'punch-cons', autocomplete: 'off', placeholder: 'Their company' } },
       ],
       ok: 'Add to punch list',
     });
     if (!r) return;
     pushUndo();
-    const trade = r.trade.trim(), what = r.desc.trim(), now = new Date().toISOString(), pages = new Set();
+    const trade = r.trade.trim(), con = r.con.trim(), what = r.desc.trim(), now = new Date().toISOString(), pages = new Set();
     const r2c = (q) => [Math.round(q[0] * 100) / 100, Math.round(q[1] * 100) / 100];
     let no = nextPunchNo();
     const first = no;
@@ -7659,7 +7685,7 @@
       if (pg && +style.fontSize === DEFAULT_STYLES.punch.fontSize) style.fontSize = Math.max(14, Math.min(40, Math.round(Math.min(pg.vp.width, pg.vp.height) * 0.018)));
       state.annots.push({
         id: uid(), type: 'punch', page, points: [r2c(pt)], style, subject: 'Punch', label: '', author: state.author, created: now,
-        comment: desc, status: '', punch: { no: no++, status: 'Open', trade: trade || (more && more.trade) || '', loc: '' }, punchOf: of, ...(more && more.photo ? { photos: [more.photo] } : {}),
+        comment: desc, status: '', punch: { no: no++, status: 'Open', trade: trade || (more && more.trade) || '', ...conOf(con || (more && more.con)), loc: '' }, punchOf: of, ...(more && more.photo ? { photos: [more.photo] } : {}),
       });
     };
     for (const it of open) {
@@ -7668,15 +7694,16 @@
       if (it.ob) {
         // an observation: beside its pin, with its own words, trade and photo
         const off = (+(it.a.style && it.a.style.fontSize) || 14) * 1.8;
-        pinAt(it.page, [it.pt[0] + off, it.pt[1]], it.ob.text || desc, { ob: it.ob.track.id }, { trade: it.ob.trade, photo: { id: it.ph.media, name: it.ph.name, added: it.ph.added } });
+        pinAt(it.page, [it.pt[0] + off, it.pt[1]], it.ob.text || desc, { ob: it.ob.track.id }, { trade: it.ob.trade, con: it.ob.con, photo: { id: it.ph.media, name: it.ph.name, added: it.ph.added } });
       } else if (it.fin) pinAt(it.page, anchorOf(it.a), desc, { space: it.a.id, fin: it.fin }); // a room's finish: a pin in the room
       else if (it.k >= 0) pinAt(it.page, it.pt, desc, { id: it.a.id, k: it.k }); // a point of a count: a pin on that point
       else {
-        it.a.punch = { no: no++, status: 'Open', trade, loc: '' };
+        it.a.punch = { no: no++, status: 'Open', trade, ...conOf(con), loc: '' };
         if (!it.a.comment) it.a.comment = desc;
       }
     }
     if (trade) rememberTrade(trade);
+    addFileCon(con);
     changed([...pages]);
     toast(`${open.length} punch item${open.length > 1 ? 's' : ''} added (#${first}${open.length > 1 ? '–' + (no - 1) : ''}) — they're in the Punch tab`, 5000);
   }
@@ -7725,21 +7752,21 @@
     // every item, in the same order, with every level in its own column
     const tiers = tierList();
     const pins = cmPins();
-    const iRows = [], iStyles = [];
+    const iRows = [], iStyles = [], withCon = hasCons();
     for (const r of M.rows) {
       for (const c of M.cols) {
         for (const it of (r.cells.get(c.key) || { items: [] }).items) {
           const a = it.a, pin = cmPinOf(it, pins), info = doneInfo(it);
           iRows.push([...spaceColumns(it.path), it.path.length ? spaceLocation(it.path) : '', cmItemName(it), it.fin ? FIN_NAME[it.fin] : it.subject,
             ...(withPh ? [phaseOf(it.fin ? 'fin:' + it.fin : it.subject.toLowerCase())] : []),
-            it.ob ? it.ob.trade : it.fin ? it.value || '' : it.k < 0 ? a.label || '' : '', it.k >= 0 ? it.k + 1 : null, it.done ? 'Completed' : 'Open', info.when ? new Date(info.when) : null,
+            it.ob ? it.ob.trade : it.fin ? it.value || '' : it.k < 0 ? a.label || '' : '', ...(withCon ? [it.ob ? it.ob.con || '' : (!it.fin && (a.con || (a.punch && a.punch.con))) || ''] : []), it.k >= 0 ? it.k + 1 : null, it.done ? 'Completed' : 'Open', info.when ? new Date(info.when) : null,
             info.by, pageLabel(it.page), it.page + 1, pin ? pin.punch.no : null, it.ob ? `Photo: ${it.ph.name}` : it.fin || it.k >= 0 ? '' : a.comment || '']);
           iRows[iRows.length - 1].push(...detailCells(itemDetails(it)));
           // its quantity from the drawing (a finish: what's drawn for it in that room)
           const iq = it.fin ? firstQ(it.qtyMap) : it.qty ? [it.qty.unit, it.qty.v] : null;
           iRows[iRows.length - 1].push(iq ? Math.round(iq[1] * 100) / 100 : null, iq ? iq[0] : '');
-          const st = [...tiers.map(() => null), null, null, null, ...(withPh ? [null] : []), null, null, it.done ? S.stClosed : S.stOpen];
-          st[tiers.length + (withPh ? 15 : 14)] = apprStyle(itemDetails(it).appr);
+          const st = [...tiers.map(() => null), null, null, null, ...(withPh ? [null] : []), null, ...(withCon ? [null] : []), null, it.done ? S.stClosed : S.stOpen];
+          st[tiers.length + (withPh ? 15 : 14) + (withCon ? 1 : 0)] = apprStyle(itemDetails(it).appr);
           iStyles.push(st);
         }
       }
@@ -7750,7 +7777,7 @@
         ...tiers.map((t) => ({ header: t, width: 15, style: S.top })),
         { header: 'Location', width: 24, style: S.top }, { header: 'Item', width: 24, style: S.top }, { header: 'Type', width: 16, style: S.top },
         ...(withPh ? [{ header: 'Phase', width: 14, style: S.top }] : []),
-        { header: 'Finish / Label', width: 18, style: S.wrap }, { header: 'Point', width: 7, style: S.intTop },
+        { header: 'Finish / Label', width: 18, style: S.wrap }, ...(withCon ? [{ header: 'Contractor', width: 20, style: S.wrap }] : []), { header: 'Point', width: 7, style: S.intTop },
         { header: 'Status', width: 12, style: S.top }, { header: 'Completed', width: 12, style: S.dateTop }, { header: 'By', width: 14, style: S.top },
         { header: 'Sheet', width: 11, style: S.top }, { header: 'Page', width: 6, style: S.intTop }, { header: 'Punch #', width: 8, style: S.intTop },
         { header: 'Comment', width: 40, style: S.wrap },
@@ -8032,6 +8059,124 @@
   }
   function refreshTradeList() {
     $('#punch-trades').innerHTML = tradeChoices().map((t) => `<option value="${esc(t)}"></option>`).join('');
+    $('#punch-cons').innerHTML = conChoices().map((t) => `<option value="${esc(t)}"></option>`).join('');
+  }
+
+  /* ---------- contractors: who does the work ----------
+   * Beside the trade on every photo description and punch item. The names are kept in the PDF, like its trades. */
+  const conOf = (c) => (c ? { con: String(c) } : {});
+  /** Every trade and contractor written in this file: fn(trade, con). */
+  function eachWho(fn) {
+    for (const a of state.annots) {
+      if (a.punch) fn(a.punch.trade || '', a.punch.con || '');
+      if (a.media || a.photos) for (const h of obsHolders(a)) for (const o of obsOf(h.x, h.key)) fn(o.trade, o.con || '');
+    }
+  }
+  /** The contractors to pick from: this file's, the ones already on something in it, then (not `here`) yours from other files. */
+  function conChoices(here) {
+    const used = [];
+    eachWho((t, c) => c && used.push(c));
+    const out = new Map();
+    for (const c of [...(state.cons || []), ...used, ...(here ? [] : store.get('pe:cons', []))]) if (!out.has(c.toLowerCase())) out.set(c.toLowerCase(), c);
+    return [...out.values()];
+  }
+  const hasCons = () => state.annots.some((a) => (a.punch && a.punch.con) || a.con || (a.photos || []).some((ph) => ph.con));
+  /** A trade's contractors in this file, the one it's given to most first. */
+  function consFor(trade) {
+    const k = String(trade || '').trim().toLowerCase(), n = new Map();
+    if (k) eachWho((t, c) => c && t.toLowerCase() === k && n.set(c, (n.get(c) || 0) + 1));
+    return [...n].sort((x, y) => y[1] - x[1]).map((x) => x[0]);
+  }
+  /** Its trade was changed: that trade's contractor comes with it, unless another one was written. */
+  function conFollow(el, was, now) {
+    const v = el.value.trim(), filled = el.dataset.auto === '1', usual = consFor(now)[0] || '';
+    if (String(was).trim().toLowerCase() === String(now).trim().toLowerCase() || (v && !filled && v !== consFor(was)[0]) || (!usual && !filled)) return;
+    el.value = usual;
+    el.dataset.auto = '1';
+  }
+  /** (while it's typed: only once it's one of the trades; the rest when its box is left) */
+  const isTrade = (t) => { const k = String(t || '').trim().toLowerCase(); return !!k && tradeChoices().some((x) => x.toLowerCase() === k); };
+  /** The two boxes of a form: the contractor follows the trade. */
+  function conWith(tradeEl, conEl, filled) {
+    let was = tradeEl.value;
+    if (filled && conEl.value) conEl.dataset.auto = '1';
+    const go = () => {
+      conFollow(conEl, was, tradeEl.value);
+      was = tradeEl.value;
+    };
+    tradeEl.addEventListener('input', () => isTrade(tradeEl.value) && go());
+    tradeEl.addEventListener('change', go);
+    conEl.addEventListener('input', () => delete conEl.dataset.auto);
+  }
+  /** A contractor that was written: kept in this file's contractors (saved in the PDF) and remembered on this device. */
+  function addFileCon(c) {
+    c = String(c || '').trim();
+    if (!c) return;
+    const mine = store.get('pe:cons', []);
+    if (!mine.some((x) => x.toLowerCase() === c.toLowerCase())) store.set('pe:cons', [c, ...mine].slice(0, 60));
+    if (!(state.cons || []).some((x) => x.toLowerCase() === c.toLowerCase())) {
+      state.cons = [...(state.cons || []), c];
+      state.consWhen = new Date().toISOString();
+      docMetaChanged();
+    }
+    refreshTradeList();
+  }
+  /** ⋯ › Contractors in this file: the list kept in the PDF, and each trade's contractor for what doesn't say one yet. */
+  async function editFileCons() {
+    if (!state.doc) return toast('Open a PDF first');
+    refreshTradeList();
+    const gaps = new Map();
+    eachWho((t, c) => {
+      if (!t || c) return;
+      const g = gaps.get(t.toLowerCase()) || { t, n: 0 };
+      g.n++;
+      gaps.set(t.toLowerCase(), g);
+    });
+    const list0 = [...gaps.entries()].sort((x, y) => cmCmp(x[1].t, y[1].t)).slice(0, 40);
+    const r = await dialog({
+      title: 'Contractors in this file',
+      html: '<p class="muted small">One per line. They’re kept in this PDF and offered when you describe a photo or a punch item. A contractor you type there is added here by itself.</p>',
+      fields: [
+        { name: 'c', label: 'Contractors', type: 'textarea', rows: 7, value: (state.cons || []).join('\n'), attrs: { placeholder: 'Ace Electric\nCity Plumbing' } },
+        ...(list0.length ? [{ type: 'heading', label: 'Fill in by trade (optional): for what has no contractor yet' }] : []),
+        ...list0.map(([, g], i) => ({ name: `t${i}`, label: `${g.t} (${g.n} without one)`, value: '', attrs: { list: 'punch-cons', autocomplete: 'off', placeholder: 'Contractor' } })),
+      ],
+      ok: 'Save',
+    });
+    if (!r) return;
+    const fill = new Map(list0.map(([k], i) => [k, r[`t${i}`].trim()]).filter((x) => x[1]));
+    const list = [...new Map([...r.c.split('\n'), ...fill.values()].map((x) => x.trim()).filter(Boolean).map((x) => [x.toLowerCase(), x])).values()];
+    const same = JSON.stringify(list) === JSON.stringify(state.cons || []);
+    if (same && !fill.size) return;
+    let n = 0;
+    if (fill.size) {
+      pushUndo();
+      const pages = new Set(), get = (t, c) => (c ? '' : fill.get(String(t || '').toLowerCase()) || '');
+      for (const a of state.annots) {
+        const was = n;
+        if (a.punch && get(a.punch.trade, a.punch.con)) {
+          a.punch.con = get(a.punch.trade, a.punch.con);
+          n++;
+        }
+        if (a.media || a.photos) {
+          for (const h of obsHolders(a)) {
+            const obs = obsOf(h.x, h.key);
+            if (!obs.some((o) => get(o.trade, o.con))) continue;
+            putObs(h.x, h.key, obs.map((o) => { const c = get(o.trade, o.con); if (c) n++; return c ? cleanOb({ ...o, con: c }) : o; }));
+          }
+        }
+        if (n > was) pages.add(a.page);
+      }
+      changed([...pages]);
+    }
+    for (const c of fill.values()) addFileCon(c);
+    if (!same) {
+      state.cons = list;
+      state.consWhen = new Date().toISOString();
+      docMetaChanged();
+      refreshTradeList();
+    }
+    toast([list.length ? `${list.length} contractor${list.length > 1 ? 's' : ''} in this file` : 'No contractors kept in this file', n ? `filled in on ${n} description${n > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · '), 4000);
   }
   /** A trade typed for a photo: kept in this file's trades (saved in the PDF) and remembered on this device. */
   function addFileTrade(t) {
@@ -8050,7 +8195,7 @@
     const r = await dialog({
       title: 'Trades in this file',
       html: '<p class="muted small">One per line. They’re kept in this PDF and offered when you describe a photo or a punch item. A trade you type for a photo is added here by itself.</p>',
-      fields: [{ name: 't', label: 'Trades', type: 'textarea', rows: 10, value: (state.trades || []).join('\n'), attrs: { placeholder: 'A&R Elec.\nAlt City\nTindel\nUrban\nLWCC\nR&L Mec' } }],
+      fields: [{ name: 't', label: 'Trades', type: 'textarea', rows: 10, value: (state.trades || []).join('\n'), attrs: { placeholder: 'Electrical\nPlumbing\nDrywall\nPainting' } }],
       ok: 'Save',
     });
     if (!r) return;
@@ -8095,6 +8240,7 @@
       fields: [
         { name: 'desc', label: 'Description', type: 'textarea', rows: 3, value: '', attrs: { placeholder: 'What needs to be fixed?' } },
         { name: 'trade', label: 'Trade / responsible', value: store.get('pe:lastTrade', ''), attrs: { list: 'punch-trades', placeholder: 'e.g. Drywall', autocomplete: 'off' } },
+        { name: 'con', label: 'Contractor (optional)', value: consFor(store.get('pe:lastTrade', ''))[0] || '', attrs: { list: 'punch-cons', placeholder: 'Their company', autocomplete: 'off' } },
         { name: 'loc', label: autoLoc ? 'Location (from the spaces — change it if you like)' : 'Location (optional)', value: autoLoc, attrs: { placeholder: 'e.g. Level 2 – Stair B' } },
         { name: 'status', label: 'Status', type: 'select', value: 'Open', options: PUNCH_STATUS.map((v) => ({ value: v, label: v })) },
       ],
@@ -8102,6 +8248,7 @@
       focus: false,
     });
     PE.speech.mic($('#dlg-body textarea[name="desc"]'));
+    conWith($('#dlg-body [name="trade"]'), $('#dlg-body [name="con"]'), true);
     // the photo button: the picker lives inside the dialog, so iPad lets it open
     const list = $('#punch-photo-list');
     /** The photo large, to see what's being written about; the others under it (tap one to see it large). */
@@ -8142,10 +8289,11 @@
     const a = newMarkup({ type: 'punch', page, points: [p], style });
     a.subject = (state.preset && state.preset.tool === 'punch' && state.preset.subject) || 'Punch';
     a.comment = r.desc.trim();
-    a.punch = { no, status: 'Open', trade: r.trade.trim(), loc: r.loc.trim() === autoLoc ? '' : r.loc.trim() };
+    a.punch = { no, status: 'Open', trade: r.trade.trim(), ...conOf(r.con.trim()), loc: r.loc.trim() === autoLoc ? '' : r.loc.trim() };
     setPunchStatus(a.punch, r.status);
     if (recs.length) a.photos = recs.map((x) => ({ id: x.id, name: x.name, added: x.added }));
     rememberTrade(a.punch.trade);
+    addFileCon(a.punch.con);
     place(a);
     toast(`Punch item #${no} added${recs.length ? ' with ' + (recs.length > 1 ? recs.length + ' photos' : 'a photo') : ''}`);
   }
@@ -8230,7 +8378,7 @@
     const n = (a.photos || []).length + (a.type === 'image' ? 1 : 0);
     return `<div class="pl-row${a.id === selId ? ' sel' : ''}" data-pl="${esc(a.id)}">` +
       `<span class="att-ic pl-ic" data-thumb="${esc(pid || '')}">${pid ? '' : '—'}</span>` +
-      `<span class="pl-main"><span class="pl-top"><b>#${p.no}</b><span class="pl-st" style="--st:${G.PUNCH_COLORS[st] || '#777'}">${esc(st)}</span>${p.trade ? `<span class="pl-trade">${esc(p.trade)}</span>` : ''}</span>` +
+      `<span class="pl-main"><span class="pl-top"><b>#${p.no}</b><span class="pl-st" style="--st:${G.PUNCH_COLORS[st] || '#777'}">${esc(st)}</span>${obsWho(p) ? `<span class="pl-trade">${esc(obsWho(p))}</span>` : ''}</span>` +
       `<span class="pl-desc">${a.comment ? esc(a.comment) : '<i class="muted">No description</i>'}</span>` +
       `<span class="muted small">${esc([pageLabel(a.page), locParts(spacePath(a)).above.map((x) => x.name).join(' › '), punchLoc(a)].filter(Boolean).join(' · '))}${n ? ` · 📷 ${n}` : ''}</span></span></div>`;
   }
@@ -8267,8 +8415,9 @@
     toast('Building the punch list…', 30000);
     const S = PE.xlsx.ST;
     const tiers = state.annots.some((a) => a.type === 'space') ? tierList() : [];
+    const withCon = items.some((a) => a.punch.con); // (a column only once there's one to show)
     const cols = [
-      ['#', 6, S.intTop], ['Status', 16], ['Description', 46, S.wrap], ['Trade', 16, S.top], ...tiers.map((t) => [t, 14, S.top]), ['Location', 22, S.wrap], ['Sheet', 11, S.top], ['Page', 6, S.intTop],
+      ['#', 6, S.intTop], ['Status', 16], ['Description', 46, S.wrap], ['Trade', 16, S.top], ...(withCon ? [['Contractor', 20, S.top]] : []), ...tiers.map((t) => [t, 14, S.top]), ['Location', 22, S.wrap], ['Sheet', 11, S.top], ['Page', 6, S.intTop],
       ['Photo', 19, S.top], ['Photos', 8, S.intTop], ['Created', 11, S.dateTop], ['Created By', 14, S.top], ['Closed', 11, S.dateTop], ['Photo Files', 28, S.wrap], ['Photo Descriptions', 40, S.wrap],
     ].map(([header, width, style]) => ({ header, width, style }));
     const stStyle = { Open: S.stOpen, 'Ready for review': S.stReady, Closed: S.stClosed };
@@ -8278,7 +8427,7 @@
       const list = photoList(a);
       const photos = list.filter((x) => x.media);
       rows.push([
-        p.no, st, a.comment || '', p.trade || '', ...(tiers.length ? spaceColumns(spacePath(a)) : []), punchLoc(a), pageLabel(a.page), a.page + 1, '', photos.length || null,
+        p.no, st, a.comment || '', p.trade || '', ...(withCon ? [p.con || ''] : []), ...(tiers.length ? spaceColumns(spacePath(a)) : []), punchLoc(a), pageLabel(a.page), a.page + 1, '', photos.length || null,
         a.created ? new Date(a.created) : null, a.author || '', p.closed ? new Date(p.closed) : null,
         photos.map((x) => x.name).join('\n'), (a.photos || []).filter((x) => obsOf(x).length).map((x) => `${x.name}: ${obsOf(x).map(obsLine).join('; ')}`).join('\n'),
       ]);
@@ -8296,7 +8445,7 @@
       }
       if (t) {
         const f = Math.min(128 / t.w, 96 / t.h);
-        images.push({ row: k, col: 7 + tiers.length, bytes: t.bytes, w: Math.round(t.w * f), h: Math.round(t.h * f) });
+        images.push({ row: k, col: 7 + tiers.length + (withCon ? 1 : 0), bytes: t.bytes, w: Math.round(t.w * f), h: Math.round(t.h * f) });
         heights.push(78);
       } else heights.push(null);
     }
@@ -8475,8 +8624,8 @@
   const pvw = { on: false, alone: false, asked: false, force: '', it: null, kind: '', more: false, t: 0 };
   const writeRows = () => $$('#pvw-list .pvw-row');
   /** What's written, as observations. A trade that was only filled in for you, with nothing written, isn't one. */
-  const writeRead = () => writeRows().map((n) => ({ text: n.querySelector('.pvw-d').value.trim(), trade: n.querySelector('.pvw-t').value.trim(), auto: n.dataset.auto === '1', track: n.track }))
-    .filter((o) => o.text || (o.trade && !o.auto)).map(cleanOb);
+  const writeRead = () => writeRows().map((n) => ({ text: n.querySelector('.pvw-d').value.trim(), trade: n.querySelector('.pvw-t').value.trim(), con: n.querySelector('.pvw-c').value.trim(), auto: n.dataset.auto === '1', track: n.track }))
+    .filter((o) => o.text || ((o.trade || o.con) && !o.auto)).map(cleanOb);
   /** Forget what's in the boxes (it was undone, or it's already saved). */
   function writeDrop() {
     clearTimeout(pvw.t);
@@ -8491,7 +8640,7 @@
     if (!kind) return writeDrop();
     const list = kind === 'punch' ? [{ trade: '', text: a.comment || '' }] : kind === 'text' ? [{ trade: '', text: it.desc || '' }] : it.obs || [];
     const was = pvw.it;
-    const same = was && was.markupId === it.markupId && was.media === it.media && pvw.kind === kind && JSON.stringify(writeRead()) === JSON.stringify(list.filter((o) => o.text || o.trade));
+    const same = was && was.markupId === it.markupId && was.media === it.media && pvw.kind === kind && JSON.stringify(writeRead()) === JSON.stringify(list.filter((o) => o.text || o.trade || o.con));
     pvw.it = it;
     pvw.kind = kind;
     const n = pv.items.length, last = pv.i >= n - 1;
@@ -8509,8 +8658,9 @@
     const box = $('#pvw-list');
     box.innerHTML = '';
     box.classList.toggle('solo', kind !== 'obs');
-    // nothing yet: a first one, for the trade used last (the next photos are likely the same)
-    const start = list.length ? list : [{ trade: (a && a.punch && a.punch.trade) || store.get('pe:lastTrade', ''), text: '', auto: true }];
+    // nothing yet: a first one, for the trade used last and its contractor (the next photos are likely the same)
+    const last0 = (a && a.punch && a.punch.trade) || store.get('pe:lastTrade', '');
+    const start = list.length ? list : [{ trade: last0, con: (a && a.punch && a.punch.con) || consFor(last0)[0] || '', text: '', auto: true }];
     start.forEach((o) => box.append(writeRow(o)));
     $$('#pvw-list .pvw-d').forEach(writeFit);
     writeOn(box.firstElementChild);
@@ -8521,12 +8671,15 @@
     n.className = 'pvw-row';
     if (o.auto) n.dataset.auto = '1';
     n.innerHTML = `<textarea class="pvw-d" rows="3" aria-label="What this photo shows"></textarea>
-      <div class="pvw-tl"><input class="pvw-t" type="text" autocomplete="off" placeholder="Trade" aria-label="Trade" /><button type="button" class="pvw-x" aria-label="Take this observation off" title="Take this observation off">✕</button></div>
-      <div class="pvw-chips" aria-label="Trades to pick"></div><div class="pvw-mx"></div>`;
+      <span class="pvw-lb" aria-hidden="true">Trade</span><div class="pvw-tl"><input class="pvw-t" type="text" autocomplete="off" placeholder="Trade" aria-label="Trade" /><button type="button" class="pvw-x" aria-label="Take this observation off" title="Take this observation off">✕</button></div>
+      <div class="pvw-chips" aria-label="Trades to pick"></div>
+      <span class="pvw-lb" aria-hidden="true">Contractor</span><input class="pvw-c" type="text" autocomplete="off" placeholder="Contractor" aria-label="Contractor" /><div class="pvw-chips cons" aria-label="Contractors to pick"></div><div class="pvw-mx"></div>`;
     n.track = o.track || null;
     n.querySelector('.pvw-d').value = o.text || '';
     n.querySelector('.pvw-d').placeholder = pvw.kind === 'punch' ? 'What needs to be fixed?' : 'e.g. GFI has a broken cover plate';
-    n.querySelector('.pvw-t').value = o.trade || '';
+    n.querySelector('.pvw-t').value = n.trade = o.trade || '';
+    n.querySelector('.pvw-c').value = o.con || '';
+    if (o.auto && o.con) n.querySelector('.pvw-c').dataset.auto = '1';
     writeMx(n);
     PE.speech.mic(n.querySelector('.pvw-d'));
     return n;
@@ -8579,6 +8732,18 @@
     const mine = all.filter((t) => !DEFAULT_TRADES.includes(t));
     const list = typed ? all.filter((t) => t.toLowerCase().includes(v)).slice(0, 12) : mine.length >= 4 ? mine.slice(0, 24) : all.slice(0, 14);
     row.querySelector('.pvw-chips').innerHTML = list.map((t) => `<button type="button" data-chip="${esc(t)}"${t.toLowerCase() === v ? ' class="on"' : ''}>${esc(t)}</button>`).join('');
+    // the contractors: this trade's first, then the file's (none yet, or typing one: yours from other files too)
+    const ce = row.querySelector('.pvw-c'), c = ce.value.trim().toLowerCase(), here = conChoices(true), every = conChoices();
+    const ctyped = document.activeElement === ce && c && !every.some((t) => t.toLowerCase() === c);
+    const cl = ctyped ? every.filter((t) => t.toLowerCase().includes(c)).slice(0, 12) : [...new Set([...consFor(v), ...(here.length ? here.slice(0, 30) : every.slice(0, 12))])];
+    row.querySelector('.pvw-chips.cons').innerHTML = cl.map((t) => `<button type="button" data-con="${esc(t)}"${t.toLowerCase() === c ? ' class="on"' : ''}>${esc(t)}</button>`).join('');
+    row.querySelectorAll('.pvw-chips button.on').forEach((b) => b.offsetLeft + b.offsetWidth > b.parentNode.offsetLeft + b.parentNode.clientWidth && (b.parentNode.scrollLeft = b.offsetLeft - b.parentNode.offsetLeft - 40)); // (one line on a phone)
+  }
+  /** Its trade changed (picked or typed): the contractor follows, and its column in the matrix. */
+  function writeTrade(row) {
+    const now = row.querySelector('.pvw-t').value;
+    conFollow(row.querySelector('.pvw-c'), row.trade || '', now);
+    row.trade = now;
   }
   /** Save what's written (final: done with this photo or box — its trades go in the file's trades). */
   function writeCommit(final) {
@@ -8595,7 +8760,10 @@
       }
       if (final) {
         const first = list.find((o) => o.trade);
-        for (const o of list) addFileTrade(o.trade);
+        for (const o of list) {
+          addFileTrade(o.trade);
+          addFileCon(o.con);
+        }
         if (first) store.set('pe:lastTrade', first.trade); // the next photo starts with this one's first trade
       }
       return;
@@ -8643,8 +8811,13 @@
     if (!row) return;
     if (e.target.matches('.pvw-t')) {
       delete row.dataset.auto;
+      if (isTrade(e.target.value)) writeTrade(row);
       writeChips(row);
       if (row.track) writeMx(row); // under its trade: the column follows
+    } else if (e.target.matches('.pvw-c')) {
+      delete row.dataset.auto;
+      delete e.target.dataset.auto;
+      writeChips(row);
     } else writeFit(e.target);
     clearTimeout(pvw.t);
     pvw.t = setTimeout(() => writeCommit(false), 900);
@@ -8653,27 +8826,39 @@
     const row = e.target.closest('.pvw-row');
     if (row) writeOn(row);
   });
-  $('#pvw-list').addEventListener('focusout', () => writeCommit(true));
+  $('#pvw-list').addEventListener('focusout', (e) => {
+    if (e.target.matches('.pvw-t')) writeTrade(e.target.closest('.pvw-row'));
+    writeCommit(true);
+  });
   $('#pvw-list').addEventListener('keydown', (e) => {
     if (e.key !== 'Enter' || e.isComposing) return;
     if (e.ctrlKey || e.metaKey) {
       e.preventDefault();
       if ($('#pvw-next').hidden) writeDone();
       else writeStep(1);
-    } else if (e.target.matches('.pvw-t')) {
+    } else if (e.target.matches('.pvw-t, .pvw-c')) {
       e.preventDefault();
       e.target.blur();
     }
   });
   // picking a trade or adding a box keeps the keyboard as it is
-  $('#pv-write').addEventListener('pointerdown', (e) => e.target.closest('[data-chip], #pvw-add, [data-mx], .say-btn, .say-bar') && e.preventDefault());
+  $('#pv-write').addEventListener('pointerdown', (e) => e.target.closest('[data-chip], [data-con], #pvw-add, [data-mx], .say-btn, .say-bar') && e.preventDefault());
   $('#pvw-list').addEventListener('click', (e) => {
-    const row = e.target.closest('.pvw-row'), chip = e.target.closest('[data-chip]');
+    const row = e.target.closest('.pvw-row'), chip = e.target.closest('[data-chip]'), con = e.target.closest('[data-con]');
     if (!row) return;
+    if (con) {
+      const t = row.querySelector('.pvw-c');
+      t.value = t.value.trim() === con.dataset.con ? '' : con.dataset.con; // tapped again: none
+      delete t.dataset.auto;
+      delete row.dataset.auto;
+      writeCommit(true);
+      return writeChips(row);
+    }
     if (chip) {
       const t = row.querySelector('.pvw-t');
       t.value = t.value.trim() === chip.dataset.chip ? '' : chip.dataset.chip; // tapped again: none
       delete row.dataset.auto;
+      writeTrade(row);
       writeCommit(true);
       if (row.track) writeMx(row);
       return writeChips(row);
@@ -8747,6 +8932,7 @@
     $('#pv-pno').style.background = G.PUNCH_COLORS[p.status || 'Open'] || '#777';
     $$('#pv-pstatus [data-st]').forEach((b) => b.classList.toggle('active', b.dataset.st === (p.status || 'Open')));
     if (document.activeElement !== $('#pv-ptrade')) $('#pv-ptrade').value = p.trade || '';
+    if (document.activeElement !== $('#pv-pcon')) $('#pv-pcon').value = p.con || '';
     if (document.activeElement !== $('#pv-ploc')) $('#pv-ploc').value = punchLoc(a);
     $('#pv-pdesc').textContent = a.comment || 'What needs fixing? Tap to describe it…';
     $('#pv-pdesc').classList.toggle('none', !a.comment);
@@ -8769,6 +8955,12 @@
     const v = e.target.value.trim();
     viewerPunchEdit((p2) => (p2.trade = v));
     rememberTrade(v);
+  });
+  $('#pv-pcon').addEventListener('focus', refreshTradeList);
+  $('#pv-pcon').addEventListener('change', (e) => {
+    const v = e.target.value.trim();
+    viewerPunchEdit((p2) => (v ? (p2.con = v) : delete p2.con));
+    addFileCon(v);
   });
   $('#pv-ploc').addEventListener('change', (e) => {
     const a = viewerMarkup();
@@ -9421,7 +9613,7 @@
         if (j) photos.push(j);
       }
       data.items.push({
-        no: p2.no, status: st, trade: p2.trade || '', loc: punchLoc(a), space: aboveText(spacePath(a)), sheet: pageLabel(a.page), page: a.page + 1, desc: a.comment || '',
+        no: p2.no, status: st, trade: p2.trade || '', con: p2.con || '', loc: punchLoc(a), space: aboveText(spacePath(a)), sheet: pageLabel(a.page), page: a.page + 1, desc: a.comment || '',
         created: day(a.created), author: a.author || '', closed: day(p2.closed), nPhotos: ids.length, photos, plan: crops.get(a.id) || null,
       });
     }
@@ -9430,10 +9622,20 @@
   /* ---------------- open items report: what's still open on the Completion list, with its photos ----------------
    * Two layouts (js/export.js draws them): the photo log, and a sheet for each trade to check off and sign. The items
    * come in the matrix's own order (floors and rooms as set with ⇅ Order…, then the trades), as in its Excel, or by
-   * trade, by date or by sheet. Its choices, logo and names stay on this device. */
-  const OPEN_SORTS = { floor: 'Floor and room (as in Excel)', trade: 'Trade', old: 'Oldest first', sheet: 'Sheet' };
-  const NO_TRADE = 'No trade given';
-  const openPref = () => ({ layout: 'log', sort: 'floor', plan: true, logo: '', line: '', by: '', projects: {}, ...store.get('pe:openReport', {}) });
+   * trade, by contractor, by date or by sheet. What shows on it, its logo and names stay on this device. */
+  const OPEN_SORTS = { floor: 'Floor and room (as in Excel)', trade: 'Trade', con: 'Contractor', old: 'Oldest first', sheet: 'Sheet' };
+  const NO_TRADE = 'No trade given', NO_CON = 'No contractor given';
+  /** What can be left off it: [key, words, only in this layout] */
+  const OPEN_SHOW = [
+    ['On each item', [['no', 'Item number'], ['trade', 'Trade', 'log'], ['con', 'Contractor'], ['tag', '“Open” tag', 'log'], ['loc', 'Location'], ['desc', 'Description'], ['plan', 'Spot on the plan', 'log'],
+      ['sheet', 'Sheet number'], ['added', 'Date added'], ['days', 'Days open'], ['punch', 'Punch list number']]],
+    ['On the front page', [['file', 'Drawing set', 'log'], ['by', 'Prepared by', 'log'], ['table', 'Summary table', 'log']]],
+    ['To sign off', [['done', 'Check box, date and initials', 'trade'], ['sign', 'Signature lines', 'trade']]],
+  ];
+  const openPref = () => {
+    const o = { layout: 'log', sort: 'floor', logo: '', line: '', by: '', projects: {}, ...store.get('pe:openReport', {}) };
+    return { ...o, show: { ...(o.plan === false ? { plan: false } : {}), ...o.show } }; // (plan: how 1.99.20 kept it)
+  };
   function setOpenPref(o) {
     if (store.set('pe:openReport', { ...openPref(), ...o })) return true;
     toast("There's no room left on this device to keep that — try a smaller logo", 5000);
@@ -9456,6 +9658,7 @@
       const words = it.ob ? it.ob.text : a.comment || ph.map((h) => h.x[h.key]).filter(Boolean).join('\n');
       const e = {
         it, page: it.page, pt: it.pt, path: it.path, n: 1, trade: (it.ob ? it.ob.trade : a.trade || (a.punch && a.punch.trade) || '').trim() || NO_TRADE,
+        con: ((it.ob ? it.ob.con : a.con || (a.punch && a.punch.con)) || '').trim() || NO_CON,
         desc: words || '', name: it.ob ? '' : [it.subject, a.label].filter(Boolean).join(' – '), photos: ph.map((h) => h.media), punch: pin ? pin.punch.no : 0,
         added: (it.ob ? it.ph.added : a.created) || a.created || '',
       };
@@ -9477,10 +9680,12 @@
   function sortOpen(list, sort) {
     const tr = (state.trades || []).map((t) => t.toLowerCase()), rank = (t) => (t === NO_TRADE ? 2e6 : tr.includes(t.toLowerCase()) ? tr.indexOf(t.toLowerCase()) : 1e6);
     const byTrade = (x, y) => rank(x.trade) - rank(y.trade) || cmCmp(x.trade, y.trade);
-    const cmp = { trade: byTrade, old: (x, y) => String(x.added || '~').localeCompare(String(y.added || '~')), sheet: (x, y) => x.page - y.page }[sort];
+    const cl = conChoices(true).map((c) => c.toLowerCase()), crank = (c) => (c === NO_CON ? 1e6 : cl.indexOf(c.toLowerCase())), byCon = (x, y) => crank(x.con) - crank(y.con);
+    const cmp = { trade: byTrade, con: byCon, old: (x, y) => String(x.added || '~').localeCompare(String(y.added || '~')), sheet: (x, y) => x.page - y.page }[sort];
     const out = cmp ? list.slice().sort(cmp) : list; // (sorting keeps the matrix's order within each)
     out.forEach((e, i) => (e.no = i + 1));
-    return { list: out, trades: [...new Map(out.slice().sort(byTrade).map((e) => [e.trade, 1])).keys()] };
+    const names = (by, k) => [...new Set(out.slice().sort(by).map((e) => e[k]))];
+    return { list: out, trades: names(byTrade, 'trade'), cons: names(byCon, 'con') };
   }
   /** Where each is on its sheet: the plan around it, its room when it's in one. fx, fy: its spot in the picture. */
   async function openSpots(list, step) {
@@ -9528,15 +9733,18 @@
     }
   }
   async function openReportBytes(step) {
-    const o = openPref(), { list: all, left, done } = openItems(), trade = $('#pp-trade').value;
-    const { list, trades } = sortOpen(all, o.layout === 'trade' && o.sort === 'trade' ? 'floor' : o.sort);
-    const sel = $('#pp-trade'), sig = JSON.stringify(trades);
+    const o = openPref(), on = (k) => o.show[k] !== false, { list: all, left, done } = openItems(), sort = openSort(o), sel = $('#pp-trade'), was = sel.value;
+    const { list, trades, cons } = sortOpen(all, sort), named = cons.some((c) => c !== NO_CON), sig = JSON.stringify([trades, cons]);
     if (sel.dataset.sig !== sig) {
-      sel.innerHTML = `<option value="">All trades</option>${trades.map((t) => `<option value="${esc(t)}">${esc(t)}</option>`).join('')}`;
+      // everyone, one trade, or one contractor (con:…)
+      const opts = (l, p) => l.map((t) => `<option value="${esc(p + t)}">${esc(t)}</option>`).join('');
+      sel.innerHTML = named ? `<option value="">Everyone</option><optgroup label="Trades">${opts(trades, '')}</optgroup><optgroup label="Contractors">${opts(cons, 'con:')}</optgroup>` : `<option value="">All trades</option>${opts(trades, '')}`;
       sel.dataset.sig = sig;
-      sel.value = trades.includes(trade) ? trade : '';
+      sel.value = was;
+      if (sel.selectedIndex < 0) sel.value = '';
     }
-    const items = list.filter((e) => !sel.value || e.trade === sel.value), now = new Date();
+    const only = sel.value.replace(/^con:/, ''), ofCon = sel.value !== only;
+    const items = list.filter((e) => !only || (ofCon ? e.con : e.trade) === only), now = new Date();
     const more = [
       left.photo && `${left.photo} open item${left.photo > 1 ? 's have' : ' has'} no photo`,
       left.hidden && `${left.hidden} open item${left.hidden > 1 ? 's with photos are' : ' with a photo is'} hidden in the matrix (its search, phase or Columns…)`,
@@ -9560,10 +9768,10 @@
       const j = await reportJpeg(id);
       got.set(id, { id, ...(j || {}) });
     }
-    if (o.layout === 'log' && o.plan) await openSpots(items, () => step('The spots on the plans…'));
+    if (o.layout === 'log' && on('plan')) await openSpots(items, () => step('The spots on the plans…'));
     if (!step('Putting the pages together…')) return null;
-    const floor = (e) => (e.path.length ? e.path[0].name : 'Not in a space'), groupOf = { floor, trade: (e) => e.trade, sheet: (e) => sheetText(e.page), old: () => null }[o.sort];
-    const floors = [...new Set((o.sort === 'floor' ? items : all.filter((e) => items.includes(e))).map(floor))], shownTrades = trades.filter((t) => items.some((e) => e.trade === t));
+    const floor = (e) => (e.path.length ? e.path[0].name : 'Not in a space'), groupOf = { floor, trade: (e) => e.trade, con: (e) => e.con, sheet: (e) => sheetText(e.page), old: () => null }[sort];
+    const floors = [...new Set((sort === 'floor' ? items : all.filter((e) => items.includes(e))).map(floor))], shownTrades = trades.filter((t) => items.some((e) => e.trade === t));
     const oldest = (l) => { const n = l.map((e) => age(e.added)).filter((x) => x != null); return n.length ? Math.max(...n) : '–'; };
     const has = (l, f) => l.filter(f).length || '–', wide = floors.length > 1 && floors.length <= 5;
     const table = (title, head, names, of) => ({
@@ -9575,26 +9783,45 @@
     return PE.pdfio.openItemsReport({
       layout: o.layout, title: 'Open Items Report', project: reportProject(), file: state.fileName, by: o.by || state.author || '',
       date: now.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }), logo: o.logo, tagline: o.line,
-      tables: [table('What’s still open', 'Trade', shownTrades, (e) => e.trade), ...(floors.length > 5 ? [table('By floor', tierName(0), floors, floor)] : [])],
-      note: `${sel.value ? `${sel.value} only. ` : ''}${one ? 'This is the open item that has a photo.' : `These are the ${items.length} open items that have photos.`}${done ? ` The ${done === 1 ? 'one completed item is' : `${done} completed items are`} left out.` : ''}` +
-        `${left.photo ? ` Another ${left.photo} open item${left.photo > 1 ? 's have' : ' has'} no photo and ${left.photo > 1 ? 'are' : 'is'} on the completion list only.` : ''} ${one ? 'It' : 'Each open item'} follows with its photo, what needs to be done${o.plan ? ', and where it is on the plan' : ''}.`,
+      show: o.show,
+      tables: !on('table') ? [] : [sort === 'con' ? table('What’s still open', 'Contractor', cons.filter((c) => items.some((e) => e.con === c)), (e) => e.con) : table('What’s still open', 'Trade', shownTrades, (e) => e.trade), ...(floors.length > 5 ? [table('By floor', tierName(0), floors, floor)] : [])],
+      note: `${only ? `${only} only. `.replace('.. ', '. ') : ''}${one ? 'This is the open item that has a photo.' : `These are the ${items.length} open items that have photos.`}${done ? ` The ${done === 1 ? 'one completed item is' : `${done} completed items are`} left out.` : ''}` +
+        `${left.photo ? ` Another ${left.photo} open item${left.photo > 1 ? 's have' : ' has'} no photo and ${left.photo > 1 ? 'are' : 'is'} on the completion list only.` : ''} ${one ? 'It' : 'Each open item'} follows with its photo${[...(on('desc') ? ['what needs to be done'] : []), ...(on('plan') ? ['where it is on the plan'] : [])].map((t, i, l) => (i === l.length - 1 && i ? `, and ${t}` : i || l.length > 1 ? `, ${t}` : ` and ${t}`)).join('')}.`,
       trades: shownTrades, noTrade: NO_TRADE,
       items: items.map((e) => ({
-        no: e.no, trade: e.trade, group: groupOf(e), loc: e.path.length ? e.path.map((x) => x.name).join(' › ') : 'Not in a space', desc: [e.name && `${e.name}${e.n > 1 ? ` (${e.n} open)` : ''}`, e.desc].filter(Boolean).join('\n'),
+        no: e.no, trade: e.trade, con: e.con === NO_CON ? '' : e.con, group: groupOf(e), loc: e.path.length ? e.path.map((x) => x.name).join(' › ') : 'Not in a space', desc: [e.name && `${e.name}${e.n > 1 ? ` (${e.n} open)` : ''}`, e.desc].filter(Boolean).join('\n'),
         sheet: pageLabel(e.page), added: day(e.added), open: days(age(e.added)), punch: e.punch, photos: e.photos.map((id) => got.get(id) || { id }),
-        plan: o.layout === 'log' && o.plan && e.spot && pp.spots.has(e.spot.key) ? { bytes: pp.spots.get(e.spot.key), fx: e.spot.fx, fy: e.spot.fy } : null,
+        plan: o.layout === 'log' && on('plan') && e.spot && pp.spots.has(e.spot.key) ? { bytes: pp.spots.get(e.spot.key), fx: e.spot.fx, fy: e.spot.fy } : null,
       })),
     });
   }
+  /** The order it's in: a sheet for each trade is by trade already. (By contractor: once there's one.) */
+  const openSort = (o) => ((o.layout === 'trade' && o.sort === 'trade') || (o.sort === 'con' && !hasCons()) ? 'floor' : o.sort);
   function showOpenPref() {
     const o = openPref();
     $$('#pp-ropts [data-pp-layout]').forEach((b) => { b.classList.toggle('active', b.dataset.ppLayout === o.layout); b.setAttribute('aria-pressed', b.dataset.ppLayout === o.layout); });
-    const by = o.layout === 'trade'; // (a sheet for each trade: by trade already)
-    $('#pp-sort').innerHTML = Object.entries(OPEN_SORTS).filter(([k]) => !by || k !== 'trade').map(([k, t]) => `<option value="${k}">${esc(t)}</option>`).join('');
-    $('#pp-sort').value = by && o.sort === 'trade' ? 'floor' : o.sort;
+    $('#pp-sort').innerHTML = Object.entries(OPEN_SORTS).filter(([k]) => (k !== 'trade' || o.layout !== 'trade') && (k !== 'con' || hasCons())).map(([k, t]) => `<option value="${k}">${esc(t)}</option>`).join('');
+    $('#pp-sort').value = openSort(o);
     $('#pp-floors').hidden = $('#pp-sort').value !== 'floor';
-    $('#pp-rplan').checked = !!o.plan;
-    $('#pp-rplan').closest('label').hidden = by;
+  }
+  /** What shows on it: ticked in a list, for the layout it's in. */
+  async function openShow() {
+    const o = openPref(), none = !hasCons();
+    const groups = OPEN_SHOW.map(([title, list]) => [title, list.filter((x) => !x[2] || x[2] === o.layout)]).filter((g) => g[1].length);
+    const r = await dialog({
+      title: 'What to show on the report',
+      html: '<p class="muted small">Untick what you don’t want printed. Your choice is kept for next time.</p>',
+      fields: groups.flatMap(([label, list]) => [{ type: 'heading', label }, ...list.map(([k, t]) => ({ name: k, label: k === 'con' && none ? `${t} (none written yet)` : t, type: 'checkbox', cls: 'pick', value: o.show[k] !== false }))]),
+      ok: 'Show these',
+      focus: false,
+    });
+    if (!r) return;
+    const show = { ...o.show };
+    for (const [k, v] of Object.entries(r)) {
+      if (v) delete show[k];
+      else show[k] = false;
+    }
+    if (JSON.stringify(show) !== JSON.stringify(o.show) && setOpenPref({ show, plan: undefined })) buildPreview();
   }
   /** The logo at the top, the line under it, the project's name and who it's from. */
   async function openNames() {
@@ -9647,11 +9874,11 @@
       const was = JSON.stringify(state.spaceOrder || null);
       await spaceOrderDialog();
       if (JSON.stringify(state.spaceOrder || null) !== was) buildPreview();
-    } else if (e.target.closest('#pp-names')) openNames();
+    } else if (e.target.closest('#pp-show')) openShow();
+    else if (e.target.closest('#pp-names')) openNames();
   });
   $('#pp-ropts').addEventListener('change', (e) => {
     if (e.target.id === 'pp-sort') setOpenPref({ sort: e.target.value });
-    else if (e.target.id === 'pp-rplan') setOpenPref({ plan: e.target.checked });
     showOpenPref();
     buildPreview();
   });
@@ -9707,7 +9934,7 @@
     }
     if (seq !== pp.seq || $('#print-preview').hidden) return;
     if (!bytes) return void ($('#pp-pages').innerHTML = '<div class="pp-wait">Nothing open to print here</div>');
-    const base2 = baseName().replace(/-(markup|flattened)$/i, ''), tr = $('#pp-trade').value.replace(/[\\/:*?"<>|]+/g, '-').trim();
+    const base2 = baseName().replace(/-(markup|flattened)$/i, ''), tr = $('#pp-trade').value.replace(/^con:/, '').replace(/[\\/:*?"<>|]+/g, '-').replace(/[.\s]+$/, '').trim();
     pp.file = new File([bytes], pp.kind === 'open' ? `${base2}-open-items${tr ? `-${tr}` : openPref().layout === 'trade' ? '-by-trade' : ''}.pdf` : pp.kind === 'punch' ? `${base2}-punch-list.pdf` : pp.kind === 'index' ? `${base2}-sheet-index.pdf` : `${base2}-print.pdf`, { type: 'application/pdf' });
     $('#pp-save').disabled = $('#pp-print').disabled = false;
     if (pp.doc) pp.doc.destroy();
@@ -9727,7 +9954,7 @@
       }
     }, { root: wrap, rootMargin: '400px' });
     for (let i = 1; i <= doc.numPages; i++) {
-      const page = await doc.getPage(i);
+      const page = await doc.getPage(i).catch((e) => { if (seq === pp.seq) throw e; }); // (changed or closed meanwhile: its pages aren't wanted any more)
       if (seq !== pp.seq) return;
       const v = page.getViewport({ scale: 1 });
       const f = Math.min(maxW / v.width, (maxW * 1.3) / v.height);
@@ -12124,6 +12351,7 @@
     $('#p-punch-no').style.background = G.PUNCH_COLORS[p.status || 'Open'] || '#777';
     if (document.activeElement !== $('#p-punch-status')) $('#p-punch-status').value = p.status || 'Open';
     if (document.activeElement !== $('#p-punch-trade')) $('#p-punch-trade').value = p.trade || '';
+    if (document.activeElement !== $('#p-punch-con')) $('#p-punch-con').value = p.con || '';
     if (document.activeElement !== $('#p-punch-loc')) $('#p-punch-loc').value = punchLoc(a);
     $('#p-punch-loc-src').hidden = !!p.loc || !spaceLocation(spacePath(a));
     $('#p-punch-closed').textContent = p.closed ? `Closed ${new Date(p.closed).toLocaleDateString()}` : '';
@@ -12133,6 +12361,9 @@
   $('#p-punch-trade').addEventListener('focus', refreshTradeList);
   $('#p-punch-trade').addEventListener('input', (e) => applyProp((s2, a) => a && a.punch && (a.punch.trade = e.target.value)));
   $('#p-punch-trade').addEventListener('change', (e) => rememberTrade(e.target.value.trim()));
+  $('#p-punch-con').addEventListener('focus', refreshTradeList);
+  $('#p-punch-con').addEventListener('input', (e) => applyProp((s2, a) => a && a.punch && (e.target.value ? (a.punch.con = e.target.value) : delete a.punch.con)));
+  $('#p-punch-con').addEventListener('change', (e) => addFileCon(e.target.value));
   $('#p-punch-loc').addEventListener('input', (e) => applyProp((s2, a) => a && a.punch && (a.punch.loc = typedLoc(a, e.target.value))));
 
   /** Photos section of Properties: thumbnails (tap to view) and Add photo. A Photo Pin's photos come first (they're what
@@ -17506,6 +17737,7 @@
       photoNames: (a.photos || []).map((ph) => ph.name).concat(a.type === 'image' || a.type === 'attachment' ? [a.fileName || ''] : []).filter(Boolean).join(', '),
       photoDescs: (a.photos || []).filter((ph) => obsOf(ph).length).map((ph) => `${ph.name}: ${obsOf(ph).map(obsLine).join('; ')}`).join('\n'),
       trades: [...new Set([a.punch && a.punch.trade, ...obsOf(a, 'comment').map((o) => o.trade), ...(a.photos || []).flatMap((ph) => obsOf(ph).map((o) => o.trade))].filter(Boolean))].join(', '),
+      cons: [...new Set([a.punch && a.punch.con, ...obsOf(a, 'comment').map((o) => o.con), ...(a.photos || []).flatMap((ph) => obsOf(ph).map((o) => o.con))].filter(Boolean))].join(', '),
     };
     r.space = spaceText(r.spacePath);
     return r;
@@ -17803,7 +18035,8 @@
     const ex = await exportWhich();
     if (!ex || !ex.list.length) return;
     const tiers = tierList();
-    const head = ['#', 'Subject', 'Label', 'Type', 'Page', 'Page Label', 'Space', ...tiers, 'Location', 'Measurement', 'Quantity', 'Unit', 'Color', 'Author', 'Date', 'Status', 'Comment', 'Trade', 'Photos', 'Photo Files', 'Photo Descriptions'];
+    const withCon = hasCons();
+    const head = ['#', 'Subject', 'Label', 'Type', 'Page', 'Page Label', 'Space', ...tiers, 'Location', 'Measurement', 'Quantity', 'Unit', 'Color', 'Author', 'Date', 'Status', 'Comment', 'Trade', ...(withCon ? ['Contractor'] : []), 'Photos', 'Photo Files', 'Photo Descriptions'];
     const r0 = await dialog({ title: 'Export CSV: columns', html: '<p class="muted small">Untick the columns to leave out (your choice is kept for next time).</p>', fields: colFields('CSV', head, 'c'), ok: 'Export', focus: false });
     if (!r0) return;
     const keep = keptCols('CSV', head, r0, 'c'), ix = head.map((h, k) => (keep.has(h) ? k : -1)).filter((k) => k >= 0);
@@ -17812,7 +18045,7 @@
     ex.list.forEach((a) => {
       const r = rowData(a, ex.all.indexOf(a)); // numbered as in the markups list
       const cells = [r.idx, r.subject, r.label, G.TYPE_NAMES[a.type], r.page, r.pageLabel, r.space, ...spaceColumns(r.spacePath), a.punch ? punchLoc(a) : spaceLocation(r.spacePath), r.measure, r.q ? +r.q.value.toFixed(4) : '', r.q ? r.q.unit : '',
-        a.style.stroke, r.author, r.date, r.status, r.comment, r.trades, r.photos || '', r.photoNames, r.photoDescs];
+        a.style.stroke, r.author, r.date, r.status, r.comment, r.trades, ...(withCon ? [r.cons] : []), r.photos || '', r.photoNames, r.photoDescs];
       lines.push(ix.map((k) => csvCell(cells[k])).join(','));
     });
     download('﻿' + lines.join('\r\n'), `${baseName()}-markups${ex.part ? '-filtered' : ''}.csv`, 'text/csv');
@@ -17828,6 +18061,7 @@
     const tiers = hasSpaces ? tierList() : [];
     const withDetails = state.annots.some((a) => holdsDetails(a) && hasDetails(detailsOf(a)));
     const withPh = state.annots.some((a) => isTracked(a) && phaseOf(markupTypeKey(a)));
+    const withCon = hasCons(); // (a Contractor column once there's one to show)
     // a fixture's row (a markup made from a schedule): its schedule's headings as columns of their own
     const schedCols = [...new Set(rows.flatMap((r) => { const sr = schedRowOf(r.a); return sr ? sr.s.cols.filter((h, k) => k !== sr.s.key && String(h || '').trim()) : []; }))];
     const schedCells = (a) => { const sr = schedRowOf(a); return schedCols.map((h) => { const k = sr ? sr.s.cols.indexOf(h) : -1; return k >= 0 && k !== sr.s.key ? sr.row[k] || '' : ''; }); };
@@ -17838,7 +18072,7 @@
       ['#', 5, S.int], ['Subject', 22], ...(withPh ? [['Phase', 14]] : []), ['Label', 22], ['Type', 12], ['Page', 7, S.int], ['Page Label', 12], ...tiers.map((t) => [t, 16]), ...(hasSpaces ? [['Location', 24]] : []), ['Measurement', 18],
       ['Length', 11], ['Length Unit', 8], ['Perimeter', 11], ['Area', 11], ['Area Unit', 8], ['Depth', 9], ['Volume', 11], ['Volume Unit', 9],
       ['Count', 8, S.int], ['Angle (°)', 9], ['Scale', 18], ['Color', 9], ['Author', 16], ['Date', 17, S.date], ['Status', 11], ['Comments', 40, S.wrap], ['Text', 30, S.wrap],
-      ['Trade', 18, S.wrap], ['Photos', 8, S.int], ['Photo Files', 34, S.wrap], ['Photo Descriptions', 50, S.wrap],
+      ['Trade', 18, S.wrap], ...(withCon ? [['Contractor', 20, S.wrap]] : []), ['Photos', 8, S.int], ['Photo Files', 34, S.wrap], ['Photo Descriptions', 50, S.wrap],
     ].map(([header, width, style]) => ({ header, width, style })).concat(withDetails ? DETAIL_COLS(S) : []).concat(schedCols.map((h) => ({ header: h, width: 26, style: S.wrap })));
     const mRows = rows.map((r) => {
       const a = r.a, m = r.m, raw = (m && m.raw) || {}, U = m && G.UNITS[m.unit];
@@ -17855,7 +18089,7 @@
         m ? scaleFor(a.page, a).name || scaleName(scaleFor(a.page, a)) : '',
         a.style.stroke || '', r.author, r.date ? new Date(r.date) : null, r.status, r.comment,
         a.type === 'text' || a.type === 'callout' || a.type === 'stamp' || a.type === 'dimension' ? a.text || '' : '',
-        r.trades, r.photos || null, r.photoNames, r.photoDescs,
+        r.trades, ...(withCon ? [r.cons] : []), r.photos || null, r.photoNames, r.photoDescs,
         ...(withDetails ? detailCells(holdsDetails(a) ? detailsOf(a) : {}) : []),
         ...schedCells(a),
       ];
@@ -17923,13 +18157,13 @@
       const own = (a.type === 'image' || a.type === 'attachment') && a.media ? [{ name: a.fileName || 'Photo', obs: obsOf(a, 'comment'), added: a.created }] : [];
       for (const ph of [...own, ...(a.photos || []).map((p, k) => ({ name: p.name || `Photo ${k + 1}`, obs: obsOf(p), added: p.added || a.created }))]) {
         // a photo of several trades' work: all of it in its one row (its trades, and each observation a line with its trade)
-        const trades = [...new Set(ph.obs.map((o) => o.trade).filter(Boolean))].join(', ');
+        const trades = [...new Set(ph.obs.map((o) => o.trade).filter(Boolean))].join(', '), cons = [...new Set(ph.obs.map((o) => o.con).filter(Boolean))].join(', ');
         // in the Completion matrix: how that stands
         const tr = ph.obs.filter((o) => o.track), st = tr.length ? doneText(tr.length, tr.filter((o) => obsDone(a, o)).length) : r.status;
-        phRows.push([r.idx, ...where, ...(hasSpaces ? [loc] : []), trades, obsCell(ph.obs), st, ph.name, ph.added ? new Date(ph.added) : null, r.subject, a.label || '', r.pageLabel, r.author]);
+        phRows.push([r.idx, ...where, ...(hasSpaces ? [loc] : []), trades, ...(withCon ? [cons] : []), obsCell(ph.obs), st, ph.name, ph.added ? new Date(ph.added) : null, r.subject, a.label || '', r.pageLabel, r.author]);
       }
     }
-    const phCols = [['#', 5, S.int], ...tiers.map((t) => [t, 14]), ...(hasSpaces ? [['Location', 22, S.wrap]] : []), ['Trade', 18], ['Description', 50, S.wrap], ['Status', 12], ['Photo File', 30, S.wrap], ['Date', 17, S.date],
+    const phCols = [['#', 5, S.int], ...tiers.map((t) => [t, 14]), ...(hasSpaces ? [['Location', 22, S.wrap]] : []), ['Trade', 18], ...(withCon ? [['Contractor', 20]] : []), ['Description', 50, S.wrap], ['Status', 12], ['Photo File', 30, S.wrap], ['Date', 17, S.date],
       ['Subject', 20], ['Label', 18], ['Page Label', 12], ['Author', 14]].map(([header, width, style]) => ({ header, width, style }));
     if (phRows.length) sheets.push({ name: 'Photos', title, columns: phCols, rows: phRows });
 
@@ -17937,13 +18171,14 @@
     const tg = new Map();
     for (const r of rows) {
       const a = r.a, notes = [];
-      if (a.punch && (a.punch.trade || a.comment)) notes.push({ trade: a.punch.trade || '', text: a.comment || '', when: a.created, photos: [a.media, ...(a.photos || []).map((ph) => ph.id)].filter(Boolean) });
-      if ((a.type === 'image' || a.type === 'attachment') && a.media) for (const o of obsOf(a, 'comment')) notes.push({ o, trade: o.trade, text: o.text, when: a.created, photos: [a.media] });
-      for (const ph of a.photos || []) for (const o of obsOf(ph)) notes.push({ o, trade: o.trade, text: o.text, when: ph.added || a.created, photos: [ph.id] }); // each observation to its trade
+      if (a.punch && (a.punch.trade || a.comment)) notes.push({ trade: a.punch.trade || '', con: a.punch.con, text: a.comment || '', when: a.created, photos: [a.media, ...(a.photos || []).map((ph) => ph.id)].filter(Boolean) });
+      if ((a.type === 'image' || a.type === 'attachment') && a.media) for (const o of obsOf(a, 'comment')) notes.push({ o, trade: o.trade, con: o.con, text: o.text, when: a.created, photos: [a.media] });
+      for (const ph of a.photos || []) for (const o of obsOf(ph)) notes.push({ o, trade: o.trade, con: o.con, text: o.text, when: ph.added || a.created, photos: [ph.id] }); // each observation to its trade
       for (const nt of notes) {
         const k = (r.space || '') + '\u0000' + nt.trade.toLowerCase();
-        if (!tg.has(k)) tg.set(k, { r, trade: nt.trade, status: new Set(), notes: [], photos: new Set(), last: '', n: 0, done: 0 });
+        if (!tg.has(k)) tg.set(k, { r, trade: nt.trade, status: new Set(), cons: new Set(), notes: [], photos: new Set(), last: '', n: 0, done: 0 });
         const e = tg.get(k);
+        if (nt.con) e.cons.add(nt.con);
         // in the Completion matrix: checked off, or open
         const tr = nt.o && nt.o.track, dn = tr && obsDone(a, nt.o);
         if (tr) e.n++;
@@ -17960,14 +18195,14 @@
       for (const e of tg.values()) if (!spaces.has(e.r.space || '')) spaces.set(e.r.space || '', e.r);
       for (const [sp, r] of spaces) for (const t of state.trades) {
         const k = sp + '\u0000' + t.toLowerCase();
-        if (!tg.has(k)) tg.set(k, { r, trade: t, status: new Set(), notes: [], photos: new Set(), last: '', n: 0, done: 0 });
+        if (!tg.has(k)) tg.set(k, { r, trade: t, status: new Set(), cons: new Set(), notes: [], photos: new Set(), last: '', n: 0, done: 0 });
       }
     }
     const order = new Map(tradeChoices().map((t, k) => [t.toLowerCase(), k]));
     const tGroups = [...tg.values()].sort((x, y) => bySpace(x.r.spacePath || [], y.r.spacePath || [], x.r.page, y.r.page) ||
       (order.has(x.trade.toLowerCase()) ? order.get(x.trade.toLowerCase()) : 999) - (order.has(y.trade.toLowerCase()) ? order.get(y.trade.toLowerCase()) : 999) || x.trade.localeCompare(y.trade));
-    const tCols = [...tiers.map((t) => [t, 14]), ['Trade', 18], ['Status', 14], ['Notes', 70, S.wrap], ['Photos', 8, S.int], ['Date', 17, S.date]].map(([header, width, style]) => ({ header, width, style }));
-    const tRows = tGroups.map((e) => [...(hasSpaces ? spaceColumns(e.r.spacePath) : []), e.trade || '—', [e.n ? doneText(e.n, e.done) : '', ...(e.n ? [] : e.status)].filter(Boolean).join(', '), e.notes.map((t) => '• ' + t).join('\n'), e.photos.size || null, e.last ? new Date(e.last) : null]);
+    const tCols = [...tiers.map((t) => [t, 14]), ['Trade', 18], ...(withCon ? [['Contractor', 20]] : []), ['Status', 14], ['Notes', 70, S.wrap], ['Photos', 8, S.int], ['Date', 17, S.date]].map(([header, width, style]) => ({ header, width, style }));
+    const tRows = tGroups.map((e) => [...(hasSpaces ? spaceColumns(e.r.spacePath) : []), e.trade || '—', ...(withCon ? [[...e.cons].join(', ')] : []), [e.n ? doneText(e.n, e.done) : '', ...(e.n ? [] : e.status)].filter(Boolean).join(', '), e.notes.map((t) => '• ' + t).join('\n'), e.photos.size || null, e.last ? new Date(e.last) : null]);
     if (tRows.length) sheets.push({ name: 'By Trade', title, columns: tCols, rows: tRows });
 
     // which sheets, and which of their columns: asked each time (your last choice ticked)
@@ -19171,7 +19406,8 @@
     // the schedules (none: taken out of the file, should it have had some)
     const schedulesJson = state.schedules && state.schedules.length ? JSON.stringify({ v: 1, when: state.schedulesWhen || new Date().toISOString(), list: state.schedules }) : null;
     const tradesJson = state.trades && state.trades.length ? JSON.stringify({ v: 1, when: state.tradesWhen || new Date().toISOString(), list: state.trades }) : null;
-    return { ...pre, sheetIndexJson, schedulesJson, tradesJson, media, docFiles: docFilesForSave(media), report: {}, layers: layersForSave(), spacesJson, spaceOf, punchWhere, detailsLineOf: markupDetailsLine, itemsJson, pageLabels, bookmarks, scaleViewports: viewportsForSave(), labelOf: pageLabel };
+    const consJson = state.cons && state.cons.length ? JSON.stringify({ v: 1, when: state.consWhen || new Date().toISOString(), list: state.cons }) : null;
+    return { ...pre, sheetIndexJson, schedulesJson, tradesJson, consJson, media, docFiles: docFilesForSave(media), report: {}, layers: layersForSave(), spacesJson, spaceOf, punchWhere, detailsLineOf: markupDetailsLine, itemsJson, pageLabels, bookmarks, scaleViewports: viewportsForSave(), labelOf: pageLabel };
   }
   /** The layers for the file: names (renamed from what), shown or hidden, and the ones deleted here. */
   function layersForSave() {
@@ -21168,6 +21404,7 @@
       toast(on ? 'PDFSmith will ask for the scale when you measure on a sheet that has none' : "PDFSmith won't ask for the scale (set it in Properties, or Calibrate)", 4500);
     },
     'file-trades': () => editFileTrades(),
+    'file-cons': () => editFileCons(),
     'obs-matrix': () => obsToMatrix(),
     'obs-matrix-one': () => obsToMatrix(selected()),
     'ask-photo-desc': () => {
@@ -21773,5 +22010,5 @@
   };
 
   // expose for debugging / automation
-  PE.app = { state, auto, autosave, lookForNewer, setAuto, photoList, openMarkupPhotos, closeViewer, undo, tradeChoices, obsToMatrix, cmModel, setDone, exportCompletionExcel, editFileTrades, changed, docSaved: () => docStore.get(state.docKey), keepNow: () => persistNow(), deskUpdateCheck, flushOutbox, showOutbox, openFromCloud, openBytes, openFile, save, saveAs, savePdf, buildPdf, sampleDrawing, setTool, setZoom, goToPage, exportCSV, exportExcel, activatePreset, select, selectMany, multiSel, flattenMarkups, unflattenOps, mediaStore, openCompletion, trackItems, activateTab, autoSheets, findSheets, pageWords, linkAt, followLink, goBack, titleCase, sheetNoOf, openSheetReport, sheetReportData, sheetGroups, floorOf, disciplineOf, schedules: { list: () => state.schedules, read: readScheduleIn, readTable: readTableAt, tagAt, open: openSchedules, startRead: startReadSchedule, kinds: SCHED_KINDS, tables: (id) => tablesOf(schedById(id)).map((t) => t.id) }, stamps: { list: allStamps, mine: () => myStamps, use: useStamp, current: currentStamp, standard: STD_STAMPS } };
+  PE.app = { state, auto, autosave, lookForNewer, setAuto, photoList, openMarkupPhotos, closeViewer, undo, tradeChoices, obsToMatrix, cmModel, setDone, exportCompletionExcel, editFileTrades, editFileCons, conChoices, changed, docSaved: () => docStore.get(state.docKey), keepNow: () => persistNow(), deskUpdateCheck, flushOutbox, showOutbox, openFromCloud, openBytes, openFile, save, saveAs, savePdf, buildPdf, sampleDrawing, setTool, setZoom, goToPage, exportCSV, exportExcel, activatePreset, select, selectMany, multiSel, flattenMarkups, unflattenOps, mediaStore, openCompletion, trackItems, activateTab, autoSheets, findSheets, pageWords, linkAt, followLink, goBack, titleCase, sheetNoOf, openSheetReport, sheetReportData, sheetGroups, floorOf, disciplineOf, schedules: { list: () => state.schedules, read: readScheduleIn, readTable: readTableAt, tagAt, open: openSchedules, startRead: startReadSchedule, kinds: SCHED_KINDS, tables: (id) => tablesOf(schedById(id)).map((t) => t.id) }, stamps: { list: allStamps, mine: () => myStamps, use: useStamp, current: currentStamp, standard: STD_STAMPS } };
 })();

@@ -426,10 +426,12 @@
     photopin: 'Stamp', // the pin as drawn; its photos beside it, each a camera icon Bluebeam opens
     legend: 'Stamp', // the table as drawn; it comes back here as a legend that keeps up
   };
-  /** First line of a punch item's comment in Bluebeam: "Punch #12 · Open · Trade: Drywall · Location: Room 401 Bedroom Closet · Floor: 4th floor". */
+  /** A description's trade and contractor, before its words: "[Electrical · A&R Elec.]", "[Electrical]" or "[Contractor: A&R Elec.]". */
+  const obsTag = (trade, con) => (trade || con ? `[${con ? (trade ? `${trade} · ${con}` : `Contractor: ${con}`) : trade}]` : '');
+  /** First line of a punch item's comment in Bluebeam: "Punch #12 · Open · Trade: Drywall · Contractor: Tindel · Location: Room 401 Bedroom Closet · Floor: 4th floor". */
   function punchLine(p, where) {
     const w = where || { loc: p.loc || '', above: '' };
-    return [`Punch #${p.no}`, p.status || 'Open', p.trade ? `Trade: ${p.trade}` : '', w.loc ? `Location: ${w.loc}` : '', w.above || ''].filter(Boolean).join(' · ');
+    return [`Punch #${p.no}`, p.status || 'Open', p.trade ? `Trade: ${p.trade}` : '', p.con ? `Contractor: ${p.con}` : '', w.loc ? `Location: ${w.loc}` : '', w.above || ''].filter(Boolean).join(' · ');
   }
 
   /* ---------- embedded files (photos and attachments travel inside the PDF) ---------- */
@@ -525,14 +527,14 @@
       const m = media.get(ph.id);
       const label = `Photo ${i + 1} of ${a.photos.length}`;
       const several = Array.isArray(ph.obs) && ph.obs.length > 1;      // several observations: the description has them all, a line each with its trade
-      const desc = String(ph.desc || '').trim(), trade = String(ph.trade || '').trim(), say = several ? desc : [trade ? `[${trade}]` : '', desc].filter(Boolean).join(' ');
+      const desc = String(ph.desc || '').trim(), trade = String(ph.trade || '').trim(), con = String(ph.con || '').trim(), say = several ? desc : [obsTag(trade, con), desc].filter(Boolean).join(' ');
       return {
         type: 'attachment', id: `${a.id}-photo${i + 1}`, page: a.page, points: [[x, y], [x + W, y + H]],
         style: { stroke: '#1f6feb', width: 1, opacity: 1 }, mime: (m && m.type) || 'image/jpeg', media: ph.id,
         fileName: ph.name || `Photo ${i + 1}.jpg`, subject: 'Photo', author: a.author || '', created: ph.added || a.created,
         // Bluebeam shows this as the comment (markups list) and the file's description (File Attachments)
         comment: say ? `${say}\n— ${label}, ${what}` : `${label} — ${what}`, fileDesc: say || `${label} — ${what}`,
-        photo: { of: a, n: i + 1, desc, trade, ...(Array.isArray(ph.obs) && ph.obs.length ? { obs: ph.obs } : {}), orig: ph.orig, marks: ph.marks },
+        photo: { of: a, n: i + 1, desc, trade, con, ...(Array.isArray(ph.obs) && ph.obs.length ? { obs: ph.obs } : {}), orig: ph.orig, marks: ph.marks },
       };
     });
   }
@@ -873,7 +875,7 @@
           case 'image': {
             d.Name = 'Image';
             // (several observations: the comment has them all, each with its trade)
-            contents = [a.trade && !a.punch && !(Array.isArray(a.obs) && a.obs.length > 1) ? `[${a.trade}]` : '', a.comment || ''].filter(Boolean).join(' ');
+            contents = [!a.punch && !(Array.isArray(a.obs) && a.obs.length > 1) ? obsTag(a.trade, a.con) : '', a.comment || ''].filter(Boolean).join(' ');
             const sp = opts.spaceOf ? opts.spaceOf(a) : '';
             if (sp) contents += (contents ? '\n' : '') + `Space: ${sp}`; // shown in Bluebeam with the photo
             break;
@@ -909,7 +911,7 @@
         if (a.photo) {
           // a photo on a markup: which markup it belongs to, so PDFSmith puts it back there
           const par = a.photo.of;
-          Object.assign(data, { photoOf: par.id, mediaId: a.media, name: a.fileName, n: a.photo.n, added: a.created, desc: a.photo.desc, ...(a.photo.trade ? { trade: a.photo.trade } : {}), ...(a.photo.obs ? { obs: a.photo.obs } : {}) });
+          Object.assign(data, { photoOf: par.id, mediaId: a.media, name: a.fileName, n: a.photo.n, added: a.created, desc: a.photo.desc, ...(a.photo.trade ? { trade: a.photo.trade } : {}), ...(a.photo.con ? { con: a.photo.con } : {}), ...(a.photo.obs ? { obs: a.photo.obs } : {}) });
           if (a.photo.orig) Object.assign(data, { orig: a.photo.orig, marks: a.photo.marks });
           if (par.origin) Object.assign(data, { ofRef: par.origin.ref, ofPart: par.origin.part || 0 });
           delete data.scale;
@@ -977,6 +979,8 @@
     // and the schedules and keynotes (View › Schedules): what the tags on the plans name
     if (opts.tradesJson) doc.getInfoDict().set(PDFName.of('IshTrades'), txt(opts.tradesJson));
     else if (opts.tradesJson === null) doc.getInfoDict().delete(PDFName.of('IshTrades'));
+    if (opts.consJson) doc.getInfoDict().set(PDFName.of('IshContractors'), txt(opts.consJson));
+    else if (opts.consJson === null) doc.getInfoDict().delete(PDFName.of('IshContractors'));
     if (opts.schedulesJson) doc.getInfoDict().set(PDFName.of('IshSchedules'), txt(opts.schedulesJson));
     else if (opts.schedulesJson === null) doc.getInfoDict().delete(PDFName.of('IshSchedules'));
     // page labels and bookmarks, when they were changed in PDFSmith (else the file's own stay as they are)
@@ -1680,7 +1684,7 @@
       page.drawText(T(`#${it.no}`, bold), { x: M, y: top - 12, size: 13, font: bold, color: ink });
       let hx = M + bold.widthOfTextAtSize(`#${it.no}`, 13) + 8;
       hx += chip(hx, top - 11, T(it.status, bold), stColor(it.status), 9) + 8;
-      const meta = [it.trade, it.loc ? `Location: ${it.loc}` : '', it.space || '', `Sheet ${it.sheet}${String(it.sheet) !== String(it.page) ? ` (page ${it.page})` : ''}`].filter(Boolean).join('  ·  ');
+      const meta = [it.trade, it.con ? `Contractor: ${it.con}` : '', it.loc ? `Location: ${it.loc}` : '', it.space || '', `Sheet ${it.sheet}${String(it.sheet) !== String(it.page) ? ` (page ${it.page})` : ''}`].filter(Boolean).join('  ·  ');
       const metaLines = wrap(meta, font, 9.5, W - M - hx, 2);
       metaLines.forEach((ln, k) => page.drawText(ln, { x: hx, y: top - 11 - k * 11, size: 9.5, font, color: ink }));
       if (metaLines.length > 1) top -= 11;
@@ -1736,12 +1740,14 @@
    * 'log': a summary by trade and floor, then three items to a page: a large
    * photo, what to do, and its spot on the plan. 'trade': a sheet for each
    * trade, to check off, date, initial and sign. Photos are never cropped.
+   * data.show: what's left off it ({ sheet: false… }).
    * ------------------------------------------------------------------ */
   async function openItemsReport(data) {
     const doc = await PDFDocument.create();
     const font = await doc.embedFont(StandardFonts.Helvetica), bold = await doc.embedFont(StandardFonts.HelveticaBold);
     const W = 612, H = 792, M = 42, CW = W - 2 * M, TOP = H - 36, BOTTOM = 47;
     const ink = hexToRgb('#1d2126'), mid = hexToRgb('#5d666f'), rule = hexToRgb('#d5d9dd'), pale = hexToRgb('#f1f3f5'), red = hexToRgb('#ad2230'), white = rgb(1, 1, 1);
+    const on = (k) => !data.show || data.show[k] !== false;
     const T = (t, f) => sanitize(String(t == null ? '' : t).replace(/[\t\u00a0]/g, ' '), f || font);
     const wide = (t, f, size) => f.widthOfTextAtSize(t, size);
     /** Text in lines no wider than maxW: none of it left out (a word too long for a line is broken). */
@@ -1855,7 +1861,7 @@
       y -= 28;
       line(M, W - M, y, 1.5, red);
       y -= 12;
-      const cells = [['Project', data.project], ['Drawing set', data.file], ['Date', data.date], ['Prepared by', data.by]].filter((c) => c[1]), cw = (CW - 12 * (cells.length - 1)) / cells.length;
+      const cells = [['Project', data.project], ['Drawing set', on('file') && data.file], ['Date', data.date], ['Prepared by', on('by') && data.by]].filter((c) => c[1]), cw = (CW - 12 * (cells.length - 1)) / cells.length;
       let low = y;
       cells.forEach(([k, v], i) => {
         const x = M + i * (cw + 12);
@@ -1865,6 +1871,7 @@
       y = low - 8;
       line(M, W - M, y);
       y -= 22;
+      if (!data.tables.length) return; // (no summary: the items start right here)
       const pad = data.tables.length > 1 ? 7 : 13; // (two tables: closer rows, to keep them on one page)
       for (const t of data.tables) {
         const nc = t.head.length - 1, colW = Math.min(78, (CW - 130) / nc), nameW = CW - colW * nc - 8;
@@ -1899,9 +1906,10 @@
     };
     const PW = 261, PH = 196, TX = M + PW + 15, TW = W - M - TX, PLW = 126, PLH = 84;
     const logItem = async (it, more) => {
-      const loc = wrap(it.loc, bold, 11.25, TW), desc = wrap(it.desc || 'No description', font, 11.25, TW);
-      const facts = [['Sheet', it.sheet], ['Added', it.added], ['Open', it.open], ...(it.punch ? [['Punch list', `#${it.punch}`]] : [])].filter((f) => f[1]);
-      const low = it.plan ? PLH : 26, fixed = 26 + loc.length * 14 + 5 + 9 + low;
+      const name = on('trade') ? it.trade : on('con') ? it.con : '', head = on('no') || on('tag') || name ? 26 : 1;
+      const con = on('trade') && on('con') && it.con ? wrap(`Contractor: ${it.con}`, font, 10.5, TW) : [], loc = on('loc') ? wrap(it.loc, bold, 11.25, TW) : [], desc = on('desc') ? wrap(it.desc || 'No description', font, 11.25, TW) : [];
+      const facts = [['Sheet', on('sheet') && it.sheet], ['Added', on('added') && it.added], ['Open', on('days') && it.open], ['Punch list', on('punch') && it.punch && `#${it.punch}`]].filter((f) => f[1]);
+      const low = it.plan ? PLH : facts.length ? 26 : 0, above = head + (con.length ? con.length * 13 + 5 : 0), fixed = above + loc.length * 14 + 5 + 9 + low;
       // (a very long description goes on, on the next page, rather than being cut)
       const room = TOP - BOTTOM - 40, most = Math.max(3, Math.floor((room - fixed) / 15)), rest = desc.splice(most);
       const h = Math.max(PH, fixed + desc.length * 15);
@@ -1909,11 +1917,14 @@
       else more.gap();
       const top = y;
       await photos(it.photos, M, top, PW, PH);
-      const pw = pill(it.no, TX, top), tag = wide('Open', bold, 9) + 12;
-      text(fit(it.trade, bold, 10.5, TW - pw - tag - 14), TX + pw + 6, top - 5.6, 10.5, bold);
-      page.drawRectangle({ x: W - M - tag, y: top - 17, width: tag, height: 14.5, borderColor: red, borderWidth: 1.1 });
-      text('Open', W - M - tag + 6, top - 6.4, 9, bold, red);
-      const y1 = lines(loc, TX, top - 26, 11.25, 14, bold);
+      const pw = on('no') ? pill(it.no, TX, top) + 6 : 0, tag = on('tag') ? wide('Open', bold, 9) + 12 : 0;
+      if (name) text(fit(name, bold, 10.5, TW - pw - tag - 8), TX + pw, top - 5.6, 10.5, bold);
+      if (tag) {
+        page.drawRectangle({ x: W - M - tag, y: top - 17, width: tag, height: 14.5, borderColor: red, borderWidth: 1.1 });
+        text('Open', W - M - tag + 6, top - 6.4, 9, bold, red);
+      }
+      lines(con, TX, top - head + 1, 10.5, 13);
+      const y1 = lines(loc, TX, top - above, 11.25, 14, bold);
       lines(desc, TX, y1 - 5, 11.25, 15, font, it.desc ? ink : mid);
       const base = top - h;
       if (it.plan) {
@@ -1923,7 +1934,7 @@
           const cx = TX + it.plan.fx * PLW, cy = base + PLH - it.plan.fy * PLH, n = String(it.no), ns = n.length > 2 ? 6 : 7.5;
           page.drawCircle({ x: cx, y: cy, size: 11.5, color: red, opacity: 0.16 });
           page.drawCircle({ x: cx, y: cy, size: 6.6, color: red });
-          page.drawText(n, { x: cx - wide(n, bold, ns) / 2, y: cy - ns * 0.36, size: ns, font: bold, color: white });
+          if (on('no')) page.drawText(n, { x: cx - wide(n, bold, ns) / 2, y: cy - ns * 0.36, size: ns, font: bold, color: white });
         }
         page.drawRectangle({ x: TX, y: base, width: PLW, height: PLH, borderColor: rule, borderWidth: 0.75 });
         const fh = Math.min(27, PLH / facts.length), fx = TX + PLW + 10;
@@ -1952,7 +1963,8 @@
     };
     const log = async () => {
       logCover();
-      let first = true, group = null;
+      // (bare: right under the names at the top, when there's no summary)
+      let first = !!data.tables.length, bare = !first, group = null;
       for (const it of data.items) {
         const fresh = it.group !== group;
         const heading = (extra) => {
@@ -1964,28 +1976,32 @@
         };
         const hh = it.group == null ? 0 : 24;
         await logItem(it, {
-          need: (h) => first || y - 24 - (fresh ? hh : 0) - h < BOTTOM,
+          need: (h) => first || y - (bare ? 0 : 24) - (fresh ? hh : 0) - h < BOTTOM,
           start: (extra) => {
             add('');
             heading(extra);
           },
           gap: () => {
-            y -= 12;
-            line(M, W - M, y);
-            y -= 12;
+            if (!bare) {
+              y -= 12;
+              line(M, W - M, y);
+              y -= 12;
+            }
             if (fresh) heading();
           },
         });
-        first = false;
+        first = bare = false;
         group = it.group;
       }
     };
 
     /* ---------- a sheet for each trade ---------- */
-    const SIGN = 56, TPW = 180, TPH = 135, WX = M + TPW + 12, DW = 84, WW = W - M - DW - 14 - WX;
+    const SIGN = on('sign') ? 56 : 0, TPW = 180, TPH = 135, WX = M + TPW + 12, DW = on('done') ? 84 : 0, WW = W - M - DW - (DW ? 14 : 0) - WX;
     const tradeSheet = async (name, items) => {
+      // the same contractor for all of it: at the top, else on each
+      const cons = on('con') ? [...new Set(items.map((it) => it.con))] : [], all = cons.length === 1 ? cons[0] : '';
       const head = () => {
-        [['Photo', M], ['Work to complete', WX], ['Done', W - M - DW]].forEach(([t, x]) => text(t, x, y, 9, bold, mid));
+        [['Photo', M], ['Work to complete', WX], ...(DW ? [['Done', W - M - DW]] : [])].forEach(([t, x]) => text(t, x, y, 9, bold, mid));
         y -= 14;
         line(M, W - M, y, 1.1, ink);
         y -= 9;
@@ -1997,15 +2013,19 @@
       lines(big, M, y, 22.5, 25, bold);
       rl.forEach((t, k) => right(t, W - M, y - h + 26 - k * 14, 10.5, font, mid));
       y -= h + 4;
+      if (all) y = lines(wrap(`Contractor: ${all}`, bold, 12, CW), M, y + 1, 12, 15, bold) - 5;
       line(M, W - M, y, 1.5, red);
       y -= 12;
-      y = lines(wrap(`${items.length} open item${items.length > 1 ? 's' : ''} ${name === data.noTrade ? 'with no trade given yet' : 'for this trade'}. Check off, date and initial each one when the work is done, then return this sheet.`, font, 10.5, CW * 0.86), M, y, 10.5, 14.5) - 10;
+      const todo = DW ? ' Check off, date and initial each one when the work is done, then return this sheet.' : SIGN ? ' Sign and return this sheet when the work is done.' : '';
+      y = lines(wrap(`${items.length} open item${items.length > 1 ? 's' : ''} ${name === data.noTrade ? 'with no trade given yet' : 'for this trade'}.${todo}`, font, 10.5, CW * 0.86), M, y, 10.5, 14.5) - 10;
       head();
       const low = BOTTOM + SIGN;
       for (const [i, it] of items.entries()) {
-        const px = Math.max(19.5, wide(String(it.no), bold, 10) + 11) + 6, loc = wrap(it.loc, bold, 11, WW - px), desc = wrap(it.desc || 'No description', font, 11.25, WW);
-        const meta = wrap([it.sheet && `Sheet ${it.sheet}`, it.added && `added ${it.added}`, it.open && `open ${it.open}`, it.punch && `punch #${it.punch}`].filter(Boolean).join(' · '), font, 9.4, WW);
-        const over = 8 + Math.max(19.5, loc.length * 14) + meta.length * 12 + 8, most = Math.max(3, Math.floor((TOP - 40 - low - over) / 15)), rest = desc.splice(most);
+        const no = on('no'), px = no ? Math.max(19.5, wide(String(it.no), bold, 10) + 11) + 6 : 0, loc = on('loc') ? wrap(it.loc, bold, 11, WW - px) : [], desc = on('desc') ? wrap(it.desc || 'No description', font, 11.25, WW) : [];
+        const con = on('con') && it.con && !all ? wrap(`Contractor: ${it.con}`, font, 10.5, WW) : [];
+        const said = [on('sheet') && it.sheet && `Sheet ${it.sheet}`, on('added') && it.added && `added ${it.added}`, on('days') && it.open && `open ${it.open}`, on('punch') && it.punch && `punch #${it.punch}`].filter(Boolean).join(' · ');
+        const meta = said ? wrap(said[0].toUpperCase() + said.slice(1), font, 9.4, WW) : [];
+        const over = 8 + Math.max(no ? 19.5 : 0, loc.length * 14) + (con.length ? con.length * 14 + 3 : 0) + meta.length * 12 + 8, most = Math.max(3, Math.floor((TOP - 40 - low - over) / 15)), rest = desc.splice(most);
         const rh = Math.max(TPH, over + desc.length * 15);
         const next = () => {
           add(name);
@@ -2016,16 +2036,19 @@
         if (y - rh < low) next();
         const top = y;
         await photos(it.photos, M, top, TPW, TPH);
-        pill(it.no, WX, top);
-        let ty = Math.min(lines(loc, WX + px, top - 5.4, 11, 14, bold) + 5.4, top - 19.5) - 6;
+        if (no) pill(it.no, WX, top);
+        let ty = no || loc.length ? Math.min(lines(loc, WX + px, no ? top - 5.4 : top - 1, 11, 14, bold) + 5.4, no ? top - 19.5 : top) - 6 : top - 1;
+        ty = lines(con, WX, ty, 10.5, 14) - (con.length ? 3 : 0);
         ty = lines(desc, WX, ty, 11.25, 15, font, it.desc ? ink : mid) - 3;
         if (!rest.length) lines(meta, WX, ty, 9.4, 12, font, mid);
         const dx = W - M - DW;
-        page.drawRectangle({ x: dx, y: top - 19.5, width: 19.5, height: 19.5, borderColor: ink, borderWidth: 1.4 });
-        ['Date', 'Initials'].forEach((t, k) => {
-          text(t, dx, top - 31 - k * 38, 8.6, font, mid);
-          line(dx, W - M, top - 60 - k * 38, 0.75, ink);
-        });
+        if (DW) {
+          page.drawRectangle({ x: dx, y: top - 19.5, width: 19.5, height: 19.5, borderColor: ink, borderWidth: 1.4 });
+          ['Date', 'Initials'].forEach((t, k) => {
+            text(t, dx, top - 31 - k * 38, 8.6, font, mid);
+            line(dx, W - M, top - 60 - k * 38, 0.75, ink);
+          });
+        }
         y = top - rh;
         while (rest.length) {
           next();
@@ -2036,7 +2059,7 @@
         y -= 18;
       }
       const sy = BOTTOM + 22;
-      [['Contractor signature', 0, 0.38], ['Print name and company', 0.415, 0.795], ['Date', 0.83, 1]].forEach(([t, a, b]) => {
+      if (SIGN) [['Contractor signature', 0, 0.38], ['Print name and company', 0.415, 0.795], ['Date', 0.83, 1]].forEach(([t, a, b]) => {
         line(M + CW * a, M + CW * b, sy, 0.75, ink);
         text(t, M + CW * a, sy - 5, 8.6, font, mid);
       });
@@ -2153,5 +2176,5 @@
     return doc.save();
   }
 
-  PE.pdfio = { indexReport, punchReport, openItemsReport, flatten, unflatten, annotate, extractMarkups, layerUse, extractViewports, rotatePage, deletePage, appendPdf, insertBlank, newDocument, updateEmbeddedFiles, attachmentDescriptions, labelNumber, labelRanges, rangeLabel, setPageLabels, setOutlines };
+  PE.pdfio = { obsTag, indexReport, punchReport, openItemsReport, flatten, unflatten, annotate, extractMarkups, layerUse, extractViewports, rotatePage, deletePage, appendPdf, insertBlank, newDocument, updateEmbeddedFiles, attachmentDescriptions, labelNumber, labelRanges, rangeLabel, setPageLabels, setOutlines };
 })();

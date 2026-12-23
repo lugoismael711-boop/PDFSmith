@@ -52,6 +52,7 @@
               <button data-action="attachments">Attachments: photos &amp; files in this PDF</button>
               <button data-action="ask-photo-desc">Ask for photo descriptions (on/off)</button>
               <button data-action="file-trades">Trades in this file…</button>
+              <button data-action="file-cons">Contractors in this file…</button>
               <button data-action="ask-scale">Ask for the scale when measuring (on/off)</button>
               <button data-action="spaces">Spaces: floors, apartments, rooms…</button>
               <button data-action="completion">Completion matrix: check off items in each space…</button>
@@ -385,6 +386,7 @@
                 <select id="p-punch-status"><option>Open</option><option>Ready for review</option><option>Closed</option></select>
               </label>
               <label class="block">Trade / responsible <input type="text" id="p-punch-trade" list="punch-trades" autocomplete="off" placeholder="e.g. Drywall" /></label>
+              <label class="block">Contractor <input type="text" id="p-punch-con" list="punch-cons" autocomplete="off" placeholder="Their company" /></label>
               <label class="block">Location <span class="muted small" id="p-punch-loc-src" hidden>· from the spaces</span> <input type="text" id="p-punch-loc" placeholder="e.g. Level 2 – Stair B" /></label>
               <button class="linkish small" data-action="punch-remove">Remove from punch list</button>
             </div>
@@ -590,6 +592,7 @@
   <input type="file" id="backup-input" hidden />
   <input type="file" id="attach-input" multiple hidden />
   <datalist id="punch-trades"></datalist>
+  <datalist id="punch-cons"></datalist>
   <datalist id="phase-names"></datalist>
   <script src="js/xlsx.js"></script>
 
@@ -650,6 +653,7 @@
           <b class="pv-pno" id="pv-pno">#</b>
           <div class="pv-seg" id="pv-pstatus"><button data-st="Open">Open</button><button data-st="Ready for review">Ready for review</button><button data-st="Closed">Closed</button></div>
           <input type="text" id="pv-ptrade" list="punch-trades" autocomplete="off" placeholder="Trade" aria-label="Trade" />
+          <input type="text" id="pv-pcon" list="punch-cons" autocomplete="off" placeholder="Contractor" aria-label="Contractor" />
           <input type="text" id="pv-ploc" placeholder="Location" aria-label="Location" />
         </div>
         <button class="pv-pdesc" id="pv-pdesc" title="Edit the punch item's description"></button>
@@ -731,8 +735,8 @@
         <div class="so-by" role="group" aria-label="Layout"><button type="button" class="btn small" data-pp-layout="log" title="A summary, then three items to a page with large photos">Photo log</button><button type="button" class="btn small" data-pp-layout="trade" title="A sheet for each trade, to check off and sign">By trade</button></div>
         <label>Order <select id="pp-sort" class="cm-sel"></select></label>
         <button type="button" class="btn small" id="pp-floors" title="The order of the floors and rooms: from the lowest, from the highest, as on the sheets, or your own">⇅ Floors…</button>
-        <label>For <select id="pp-trade" class="cm-sel" aria-label="Trade"><option value="">All trades</option></select></label>
-        <label><input type="checkbox" id="pp-rplan" checked /> Spot on the plan</label>
+        <label>For <select id="pp-trade" class="cm-sel" aria-label="For"><option value="">All trades</option></select></label>
+        <button type="button" class="btn small" id="pp-show" title="Pick what's printed: number, trade, contractor, location, description, spot on the plan, sheet, dates…">☑ What to show…</button>
         <button type="button" class="btn small" id="pp-names" title="Your logo at the top, the project's name and who it's from">Logo and names…</button>
       </div>
       <span class="grow"></span>

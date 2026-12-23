@@ -1557,6 +1557,9 @@ input.scd-titlein:focus { border-color: var(--accent); background: var(--panel);
 .dlg-head:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
 .dlg-field.check.col { display: inline-flex; width: calc(50% - 4px); margin: 0 0 4px; font-size: 12.5px; color: var(--text); vertical-align: top; }
 @media (min-width: 700px) { .dlg-field.check.col { width: calc(33.3% - 4px); } }
+/* what shows on the report: two side by side, big enough to tap */
+.dlg-field.check.pick { display: inline-flex; width: calc(50% - 6px); min-height: 38px; margin: 0; gap: 9px; font-size: 14px; color: var(--text); vertical-align: top; cursor: pointer; }
+.dlg-field.check.pick input { flex: none; width: 19px; height: 19px; }
 
 /* ---------- writing what a photo shows: the photo as large as the screen allows, the boxes beside or under it ---------- */
 .pv-write { flex: none; min-height: 0; max-height: 46%; display: flex; flex-direction: column; gap: 10px; margin: 0 12px 12px; margin-bottom: max(12px, env(safe-area-inset-bottom)); padding: 12px; border-radius: 12px; background: #171d26; border: 1px solid rgba(255, 255, 255, 0.12); }
@@ -1580,7 +1583,17 @@ input.scd-titlein:focus { border-color: var(--accent); background: var(--panel);
 .pvw-row.on .pvw-chips { display: flex; }
 .pvw-chips button { border: 1px solid rgba(255, 255, 255, 0.22); border-radius: 18px; background: transparent; color: #e4e9ef; font: inherit; font-size: 14px; padding: 7px 13px; cursor: pointer; }
 .pvw-chips button.on { background: #1f6feb; border-color: #1f6feb; color: #fff; font-weight: 600; }
-.pvw-list.solo .pvw-tl, .pvw-list.solo .pvw-chips { display: none; }
+.pvw-chips:empty { display: none !important; }
+.pvw-lb { display: none; margin-bottom: -5px; font-size: 12px; color: #aab4c0; }
+.pv.side:not(.kb) .pvw-list:not(.solo) .pvw-lb { display: block; } /* (elsewhere there's no room to spare: the empty boxes say it) */
+/* a phone: the names in one line to swipe along, so both boxes are in view */
+@media (max-width: 520px) {
+  .pv-write { max-height: 54%; }
+  .pvw-chips { flex-wrap: nowrap; overflow: auto hidden; max-height: none; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+  .pvw-chips::-webkit-scrollbar { display: none; }
+  .pvw-chips button { flex: none; }
+}
+.pvw-list.solo .pvw-tl, .pvw-list.solo .pvw-c, .pvw-list.solo .pvw-chips { display: none; }
 .pvw-add { flex: none; align-self: flex-start; border: 1px dashed rgba(255, 255, 255, 0.35); border-radius: 8px; background: none; color: #8ab8ff; font: inherit; font-size: 14px; font-weight: 600; padding: 9px 12px; cursor: pointer; }
 .pvw-ask { flex: none; display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: #aab4c0; }
 .pvw-ask input { width: auto; margin: 0; }
@@ -1594,7 +1607,7 @@ input.scd-titlein:focus { border-color: var(--accent); background: var(--panel);
 .pv.side .pv-stage { grid-column: 1; grid-row: 2; }
 .pv.side .pv-punch { grid-column: 1; grid-row: 3; }
 .pv.side .pv-write { grid-column: 2; grid-row: 2 / span 2; max-height: none; margin-left: 0; }
-.pv.side .pvw-row:only-child textarea { min-height: 150px; }
+.pv.side .pvw-row:only-child textarea { min-height: 112px; }
 /* the on-screen keyboard: everything above it, the photo first */
 .pv.kb .pv-bar, .pv.kb .pv-punch, .pv.kb .pvw-ask { display: none; }
 .pv.kb .pv-write { margin-bottom: 8px; }
