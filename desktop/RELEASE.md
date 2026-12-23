@@ -7,6 +7,8 @@
 
 **The first time:** PDFSmith isn't signed with a paid code-signing certificate yet, so Windows may say *"Windows protected your PC"*. Click **More info**, then **Run anyway**.
 
+**If it doesn't open:** download the installer above and run it over the one you have; your drawings and settings stay. PDFSmith now opens on the screen you have when it was last on a monitor that's been unplugged, uses its own pages when a downloaded update is damaged, and starts without the graphics card after a start that crashed.
+
 ### What it does
 
 - Its own window and icon; works offline from the start.

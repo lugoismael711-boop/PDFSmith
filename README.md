@@ -34,6 +34,11 @@ runs without installing anything (from a USB stick, or where installing isn't al
 
 - **Windows SmartScreen:** the program isn't signed with a paid code-signing certificate yet, so the first
   time Windows may say *Windows protected your PC*. Click **More info**, then **Run anyway**.
+- **It always comes up:** if it was last on a monitor that's now unplugged, it opens on the screen you
+  have; opening it again brings its window to the front. If a downloaded update is damaged, it uses
+  the pages it came with. After a start that crashed (a graphics driver can do that), the next one
+  runs without the graphics card. If yours still doesn't open, run the newest installer over it:
+  your drawings and settings stay.
 - **Set as default PDF app:** so PDFs open in PDFSmith when you double-click them, use **⋯ › Set as
   default PDF app…** (or **File › Set as default PDF app…**). Windows' Settings opens at PDFSmith: click
   the box under **.pdf**, choose **PDFSmith**, then **Set default** (on Windows 10: *Choose default apps by

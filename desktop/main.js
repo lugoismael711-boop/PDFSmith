@@ -5,7 +5,7 @@
 //  - Updates: the app's pages are fetched from the PDFSmith website in the background (as the web app updates) and
 //    used the next time it starts, or right away if you say so. Offline, or if anything fails, it keeps what it has.
 'use strict';
-const { app, BrowserWindow, Menu, dialog, ipcMain, protocol, shell, net } = require('electron');
+const { app, BrowserWindow, Menu, dialog, ipcMain, protocol, screen, shell, net } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -22,6 +22,32 @@ const WEB = () => path.join(USER(), 'web');
 if (!app.requestSingleInstanceLock()) {
   app.quit();
   process.exit(0);
+}
+
+/* ---------------- a start that didn't finish ---------------- */
+// A graphics driver that crashes takes the program down before its window shows. Each start is noted (start.json) until
+// its page is up or it's closed; when the last one never got there, this one draws without the graphics card. After two
+// such starts it stays that way, until a newer program.
+const startPath = () => path.join(USER(), 'start.json');
+const noteStart = (o) => {
+  try {
+    fs.mkdirSync(USER(), { recursive: true });
+    fs.writeFileSync(startPath(), JSON.stringify(o));
+  } catch (e) { /* not kept */ }
+};
+let start = { program: app.getVersion(), fails: 0 };
+try {
+  const last = JSON.parse(fs.readFileSync(startPath(), 'utf8'));
+  if (last && last.program === start.program) start.fails = (+last.fails || 0) + (last.starting ? 1 : 0);
+  start.plain = !!(last && last.program === start.program && (last.starting || start.fails >= 2));
+} catch (e) { /* the first start */ }
+if (start.plain) app.disableHardwareAcceleration();
+noteStart({ ...start, starting: true });
+let startNoted = false;
+function startedWell() {
+  if (startNoted) return;
+  startNoted = true;
+  noteStart(start);
 }
 
 protocol.registerSchemesAsPrivileged([
@@ -53,6 +79,15 @@ function appVersionIn(dir) {
     return '';
   }
 }
+/** Whether a fetched copy has every file its own list names (one can be lost: a disk full, a clean-up program). */
+function wholePages(dir) {
+  try {
+    const files = shellFiles(fs.readFileSync(path.join(dir, 'sw.js'), 'utf8'));
+    return files.length > 0 && files.every((f) => fs.statSync(path.join(dir, f)).size > 0);
+  } catch (e) {
+    return false;
+  }
+}
 /** The newest complete copy of the pages: one fetched from the website (marked ready), else the bundled one. */
 function newestRoot() {
   let best = { dir: BUNDLED, v: pagesVersion(BUNDLED) };
@@ -61,7 +96,7 @@ function newestRoot() {
       const dir = path.join(WEB(), name);
       if (!/^v\d+$/.test(name) || !fs.existsSync(path.join(dir, '.ready'))) continue;
       const v = pagesVersion(dir);
-      if (v > best.v) best = { dir, v };
+      if (v > best.v && wholePages(dir)) best = { dir, v };
     }
   } catch (e) { /* none fetched yet */ }
   return best;
@@ -88,10 +123,31 @@ let win = null;
 const statePath = () => path.join(USER(), 'window.json');
 function loadWindowState() {
   try {
-    return JSON.parse(fs.readFileSync(statePath(), 'utf8'));
+    const s = JSON.parse(fs.readFileSync(statePath(), 'utf8')), n = (v) => (Number.isFinite(v) ? Math.round(v) : undefined);
+    const st = { x: n(s.x), y: n(s.y), width: n(s.width), height: n(s.height), maximized: !!s.maximized };
+    if (st.x == null || st.y == null || !onScreen({ width: 1400, height: 900, ...st })) st.x = st.y = undefined; // in the middle of the main screen
+    return st;
   } catch (e) {
     return { width: 1400, height: 900, maximized: true };
   }
+}
+/** Whether enough of a window's top edge is on a screen that's there now to see it and move it (the second monitor it
+ *  was last on may be unplugged). */
+function onScreen(b) {
+  return screen.getAllDisplays().some(({ workArea: a }) =>
+    Math.min(b.x + b.width, a.x + a.width) - Math.max(b.x, a.x) >= 160 && b.y >= a.y - 20 && b.y <= a.y + a.height - 60);
+}
+/** The window in front of you: shown, not minimized, on a screen that's there. */
+function bringUp() {
+  if (!win || win.isDestroyed()) return;
+  if (win.isMinimized()) win.restore();
+  if (!win.isMaximized() && !win.isFullScreen() && !onScreen(win.getBounds())) {
+    const a = screen.getPrimaryDisplay().workArea, b = win.getBounds();
+    const width = Math.min(b.width, a.width), height = Math.min(b.height, a.height);
+    win.setBounds({ x: a.x + Math.round((a.width - width) / 2), y: a.y + Math.round((a.height - height) / 2), width, height });
+  }
+  win.show();
+  win.focus();
 }
 function saveWindowState() {
   if (!win || win.isDestroyed()) return;
@@ -110,6 +166,24 @@ function createWindow() {
   });
   if (st.maximized) win.maximize();
   win.once('ready-to-show', () => win.show());
+  // shown in any case after a few seconds: a page slow to draw isn't a program that doesn't open
+  setTimeout(() => win && !win.isDestroyed() && !win.isVisible() && win.show(), 5000);
+  // pages that don't come up (a damaged download of a newer version): the program's own are used instead
+  const w = win;
+  win.webContents.on('did-finish-load', async () => {
+    await pause(2500);
+    if (w.isDestroyed() || rendererReady) return;
+    const up = await w.webContents.executeJavaScript('!!(window.PE && window.PE.app)').catch(() => true);
+    if (!up && !w.isDestroyed()) ownPages();
+  });
+  win.webContents.on('did-fail-load', (e, code, why, url, main) => main && code !== -3 && ownPages());
+  // the page's own process gone (out of memory, a driver): opened again; if it keeps happening, said so
+  let gone = 0;
+  win.webContents.on('render-process-gone', (e, d) => {
+    if (d.reason === 'clean-exit' || w.isDestroyed()) return;
+    if (++gone <= 2) return w.webContents.reload();
+    dialog.showErrorBox('PDFSmith', `PDFSmith stopped working (${d.reason}). Your markups are kept on this computer.\n\nClose it and open it again.`);
+  });
   win.webContents.on('did-start-loading', () => (rendererReady = false)); // a reload: PDFs wait for the new page
   win.loadURL(`${ORIGIN}/index.html`);
   // web links: in the browser; the app's own pages (and printing a PDF) stay here
@@ -141,6 +215,16 @@ function createWindow() {
   win.on('closed', () => (win = null));
 }
 
+/** The pages that came with the program, when a fetched copy doesn't work (it's put aside, and fetched again later). */
+function ownPages() {
+  if (!root || root.dir === BUNDLED || !win) return false;
+  const bad = root.dir;
+  root = { dir: BUNDLED, v: pagesVersion(BUNDLED) };
+  fs.rmSync(path.join(bad, '.ready'), { force: true });
+  win.loadURL(`${ORIGIN}/index.html`);
+  return true;
+}
+
 /* ---------------- PDFs from Windows: double-click, Open with…, the command line ---------------- */
 let rendererReady = false;
 const pending = [];
@@ -155,10 +239,7 @@ async function sendPdf(p) {
   }
 }
 app.on('second-instance', (e, argv) => {
-  if (win) {
-    if (win.isMinimized()) win.restore();
-    win.focus();
-  }
+  bringUp();
   pdfArgs(argv).forEach(sendPdf);
 });
 app.on('open-file', (e, p) => {
@@ -171,6 +252,7 @@ let lastDir = null;
 const isPdfPath = (p) => typeof p === 'string' && path.isAbsolute(p) && /\.pdf$/i.test(p);
 ipcMain.handle('desk:ready', () => {
   rendererReady = true;
+  startedWell();
   pending.splice(0).forEach(sendPdf);
   return { version: app.getVersion(), pages: appVersionIn(root.dir), site: SITE }; // site: where the pages look for a newer version
 });
@@ -422,7 +504,8 @@ app.whenReady().then(() => {
   // a newer version of the app's pages: fetched quietly a few seconds after it starts
   if (!process.env.PDFSMITH_NO_UPDATE) setTimeout(() => checkForUpdate(false).catch(() => {}), 8000);
 });
+app.on('before-quit', startedWell); // closed by you, however early: not a crash
 app.on('window-all-closed', () => app.quit());
 // for the tests (and anyone curious): what it's serving
-module.exports = { newestRoot, pagesVersion, shellFiles, checkForUpdate: (m) => checkForUpdate(m), winReg };
+module.exports = { newestRoot, pagesVersion, wholePages, start, shellFiles, checkForUpdate: (m) => checkForUpdate(m), winReg };
 global.pdfsmith = module.exports;
