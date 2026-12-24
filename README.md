@@ -317,11 +317,18 @@ from markups as attachments of the PDF.
   - **Excel, the punch list and the open items report** say Demo or New on every item: a **Demo / New** column in
     Excel, a colored mark in the reports. In Bluebeam, a punch item's comment has it (*Work: Demo*).
   - With no Demo in a file, nothing says New either.
-- **Copying a room for the next one:** select it, **Copy**, and tap where the next one goes. On the same plan the copy is
-  **a space of its own**, named after the one it's from (401 → 402, 6G → 6H, Bedroom → Bedroom 2), with nothing
-  checked off; **Rename…** is on the note. On another sheet of the same floor it's **the same space**, counted
-  together; **Make it a separate space** is on the note if it isn't. On another floor's sheet it's a space of its own (401 from the 4th floor is 501 on the 5th).
-  While you choose where, the sheet's other spaces show, even with spaces hidden.
+- **A copy is the same space.** Copy an outline and put it anywhere: on the other plan, on another sheet, round a detail or a
+  flow diagram off to the side. It's one space, one row in the matrix, and everything marked up in any of its outlines
+  counts there, under the floor and apartment the room is in. A space can have as many outlines as it needs.
+  - Put inside a **different** apartment, or on another floor's sheet, a copy is a space of its own (401 from the 4th floor
+    is 501 on the 5th). **Make it the same space** is on the note if it is one after all.
+  - **Drawing one round a detail:** the box that asks its name lists the spaces you have, when it's drawn outside every
+    floor and apartment. Pick the room, or type its name. **No, a new space** keeps it apart.
+  - **One you've drawn already:** select it and tap **Same space as…** (in the bar at the bottom, or in Properties), and
+    pick the room. Its other outlines go along. **None: make this outline a space of its own** takes it out again.
+  - **Listed on their own:** when a space outside every floor has a room's name (or a copy's: *Boiler Room 2*), the Spaces
+    list and the matrix say so. **Join…** shows them all with the room each is part of, to join in one go.
+  - While you choose where a copy goes, the sheet's other spaces show, even with spaces hidden.
 - **Moving a space:** select it and drag it from anywhere inside. The markups in it stay where they are. The note has **Undo**.
 - **Deleting a space:** in the Spaces list on the left, swipe its row to the left and tap
   **Delete**, as in Mail on the iPad. A long swipe deletes it at once. A mouse drag works too.
