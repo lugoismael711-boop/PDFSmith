@@ -66,7 +66,7 @@ runs without installing anything (from a USB stick, or where installing isn't al
   Single page / continuous, full screen, **bigger or smaller buttons and text** (the window's own size,
   with no keys, so Ctrl + = always zooms the drawing) and reload.
 - **Trackpad and mouse:** a pinch on the laptop's trackpad zooms the drawing with your fingers; in
-  single page view the mouse wheel zooms too (see [Mouse, trackpad and keys](#mouse-trackpad-and-keys)).
+  single page view the mouse wheel and two fingers up and down zoom too, and two fingers sideways change the page (see [Mouse, trackpad and keys](#mouse-trackpad-and-keys)).
 - **Updates:** it works offline from the start (the app is inside the program). When you're online it
   quietly fetches the newest PDFSmith from the website and asks: **Restart now** or **Later** (used the
   next time it opens). Unsaved changes are asked about first. Left open for hours or days, it looks again
@@ -90,7 +90,7 @@ the program its version.
 
 | Area | What you get |
 | --- | --- |
-| **Viewing** | **One sheet at a time** (how a drawing opens; **two fingers forward or back turn the sheets**, on a trackpad and on the iPad's screen, and so do ‹ ›, **Ctrl+← / →**, arrow keys and Page Up/Down; the **mouse wheel zooms** there, about the pointer, like Bluebeam) or continuous scrolling (**View › Continuous**). **Pinch on a trackpad** to zoom with your fingers; press the wheel and drag to pan, anywhere. Hide either side panel with the toolbar buttons at each end or the `[` and `]` keys; the drawing refits to the space. Page thumbnails, fit width/page, Ctrl+wheel zoom around the cursor, pan (Space/H/middle mouse), light and dark themes |
+| **Viewing** | **One sheet at a time** (how a drawing opens; **swipe left or right to change sheets**, with two fingers on a touchpad or a finger on the screen; ‹ ›, **Ctrl+← / →**, arrow keys and Page Up/Down do too; **two fingers up and down on a touchpad, and the mouse wheel, zoom** there, about the pointer, like Bluebeam) or continuous scrolling (**View › Continuous**). **Pinch on a trackpad** to zoom with your fingers; press the wheel and drag to pan, anywhere. Hide either side panel with the toolbar buttons at each end or the `[` and `]` keys; the drawing refits to the space. Page thumbnails, fit width/page, Ctrl+wheel zoom around the cursor, pan (Space/H/middle mouse), light and dark themes |
 | **Markups** | Text boxes and callouts in **bold**, *italic*, and Helvetica, Times or Courier (Properties › Font, B, I; Bluebeam keeps them), aligned left, center or right. Lines, arrows, polylines and dimensions with the **ends** you pick (arrows, dots, ticks…), and markups **numbered** as you make them (1, 2, 3… or RFI-001…); see [Line ends, alignment and numbering](#line-ends-text-alignment-and-numbered-markups). Pen, **✍ Write** (a pad to write notes big and place them small and neat, or turn handwriting into text; see [Writing notes by hand](#writing-notes-by-hand--write)), highlighter, line, arrow, rectangle, ellipse, revision cloud, Cloud+ (polygon cloud), polyline, polygon, text box, callout, **stamps**: 20 standard ones (Approved, Approved as Noted, Revise and Resubmit, Rejected, Submittal Review with its checkboxes…) and your own, made in the **Stamp Studio** (see [Stamps](#stamps)). **Dimension** (Shift+D) draws a dimension line with arrows: when you lift the pen, a box opens to type its value (such as `8'-6"`) or leave it blank. Tap a selected dimension again to change the value |
 | **Measurement** | Calibrate from a known dimension or pick a preset scale (architectural, engineering, metric), per page or all pages; measuring on a sheet with no scale asks for one, like Bluebeam. **Viewports** give a detail drawn at another scale its own scale (see [Viewports](#viewports-details-at-another-scale)), saved in the PDF for Bluebeam. Length, polylength, perimeter, area (polygon or rectangle), volume (area × depth, in cubic yards for imperial), diameter (with circle area), angle and count. Cutouts subtract openings from areas and volumes. Feet-inches output to 1/16" |
 | **Editing** | Select, move, reshape with vertex handles, nudge with arrow keys, copy and paste where you tap (see [Moving, copying and pasting](#moving-copying-and-pasting)), duplicate, undo/redo, color, fill, line width, opacity, dash, font size. **Select several at once** (**Select Multiple**, Shift-click, Ctrl+A) to move, restyle, delete or flatten them together, **Lock** markups so they can't be moved or changed by accident, and **Flatten** markups into the drawing; see [Selecting several markups](#selecting-several-markups), [Locking markups](#locking-markups) and [Flatten](#flatten) |
@@ -1644,7 +1644,7 @@ Works with Apple Pencil (iPad), Surface Pen, Wacom and other styluses in Chrome,
   - The key in the corner with a small keyboard on it puts it away for that box; **🌐** goes back to the
     iPad's own. The writing pad's **Keyboard** key brings it up too.
 - **Swipe to turn the page:** swipe left for the next page, right for the one before, in single page and
-  continuous view (single page: up and down too). Zoomed in, a finger moves the drawing first; at its
+  continuous view. Up and down never turns it. Zoomed in, a finger moves the drawing first; at its
   side, the next swipe turns the page. Once a Pencil has been used, it works with any tool.
 - **A markup selected** has **Cut**, **Copy** and **Delete** beside it (tablets and phones); a deleted one
   comes back with **Undo**. After Copy or Cut, tap where it goes. A finger drags what's selected, even once a Pencil
@@ -1728,13 +1728,16 @@ in either view. **Alt+←** goes back after following a link to another sheet.
 - **Pinch on a trackpad** (a Windows laptop's, a Mac's, or an iPad keyboard case's) to zoom the
   drawing: it follows your fingers, about the spot between them. **Ctrl + the wheel** zooms a step a
   notch, in either view. **Ctrl + = / −** zoom in and out, **Ctrl + 0** fits the width.
-- **One sheet at a time** is how a drawing opens. **Two fingers forward** go to the next sheet and back to
-  the one before, up and down or sideways, one sheet a push: on a trackpad, and with two fingers moved
-  together on the iPad's screen (spread or pinched, they zoom). Zoomed in, they move around the sheet
-  first; pushed again at its edge, it turns. A sheet doesn't turn while a shape is half drawn on it.
-  **View › Continuous** scrolls all the sheets instead; the app keeps the view you pick.
-- **The mouse wheel in this view** zooms in and out about the pointer, like Bluebeam. In continuous
-  scrolling the wheel scrolls the pages.
+- **One sheet at a time** is how a drawing opens.
+  - **Two fingers up and down on a touchpad** zoom in and out about the pointer, as the mouse wheel does. Out, they
+    stop at the whole sheet.
+  - **Two fingers left or right** change the page, one sheet a swipe: to the left for the next one, to the right for the one
+    before. It works on a touchpad and on the iPad's screen (spread or pinched, they zoom). Zoomed in, they
+    move across the sheet first; swiped again at its side, it turns. A sheet doesn't turn while a shape is half drawn on it.
+  - **To move around** while zoomed in, press and drag on empty paper.
+  - **View › Continuous** scrolls all the sheets instead; the app keeps the view you pick.
+- **The mouse wheel in this view** zooms in and out about the pointer, like Bluebeam, out to the whole sheet (**Ctrl + −** goes smaller). In continuous
+  scrolling the wheel (and two fingers up and down) scrolls the pages.
 - **Press the wheel and drag** (the middle button) to pan, on the page or beside it, whatever tool is
   on: nothing is drawn.
 - **Ctrl+← / Ctrl+→** (⌘ on a Mac or an iPad keyboard) go to the previous / next page in either view,
