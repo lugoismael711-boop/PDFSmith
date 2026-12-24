@@ -382,7 +382,7 @@ dialog h3 { margin: 0 0 12px; }
 .dlg-field.check input { width: auto; margin: 0; }
 .kbd-table td { padding: 2px 8px 2px 0; }
 kbd { background: var(--panel-2); border: 1px solid var(--border); border-radius: 4px; padding: 0 5px; font-size: 11px; }
-.toast { position: fixed; bottom: 60px; left: 50%; transform: translateX(-50%); background: #222b36; color: #fff; padding: 8px 16px; border-radius: 8px; box-shadow: var(--shadow); z-index: 100; font-size: 13px; pointer-events: none; }
+.toast { position: fixed; bottom: 60px; left: 50%; transform: translateX(-50%); width: max-content; max-width: min(640px, calc(100vw - 24px)); background: #222b36; color: #fff; padding: 8px 16px; border-radius: 8px; box-shadow: var(--shadow); z-index: 100; font-size: 13px; pointer-events: none; }
 .toast .toast-btn { pointer-events: auto; }
 
 /* ---------- responsive ---------- */
@@ -1332,8 +1332,11 @@ body.osk-on .toast { bottom: calc(var(--osk-h, 0px) + 12px); z-index: 311; }
 .draft-bar:not([hidden]) ~ .place-bar { display: none; }
 .paste-bar { font-size: 13px; padding: 6px 8px 6px 14px; gap: 10px; flex-wrap: nowrap; }
 .paste-bar[hidden], .draft-bar:not([hidden]) ~ .paste-bar { display: none; }
-.paste-bar .pb-t { display: flex; flex: 0 1 auto; min-width: 0; white-space: pre; }
-.paste-bar .pb-t b { overflow: hidden; text-overflow: ellipsis; min-width: 0; max-width: 260px; }
+.paste-bar .pb-t { flex: 0 1 auto; min-width: 0; font-weight: 600; }
+.paste-bar .pb-t b { display: inline-block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: min(260px, 40vw); vertical-align: bottom; }
+.paste-bar:not([hidden]) ~ .work-bar { display: none; }
+#viewer.pasting svg.overlay { cursor: copy !important; }
+.sheet-menu { z-index: 31; }
 .paste-bar .work-sw { flex: none; }
 @media (max-width: 560px) { .paste-bar .pb-c { display: none; } }
 .paste-bar .work-sw button { background: var(--wk); color: #fff; font-weight: 700; }
