@@ -273,6 +273,8 @@ from markups as attachments of the PDF.
     takes it all back.
   - **Spaces one level too high?** Before 1.99.34, adding a level moved the spaces under it up a name (apartments on
     *Building*, rooms on *Apartment*). The Spaces list says so: **Fix levels…** shows what goes where and puts them back.
+  - **Drawn the other way around?** With a project building drawn inside *Building A* but its level above *Building*, the
+    list says so, and **Put Building above** changes the levels' places: *Building A › 34 Oak*, as on the drawing.
 - **Location:** the spaces below the floor read as the location: *Room 401 › Bedroom › Closet*
   reads **Room 401 Bedroom Closet**. Punch items fill in their location from it, and every Excel
   export has a **Location** column. **Location starts at** (in the same Levels box) chooses the

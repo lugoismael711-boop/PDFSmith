@@ -238,7 +238,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.99.34';
+  const APP_VERSION = '1.99.35';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -5307,9 +5307,33 @@
     }
     return { from, off: [...off.values()].map((x) => x.a), moves, near: kinds[from] && kinds[from] === kinds[from - 1] ? onLevel(from - 1) : [] };
   }
-  const levelsLeft = () => !!state.docKey && (store.get('pe:levelsNo', []) || []).includes(state.docKey);
+  /** A level drawn inside one that's under it in the list: "34 Oak", a Project Building, inside "Building A", with Project
+   *  Building over Building. The drawing is right: { up: the level that goes higher, over: the one it goes above, names of
+   *  each }. None when any are drawn the other way around. */
+  function levelsInsideOut() {
+    const n = spaceTiers().length, tier = (a) => +a.space.tier || 0, found = new Map(), pages = [...spaceIdx().map.values()];
+    const isIn = (x, y) => y.area > x.area * 1.05 && G.pointInPoly(anchorOf(x.a), y.a.points) && x.a.points.filter((p) => G.pointInPoly(p, y.a.points)).length * 2 >= x.a.points.length;
+    for (const l of pages) for (const x of l) for (const y of l) {
+      const over = tier(x.a), up = tier(y.a);
+      if (up <= over || up >= n || !isIn(x, y)) continue;
+      const k = `${over}/${up}`, f = found.get(k) || found.set(k, { over, up, count: 0, inner: new Set(), outer: new Set() }).get(k);
+      f.count++;
+      f.inner.add(x.a.space.name);
+      f.outer.add(y.a.space.name);
+    }
+    for (const f of [...found.values()].sort((x, y) => y.count - x.count)) {
+      const right = pages.some((l) => l.some((x) => tier(x.a) === f.up && l.some((y) => tier(y.a) >= f.over && tier(y.a) < f.up && isIn(x, y))));
+      if (!right) return f;
+    }
+    return null;
+  }
+  const levelsLeft = (what = '') => !!state.docKey && (store.get('pe:levelsNo', []) || []).includes(state.docKey + what);
   function levelsNote() {
-    const f = levelsLeft() ? null : levelsOff();
+    const f = levelsLeft() ? null : levelsOff(), o = f || levelsLeft(':in') ? null : levelsInsideOut(), named = (s) => fewNames([...s].sort(cmCmp).map((name) => ({ name })), 2);
+    if (o) {
+      return `<div class="sp-note sp-loose sp-lvoff"><span><b>${esc(named(o.inner))}</b> ${o.inner.size > 1 ? 'are' : 'is'} drawn inside <b>${esc(named(o.outer))}</b>, but the levels have ${esc(tierName(o.over))} above ${esc(tierName(o.up))}.</span>` +
+        `<span class="sp-loose-b"><button type="button" class="btn small primary" data-levels-swap>Put ${esc(tierName(o.up))} above</button><button type="button" class="mini" data-levels-off=":in" title="Leave them as they are" aria-label="Leave them as they are">✕</button></span></div>`;
+    }
     if (!f) return '';
     return `<div class="sp-note sp-loose sp-lvoff"><span>${f.moves.slice(0, 2).map((m) => `<b>${esc(fewNames(m.l, 2))}</b> ${m.l.length > 1 ? 'are' : 'is'} on ${esc(m.was)}`).join(', and ')}: one level too high.</span>` +
       '<span class="sp-loose-b"><button type="button" class="btn small primary" data-levels-fix>Fix levels…</button><button type="button" class="mini" data-levels-off title="Leave them as they are" aria-label="Leave them as they are">✕</button></span></div>';
@@ -5341,14 +5365,45 @@
     const m = f.moves[0];
     toastAction(`${fewNames(m.l, 2)} ${m.l.length > 1 ? 'are' : 'is'} on ${m.now} now`, 'Undo', undo, 7000);
   }
+  /** New names and numbers for the levels, their spaces along (`to`: Map old → new). One undo step. */
+  function setLevels(names, to, from) {
+    const moved = [...to].some(([a, b]) => a !== b), had = spaceTiers();
+    if (!moved && from === locFrom() && JSON.stringify(names) === JSON.stringify(had)) return false;
+    state.spaceTiers = [...had]; // (what Undo goes back to)
+    pushUndo();
+    state.spaceTiers = names;
+    store.set('pe:spaceTiers', names);
+    state.spaceLocFrom = from;
+    store.set('pe:spaceLocFrom', from);
+    if (moved) keepPaths((all) => { for (const a of all) if (to.has(+a.space.tier || 0)) a.space.tier = to.get(+a.space.tier || 0); });
+    changed();
+    renderSel();
+    renderCompletion();
+    return true;
+  }
+  /** The levels as the drawing has them: the outer one above. */
+  function swapLevels() {
+    const o = levelsInsideOut();
+    if (!o) return;
+    const order = spaceTiers().map((_, i) => i), names = spaceTiers(), inner = [...o.inner].sort(cmCmp), outer = [...o.outer].sort(cmCmp);
+    order.splice(o.over, 0, order.splice(o.up, 1)[0]);
+    const to = new Map(order.map((was, i) => [was, i])), loc = locFrom();
+    setLevels(order.map((i) => names[i]), to, to.has(loc) ? to.get(loc) : loc);
+    toastAction(`${inner[0]} is in ${outer[0]} now`, 'Undo', undo, 7000);
+  }
   document.addEventListener('click', (e) => {
+    if (e.target.closest('[data-levels-swap]')) {
+      if ($('#dlg').open) $('#dlg').close('cancel');
+      return void setTimeout(swapLevels, 0);
+    }
     if (e.target.closest('[data-levels-fix]')) {
       if ($('#dlg').open) $('#dlg').close('cancel'); // (from the Levels box)
       return void setTimeout(fixLevels, 0);
     }
-    if (!e.target.closest('[data-levels-off]')) return;
-    e.target.closest('.sp-lvoff').remove();
-    store.set('pe:levelsNo', [...new Set([...(store.get('pe:levelsNo', []) || []), state.docKey])].slice(-40));
+    const no = e.target.closest('[data-levels-off]');
+    if (!no) return;
+    no.closest('.sp-lvoff').remove();
+    store.set('pe:levelsNo', [...new Set([...(store.get('pe:levelsNo', []) || []), state.docKey + (no.dataset.levelsOff || '')])].slice(-40));
     renderSpaces();
   });
   async function editSpaceLevels() {
@@ -5416,18 +5471,7 @@
     const k = kept(), names = k.map((r) => r.name);
     if (!k.length) return;
     const to = new Map(rows.filter((r) => r.was != null).map((r) => [r.was, k.indexOf(r.gone ? heir(r) : r)])), from = Math.max(0, k.indexOf(loc.gone || !rows.includes(loc) ? k[0] : loc));
-    const moved = [...to].some(([a, b]) => a !== b), had = spaceTiers();
-    if (!moved && from === locFrom() && JSON.stringify(names) === JSON.stringify(had)) return;
-    state.spaceTiers = [...had]; // (what Undo goes back to)
-    pushUndo();
-    state.spaceTiers = names;
-    store.set('pe:spaceTiers', names);
-    state.spaceLocFrom = from;
-    store.set('pe:spaceLocFrom', from);
-    if (moved) keepPaths((all) => { for (const a of all) if (to.has(+a.space.tier || 0)) a.space.tier = to.get(+a.space.tier || 0); });
-    changed();
-    renderSel();
-    renderCompletion();
+    if (!setLevels(names, to, from)) return;
     // a level put in among the others: which of the spaces beside it are on it
     for (const r of k) if (r.was == null) await askOnLevel(k.indexOf(r));
   }

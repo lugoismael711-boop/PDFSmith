@@ -818,6 +818,7 @@ body.cam-on .toast { bottom: auto; top: calc(66px + env(safe-area-inset-top)); z
 .sp-row.has-sel .sp-slide { box-shadow: inset 3px 0 0 var(--accent); }
 .sp-name { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: 12.5px; }
 .sp-name b, .sp-name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sp-name b { white-space: normal; overflow-wrap: anywhere; line-height: 1.25; } /* the whole name, on two lines if it must */
 .sp-n { flex: none; white-space: nowrap; }
 .spaceof { font-size: 12.5px; margin-bottom: 8px; line-height: 1.5; }
 .space-box { border: 1px solid var(--border); border-radius: 8px; padding: 8px; margin-bottom: 10px; background: var(--panel-2); }
