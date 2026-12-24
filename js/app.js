@@ -238,7 +238,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.99.26';
+  const APP_VERSION = '1.99.27';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -815,6 +815,14 @@
         persist();
         setTimeout(() => toast(`${split} fixtures marked from a schedule are one markup each now (they were joined by type) — tap one for its row`, 6000), 1200);
       }
+      // fixtures from a schedule: each schedule's in its trade
+      const sorted = sortSchedTrades();
+      if (sorted.length) {
+        persist();
+        if (!split) setTimeout(() => toast(`Completion shows your markups by trade now: ${sorted.join(', ')}`, 6000), 1200);
+      }
+      cm.trade = store.get('pe:cmTrade', {})[state.docKey] || '';
+      cm.empties = false;
       // the file's viewports (a detail with its own scale, as Bluebeam and Acrobat keep them); one over the
       // whole page is that page's scale
       if (fileVps && fileVps.length) {
@@ -852,7 +860,7 @@
           state.annots.push({
             id: sp.id, type: 'space', page: sp.page, points: sp.points, style: { ...DEFAULT_STYLES.space, ...(sp.style || {}) },
             space: { name: sp.name || 'Space', tier: +sp.tier || 0, ...(typeof sp.tie === 'string' && sp.tie ? { tie: sp.tie } : {}), ...(cleanWork(sp.work) ? { work: cleanWork(sp.work) } : {}), ...(sp.fin && typeof sp.fin === 'object' ? { fin: sp.fin } : {}) },
-            subject: 'Space', label: '', author: sp.author || '', created: sp.created || new Date().toISOString(), comment: '', status: '',
+            subject: 'Space', label: '', author: sp.author || '', created: sp.created || new Date().toISOString(), comment: '', status: '', ...(Array.isArray(sp.log) && sp.log.length ? { log: sp.log } : {}),
           });
           (state.importedIds = state.importedIds || []).push(sp.id);
         }
@@ -1174,6 +1182,7 @@
         if (j && j.markup && j.markup.status === 'Completed' && a.status !== 'Completed') reopened.add(a);
         if (det && !(j && it.sigOk)) {
           if (holdsDetails(a)) {
+            if (det.fields.trade) a.forTrade = cleanTrade(det.fields.trade);
             detailsFromLine(a, det.fields);
             if (det.fields.phase && !linePhases.has(markupTypeKey(a))) linePhases.set(markupTypeKey(a), det.fields.phase);
           }
@@ -1284,6 +1293,8 @@
   function originSig(a) {
     const sig = [a.type, a.page, a.points, a.holes || null, a.style, a.text || '', a.subtext || '', a.subject || '', a.comment || '', a.status || '', a.label || '', a.importedText || ''];
     if (a.punch) sig.push(a.punch); // only when there is one, so other markups' fingerprints stay as they were
+    if (a.log) sig.push(a.log);
+    if (a.forTrade) sig.push(a.forTrade);
     return JSON.stringify(sig);
   }
 
@@ -2927,8 +2938,11 @@
       a.fromSched = { id: preset.sched.id, key: preset.sched.key, tool: true }; // marked by hand: Make count markups leaves it
       const sl = leadOf(schedById(preset.sched.id));
       if (sl && sl.layer && layerOf(sl.layer)) a.layer = sl.layer; // on its schedule's layer
+      autoTrade(a);
       state.matVis = { ...(state.matVis || {}), [markupTypeKey(a)]: true }; // a type of its own: shown
     }
+    // its trade: the item's being marked up from the matrix, else the one its kind is in
+    if (preset && preset.item) { if (preset.forTrade) a.forTrade = preset.forTrade; } else autoTrade(a);
     // numbered as it's made (Properties › Number them): the next number of its format in the set
     const sq = seqOk(state.tool) && seqOk(d.type) ? state.seqs[state.tool] : null;
     if (sq && sq.on) a.seq = makeSeq(sq);
@@ -4504,7 +4518,9 @@
   /** The matrix, with a room's (or a cell's) list open. */
   function openMatrixAt(row, col) {
     if (!$('#photo-viewer').hidden) closeViewer();
-    Object.assign(cm, { filter: '', show: 'all', phase: '', drawer: row ? { row, col } : null, reveal: true });
+    const keys = col ? cmColumns(trackItems()).map((c) => c.key) : [];
+    if (col && !keys.includes(col)) col = keys.find((k) => bareKey(k) === col) || col; // (its column, in whatever trade it is)
+    Object.assign(cm, { filter: '', show: 'all', phase: '', trade: '', drawer: row ? { row, col } : null, reveal: true });
     openCompletion();
   }
   /** Which column: '' (its trade's), another item's, or a new one. null: cancelled. */
@@ -5076,6 +5092,7 @@
     if (!a) return;
     const all = new Set(tieMembers(a)); // in the list it's one space: gone from each of its sheets
     pushUndo();
+    keepRoomLog([...all]);
     state.annots = state.annots.filter((x) => !all.has(x));
     if ([...all].some((x) => x.id === state.sel)) state.sel = null;
     spSwipe.open = null;
@@ -5377,13 +5394,14 @@
   const CM_SKIP_TYPES = new Set(['space', 'calibrate', 'punch', 'photopin', 'image', 'attachment', 'viewport', 'legend', 'link']);
   // markups still named after their tool (Pen, Text Box, Length…) are notes and measurements: their columns start hidden
   const CM_QUIET_TYPES = ['pen', 'highlight', 'text', 'callout', 'dimension', 'length', 'polylength', 'perimeter', 'area', 'volume', 'diameter', 'angle', 'line', 'arrow', 'polyline'];
-  /** What every room (a space with no spaces inside it) is expected to have. */
+  /** A room's finishes, for who tracks them: off (finOn) until one is written in the file, or ticked in Columns…; then
+   *  every room (a space with no spaces inside it) is expected to have it. */
   const FINISHES = [['floor', 'Floor finish'], ['wall', 'Wall finish'], ['base', 'Base'], ['ceiling', 'Ceiling']];
   /** A typical code for each, as a hint where you type it. */
   const FIN_EXAMPLE = { floor: 'LVT-1', wall: 'PT-1', base: 'RB-1', ceiling: 'ACT-1' };
   const FIN_NAME = Object.fromEntries(FINISHES);
   const isNA = (v) => /^\s*(n\/?a|none|not applicable)\s*$/i.test(v || '');
-  const cm = { filter: '', show: 'all', phase: '', drawer: null, model: null, list: [] };
+  const cm = { filter: '', show: 'all', phase: '', trade: '', empties: false, hasTrades: false, drawer: null, model: null, list: [] };
   const cmSubject = (a) => String(a.subject || G.TYPE_NAMES[a.type] || a.type).trim() || G.TYPE_NAMES[a.type] || a.type;
   const isTracked = (a) => !!a && !CM_SKIP_TYPES.has(a.type) && !!a.points && a.points.length > 0;
   const pointDone = (a, k) => a.status === 'Completed' || !!(a.donePts && a.donePts[k]);
@@ -5594,8 +5612,12 @@
   const anyPhase = () => Object.values((state.phases && state.phases.of) || {}).some(Boolean);
   const cleanPhase = (v) => String(v == null ? '' : v).replace(/\s+/g, ' ').replace(/^~+/, '').trim().slice(0, 60);
   const phaseMatch = (ph) => !cm.phase || (cm.phase === NO_PHASE ? !ph : ph === cm.phase);
-  /** How the matrix orders its item columns: your choice, else by phase once items have phases. */
-  const cmSortMode = () => store.get('pe:cmSort', '') || (anyPhase() ? 'phase' : 'name');
+  /** How the matrix orders its item columns: your choice, else by trade (all of them shown), or by phase once items have phases. */
+  function cmSortMode() {
+    const want = store.get('pe:cmSort', ''), tr = cm.hasTrades && !cm.trade;
+    if (want === 'name' || (want === 'phase' && (anyPhase() || !tr))) return want;
+    return tr && tradesInUse().size ? 'trade' : anyPhase() ? 'phase' : 'name';
+  }
   /** Phases as saved (a phase in use that isn't listed goes at the end); null when there are none. */
   function normPhases(p) {
     if (!p || typeof p !== 'object') return null;
@@ -5666,11 +5688,12 @@
     changed();
     toast(`${next.length} phase${next.length === 1 ? '' : 's'}${dropped ? ` — ${dropped} item${dropped > 1 ? 's' : ''} no longer in a phase` : ''}`, 3500);
   }
-  /** Consecutive columns of the same phase: { phase, from, span, n, done } */
-  function phaseRuns(cols) {
+  /** Consecutive columns of the same phase (or trade): { phase, from, span, n, done } */
+  const colTrade = (c) => c.trade || (c.fin ? 'Finishes' : '');
+  function phaseRuns(cols, of) {
     const runs = [];
     cols.forEach((c, j) => {
-      const last = runs[runs.length - 1], ph = c.phase || '';
+      const last = runs[runs.length - 1], ph = (of ? of(c) : c.phase) || '';
       if (last && last.phase === ph) {
         last.span++;
         last.n += c.n;
@@ -5719,10 +5742,523 @@
     }
     if (sel.value !== cm.phase) sel.value = cm.phase;
     sel.classList.toggle('on', !!cm.phase);
-    const so = $('#cm-sort');
-    so.hidden = !has;
+    const so = $('#cm-sort'), tr = cm.hasTrades && !cm.trade, ways = [...(tr ? [['trade', '⇅ By trade']] : []), ...(has ? [['phase', '⇅ By phase']] : []), ['name', '⇅ A–Z']];
+    so.hidden = ways.length < 2;
+    if (so.dataset.sig !== ways.join()) {
+      so.innerHTML = ways.map(([v, l]) => `<option value="${v}">${l}</option>`).join('');
+      so.dataset.sig = ways.join();
+    }
     so.value = cmSortMode();
   }
+  /* ---------------- trades: the markups by trade (Windows, Light fixtures, Appliances…), one at a time in the matrix ----------------
+   * a.forTrade: the trade a markup is in ('' = none, said so; not there = not sorted yet). It's part of what an item is: a
+   * window "Type A" and a light "Type A" are two items, so a traded item's key is "light fixtures¦type a" (one with no
+   * trade: "type a", as before). Their names and order are the file's trades (state.trades, the photos' too). */
+  const TRADE_SEP = '¦', NO_TR = '~none', FIN_TR = '~fin';
+  const COMMON_TRADES = ['Windows', 'Doors', 'Light fixtures', 'Appliances', 'Plumbing fixtures', 'Cabinets', 'Flooring', 'HVAC'];
+  const KIND_TRADE = { lighting: 'Light fixtures', plumbing: 'Plumbing fixtures', door: 'Doors', window: 'Windows', electrical: 'Electrical', mechanical: 'HVAC', keynotes: '', finish: '' };
+  const cleanTrade = (t) => String(t == null ? '' : t).replace(/[¦\s]+/g, ' ').trim().replace(/^~+/, '').trim().slice(0, 60);
+  const tradeKey = (t) => cleanTrade(t).toLowerCase();
+  const itemKeyOf = (trade, subject) => (tradeKey(trade) ? tradeKey(trade) + TRADE_SEP : '') + String(subject).trim().toLowerCase();
+  const bareKey = (key) => String(key).slice(String(key).indexOf(TRADE_SEP) + 1);
+  const keyTrade = (key) => String(key).slice(0, Math.max(0, String(key).indexOf(TRADE_SEP)));
+  /** The trades markups are in: Map of key → name. */
+  function tradesInUse() {
+    const m = new Map(), add = (t) => { const k = tradeKey(t); if (k && !m.has(k)) m.set(k, cleanTrade(t)); };
+    for (const a of state.annots) if (a.forTrade) add(a.forTrade);
+    for (const [k, t] of Object.entries(state.itemTypes || {})) if (t && keyTrade(k)) add(t.trade || keyTrade(k));
+    return m;
+  }
+  /** A trade's name as it's written, from its key. */
+  function tradeWord(k) {
+    if (!k) return '';
+    return [...(state.trades || []), ...COMMON_TRADES].find((t) => tradeKey(t) === k) || tradesInUse().get(k) || k.replace(/^./, (c) => c.toUpperCase());
+  }
+  /** Trades in the file's order, then the usual ones', then A–Z. */
+  function tradeSorter() {
+    const list = [...(state.trades || []), ...COMMON_TRADES].map(tradeKey), rank = (k) => { const i = list.indexOf(k); return i < 0 ? 1e6 : i; };
+    return (x, y) => rank(x) - rank(y) || cmCmp(x, y);
+  }
+  /** The trades to pick from: this file's, the ones in use, the usual ones. */
+  function tradeNames() {
+    const m = tradesInUse();
+    for (const t of [...(state.trades || []), ...COMMON_TRADES]) if (!m.has(tradeKey(t))) m.set(tradeKey(t), cleanTrade(t));
+    return [...m.keys()].filter(Boolean).sort(tradeSorter()).map((k) => m.get(k));
+  }
+  /** The trade a schedule's fixtures are: Lighting Fixture Schedule → Light fixtures, APPLIANCE SCHEDULE → Appliances. */
+  function schedTrade(lead) {
+    if (!lead) return '';
+    if (/\bappliances?\b/i.test(lead.name)) return 'Appliances';
+    if (KIND_TRADE[lead.kind] != null) return KIND_TRADE[lead.kind];
+    const n = cleanTrade(String(lead.name || '').replace(/\b(schedule|list|legend)\b/gi, ' '));
+    if (!n) return '';
+    const w = n === n.toUpperCase() ? n[0] + n.slice(1).toLowerCase() : n;
+    return /(fixture|cabinet|fan|unit|panel|device|accessor(y)|door|window|light)$/i.test(w) ? w.replace(/y$/i, 'ie') + 's' : w;
+  }
+  /** What an item's name says about its trade ('' when it doesn't). */
+  function guessTrade(name) {
+    const n = String(name || '');
+    const hit = [['Appliances', /\b(appliances?|refrigerators?|fridge|range|stove|oven|cook\s?top|dish\s?washers?|microwaves?|washers?|dryers?|range hoods?)\b/i], ['Windows', /\bwindows?\b/i], ['Doors', /\bdoors?\b/i],
+      ['Light fixtures', /\b(lights?|lighting|luminaires?|sconces?|pendants?|down ?lights?|exit signs?)\b/i], ['Plumbing fixtures', /\b(toilets?|water closets?|lavator(y|ies)|sinks?|tubs?|bathtubs?|showers?|faucets?|floor drains?)\b/i],
+      ['Cabinets', /\b(cabinets?|vanit(y|ies)|counter\s?tops?|millwork)\b/i], ['HVAC', /\b(diffusers?|grilles?|thermostats?|PTACs?|fan coils?|condensers?)\b/i]].find(([, re]) => re.test(n));
+    return hit ? hit[0] : '';
+  }
+  const schedLeadOf = (a) => (a.fromSched ? leadOf(schedById(a.fromSched.id)) : null);
+  /** A new markup's trade: the one its kind is in already (the same schedule's, when it's from one), else its schedule's. */
+  function autoTrade(a) {
+    if (a.forTrade != null || !isTracked(a)) return;
+    const s = cmSubject(a).toLowerCase(), lead = schedLeadOf(a);
+    if (!lead && s === String(G.TYPE_NAMES[a.type] || '').toLowerCase()) return;
+    const same = new Set(state.annots.filter((x) => x !== a && isTracked(x) && cmSubject(x).toLowerCase() === s && (!lead || schedLeadOf(x) === lead)).map((x) => cleanTrade(x.forTrade)));
+    if (!same.size && !lead) for (const [k, t] of Object.entries(state.itemTypes || {})) if (t && t.added && bareKey(k) === s) same.add(t.trade || tradeWord(keyTrade(k)));
+    const t = same.size === 1 ? [...same][0] : same.size ? '' : schedTrade(lead);
+    if (t) a.forTrade = t;
+  }
+  /** Markups (and items with nothing drawn yet: their keys) put in a trade, without undo or redrawing: [{ list, keys, trade }].
+   *  An item's details, phase, look and notes go with it; when only some of it moves, both have them. */
+  function putInTrades(groups) {
+    const moves = new Map(), go = (from, to, trade) => from !== to && moves.set(`${from}\n${to}`, { from, to, trade });
+    for (const g of groups) {
+      const trade = cleanTrade(g.trade);
+      for (const a of g.list || []) {
+        const from = markupTypeKey(a);
+        a.forTrade = trade;
+        go(from, markupTypeKey(a), trade);
+      }
+      for (const k of g.keys || []) go(k, itemKeyOf(trade, bareKey(k)), trade);
+    }
+    if (!moves.size) return;
+    const types = { ...(state.itemTypes || {}) }, of = { ...((state.phases && state.phases.of) || {}) }, vis = { ...(state.matVis || {}) }, logged = new Set(), still = new Set(state.annots.filter(isTracked).map(markupTypeKey));
+    for (const { from, to, trade } of moves.values()) {
+      const t = types[from];
+      if (t || types[to]) {
+        const n = { ...(t || {}), ...(types[to] || {}) };
+        delete n.log;
+        const log = [...((types[to] && types[to].log) || []), ...(t && t.log && !logged.has(from) && !still.has(from) ? t.log : [])];
+        logged.add(from);
+        if (log.length) n.log = log;
+        if (trade) n.trade = trade;
+        else delete n.trade;
+        types[to] = n;
+      }
+      if (of[from] && !of[to]) of[to] = of[from];
+      if (vis[from] != null && vis[to] == null) vis[to] = vis[from];
+      if (!still.has(from)) for (const a of state.annots) if (a.type === 'space' && a.log) a.log = a.log.map((e) => (e.key === from ? { ...e, key: to } : e));
+      if (state.preset && state.preset.item === from) Object.assign(state.preset, { item: to, forTrade: trade });
+      if (cm.drawer && cm.drawer.col === from) cm.drawer.col = to;
+    }
+    for (const { from } of moves.values()) if (!still.has(from)) { delete types[from]; delete of[from]; }
+    state.itemTypes = types;
+    state.matVis = vis;
+    state.phases = { list: phaseList().slice(), of };
+  }
+  /** Fixtures marked from a schedule before there were trades: each schedule's in its own (when a drawing opens). Their names. */
+  function sortSchedTrades() {
+    const by = new Map();
+    for (const a of state.annots) {
+      if (!a.fromSched || a.forTrade != null || !isTracked(a)) continue;
+      const t = schedTrade(schedLeadOf(a));
+      if (t) by.set(t, [...(by.get(t) || []), a]);
+    }
+    putInTrades([...by].map(([trade, list]) => ({ trade, list })));
+    return [...by.keys()];
+  }
+  /** Every markup of the same kind as one (from the same schedule, when it's from one): what its trade in Properties sets. */
+  function tradeMates(a) {
+    const key = markupTypeKey(a), lead = schedLeadOf(a);
+    if (cmSubject(a).toLowerCase() === String(G.TYPE_NAMES[a.type] || '').toLowerCase()) return [a]; // just "Cloud": this one
+    return state.annots.filter((x) => isTracked(x) && markupTypeKey(x) === key && schedLeadOf(x) === lead);
+  }
+  /** The options of a Trade box; ~new asks for its name. */
+  function tradeOptions(cur, mixed) {
+    const names = tradeNames();
+    if (cur && !names.some((t) => tradeKey(t) === tradeKey(cur))) names.unshift(cur);
+    return (mixed ? '<option value="~mixed" selected disabled>Different</option>' : '') + `<option value=""${cur || mixed ? '' : ' selected'}>No trade</option>` +
+      names.map((t) => `<option value="${esc(t)}"${!mixed && tradeKey(t) === tradeKey(cur) ? ' selected' : ''}>${esc(t)}</option>`).join('') + '<option value="~new">＋ Another trade…</option>';
+  }
+  async function askTrade(name) {
+    refreshTradeList();
+    const r = await dialog({ title: `${name} — trade`, fields: [{ name: 't', label: 'Trade', value: '', attrs: { list: 'punch-trades', autocomplete: 'off', placeholder: 'e.g. Fire alarm, Blinds, Hardware' } }], ok: 'Use it' });
+    return r ? cleanTrade(r.t) : '';
+  }
+  /** Markups put in a trade from Properties or an item's card: one undo step. */
+  async function setTrade(list, keys, v, name) {
+    if (v === '~mixed') return;
+    if (v === '~new' && !(v = await askTrade(name))) return refreshProps(), renderCompletion();
+    pushUndo();
+    putInTrades([{ list, keys, trade: v }]);
+    if (v) addFileTrade(v);
+    if (cm.trade && cm.trade !== (tradeKey(v) || NO_TR)) cm.trade = tradeKey(v) || NO_TR; // (it stays in view)
+    changed([...new Set(list.map((a) => a.page))]);
+    toast(`${list.length > 1 ? `Every ${name} (${list.length})` : name}: ${v || 'no trade'}`, 3000);
+  }
+  function cmTradePickHTML(col) {
+    return `<label class="cm-phpick"><span>Trade</span><select data-trade-of="${esc(col.key)}" data-trade-name="${esc(col.name)}" title="The trade ${esc(col.name)} is in">${tradeOptions(col.trade)}</select></label>`;
+  }
+  /** Which trade each kind of item is in: tick them, tap the trade. */
+  async function sortTrades() {
+    const cols = new Map(cmColumns(trackItems()).map((c) => [c.key, c])), fins = finishCodesInUse(), rows = new Map();
+    for (const a of state.annots) {
+      if (!isTracked(a)) continue;
+      const key = markupTypeKey(a), c = cols.get(key);
+      if (!a.forTrade && (!c || !cmShown(c, fins))) continue;
+      const lead = schedLeadOf(a), k = `${key}\n${lead ? lead.id : ''}`;
+      if (!rows.has(k)) rows.set(k, { key, name: cmSubject(a), from: lead ? lead.name : '', list: [], n: 0, was: cleanTrade(a.forTrade), hint: a.forTrade === '' ? '' : lead ? schedTrade(lead) : guessTrade(cmSubject(a)) });
+      const r = rows.get(k);
+      r.list.push(a);
+      r.n += a.type === 'count' ? a.points.length : 1;
+    }
+    for (const c of cols.values()) if (!c.n && !c.obs && !c.fin) rows.set(c.key, { key: c.key, name: c.name, from: '', list: [], n: 0, was: c.trade || '', hint: guessTrade(c.name) });
+    const list = [...rows.values()].sort((x, y) => cmCmp(x.name, y.name));
+    if (!list.length) return toast('Nothing to sort yet: mark up what you track first (a count of each fixture, say)', 4000);
+    for (const r of list) r.now = r.was || r.hint;
+    const ticked = new Set();
+    refreshTradeList();
+    const wait = dialog({
+      title: 'Sort into trades',
+      html: '<p class="muted small">Tick the items, then tap their trade. Each trade gets its own tab in the matrix, and its own Excel and report.</p><div class="tr-put" id="tr-put"></div><div class="tr-list" id="tr-list"></div>',
+      ok: 'Save', focus: false,
+    });
+    const draw = () => {
+      const by = new Map();
+      for (const r of list) by.set(tradeKey(r.now), [...(by.get(tradeKey(r.now)) || []), r]);
+      const cmp = tradeSorter(), names = [...new Map([...list.map((r) => r.now).filter(Boolean), ...tradeNames()].map((t) => [tradeKey(t), t])).values()];
+      $('#tr-put').innerHTML = names.map((t) => `<button type="button" class="btn small" data-tr-put="${esc(t)}">${esc(t)}</button>`).join('') + '<button type="button" class="btn small" data-tr-put="">No trade</button>' +
+        '<span class="tr-new"><input type="text" id="tr-new" list="punch-trades" autocomplete="off" placeholder="Another trade…" aria-label="Another trade" /><button type="button" class="btn small" data-tr-add>Put</button></span>';
+      $('#tr-list').innerHTML = [...by.keys()].sort((x, y) => !!x - !!y || cmp(x, y)).map((k) => {
+        const l = by.get(k), all = l.every((r) => ticked.has(r));
+        return `<div class="tr-g"><b>${esc(k ? l[0].now : 'No trade')}</b><button type="button" class="linkish small" data-tr-all="${esc(k)}">${all ? 'Untick all' : 'Tick all'}</button></div>` +
+          l.map((r) => `<label class="check tr-r"><input type="checkbox" data-tr-i="${list.indexOf(r)}"${ticked.has(r) ? ' checked' : ''} /><span>${styleSwatch(r.key)}${esc(r.name)}</span><small class="muted">${[r.n || '', r.from ? `from ${esc(r.from)}` : '', !r.was && r.now && !r.mine ? 'suggested' : ''].filter(Boolean).join(' · ')}</small></label>`).join('');
+      }).join('');
+    };
+    const put = (t) => {
+      if (!ticked.size) return toast('Tick the items first, then tap their trade');
+      for (const r of ticked) Object.assign(r, { now: cleanTrade(t), mine: true });
+      ticked.clear();
+      draw();
+    };
+    draw();
+    const body = $('#dlg-body'), onClick = (e) => {
+      const b = e.target.closest('[data-tr-put]'), g = e.target.closest('[data-tr-all]');
+      if (b) put(b.dataset.trPut);
+      else if (e.target.closest('[data-tr-add]')) { if (cleanTrade($('#tr-new').value)) put($('#tr-new').value); }
+      else if (g) {
+        const l = list.filter((r) => tradeKey(r.now) === g.dataset.trAll), all = l.every((r) => ticked.has(r));
+        l.forEach((r) => (all ? ticked.delete(r) : ticked.add(r)));
+        draw();
+      }
+    }, onTick = (e) => { const i = e.target.dataset.trI; if (i != null) { ticked[e.target.checked ? 'add' : 'delete'](list[+i]); } };
+    body.addEventListener('click', onClick);
+    body.addEventListener('change', onTick);
+    const r = await wait;
+    body.removeEventListener('click', onClick);
+    body.removeEventListener('change', onTick);
+    if (!r) return;
+    const moved = list.filter((x) => x.was !== x.now || (x.mine && !x.now)); // (no trade, said so: not suggested again)
+    if (!moved.length) return;
+    pushUndo();
+    putInTrades(moved.map((x) => ({ list: x.list, keys: x.list.length ? [] : [x.key], trade: x.now })));
+    const byTr = tradeSorter();
+    for (const t of [...new Set(moved.map((x) => x.now).filter(Boolean))].sort((x, y) => byTr(tradeKey(x), tradeKey(y)))) addFileTrade(t);
+    changed([...new Set(moved.flatMap((x) => x.list.map((a) => a.page)))]);
+    toast(`${moved.length} item${moved.length > 1 ? 's' : ''} sorted: tap a trade to see only its list`, 4000);
+  }
+  /** One trade shown (or all of them); remembered for this drawing. */
+  function showTrade(k) {
+    cm.trade = k || '';
+    const kept = { ...store.get('pe:cmTrade', {}) };
+    delete kept[state.docKey];
+    if (cm.trade) kept[state.docKey] = cm.trade;
+    store.set('pe:cmTrade', Object.fromEntries(Object.entries(kept).slice(-60)));
+    if (cm.drawer && !cm.drawer.acts) cm.drawer = null;
+    $('#cm-wrap').scrollLeft = 0;
+    renderCompletion();
+  }
+  const tradeHit = (tk) => !cm.trade || (cm.trade === NO_TR ? !tk : tk === cm.trade);
+  /** The name of the trade shown ('' for all). */
+  const shownTrade = () => (!cm.trade ? '' : cm.trade === NO_TR ? 'No trade' : cm.trade === FIN_TR ? 'Finishes' : tradeWord(cm.trade));
+  /** The trades' tabs over the matrix: each with how far along it is. */
+  function renderTradeBar(M) {
+    const box = $('#cm-ttabs'), tab = (k, name, n, done) => `<button type="button" role="tab" data-tr="${esc(k)}" aria-selected="${cm.trade === k}"${cm.trade === k ? ' class="active"' : ''}>${esc(name)}${n ? `<small>${done}/${n}</small>` : ''}</button>`;
+    $('#cm-trades').hidden = !M.allRows.length;
+    const todo = logRows().filter((r) => logHit(r) && openAct(r.e)), late = todo.some((r) => lateAct(r.e)), ab = $('#cm-acts');
+    ab.textContent = `☑ Action items${todo.length ? ` (${todo.length})` : ''}`;
+    ab.classList.toggle('late', late);
+    ab.classList.toggle('active', !!(cm.drawer && cm.drawer.acts));
+    const html = M.tabs.length ? tab('', 'All trades', 0, 0) + M.tabs.map((t) => tab(t.key, t.name, t.n, t.done)).join('') : '';
+    if (box.innerHTML !== html) box.innerHTML = html;
+    const on = box.querySelector('.active');
+    if (on && box.scrollWidth > box.clientWidth) { const r = on.getBoundingClientRect(), b = box.getBoundingClientRect(); if (r.left < b.left || r.right > b.right) box.scrollLeft += r.left - b.left - 40; }
+    $('#cm-sort-trades').textContent = M.tabs.length ? 'Trades…' : '⇄ Sort into trades…';
+  }
+
+  /* ---------------- notes and action items ----------------
+   * A list (log) on what it's about: a markup (k: one point of a count; ob: one observation of its photos), a space (the
+   * room itself; fin: its floor, wall…; key: one item in that room) or a kind of item (state.itemTypes[key].log: every
+   * Type B). Each is { id, kind: 'note' | 'act', text, at, by }: when it was written, and by whom. An action item also has
+   * { who, due, done, doneBy }. Saved with what it's on: the session, undo, the PDF. */
+  const LOG_NAME = { note: 'Note', act: 'Action item' };
+  /** Every one of them: fn(entry, where: { a } a markup or a space, or { key } a kind of item). */
+  function eachLog(fn) {
+    for (const a of state.annots) if (a.log) for (const e of a.log) fn(e, { a });
+    for (const [key, t] of Object.entries(state.itemTypes || {})) if (t && t.log) for (const e of t.log) fn(e, { key });
+  }
+  function findLog(id) {
+    let hit = null;
+    eachLog((e, h) => { if (e.id === id) hit = { e, ...h }; });
+    return hit;
+  }
+  /** "Dec 24, 7:31 AM" (with the year, when it isn't this one) */
+  function logStamp(iso) {
+    const d = new Date(iso);
+    return iso && !isNaN(d) ? d.toLocaleString(undefined, { month: 'short', day: 'numeric', ...(d.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }), hour: 'numeric', minute: '2-digit' }) : '';
+  }
+  const dueText = (e) => { const d = ymdDate(e.due); return d ? d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...(d.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) }) : ''; };
+  const openAct = (e) => e.kind === 'act' && !e.done;
+  const lateAct = (e) => openAct(e) && !!e.due && e.due < todayYMD();
+  /** What's still to do first (the soonest due on top), then the rest, the latest first. */
+  const logOrder = (x, y) => openAct(y) - openAct(x) || (openAct(x) ? String(x.due || '9').localeCompare(String(y.due || '9')) || String(x.at).localeCompare(String(y.at)) : String(y.done || y.at).localeCompare(String(x.done || x.at)));
+  /** What's written on one thing to check off. */
+  function itemLog(it) {
+    if (it.fin) return it.spaces.flatMap((s) => (s.log || []).filter((e) => e.fin === it.fin));
+    const l = it.a.log;
+    return !l ? [] : it.ob ? l.filter((e) => e.ob === it.ob.track.id) : l.filter((e) => !e.ob && (it.k < 0 || (e.k || 0) === it.k));
+  }
+  const itemTypeName = (key) => { const t = typeDetails(key), a = t.name ? null : itemMarkups(key)[0]; return t.name || (a ? cmSubject(a) : bareKey(key)); };
+  /** Every note and action item with where it is: { e, a, key, path, item, tr, tk (null: any trade's), page }. */
+  function logRows() {
+    const out = [];
+    eachLog((e, { a, key }) => {
+      const row = (o) => out.push({ e, a, key, path: [], item: '', page: a ? a.page : null, tr: tradeWord(o.tk && o.tk[0] !== '~' ? o.tk : ''), ...o });
+      if (!a) row({ item: itemTypeName(key), tk: keyTrade(key) });
+      else if (a.type === 'space') row({ path: spacePath(a), item: e.fin ? FIN_NAME[e.fin] : e.key ? itemTypeName(e.key) : '', key: e.key || '', tk: e.fin ? FIN_TR : e.key ? keyTrade(e.key) : tradeKey(e.tr) || null });
+      else {
+        const ob = e.ob ? obsHolders(a).flatMap((h) => obsOf(h.x, h.key)).find((o) => o.track && o.track.id === e.ob) : null;
+        const pt = e.k != null && a.type === 'count' && a.points[e.k];
+        row({ path: pt ? spacePathAt(a.page, pt) : spacePath(a), item: ob ? ob.text.replace(/\s+/g, ' ') : pt && a.points.length > 1 ? `${cmSubject(a)} ${e.k + 1}` : [cmSubject(a), a.label].filter(Boolean).join(' – '), tk: tradeKey(a.forTrade) || tradeKey(ob && ob.trade) });
+      }
+    });
+    return out;
+  }
+  const logHit = (r) => !cm.trade || (cm.trade === NO_TR ? r.tk === '' || r.tk === null : r.tk === null || r.tk === cm.trade);
+  const logWhere = (r) => (r.path.length ? pathText(r.path) + (r.path.work ? ` (${r.path.work})` : '') : r.a ? 'Not in a space' : 'Everywhere');
+  /** One of them, as listed: a note with its time; an action item with a box to check, for whom and by when. */
+  function logEntryHTML(e, over, show) {
+    const top = over ? `<span class="lg-over">${over}</span>` : '', act = e.kind === 'act';
+    const line = act ? [e.who && esc(e.who), e.due && `<b class="${lateAct(e) ? 'lg-late' : 'lg-due'}">${lateAct(e) ? 'Overdue: ' : 'Due '}${esc(dueText(e))}</b>`, e.done ? `<span class="lg-ok">✓ Done ${esc(logStamp(e.done))}${e.doneBy ? ` · ${esc(e.doneBy)}` : ''}</span>` : ''].filter(Boolean) : [];
+    return `<div class="lg ${e.kind}${e.done ? ' done' : ''}${lateAct(e) ? ' late' : ''}">` +
+      (act ? `<button type="button" class="cm-chk lg-chk" data-log-chk="${esc(e.id)}" aria-pressed="${!!e.done}" aria-label="${e.done ? 'Done — tap to undo' : 'Done'}"></button>` : '<i class="lg-n" aria-hidden="true">✎</i>') +
+      `<button type="button" class="lg-t" data-log-edit="${esc(e.id)}" title="Change or delete it">${top}<span class="lg-x">${esc(e.text)}</span>${line.length ? `<span class="lg-l">${line.join(' · ')}</span>` : ''}` +
+      `<span class="lg-w">${esc([`${act ? 'Added ' : ''}${logStamp(e.at)}`, e.by, e.ed ? `changed ${logStamp(e.ed)}` : ''].filter(Boolean).join(' · '))}</span></button>${show || ''}</div>`;
+  }
+  /** Write one, or change it: ctx.put(entry) says where a new one goes. */
+  async function writeLog(ctx, kind, id) {
+    const was = id ? findLog(id) : null, e0 = was && was.e;
+    if (id && !e0) return;
+    let k = e0 ? e0.kind : kind || 'note', gone = false;
+    refreshTradeList();
+    const whos = [];
+    eachLog((e) => e.who && whos.push(e.who));
+    $('#log-whos').innerHTML = [...new Set([...whos.reverse(), ...conChoices()])].map((t) => `<option value="${esc(t)}"></option>`).join('');
+    const p = dialog({
+      title: ctx.name,
+      html: (ctx.where ? `<p class="muted small lg-where">${esc(ctx.where)}</p>` : '') + '<div class="work-sw lg-sw" role="group" aria-label="Note or action item"><button type="button" data-lg-kind="note">Note</button><button type="button" data-lg-kind="act">Action item</button></div>',
+      fields: [
+        { name: 'text', label: 'Note', type: 'textarea', rows: 4, value: e0 ? e0.text : '' },
+        { name: 'who', label: 'Who does it (optional)', value: (e0 && e0.who) || '', cls: 'lg-act', attrs: { list: 'log-whos', autocomplete: 'off', placeholder: 'A person or their company' } },
+        { name: 'due', label: 'Due (optional)', type: 'date', value: (e0 && e0.due) || '', cls: 'lg-act' },
+      ],
+      ok: 'Save',
+    });
+    const body = $('#dlg-body'), ta = body.querySelector('[name="text"]'), sw = body.querySelector('.lg-sw'), word = ta.closest('.dlg-field').firstChild;
+    const show = () => {
+      sw.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.lgKind === k));
+      body.querySelectorAll('.lg-act').forEach((x) => (x.hidden = k !== 'act'));
+      word.textContent = k === 'act' ? 'What needs doing' : 'Note';
+      ta.placeholder = k === 'act' ? 'e.g. Send the shop drawing back to the supplier' : 'e.g. Boxes delivered, stored on the 2nd floor';
+    };
+    sw.addEventListener('click', (e) => { const b = e.target.closest('[data-lg-kind]'); if (b) { k = b.dataset.lgKind; show(); } });
+    show();
+    const foot = document.createElement('p');
+    foot.className = 'muted small lg-foot';
+    foot.innerHTML = e0 ? `Written ${esc(logStamp(e0.at))}${e0.by ? ` by ${esc(e0.by)}` : ''} <button type="button" class="linkish small lg-del">Delete it</button>` : `Stamped ${esc(logStamp(new Date().toISOString()))}${state.author ? ` · ${esc(state.author)}` : ''}`;
+    body.append(foot);
+    if (e0) foot.querySelector('.lg-del').addEventListener('click', () => { gone = true; $('#dlg').close('ok'); });
+    PE.speech.mic(ta);
+    const r = await p;
+    if (!r) return;
+    const text = r.text.trim(), who = r.who.trim(), due = k === 'act' ? r.due : '', now = new Date().toISOString();
+    if (gone) {
+      pushUndo();
+      changeLog(id, () => null);
+      return toastAction(`${LOG_NAME[e0.kind]} deleted`, 'Undo', undo, 5000);
+    }
+    if (!text) return toast('Nothing written');
+    const extra = k === 'act' ? { ...(who ? { who } : {}), ...(due ? { due } : {}) } : {};
+    if (e0) {
+      const { who: w0, due: d0, done, doneBy, ed, ...rest } = e0;
+      const next = { ...rest, kind: k, text, ...extra, ...(k === 'act' && done ? { done, doneBy } : {}), ...(ed ? { ed } : {}) };
+      if (JSON.stringify(next) === JSON.stringify({ ...rest, ...(w0 ? { who: w0 } : {}), ...(d0 ? { due: d0 } : {}), ...(done ? { done, doneBy } : {}), ...(ed ? { ed } : {}) })) return;
+      pushUndo();
+      changeLog(id, () => ({ ...next, ...(text !== e0.text ? { ed: now } : {}) }));
+      return;
+    }
+    pushUndo();
+    ctx.put({ id: uid(), kind: k, text, at: now, by: state.author || '', ...extra });
+    toast(`${LOG_NAME[k]} added`, 1800);
+  }
+  /** One changed (or taken out: null), wherever it is; what shows it is drawn again. */
+  function changeLog(id, fn) {
+    const h = findLog(id);
+    if (!h) return;
+    const apply = (list) => list.map((e) => (e.id === id ? fn(e) : e)).filter(Boolean);
+    if (h.a) {
+      h.a.log = apply(h.a.log);
+      if (!h.a.log.length) delete h.a.log;
+    } else putTypeLog(h.key, apply(state.itemTypes[h.key].log));
+    changed(h.a ? [h.a.page] : []);
+  }
+  function putTypeLog(key, log) {
+    const t = { ...typeDetails(key) }, all = { ...(state.itemTypes || {}) };
+    if (log.length) t.log = log;
+    else delete t.log;
+    if (Object.keys(t).length) all[key] = t;
+    else delete all[key];
+    state.itemTypes = all;
+  }
+  /** Done, or not: with when and by whom. */
+  function checkAct(id) {
+    pushUndo();
+    changeLog(id, (e) => { const { done, doneBy, ...x } = e; return done ? x : { ...x, done: new Date().toISOString(), doneBy: state.author || '' }; });
+  }
+  const onMarkup = (a, more) => (e) => { a.log = [...(a.log || []), { ...e, ...more }]; changed([a.page]); };
+  /** What a note is about, from the button tapped: an item in the list (i:3), the room, an item in the room, every one of an item. */
+  function logCtx(to) {
+    if (to === 'p') {
+      const a = selected();
+      if (!a) return null;
+      if (a.type === 'space') return { name: a.space.name || 'Space', where: pathText(spacePath(a).slice(0, -1)), put: onMarkup(a) };
+      return { name: cmSubject(a), where: spaceOf(a), put: onMarkup(a, {}) };
+    }
+    const d = cmDrawerItems();
+    if (!d) return null;
+    const { row, col, items } = d, room = row && row.path.length ? pathText(row.path) : '';
+    if (to[0] === 'i') {
+      const it = items[+to.slice(2)];
+      if (!it) return null;
+      const where = it.path.length ? pathText(it.path) : 'Not in a space';
+      if (it.fin) return { name: [FIN_NAME[it.fin], it.value].filter(Boolean).join(' – '), where, put: onMarkup(it.a, { fin: it.fin }) };
+      return { name: cmItemName(it), where, put: onMarkup(it.a, { ...(it.ob ? { ob: it.ob.track.id } : {}), ...(it.k >= 0 && it.a.points.length > 1 ? { k: it.k } : {}) }) };
+    }
+    if (to === 'room') return { name: rowTitle(row), where: pathText(row.path.slice(0, -1)), put: onMarkup(finSpace(row.spaces), cm.trade && cm.trade[0] !== '~' ? { tr: tradeWord(cm.trade) } : {}) };
+    if (to === 'cell') return { name: col.name, where: room, put: onMarkup(finSpace(row.spaces), { key: col.key }) };
+    return { name: col.name, where: 'Everywhere', put: (e) => { putTypeLog(col.key, [...(typeDetails(col.key).log || []), e]); changed([]); } };
+  }
+  /** The notes on the room, the item in it or every one of the item (those on one thing to check off are under it). */
+  function logCardHTML(row, col) {
+    const to = col && !(row && row.spaces.length) ? 'type' : row && row.spaces.length ? (col ? 'cell' : 'room') : '';
+    if (!to || (col && col.fin)) return '';
+    const ids = row ? new Set(row.spaces.map((s) => s.id)) : null, list = [];
+    for (const r of logRows()) {
+      if (r.a && r.a.type !== 'space') continue;
+      if (r.e.fin || !logHit(r)) continue;
+      const own = r.a && ids && ids.has(r.a.id);
+      if (to === 'room' ? own : r.key === col.key && (to === 'type' || own || !r.a)) list.push(r);
+    }
+    list.sort((x, y) => logOrder(x.e, y.e));
+    const over = (r) => (to === 'room' ? [r.item, !r.item && !cm.trade && r.e.tr].filter(Boolean).join('') : to === 'cell' ? (r.a ? '' : `Every ${col.name}`) : r.a ? logWhere(r) : '');
+    return `<div class="lg-card"><div class="lg-head"><b>Notes and action items</b></div>${list.map((r) => logEntryHTML(r.e, esc(over(r)))).join('')}` +
+      `<div class="row gap"><button type="button" class="btn small" data-log-to="${to}" data-log-kind="note">＋ Note</button><button type="button" class="btn small" data-log-to="${to}" data-log-kind="act">＋ Action item</button></div></div>`;
+  }
+  /** Under an item in a list: what's written on it; its button. */
+  const itemLogHTML = (it) => { const l = itemLog(it).sort(logOrder); return l.length ? `<div class="cm-lgs">${l.map((e) => logEntryHTML(e)).join('')}</div>` : ''; };
+  const itemLogBtn = (i) => `<button type="button" class="cm-lg-b" data-log-to="i:${i}" title="Write a note or an action item on this one" aria-label="Note or action item">✎</button>`;
+  /** The mark on a cell, a room or a column: how many action items are open (red: one is overdue), a dot for notes. */
+  function logMark(m) {
+    if (!m || (!m.act && !m.note)) return '';
+    return m.act ? `<i class="cm-ac${m.late ? ' late' : ''}" title="${m.act} action item${m.act > 1 ? 's' : ''} to do${m.late ? `, ${m.late} overdue` : ''}">${m.act}</i>` : '<i class="cm-nt" title="Notes"></i>';
+  }
+  const markLog = (map, key, e) => {
+    if (!map.has(key)) map.set(key, { act: 0, late: 0, note: 0 });
+    const m = map.get(key);
+    if (openAct(e)) { m.act++; if (lateAct(e)) m.late++; } else m.note++;
+  };
+  /** The marks of the matrix: row.marks (by column; '' the whole row), M.marks (by column, for every one of the item). */
+  function markRows(M) {
+    M.marks = new Map();
+    let any = false;
+    eachLog(() => (any = true));
+    for (const r of M.allRows) r.marks = new Map();
+    if (!any) return;
+    const cols = new Set(M.cols.map((c) => c.key));
+    for (const [key, t] of Object.entries(state.itemTypes || {})) if (t && t.log && cols.has(key)) t.log.forEach((e) => markLog(M.marks, key, e));
+    for (const r of M.allRows) {
+      for (const it of r.items) for (const e of itemLog(it)) { markLog(r.marks, it.ck, e); markLog(r.marks, '', e); }
+      for (const s of r.spaces) for (const e of s.log || []) {
+        if (e.fin || (e.key ? !cols.has(e.key) : !logHit({ tk: tradeKey(e.tr) || null }))) continue;
+        if (e.key) markLog(r.marks, e.key, e);
+        markLog(r.marks, '', e);
+      }
+    }
+  }
+  /** The list of every action item (or note) of the trade shown, in the side drawer. */
+  function renderLogDrawer() {
+    const rows = logRows().filter(logHit), tab = cm.drawer.acts, acts = rows.filter((r) => r.e.kind === 'act').sort((x, y) => logOrder(x.e, y.e)), open = acts.filter((r) => !r.e.done), done = acts.filter((r) => r.e.done);
+    const notes = rows.filter((r) => r.e.kind === 'note').sort((x, y) => logOrder(x.e, y.e)), late = open.filter((r) => lateAct(r.e)).length;
+    $('#cm-dtitle').textContent = `Action items and notes${cm.trade ? ` — ${shownTrade()}` : ''}`;
+    $('#cm-dsub').textContent = [`${open.length} to do`, late && `${late} overdue`, done.length && `${done.length} done`, notes.length && `${notes.length} note${notes.length > 1 ? 's' : ''}`].filter(Boolean).join(' · ');
+    const one = (r) => logEntryHTML(r.e, [!cm.trade && r.tr ? `<b>${esc(r.tr)}</b>` : '', esc([logWhere(r), r.item].filter(Boolean).join(' · '))].filter(Boolean).join(' · '), `<button type="button" class="btn small" data-log-go="${esc(r.e.id)}">Show</button>`);
+    const seg = `<div class="punch-filter lg-tabs">${[['act', `Action items (${open.length})`], ['note', `Notes (${notes.length})`]].map(([k, t]) => `<button type="button" data-log-tab="${k}"${tab === k ? ' class="active"' : ''}>${t}</button>`).join('')}</div>`;
+    const none = tab === 'act' ? 'No action items yet. Tap ✎ on an item, or open a room or a column, and choose Action item.' : 'No notes yet. Tap ✎ on an item, or open a room or a column.';
+    const list = tab === 'act' ? open.map(one).join('') + (done.length ? `<div class="cm-ih">Done</div>${done.map(one).join('')}` : '') : notes.map(one).join('');
+    $('#cm-items').innerHTML = seg + (list || `<p class="muted small cm-nothing">${none}</p>`);
+    $('#cm-items').dataset.room = '';
+  }
+  /** To what a note or action item is on: its markup on the drawing, or its room's (or item's) list in the matrix. */
+  function goLog(id) {
+    const r = logRows().find((x) => x.e.id === id);
+    if (!r) return;
+    if (r.a && r.a.type !== 'space') return cmShow({ a: r.a, k: r.e.k != null && r.a.points.length > 1 ? r.e.k : -1, pt: r.a.points[r.e.k || 0], page: r.a.page });
+    if (cm.trade && r.tk && r.tk !== cm.trade) cm.trade = '';
+    cm.empties = cm.empties || !!cm.trade;
+    Object.assign(cm, { filter: '', show: 'all', drawer: { row: r.a ? spKey(r.path) : null, col: r.key || null }, reveal: true });
+    renderCompletion();
+  }
+  /** A room's outline deleted: what's written about the room goes to its outline on another sheet, when there is one. */
+  function keepRoomLog(gone) {
+    for (const a of gone) {
+      if (a.type !== 'space' || !a.log) continue;
+      const k = spKey(spacePath(a)), to = state.annots.find((x) => x.type === 'space' && !gone.includes(x) && spKey(spacePath(x)) === k);
+      if (to) to.log = [...(to.log || []), ...a.log];
+    }
+  }
+  /** Properties: the notes and action items of the markup (or the space) selected. */
+  function renderLogProps(a) {
+    const box = $('#p-log');
+    box.hidden = !(a && (a.type === 'space' || (isTracked(a) && a.type !== 'text')));
+    if (box.hidden) return;
+    const list = (a.type === 'space' ? spaceRowOf(a).spaces.flatMap((s) => (s.log || []).filter((e) => !e.fin && !e.key)) : a.log || []).slice().sort(logOrder);
+    $('#p-log-list').innerHTML = list.map((e) => logEntryHTML(e, e.k != null && a.points.length > 1 ? esc(`${cmSubject(a)} ${e.k + 1}`) : '')).join('');
+  }
+  /** (one place for all of them: the matrix's list, and Properties) */
+  function logClick(e) {
+    const chk = e.target.closest('[data-log-chk]'), edit = e.target.closest('[data-log-edit]'), add = e.target.closest('[data-log-to]'), go = e.target.closest('[data-log-go]'), tab = e.target.closest('[data-log-tab]');
+    if (chk) checkAct(chk.dataset.logChk);
+    else if (go) goLog(go.dataset.logGo);
+    else if (edit) {
+      const r = logRows().find((x) => x.e.id === edit.dataset.logEdit);
+      if (r) writeLog({ name: r.item || (r.path.length ? r.path[r.path.length - 1].name : LOG_NAME[r.e.kind]), where: logWhere(r) }, '', r.e.id);
+    } else if (add) {
+      const ctx = logCtx(add.dataset.logTo);
+      if (ctx) writeLog(ctx, add.dataset.logKind);
+    } else if (tab) {
+      cm.drawer = { acts: tab.dataset.logTab };
+      renderCompletion();
+    } else return false;
+    e.preventDefault();
+    return true;
+  }
+
   /** "Phase: Finishes" on an item's line where Bluebeam shows it (typed there, it fills in a missing phase). */
   const linePhases = new Map();
 
@@ -5739,7 +6275,18 @@
       if (a.type === 'count') a.points.forEach((pt, k) => out.push({ a, k, subject, page: a.page, pt, path: spacePathAt(a.page, pt), done: pointDone(a, k) }));
       else out.push({ a, k: -1, subject, page: a.page, pt: anchorOf(a), path: spacePath(a), done: a.status === 'Completed' });
     }
-    for (const it of out) it.work = it.path.work || ''; // Demo, New…
+    const keys = [...new Set(out.filter((it) => !it.ob).map((it) => (it.key = markupTypeKey(it.a)))), ...Object.entries(state.itemTypes || {}).filter(([, t]) => t && t.added).map(([k]) => k)];
+    for (const it of out) {
+      it.work = it.path.work || ''; // Demo, New…
+      it.tr = cleanTrade(it.a.forTrade);
+      if (it.ob) {
+        // an observation: in its trade; put in an item's column (Cabinets), it's with that item, whatever trade that's in
+        const bare = it.subject.toLowerCase(), own = itemKeyOf(it.ob.trade, it.subject), mates = it.ob.track.col && !keys.includes(bare) ? keys.filter((k) => keyTrade(k) && bareKey(k) === bare) : [];
+        it.key = keys.includes(own) ? own : mates.length === 1 ? mates[0] : bare;
+        it.tr = keyTrade(it.key) ? tradeWord(keyTrade(it.key)) : cleanTrade(it.ob.trade) || it.tr;
+      }
+      it.tk = tradeKey(it.tr);
+    }
     return out;
   }
   /** When and by whom an item was checked off. */
@@ -5760,9 +6307,10 @@
   function cmColumns(items) {
     const cols = new Map();
     for (const it of items) {
-      const key = it.subject.toLowerCase();
-      if (!cols.has(key)) cols.set(key, { key, name: it.subject, n: 0, done: 0, obs: true });
+      const key = it.key;
+      if (!cols.has(key)) cols.set(key, { key, name: it.subject, trade: it.tr, n: 0, done: 0, obs: true });
       const c = cols.get(key);
+      if (c.trade && c.trade !== it.tr) c.trade = '';
       if (!it.ob) {
         if (c.obs) c.name = it.subject;
         c.obs = false;
@@ -5773,7 +6321,7 @@
     // products added in the matrix, before anything is drawn
     for (const [key, t] of Object.entries(state.itemTypes || {})) {
       if (!t || !t.added) continue;
-      if (!cols.has(key)) cols.set(key, { key, name: t.name || key, n: 0, done: 0 });
+      if (!cols.has(key)) cols.set(key, { key, name: t.name || bareKey(key), trade: t.trade || tradeWord(keyTrade(key)), n: 0, done: 0 });
       cols.get(key).obs = false;
     }
     // the items A–Z, then the columns of observations: the trades, in the file's order
@@ -5781,11 +6329,11 @@
     return [...cols.values()].sort((x, y) => !!x.obs - !!y.obs || (x.obs && rank(x) - rank(y)) || cmCmp(x.name, y.name));
   }
   function cmShown(col, finCodes) {
-    const pref = store.get('pe:cmCols', {})[col.key];
+    if (col.fin) return finOn(col.fin);
+    const prefs = store.get('pe:cmCols', {}), pref = prefs[col.key] != null ? prefs[col.key] : prefs[bareKey(col.key)]; // (hidden before it was sorted into a trade: hidden still)
     if (pref != null) return !!pref;
-    if (col.fin) return true;
     // markups named after a finish (LVT-1 areas) count in that finish's cells, not a column of their own
-    if (finCodes && finCodes.has(col.key)) return false;
+    if (finCodes && finCodes.has(bareKey(col.key))) return false;
     return !CM_QUIET_TYPES.some((t) => (G.TYPE_NAMES[t] || '').toLowerCase() === col.key);
   }
 
@@ -5801,6 +6349,16 @@
       if (path.length > 1) parents.add(spKey(path.slice(0, -1)));
     }
     return { byKey, parents };
+  }
+  /** The finishes this file uses: written in or checked off in a space (N/A isn't using it). */
+  const finUsed = (key) => state.annots.some((a) => {
+    const f = a.type === 'space' && a.space && a.space.fin && a.space.fin[key];
+    return !!f && !!(f.at || (f.v && !isNA(f.v)));
+  });
+  /** Whether a finish is tracked: as ticked in Columns…, else when the file uses it. */
+  function finOn(key) {
+    const pref = store.get('pe:cmFin', {})[key];
+    return pref != null ? !!pref : store.get('pe:cmCols', {})['fin:' + key] !== false && finUsed(key); // (unticked before they were off to start with)
   }
   const finOwn = (spaces, key) => {
     for (const sp of spaces) {
@@ -5875,33 +6433,55 @@
   /** The rows: every room, plus any space or "not in a space" holding markups directly. */
   /** `any`: whether they're done or not, whatever the All / Not done / Done buttons say. */
   function cmModel(any) {
-    const all = trackItems();
+    const everything = trackItems(), named = new Set([...tradesInUse().keys(), ...everything.map((it) => it.tk).filter(Boolean)]);
+    cm.hasTrades = named.size > 0;
+    if (cm.trade && !named.has(cm.trade) && !(cm.hasTrades && (cm.trade === NO_TR || cm.trade === FIN_TR))) cm.trade = ''; // (gone since)
+    // one trade shown: only its items, and only the spaces that have some
+    const all = cm.trade ? everything.filter((it) => cm.trade !== FIN_TR && tradeHit(it.tk)) : everything;
     const sg = spaceGroups();
-    const finCols = FINISHES.map(([fin, name]) => ({ key: 'fin:' + fin, fin, name, n: 0, done: 0 }));
-    const allCols = [...finCols, ...cmColumns(all)];
+    const finCols = FINISHES.filter(([fin]) => finOn(fin)).map(([fin, name]) => ({ key: 'fin:' + fin, fin, name, n: 0, done: 0 }));
+    const allCols = [...(!cm.trade || cm.trade === FIN_TR ? finCols : []), ...cmColumns(all).filter((c) => c.n || (cm.trade !== FIN_TR && tradeHit(tradeKey(c.trade))))];
     // each item's phase; by phase, the columns follow the list of phases (no phase last), A–Z inside each
     for (const c of allCols) c.phase = phaseOf(c.key);
-    if (cmSortMode() === 'phase') allCols.sort((x, y) => phaseRank(x.key) - phaseRank(y.key));
+    const mode = cmSortMode(), byTr = tradeSorter();
+    if (mode === 'phase' || (mode === 'trade' && anyPhase())) allCols.sort((x, y) => phaseRank(x.key) - phaseRank(y.key));
+    if (mode === 'trade') allCols.sort((x, y) => !!y.fin - !!x.fin || !!y.trade - !!x.trade || byTr(tradeKey(x.trade), tradeKey(y.trade)));
     const finCodes = finishCodesInUse();
+    // the tabs: every trade with how far along it is (the finishes, and what has no trade, in theirs)
+    const tabOf = new Map([...named].map((k) => [k, { key: k, name: '', n: 0, done: 0 }])), finTab = { key: FIN_TR, name: 'Finishes', n: 0, done: 0 }, noTab = { key: NO_TR, name: 'No trade', n: 0, done: 0 };
+    const finVis = new Set(finCols.filter((c) => phaseMatch(phaseOf(c.key))).map((c) => c.fin));
+    if (cm.hasTrades) {
+      const vis = new Set(cmColumns(everything).filter((c) => cmShown(c, finCodes) && phaseMatch(phaseOf(c.key))).map((c) => c.key));
+      for (const it of everything) {
+        if (!vis.has(it.key)) continue;
+        const t = it.tk ? tabOf.get(it.tk) : noTab;
+        t.n++;
+        if (it.done) t.done++;
+      }
+      for (const t of tabOf.values()) t.name = tradeWord(t.key);
+    }
     const cols = allCols.filter((c) => cmShown(c, finCodes) && phaseMatch(c.phase));
     const shown = new Set(cols.map((c) => c.key));
     // quantities from the drawing, per room and per product (everything drawn, shown or not)
     const roomQty = new Map(), subjQty = new Map(), votes = new Map();
-    for (const it of all) {
+    for (const it of everything) {
       const q = markupQty(it.a, it.k);
       it.qty = q;
       if (!q) continue;
-      const sk = it.subject.toLowerCase(), rk = spKey(it.path);
-      if (!roomQty.has(rk)) roomQty.set(rk, new Map());
-      const rq = roomQty.get(rk);
-      if (!rq.has(sk)) rq.set(sk, new Map());
-      addQ(rq.get(sk), q.unit, q.v);
-      if (!subjQty.has(sk)) subjQty.set(sk, { total: new Map(), done: new Map() });
-      addQ(subjQty.get(sk).total, q.unit, q.v);
-      if (it.done) addQ(subjQty.get(sk).done, q.unit, q.v);
-      const v = votes.get(sk) || {};
-      v[q.kind] = (v[q.kind] || 0) + 1;
-      votes.set(sk, v);
+      const rk = spKey(it.path), fk = bareKey(it.key);
+      // (a finish's areas, sorted into a trade, are still that finish's)
+      for (const sk of fk !== it.key && finCodes.has(fk) ? [it.key, fk] : [it.key]) {
+        if (!roomQty.has(rk)) roomQty.set(rk, new Map());
+        const rq = roomQty.get(rk);
+        if (!rq.has(sk)) rq.set(sk, new Map());
+        addQ(rq.get(sk), q.unit, q.v);
+        if (!subjQty.has(sk)) subjQty.set(sk, { total: new Map(), done: new Map() });
+        addQ(subjQty.get(sk).total, q.unit, q.v);
+        if (it.done) addQ(subjQty.get(sk).done, q.unit, q.v);
+        const v = votes.get(sk) || {};
+        v[q.kind] = (v[q.kind] || 0) + 1;
+        votes.set(sk, v);
+      }
     }
     const kindBySubject = new Map([...votes].map(([k, v]) => [k, Object.entries(v).sort((x, y) => y[1] - x[1])[0][0]]));
     const finKind = new Map(), finInstalled = new Map();
@@ -5944,13 +6524,16 @@
           if (!finInstalled.has(code)) finInstalled.set(code, new Map());
           for (const [u, x] of fq) addQ(finInstalled.get(code), u, x);
         }
-        if (!r.leaf || isNA(v) || !shown.has('fin:' + fin) || (gone && (from || !v))) continue;
+        if (!r.leaf || isNA(v) || !finVis.has(fin) || (gone && (from || !v))) continue;
         const d = finDone(e.spaces, fin);
+        finTab.n++;
+        if (d) finTab.done++;
+        if (!shown.has('fin:' + fin)) continue;
         add(r, { fin, work: workOf(sp0), a: sp0, spaces: e.spaces, k: -1, subject: FIN_NAME[fin], value: v, from, page: sp0.page, pt: anchorOf(sp0), path: e.path, done: !!d, at: (d && d.at) || '', by: (d && d.by) || '', qtyMap: fq || null }, 'fin:' + fin);
       }
     }
     for (const it of all) {
-      const ck = it.subject.toLowerCase();
+      const ck = it.key;
       if (!shown.has(ck)) continue;
       const r = rowFor(it.path);
       r.page = Math.min(r.page, it.page);
@@ -5973,7 +6556,11 @@
       return e ? e.name : '';
     };
     const q = cm.filter.trim().toLowerCase();
+    // one trade: the spaces with nothing of it are left out, until asked for
+    const some = cm.trade && allRows.some((r) => r.n), bare = (r) => some && !r.n;
+    const nothing = allRows.filter(bare).length;
     const vis = allRows.filter((r) => {
+      if (bare(r) && !cm.empties) return false;
       if (q && !`${r.path.length ? r.path.map((x) => x.name).join(' ') : 'not in a space'} ${r.works.join(' ')}`.toLowerCase().includes(q)) return false;
       if (any) return true;
       if (cm.show === 'open') return r.n > r.done;
@@ -6029,8 +6616,10 @@
       if (it.done) w.done++;
     }
     works.sort((x, y) => byWork(x.work, y.work));
-    const M = { works: works.some((w) => w.work) || ordered.some((r) => r.works.some(Boolean)) ? works : [], cols: colTot, allCols, rows: ordered, allRows, groups, tierCols, nameAt, total, done, items: all, hasSpaces: sg.byKey.size > 0, finCodes, kindBySubject, finKind, finInstalled, subjQty, roomQty };
+    const M = { works: works.some((w) => w.work) || ordered.some((r) => r.works.some(Boolean)) ? works : [], cols: colTot, allCols, rows: ordered, allRows, groups, tierCols, nameAt, total, done, items: all, hasSpaces: sg.byKey.size > 0, finCodes, kindBySubject, finKind, finInstalled, subjQty, roomQty, mode, nothing, any: allCols.length > 0,
+      tabs: cm.hasTrades ? [...[...tabOf.values()].sort((x, y) => byTr(x.key, y.key)), ...(finTab.n ? [finTab] : []), ...(noTab.n ? [noTab] : [])] : [] };
     for (const c of colTot) c.kind = c.fin ? '' : measureOf(c.key, M);
+    markRows(M);
     return M;
   }
 
@@ -6049,9 +6638,9 @@
   const APPROVALS = ['Not submitted', 'Submitted', 'Approved', 'Approved as noted', 'Revise & resubmit', 'Rejected'];
   const APPR_COLOR = { 'Not submitted': '#78838f', Submitted: '#1f6feb', Approved: '#2e7d32', 'Approved as noted': '#558b2f', 'Revise & resubmit': '#e65100', Rejected: '#c62828' };
   const APPR_SHORT = { 'Approved as noted': 'As noted', 'Revise & resubmit': 'Revise' };
-  const markupTypeKey = (a) => cmSubject(a).toLowerCase();
+  const markupTypeKey = (a) => (a.forTrade ? itemKeyOf(a.forTrade, cmSubject(a)) : cmSubject(a).toLowerCase());
   const finTypeKey = (v) => (v && !isNA(v) ? String(v).trim().toLowerCase() : null);
-  const typeKeyOf = (it) => (it.fin ? finTypeKey(it.value) : it.subject.toLowerCase());
+  const typeKeyOf = (it) => (it.fin ? finTypeKey(it.value) : it.key);
   const typeDetails = (key) => (key && state.itemTypes && state.itemTypes[key]) || {};
   /** Markups that can hold details (not text boxes: in the PDF their comment is the text you see). */
   const holdsDetails = (a) => isTracked(a) && a.type !== 'text' && a.type !== 'callout';
@@ -6088,7 +6677,7 @@
   const markupDetailsLine = (a) => {
     if (!holdsDetails(a)) return '';
     const ph = phaseOf(markupTypeKey(a));
-    return [ph ? `Phase: ${lineValue(ph)}` : '', detailsLine(detailsOf(a))].filter(Boolean).join(' · ');
+    return [a.forTrade ? `Trade: ${lineValue(a.forTrade)}` : '', ph ? `Phase: ${lineValue(ph)}` : '', detailsLine(detailsOf(a))].filter(Boolean).join(' · ');
   };
   /** The same line read back from a comment (as PDFSmith writes it, or typed in Bluebeam). */
   function parseDetailsLine(contents) {
@@ -6096,7 +6685,7 @@
     const last = lines[lines.length - 1].trim();
     if (!last) return null;
     const names = new Map(DETAIL_FIELDS.map(([f, , short]) => [short.toLowerCase(), f]));
-    [['specification', 'spec'], ['submittal #', 'sub'], ['rfi #', 'rfi'], ['arrived on site', 'onsite'], ['arrived', 'onsite'], ['phase', 'phase']].forEach(([k, f]) => names.set(k, f));
+    [['specification', 'spec'], ['submittal #', 'sub'], ['rfi #', 'rfi'], ['arrived on site', 'onsite'], ['arrived', 'onsite'], ['phase', 'phase'], ['trade', 'trade']].forEach(([k, f]) => names.set(k, f));
     const fields = {};
     for (const part of last.split(' · ')) {
       const m = /^([A-Za-z #]+?):\s*(.*)$/.exec(part.trim());
@@ -6119,7 +6708,7 @@
     if (Object.keys(own).length) a.item = own;
     else delete a.item;
   }
-  const META_FIELDS = ['name', 'measure', 'color', 'added', 'style'];
+  const META_FIELDS = ['name', 'measure', 'color', 'added', 'style', 'trade', 'log'];
   const metaOf = (o) => {
     const out = {};
     for (const f of META_FIELDS) if (o && o[f] != null && o[f] !== '') out[f] = o[f];
@@ -6302,7 +6891,7 @@
   function productTotal(key) {
     const tot = new Map();
     for (const x of state.annots) {
-      if (!isTracked(x) || cmSubject(x).toLowerCase() !== key) continue;
+      if (!isTracked(x) || markupTypeKey(x) !== key) continue;
       const q = markupQty(x, -1);
       if (q) addQ(tot, q.unit, q.v);
     }
@@ -6498,7 +7087,7 @@
     if (tool !== 'length' && tool !== 'polylength') Object.assign(style, { fill: meta.color, fillOpacity: tool === 'count' ? 0.35 : 0.2 });
     if (t0.style) Object.assign(style, t0.style);
     setTool(tool);
-    state.preset = { name: meta.name, tool, subject: meta.name, label: '', style, item: key };
+    state.preset = { name: meta.name, tool, subject: meta.name, label: '', style, item: key, forTrade: tradeWord(keyTrade(key)) };
     if (row && row.path.length) Object.assign(state.preset, { room: row.key, roomPath: pathWork([...row.path], sp ? workOf(sp) : '') });
     setHint(`${meta.name}${row && row.path.length ? ' in ' + roomLabel(row.path) : ''}: ${toolHint(tool)}`);
     updateItemBar();
@@ -6529,7 +7118,7 @@
   /** After each markup of the item: what it added, and the total. */
   function noteItemQty(a) {
     const p = state.preset;
-    if (!p || !p.item || !a || cmSubject(a).toLowerCase() !== p.item) return;
+    if (!p || !p.item || !a || markupTypeKey(a) !== p.item) return;
     const q = markupQty(a, -1);
     // where it counts: its room (a count's points: their room, or how many rooms)
     const rooms = new Set((a.type === 'count' ? a.points.map((pt) => spacePathAt(a.page, pt)) : [spacePath(a)]).map(roomLabel).filter(Boolean));
@@ -6539,6 +7128,7 @@
   }
   /** A new item in the matrix: a product to track, how it's measured, its details. */
   async function addItemDialog() {
+    refreshTradeList();
     const r = await dialog({
       title: 'New item',
       html: '<p class="muted small">A product to track in every space — cabinets, grab bars, LVT-1, wall tile… Choose how it\'s measured; then tap <b>📐</b> on its card to mark it up on the plan, and what you draw becomes its quantity.</p>',
@@ -6546,17 +7136,20 @@
         { name: 'name', label: 'Name', value: '', attrs: { placeholder: 'e.g. Cabinets, Grab Bars, Wall tile WT-2', autocomplete: 'off' } },
         { name: 'measure', label: 'Quantity from the drawing', type: 'select', value: 'count', options: [...Object.entries(MEASURES).map(([k, m]) => ({ value: k, label: m.label })), { value: 'none', label: 'None — just check it off' }] },
         { name: 'color', label: 'Color on the drawing (more style: 🎨 on its card)', type: 'color', value: ITEM_COLORS[Object.keys(state.itemTypes || {}).length % ITEM_COLORS.length] },
+        { name: 'trade', label: 'Trade', value: cm.trade && cm.trade[0] !== '~' ? shownTrade() : '', attrs: { list: 'punch-trades', autocomplete: 'off', placeholder: 'e.g. Windows, Light fixtures, Appliances (optional)' } },
         phaseField(cm.phase && cm.phase !== NO_PHASE ? cm.phase : ''),
         ...detailFields({}, null),
       ],
       ok: 'Add item',
     });
     if (!r || !r.name.trim()) return;
-    const name = r.name.trim(), key = name.toLowerCase();
+    const name = r.name.trim(), trade = cleanTrade(r.trade), key = itemKeyOf(trade, name);
     const pref = store.get('pe:cmCols', {});
     pref[key] = true;
     store.set('pe:cmCols', pref);
-    setTypeAndPhase(key, { ...typeDetails(key), ...r, name, added: true, color: r.color || typeDetails(key).color || colorFor(key) }, r.phase);
+    if (trade) addFileTrade(trade);
+    if (cm.trade && cm.trade !== (tradeKey(trade) || NO_TR)) cm.trade = '';
+    setTypeAndPhase(key, { ...typeDetails(key), ...r, name, trade, added: true, color: r.color || typeDetails(key).color || colorFor(key) }, r.phase);
     cm.drawer = { row: null, col: key };
     renderCompletion();
   }
@@ -6624,7 +7217,7 @@
     return cmSubject(a).toLowerCase() !== String(G.TYPE_NAMES[a.type] || '').toLowerCase();
   }
   function materialShown(key) {
-    const v = state.matVis && state.matVis[key];
+    const mv = state.matVis || {}, v = mv[key] != null ? mv[key] : mv[bareKey(key)];
     return v != null ? !!v : !!state.showMaterials;
   }
   /** On the drawing? Spaces and materials hide until shown — and show while you draw them or have one selected. */
@@ -6727,7 +7320,7 @@
   function roomQty(itemKey, roomKey) {
     const tot = new Map();
     for (const x of state.annots) {
-      if (!isTracked(x) || cmSubject(x).toLowerCase() !== itemKey) continue;
+      if (!isTracked(x) || markupTypeKey(x) !== itemKey) continue;
       if (x.type === 'count') {
         const n = x.points.filter((pt) => pathIn(spacePathAt(x.page, pt), roomKey)).length;
         if (n) addQ(tot, 'EA', n);
@@ -7822,6 +8415,7 @@
     $('#cm-vis-mat').classList.toggle('active', !!state.showMaterials);
     $('#cm-vis-sp').classList.toggle('active', state.showSpaces !== false);
     renderPhaseControls();
+    renderTradeBar(M);
     const nLoose = looseObs().length;
     $('#cm-obs').textContent = nLoose ? `📷 Observations (${nLoose})…` : '📷 Observations…';
     const wrap = $('#cm-wrap');
@@ -7832,8 +8426,8 @@
     const pin = (k) => `left:${k * tw}px;width:${tw}px;min-width:${tw}px;max-width:${tw}px`;
     let h = '';
     if (!M.hasSpaces) h += '<div class="cm-note">No spaces yet. Draw the floors, apartments and rooms in the <button class="linkish" data-cm-spaces>Spaces</button> tab — each one gets a row, with each of its levels in a column.</div>';
-    if (!M.allRows.length) {
-      h += '<div class="cm-empty"><b>Nothing to check off yet</b><p>Every room gets its floor, wall, base and ceiling finishes. Mark up what else you track: for example a <b>Count</b> with the subject <i>Grab Bars</i> and a point on each one, or a cloud with the subject <i>Cabinets</i> in each kitchen. Every subject becomes a column.</p><p>Or put in what your photos show: <button class="linkish" data-cm-obs>📷 Observations…</button></p></div>';
+    if (!M.allRows.length || !M.any) {
+      h += '<div class="cm-empty"><b>Nothing to check off yet</b><p>Mark up what you track: for example a <b>Count</b> with the subject <i>Grab Bars</i> and a point on each one, or a cloud with the subject <i>Cabinets</i> in each kitchen. Every subject becomes a column.</p><p>Or put in what your photos show: <button class="linkish" data-cm-obs>📷 Observations…</button></p></div>';
     } else if (!M.cols.length && cm.phase) {
       h += `<div class="cm-empty"><b>Nothing in ${cm.phase === NO_PHASE ? 'no phase' : esc(cm.phase)}</b><p>Put items in this phase from their cards (tap a column heading), or <button class="linkish" data-ph-all>show all phases</button>.</p></div>`;
     } else if (!M.cols.length) {
@@ -7841,14 +8435,15 @@
     } else {
       const cur = cm.drawer || {};
       // by phase: a row of phases above the item columns, each phase's progress, a line between phases
-      const phased = cmSortMode() === 'phase' && M.cols.some((c) => c.phase);
-      const runs = phased ? phaseRuns(M.cols) : [];
+      const byTrade = M.mode === 'trade' && M.cols.some((c) => c.trade), phased = byTrade || (M.mode === 'phase' && M.cols.some((c) => c.phase));
+      const runs = byTrade ? phaseRuns(M.cols, colTrade) : phased ? phaseRuns(M.cols) : [];
       const phStart = new Set(runs.slice(1).map((g) => g.from));
       const pc = (j) => (phStart.has(j) ? ' ph0' : '');
       h += `<table class="cm-table${phased ? ' phased' : ''}"><thead>`;
       if (phased) {
-        h += `<tr class="cm-phrow"><th class="cm-tc cm-corner last cm-phc" colspan="${nT}" style="left:0;width:${nT * tw}px;min-width:${nT * tw}px;max-width:${nT * tw}px">Phase</th>`;
-        for (const g of runs) {
+        h += `<tr class="cm-phrow"><th class="cm-tc cm-corner last cm-phc" colspan="${nT}" style="left:0;width:${nT * tw}px;min-width:${nT * tw}px;max-width:${nT * tw}px">${byTrade ? 'Trade' : 'Phase'}</th>`;
+        if (byTrade) for (const g of runs) h += `<th class="cm-ph${g.phase ? '' : ' none'}${pc(g.from)}" colspan="${g.span}" data-tr="${esc(!g.phase ? NO_TR : M.cols[g.from].fin ? FIN_TR : tradeKey(g.phase))}" title="Tap to show only ${esc(g.phase || 'the ones with no trade')}"><span class="cm-phn">${esc(g.phase || 'No trade')}</span>${g.n ? `<span class="cm-phs">${g.done}/${g.n} · ${cmPct(g.done, g.n)}%</span>` : ''}</th>`;
+        else for (const g of runs) {
           const tip = g.phase ? `${g.phase}: ${g.done} of ${g.n} done — tap to show only this phase` : 'Items with no phase — tap to show only them';
           h += `<th class="cm-ph${g.phase ? '' : ' none'}${pc(g.from)}${cm.phase ? ' on' : ''}" colspan="${g.span}" data-ph="${esc(g.phase || NO_PHASE)}" title="${esc(tip)}"><span class="cm-phn">${esc(g.phase || 'No phase')}</span>${g.n ? `<span class="cm-phs">${g.done}/${g.n} · ${cmPct(g.done, g.n)}%</span>` : ''}</th>`;
         }
@@ -7857,13 +8452,14 @@
       h += '<tr>';
       T.forEach((t, k) => (h += `<th class="cm-tc cm-corner${k === nT - 1 ? ' last' : ''}" style="${pin(k)}"${M.hasSpaces ? ' data-cm-order title="The order of the spaces…"' : ''}>${esc(tierName(t))}</th>`));
       M.cols.forEach((c, j) => {
-        h += `<th class="cm-col${c.fin ? ' fin' : ''}${cur.col === c.key && cur.row == null ? ' cur' : ''}${pc(j)}" data-c="${j}" title="${esc(c.obs ? `What the photos show for ${c.name}, in every space` : `${c.name} in every space`)}${c.phase ? ` · ${esc(c.phase)}` : ''}">${!phased && c.phase ? `<span class="cm-cph">${esc(c.phase)}</span>` : ''}<span class="cm-cn">${c.fin ? '' : styleSwatch(c.key)}${c.obs ? '<i class="cm-cam" aria-hidden="true">📷</i>' : ''}${esc(c.name)}</span><span class="cm-cc">${c.done}/${c.n}</span>${(c.kind === 'area' || c.kind === 'length') && c.qTot.size ? `<span class="cm-cq">${esc(fmtQ(c.qTot))}</span>` : ''}${cmBar(c.done, c.n)}${c.fin ? '' : typeChips(typeDetails(c.key))}` +
+        h += `<th class="cm-col${c.fin ? ' fin' : ''}${cur.col === c.key && cur.row == null ? ' cur' : ''}${pc(j)}" data-c="${j}" title="${esc(c.obs ? `What the photos show for ${c.name}, in every space` : `${c.name} in every space`)}${c.phase ? ` · ${esc(c.phase)}` : ''}">${logMark(M.marks.get(c.key))}${!byTrade && !cm.trade && c.trade && !c.obs ? `<span class="cm-cph tr">${esc(c.trade)}</span>` : ''}${(byTrade || !phased) && c.phase ? `<span class="cm-cph">${esc(c.phase)}</span>` : ''}<span class="cm-cn">${c.fin ? '' : styleSwatch(c.key)}${c.obs ? '<i class="cm-cam" aria-hidden="true">📷</i>' : ''}${esc(c.name)}</span><span class="cm-cc">${c.done}/${c.n}</span>${(c.kind === 'area' || c.kind === 'length') && c.qTot.size ? `<span class="cm-cq">${esc(fmtQ(c.qTot))}</span>` : ''}${cmBar(c.done, c.n)}${c.fin ? '' : typeChips(typeDetails(c.key))}` +
           (!c.fin && c.kind ? `<button type="button" class="cm-eye${materialShown(c.key) ? ' on' : ''}" data-vis="${esc(c.key)}" title="${materialShown(c.key) ? 'Shown on the drawing — tap to hide' : 'Hidden on the drawing — tap to show'}">${materialShown(c.key) ? '👁' : '🚫'}</button>` : '') + '</th>';
       });
       h += '<th class="cm-pcol">Done</th></tr></thead><tbody>';
-      if (!M.rows.length) h += `<tr><td class="cm-none-row" colspan="${nT + M.cols.length + 1}">No spaces match.</td></tr>`;
+      if (!M.rows.length && !(M.nothing && !cm.filter && cm.show === 'all')) h += `<tr><td class="cm-none-row" colspan="${nT + M.cols.length + 1}">No spaces match.</td></tr>`;
       let prev = null;
       /** A row's cell in a column; `sub`: only its Demo, or its New (the line under it). */
+      const mark = (r, c, sub) => (sub ? '' : logMark(r.marks.get(c.key)));
       const cellHTML = (r, c, j, sub) => {
         const cell = (sub || r).cells.get(c.key), w = sub ? ` data-w="${esc(sub.work)}"` : '';
         const here = (cur.row === r.key && cur.col === c.key && (cur.work == null ? !sub : !!sub && sub.work === cur.work) ? ' cur' : '') + pc(j);
@@ -7872,18 +8468,18 @@
           if (it) {
             const txt = it.value ? (it.from ? `<i>${esc(it.value)}</i>` : esc(it.value)) : it.done ? '' : '—';
             const tip = `${c.name}: ${it.value || 'not filled in'}${it.from ? ` (from ${it.from})` : ''}${it.done ? ' — done' : ''}`;
-            return `<td class="cm-c fin${pc(j)} ${it.done ? 'all' : 'none'}" data-r="${r.i}" data-c="${j}"${w} title="${esc(tip)}"><span>${it.done ? (it.value ? '✓ ' : '✓') : ''}${txt}${f.qty ? `<small>${esc(fmtQ(f.qty))}</small>` : ''}</span></td>`;
+            return `<td class="cm-c fin${pc(j)} ${it.done ? 'all' : 'none'}" data-r="${r.i}" data-c="${j}"${w} title="${esc(tip)}">${mark(r, c, sub)}<span>${it.done ? (it.value ? '✓ ' : '✓') : ''}${txt}${f.qty ? `<small>${esc(fmtQ(f.qty))}</small>` : ''}</span></td>`;
           }
           if (f && f.v && !sub) return `<td class="cm-c fin spec${pc(j)}" data-r="${r.i}" data-c="${j}" title="${esc(f.na ? 'Not applicable' : r.leaf ? 'Nothing to check off: this room is on the demolition plan only' : 'The rooms inside use this unless they have their own')}"><span>${esc(f.v)}</span></td>`;
           return `<td class="cm-c empty${pc(j)}"></td>`;
         }
         if (!cell) {
           return r.path.length && r.spaces.length && !c.obs && (!sub || sub.work)
-            ? `<td class="cm-c empty mk${here}" data-r="${r.i}" data-c="${j}"${w} title="${esc(`No ${c.name} in ${rowTitle(r)}${sub ? ` (${sub.work})` : ''} yet — tap to mark it up here`)}"><span>＋</span></td>`
+            ? `<td class="cm-c empty mk${here}" data-r="${r.i}" data-c="${j}"${w} title="${esc(`No ${c.name} in ${rowTitle(r)}${sub ? ` (${sub.work})` : ''} yet — tap to mark it up here`)}">${mark(r, c, sub)}<span>＋</span></td>`
             : `<td class="cm-c empty${pc(j)}"></td>`;
         }
         const cls = cell.done === cell.n ? 'all' : cell.done ? 'part' : 'none';
-        return `<td class="cm-c ${cls}${here}" data-r="${r.i}" data-c="${j}"${w}><span>${esc(cellText(c, cell, cls))}</span></td>`;
+        return `<td class="cm-c ${cls}${here}" data-r="${r.i}" data-c="${j}"${w}>${mark(r, c, sub)}<span>${esc(cellText(c, cell, cls))}</span></td>`;
       };
       const pctCell = (x, r, w) => `<td class="cm-p" data-r="${r.i}"${w}>${x.n ? `<span>${cmPct(x.done, x.n)}%</span>${cmBar(x.done, x.n)}<em>${x.done}/${x.n}</em>` : ''}</td></tr>`;
       for (const g of M.groups) {
@@ -7891,14 +8487,14 @@
         for (const r of g.rows) {
           const isCur = cur.row === r.key && cur.col == null && cur.work == null, lone = !r.subs.length && r.works[0] === 'Demo' ? 'Demo' : '', deep = r.path.length ? r.path[r.path.length - 1].tier : -1;
           h += `<tr${isCur ? ' class="cur-row"' : ''}>`;
-          if (!r.path.length) h += `<th class="cm-tc other last" colspan="${nT}" data-r="${r.i}" style="left:0">Not in a space</th>`;
+          if (!r.path.length) h += `<th class="cm-tc other last" colspan="${nT}" data-r="${r.i}" style="left:0">${logMark(r.marks.get(''))}Not in a space</th>`;
           else {
             // a level repeated from the row above is shown lighter, so each new floor / apartment stands out
             let same = !!prev && prev.path.length > 0;
             T.forEach((t, k) => {
               const name = M.nameAt(r, t);
               same = same && M.nameAt(prev, t) === name;
-              h += `<th class="cm-tc${same && name ? ' rep' : ''}${k === nT - 1 ? ' last' : ''}" data-r="${r.i}" style="${pin(k)}" title="${esc(pathText(r.path))}">${esc(name)}${lone && t === deep ? `<small>${workPill(lone)}</small>` : ''}</th>`;
+              h += `<th class="cm-tc${same && name ? ' rep' : ''}${k === nT - 1 ? ' last' : ''}" data-r="${r.i}" style="${pin(k)}" title="${esc(pathText(r.path))}">${k === nT - 1 ? logMark(r.marks.get('')) : ''}${esc(name)}${lone && t === deep ? `<small>${workPill(lone)}</small>` : ''}</th>`;
             });
           }
           prev = r;
@@ -7909,6 +8505,7 @@
           }
         }
       }
+      if (M.nothing) h += `<tr><td class="cm-none-row" colspan="${nT + M.cols.length + 1}"><button type="button" class="linkish" data-cm-empties>${cm.empties ? `Hide the ${M.nothing} with nothing here` : `${M.nothing} more space${M.nothing > 1 ? 's' : ''} with nothing here — show ${M.nothing > 1 ? 'them' : 'it'}`}</button></td></tr>`;
       h += `</tbody><tfoot><tr><th class="cm-tc last" colspan="${nT}" style="left:0">Total</th>${M.cols.map((c, j) => `<td${pc(j) ? ' class="ph0"' : ''}>${c.done}/${c.n}${(c.kind === 'area' || c.kind === 'length') && c.qTot.size ? `<small>${esc(fmtQ(c.qTot))}</small>` : ''}</td>`).join('')}` +
         `<td class="cm-p">${M.total ? `<span>${cmPct(M.done, M.total)}%</span>${cmBar(M.done, M.total)}` : ''}</td></tr></tfoot></table>`;
     }
@@ -7934,7 +8531,7 @@
   /* the side drawer: a space's finishes and items (or a cell's, or a column's), with a check box each */
   function cmDrawerItems() {
     const d = cm.drawer, M = cm.model;
-    if (!d || !M) return null;
+    if (!d || !M || d.acts) return null;
     const row = d.row != null ? M.allRows.find((r) => r.key === d.row) : null;
     const col = d.col != null ? M.cols.find((c) => c.key === d.col) : null;
     if ((d.row != null && !row) || (d.col != null && !col)) return null;
@@ -7947,7 +8544,7 @@
     const work = row && row.subs.some((x) => x.work === d.work) ? d.work : null;
     if (work != null) items = items.filter((it) => it.work === work);
     const order = new Map(M.cols.map((c, j) => [c.key, j]));
-    const ck = (it) => (it.fin ? 'fin:' + it.fin : it.subject.toLowerCase());
+    const ck = (it) => it.ck;
     items.sort((x, y) => (row ? 0 : (x.row.i || 0) - (y.row.i || 0)) || byWork(x.work, y.work) || (col ? 0 : (order.get(ck(x)) || 0) - (order.get(ck(y)) || 0)) ||
       (x.a.id === y.a.id ? x.k - y.k : cmCmp(cmItemName(x), cmItemName(y))));
     return { row, col, items, work };
@@ -7961,7 +8558,7 @@
         `<div class="cm-it-main" data-chk="${i}"><b>${esc(cmItemName(it))}</b><span class="muted small">${esc([it.ob.track.col && it.ob.trade ? it.ob.trade : '', it.ob.con, cmDay(it.ph.added), sheetText(it.page)].filter(Boolean).join(' · '))}</span>` +
         (it.done ? `<span class="cm-it-when">✓ Completed${info.when ? ' ' + esc(cmDay(info.when)) : ''}${info.by ? ' · ' + esc(info.by) : ''}</span>` : '') + '</div>' +
         (pin ? `<button type="button" class="cm-pin" data-pin="${esc(pin.id)}" style="--st:${G.PUNCH_COLORS[pin.punch.status || 'Open'] || '#777'}" title="Show punch item #${pin.punch.no}">#${pin.punch.no}</button>` : '') +
-        `<div class="ob-acts"><button type="button" class="btn small" data-go="${i}">Show</button><button type="button" class="linkish small" data-ob-off="${i}" title="Out of the matrix (it stays on its photo)">Take off</button></div></div>`;
+        `<div class="ob-acts"><button type="button" class="btn small" data-go="${i}">Show</button><button type="button" class="linkish small" data-ob-off="${i}" title="Out of the matrix (it stays on its photo)">Take off</button>${itemLogBtn(i)}</div></div>` + itemLogHTML(it);
     }
     return `<div class="cm-it${it.done ? ' done' : ''}">` +
       `<button type="button" class="cm-chk" data-chk="${i}" aria-pressed="${it.done ? 'true' : 'false'}" aria-label="${it.done ? 'Done — tap to undo' : 'Check off'}"></button>` +
@@ -7977,7 +8574,7 @@
         const tip = a.hidden ? 'Hidden — tap to show it' : byMat ? `Hidden with every ${it.subject} — tap to hide just this one` : 'Tap to hide just this one';
         return `<button type="button" class="cm-eye-sm${a.hidden ? '' : ' on'}${byMat ? ' dim' : ''}" data-hide="${esc(a.id)}" title="${esc(tip)}${a.type === 'count' ? ' (the whole count)' : ''}">${a.hidden ? '🚫' : '👁'}</button>`;
       })() : '') +
-      `<button type="button" class="btn small" data-go="${i}">Show</button></div>`;
+      `${itemLogBtn(i)}<button type="button" class="btn small" data-go="${i}">Show</button></div>${itemLogHTML(it)}`;
   }
   /** A space's floor, wall, base and ceiling: what they are (typed here), and a check box when done. */
   function cmFinHTML(row, items, pins) {
@@ -8002,7 +8599,7 @@
             `<button type="button" class="linkish small" data-det-edit="${esc(dk)}" data-det-name="${esc(f.v)}">${hasDetails(dd) ? 'Details' : 'Add details'} for ${esc(f.v)}…</button></span>`;
         })() : '') + '</label>' +
         (pin ? `<button type="button" class="cm-pin" data-pin="${esc(pin.id)}" style="--st:${G.PUNCH_COLORS[pin.punch.status || 'Open'] || '#777'}" title="Show punch item #${pin.punch.no}">#${pin.punch.no}</button>` : '') +
-        '</div>';
+        (it ? itemLogBtn(i) : '') + '</div>' + (it ? itemLogHTML(it) : '');
     }
     return h;
   }
@@ -8028,7 +8625,14 @@
     return h + '</div>';
   }
   function renderCmDrawer() {
-    const box = $('#cm-drawer');
+    const box = $('#cm-drawer'), acts = !!(cm.drawer && cm.drawer.acts);
+    box.querySelector('.cm-dacts').hidden = acts;
+    if (acts) {
+      $('#completion').classList.add('with-drawer');
+      box.hidden = false;
+      cm.list = [];
+      return renderLogDrawer();
+    }
     const r = cmDrawerItems();
     $('#completion').classList.toggle('with-drawer', !!r);
     if (!r) {
@@ -8052,6 +8656,7 @@
     $('#cm-dpunch').disabled = !open;
     const focused = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.finV : null;
     let h = '';
+    if (col && !col.fin && !col.obs) h += cmTradePickHTML(col);
     if (col) h += cmPhasePickHTML(col);
     if (col && !col.fin && !col.obs) h += detailsCard(col.key, col.name, typeDetails(col.key), row ? row.key : null);
     else if (col && col.fin) {
@@ -8068,6 +8673,7 @@
       h += '<div class="cm-room-acts"><button type="button" class="btn small" data-room-go title="This room on the drawing">🗺 Show on plan</button>' +
         `<button type="button" class="btn small cm-showin${on ? ' on' : ''}" data-showin="${esc(row.key)}" aria-pressed="${on}" title="Every markup in this room on the drawing — even what's hidden elsewhere">👁 ${on ? "Showing what's marked up here" : "Show what's marked up here"}</button></div>`;
     }
+    h += logCardHTML(row, col);
     if (row && !col && (work == null || (row.spaces.length && workOf(finSpace(row.spaces)) === work))) h += cmFinHTML(row, items, pins);
     if (row && !col) h += cmMarkupHereHTML(row, work);
     if (row && col && !col.fin && !items.length) h += `<p class="muted small cm-nothing">No ${esc(col.name)} in ${esc(rowTitle(row))} yet — tap a tool above to mark it up here.</p>`;
@@ -8083,7 +8689,7 @@
       }
       const head = !col ? it.subject : !row ? (it.row.path.length ? pathText(it.row.path) + (it.work ? ` (${it.work})` : '') : 'Not in a space') : null;
       if (head != null && head !== last) {
-        h += `<div class="cm-ih">${esc(head)}${!col && !it.fin ? typeChips(typeDetails(it.subject.toLowerCase())) : ''}</div>`;
+        h += `<div class="cm-ih">${esc(head)}${!col && !it.fin ? typeChips(typeDetails(it.key)) : ''}</div>`;
         last = head;
       }
       h += cmItemHTML(it, i, pins);
@@ -8175,18 +8781,25 @@
 
   /** Columns: the finishes and which subjects are tracked. */
   async function cmColumnsDialog() {
-    const cols = [...FINISHES.map(([fin, name]) => ({ key: 'fin:' + fin, fin, name })), ...cmColumns(trackItems())];
+    // (one trade shown: its columns)
+    const cols = [...cmColumns(trackItems()), ...FINISHES.map(([fin, name]) => ({ key: 'fin:' + fin, fin, name }))].filter((c) => !cm.trade || (cm.trade === FIN_TR ? c.fin : !c.fin && tradeHit(tradeKey(c.trade)))), was = cols.map((c) => cmShown(c, finishCodesInUse())), fin1 = cols.findIndex((c) => c.fin);
     const r = await dialog({
       title: 'Columns',
-      html: '<p class="muted small">Floor, wall, base and ceiling are on every room. Each markup subject is a column too — tick the ones you track (grab bars, cabinets, appliances…). Notes and measurements start unticked.</p>' +
-        `<div class="cm-colpick">${cols.map((c, j) => `<label class="check"><input type="checkbox" data-cmcol="${j}"${cmShown(c, finishCodesInUse()) ? ' checked' : ''} /> <span>${esc(c.name)}</span>${c.fin ? '' : ` <span class="muted small">${c.n}</span>`}${phaseOf(c.key) ? ` <span class="cm-cph inline">${esc(phaseOf(c.key))}</span>` : ''}</label>`).join('')}</div>`,
+      html: '<p class="muted small">Each markup subject is a column: tick the ones you track (grab bars, cabinets, appliances…). Notes and measurements start unticked.</p>' +
+        `<div class="cm-colpick">${cols.map((c, j) => `${j === fin1 ? '<b class="cm-colh">Room finishes, one for every room</b>' : ''}<label class="check"><input type="checkbox" data-cmcol="${j}"${was[j] ? ' checked' : ''} /> <span>${esc(c.name)}</span>${c.fin ? '' : ` <span class="muted small">${[c.n, esc(c.trade || '')].filter(Boolean).join(' · ')}</span>`}${phaseOf(c.key) ? ` <span class="cm-cph inline">${esc(phaseOf(c.key))}</span>` : ''}</label>`).join('')}</div>`,
       ok: 'Save',
     });
     if (!r) return;
-    const pref = store.get('pe:cmCols', {});
-    $$('#dlg-body [data-cmcol]').forEach((el) => (pref[cols[+el.dataset.cmcol].key] = el.checked));
+    const pref = store.get('pe:cmCols', {}), fins = store.get('pe:cmFin', {});
+    $$('#dlg-body [data-cmcol]').forEach((el) => {
+      const j = +el.dataset.cmcol, c = cols[j];
+      if (!c.fin) pref[c.key] = el.checked;
+      else if (el.checked !== was[j]) fins[c.fin] = el.checked;
+      if (cm.drawer && cm.drawer.col === c.key && !el.checked) cm.drawer = null;
+    });
     store.set('pe:cmCols', pref);
-    if (cm.drawer && cm.drawer.col && pref[cm.drawer.col] === false) cm.drawer = null;
+    store.set('pe:cmFin', fins);
+    refreshProps();
     renderCompletion();
   }
 
@@ -8198,10 +8811,10 @@
     refreshTradeList();
     const r = await dialog({
       title: `Punch ${open.length} open item${open.length > 1 ? 's' : ''}`,
-      html: '<p class="muted small">Each one becomes a numbered punch item at its spot on the drawing, with its location — the start of the punch list. A room\'s floor, wall, base or ceiling gets a pin in the middle of the room. Items already on the punch list are skipped.</p>',
+      html: '<p class="muted small">Each one becomes a numbered punch item at its spot on the drawing, with its location — the start of the punch list. ' + (open.some((it) => it.fin) ? 'A room\'s floor, wall, base or ceiling gets a pin in the middle of the room. ' : '') + 'Items already on the punch list are skipped.</p>',
       fields: [
         { name: 'desc', label: 'Description', value: 'Not complete', attrs: { placeholder: 'e.g. Not installed', autocomplete: 'off' } },
-        { name: 'trade', label: 'Trade / responsible (optional)', value: '', attrs: { list: 'punch-trades', autocomplete: 'off', placeholder: 'e.g. Carpentry' } },
+        { name: 'trade', label: 'Trade / responsible (optional)', value: cm.trade && cm.trade[0] !== '~' ? shownTrade() : '', attrs: { list: 'punch-trades', autocomplete: 'off', placeholder: 'e.g. Carpentry' } },
         { name: 'con', label: 'Contractor (optional)', value: '', attrs: { list: 'punch-cons', autocomplete: 'off', placeholder: 'Their company' } },
       ],
       ok: 'Add to punch list',
@@ -8212,13 +8825,13 @@
     const r2c = (q) => [Math.round(q[0] * 100) / 100, Math.round(q[1] * 100) / 100];
     let no = nextPunchNo();
     const first = no;
-    const pinAt = (page, pt, desc, of, more) => {
+    const pinAt = (page, pt, desc, of, more, tr) => {
       const pg = state.pages[page];
       const style = clone(state.toolStyles.punch || DEFAULT_STYLES.punch);
       if (pg && +style.fontSize === DEFAULT_STYLES.punch.fontSize) style.fontSize = Math.max(14, Math.min(40, Math.round(Math.min(pg.vp.width, pg.vp.height) * 0.018)));
       state.annots.push({
         id: uid(), type: 'punch', page, points: [r2c(pt)], style, subject: 'Punch', label: '', author: state.author, created: now,
-        comment: desc, status: '', punch: { no: no++, status: 'Open', trade: trade || (more && more.trade) || '', ...conOf(con || (more && more.con)), loc: '' }, punchOf: of, ...(more && more.photo ? { photos: [more.photo] } : {}),
+        comment: desc, status: '', punch: { no: no++, status: 'Open', trade: trade || (more && more.trade) || tr || '', ...conOf(con || (more && more.con)), loc: '' }, punchOf: of, ...(more && more.photo ? { photos: [more.photo] } : {}),
       });
     };
     for (const it of open) {
@@ -8229,9 +8842,9 @@
         const off = (+(it.a.style && it.a.style.fontSize) || 14) * 1.8;
         pinAt(it.page, [it.pt[0] + off, it.pt[1]], it.ob.text || desc, { ob: it.ob.track.id }, { trade: it.ob.trade, con: it.ob.con, photo: { id: it.ph.media, name: it.ph.name, added: it.ph.added } });
       } else if (it.fin) pinAt(it.page, anchorOf(it.a), desc, { space: it.a.id, fin: it.fin }); // a room's finish: a pin in the room
-      else if (it.k >= 0) pinAt(it.page, it.pt, desc, { id: it.a.id, k: it.k }); // a point of a count: a pin on that point
+      else if (it.k >= 0) pinAt(it.page, it.pt, desc, { id: it.a.id, k: it.k }, null, it.tr); // a point of a count: a pin on that point
       else {
-        it.a.punch = { no: no++, status: 'Open', trade, ...conOf(con), loc: '' };
+        it.a.punch = { no: no++, status: 'Open', trade: trade || it.tr, ...conOf(con), loc: '' };
         if (!it.a.comment) it.a.comment = desc;
       }
     }
@@ -8241,6 +8854,10 @@
     toast(`${open.length} punch item${open.length > 1 ? 's' : ''} added (#${first}${open.length > 1 ? '–' + (no - 1) : ''}) — they're in the Punch tab`, 5000);
   }
 
+  /** One as a line of text: "Dec 24, 7:31 AM · Sam: Boxes delivered", "To do (Acme, due Jan 5): Hang the last two". */
+  const logLine = (e) => (e.kind === 'note' ? `${[logStamp(e.at), e.by].filter(Boolean).join(' · ')}: ${e.text}` : `${e.done ? `Done ${logStamp(e.done)}` : lateAct(e) ? 'Overdue' : 'To do'}${e.who || e.due ? ` (${[e.who, e.due && `due ${dueText(e)}`].filter(Boolean).join(', ')})` : ''}: ${e.text}`);
+  /** Words fit for a file's name. */
+  const fileWords = (t) => String(t || '').replace(/[\\/:*?"<>|&]+/g, ' ').replace(/\s+/g, ' ').replace(/[.\s]+$/, '').trim();
   /** The matrix as Excel: the Completion sheet (a column per level, finishes, items, % done) and every item on an Items sheet. */
   async function exportCompletionExcel() {
     const M = $('#completion').hidden ? cmModel() : cm.model || cmModel();
@@ -8270,11 +8887,11 @@
         styles.push([...T.map(() => null), null, ...(W ? [null] : []), ...cells.map((x) => x[1]), null, null, null]);
       }
     }
-    const withPh = M.cols.some((c) => c.phase);
-    const shownPh = cm.phase ? ` · ${cm.phase === NO_PHASE ? 'no phase' : cm.phase}` : '';
+    const withPh = M.cols.some((c) => c.phase), withTr = M.tabs.length > 0, byTrade = M.mode === 'trade' && M.cols.some((c) => c.trade);
+    const shownPh = (cm.trade ? ` · ${shownTrade()}` : '') + (!cm.phase ? '' : ` · ${cm.phase === NO_PHASE ? 'no phase' : cm.phase}`);
     const matrix = {
       name: 'Completion', title: `${state.fileName} — Completion${shownPh} (${new Date().toLocaleDateString()})`,
-      band: withPh ? [{ col: T.length + W, span: 1, text: 'Phase' }, ...phaseRuns(M.cols).filter((g) => g.phase).map((g) => ({ col: T.length + 1 + W + g.from, span: g.span, text: g.phase }))] : null,
+      band: byTrade ? [{ col: T.length + W, span: 1, text: 'Trade' }, ...phaseRuns(M.cols, colTrade).filter((g) => g.phase).map((g) => ({ col: T.length + 1 + W + g.from, span: g.span, text: g.phase }))] : withPh ? [{ col: T.length + W, span: 1, text: 'Phase' }, ...phaseRuns(M.cols).filter((g) => g.phase).map((g) => ({ col: T.length + 1 + W + g.from, span: g.span, text: g.phase }))] : null,
       columns: [
         ...T.map((t) => ({ header: tierName(t), width: 16, style: S.top })),
         { header: 'Location', width: 26, style: S.top },
@@ -8291,21 +8908,23 @@
     // every item, in the same order, with every level in its own column
     const tiers = tierList();
     const pins = cmPins();
+    const written = logRows().filter(logHit), withLog = written.length > 0;
     const iRows = [], iStyles = [], withCon = hasCons();
     for (const r of M.rows) for (const part of rowParts(r)) {
       for (const c of M.cols) {
         for (const it of (part.cells.get(c.key) || { items: [] }).items) {
           const a = it.a, pin = cmPinOf(it, pins), info = doneInfo(it);
           iRows.push([...spaceColumns(it.path), it.path.length ? spaceLocation(it.path) : '', ...(W ? [it.work] : []), cmItemName(it), it.fin ? FIN_NAME[it.fin] : it.subject,
-            ...(withPh ? [phaseOf(it.fin ? 'fin:' + it.fin : it.subject.toLowerCase())] : []),
+            ...(withTr ? [it.fin ? '' : it.tr] : []), ...(withPh ? [phaseOf(it.ck)] : []),
             it.ob ? it.ob.trade : it.fin ? it.value || '' : it.k < 0 ? a.label || '' : '', ...(withCon ? [it.ob ? it.ob.con || '' : (!it.fin && (a.con || (a.punch && a.punch.con))) || ''] : []), it.k >= 0 ? it.k + 1 : null, it.done ? 'Completed' : 'Open', info.when ? new Date(info.when) : null,
             info.by, pageLabel(it.page), it.page + 1, pin ? pin.punch.no : null, it.ob ? `Photo: ${it.ph.name}` : it.fin || it.k >= 0 ? '' : a.comment || '']);
           iRows[iRows.length - 1].push(...detailCells(itemDetails(it)));
           // its quantity from the drawing (a finish: what's drawn for it in that room)
           const iq = it.fin ? firstQ(it.qtyMap) : it.qty ? [it.qty.unit, it.qty.v] : null;
           iRows[iRows.length - 1].push(iq ? Math.round(iq[1] * 100) / 100 : null, iq ? iq[0] : '');
-          const st = [...tiers.map(() => null), null, ...(W ? [null] : []), null, null, ...(withPh ? [null] : []), null, ...(withCon ? [null] : []), null, it.done ? S.stClosed : S.stOpen];
-          st[tiers.length + W + (withPh ? 15 : 14) + (withCon ? 1 : 0)] = apprStyle(itemDetails(it).appr);
+          if (withLog) iRows[iRows.length - 1].push(itemLog(it).sort(logOrder).map(logLine).join('\n'));
+          const st = [...tiers.map(() => null), null, ...(W ? [null] : []), null, null, ...(withTr ? [null] : []), ...(withPh ? [null] : []), null, ...(withCon ? [null] : []), null, it.done ? S.stClosed : S.stOpen];
+          st[tiers.length + W + (withTr ? 1 : 0) + (withPh ? 15 : 14) + (withCon ? 1 : 0)] = apprStyle(itemDetails(it).appr);
           iStyles.push(st);
         }
       }
@@ -8315,31 +8934,31 @@
       columns: [
         ...tiers.map((t) => ({ header: t, width: 15, style: S.top })),
         { header: 'Location', width: 24, style: S.top }, ...(W ? [{ header: WORK_HEAD, width: 12, style: S.top }] : []), { header: 'Item', width: 24, style: S.top }, { header: 'Type', width: 16, style: S.top },
-        ...(withPh ? [{ header: 'Phase', width: 14, style: S.top }] : []),
-        { header: 'Finish / Label', width: 18, style: S.wrap }, ...(withCon ? [{ header: 'Contractor', width: 20, style: S.wrap }] : []), { header: 'Point', width: 7, style: S.intTop },
+        ...(withTr ? [{ header: 'Trade', width: 16, style: S.top }] : []), ...(withPh ? [{ header: 'Phase', width: 14, style: S.top }] : []),
+        { header: M.cols.some((c) => c.fin) ? 'Finish / Label' : 'Label', width: 18, style: S.wrap }, ...(withCon ? [{ header: 'Contractor', width: 20, style: S.wrap }] : []), { header: 'Point', width: 7, style: S.intTop },
         { header: 'Status', width: 12, style: S.top }, { header: 'Completed', width: 12, style: S.dateTop }, { header: 'By', width: 14, style: S.top },
         { header: 'Sheet', width: 11, style: S.top }, { header: 'Page', width: 6, style: S.intTop }, { header: 'Punch #', width: 8, style: S.intTop },
         { header: 'Comment', width: 40, style: S.wrap },
         ...DETAIL_COLS(S),
-        { header: 'Quantity', width: 11, style: S.num }, { header: 'Unit', width: 6, style: S.top },
+        { header: 'Quantity', width: 11, style: S.num }, { header: 'Unit', width: 6, style: S.top }, ...(withLog ? [{ header: 'Notes and actions', width: 46, style: S.wrap }] : []),
       ],
       rows: iRows, styles: iStyles,
     };
     // one row per item: its details, and how far along it is
     const dRows = [], dStyles = [];
     const seen = new Set();
-    const addType = (name, d, n, done, key, ph) => {
+    const addType = (name, d, n, done, key, ph, tr) => {
       if (seen.has(key)) return;
       seen.add(key);
       // what's drawn for it, and how much of that is installed
       const sq = M.subjQty.get(key), tq = firstQ(sq && sq.total);
       const inst = M.finCodes.has(key) ? M.finInstalled.get(key) : sq && sq.done;
-      dRows.push([name, ...(withPh ? [ph || ''] : []), ...detailCells(d), tq ? Math.round(tq[1] * 100) / 100 : null, tq ? tq[0] : '', tq && inst ? Math.round((inst.get(tq[0]) || 0) * 100) / 100 : null, n, done, n ? done / n : null]);
+      dRows.push([name, ...(withTr ? [tr || ''] : []), ...(withPh ? [ph || ''] : []), ...detailCells(d), tq ? Math.round(tq[1] * 100) / 100 : null, tq ? tq[0] : '', tq && inst ? Math.round((inst.get(tq[0]) || 0) * 100) / 100 : null, n, done, n ? done / n : null]);
       const st = [];
-      st[withPh ? 4 : 3] = apprStyle(d.appr);
+      st[3 + (withPh ? 1 : 0) + (withTr ? 1 : 0)] = apprStyle(d.appr);
       dStyles.push(st);
     };
-    for (const c of M.cols) if (!c.fin) addType(c.name, typeDetails(c.key), c.n, c.done, c.key, c.phase);
+    for (const c of M.cols) if (!c.fin) addType(c.name, typeDetails(c.key), c.n, c.done, c.key, c.phase, c.trade);
     const fins = new Map();
     for (const r of M.rows) {
       for (const c of M.cols) {
@@ -8357,12 +8976,22 @@
     for (const e of fins.values()) addType(e.name, typeDetails(e.k), e.n, e.done, e.k, e.ph);
     const details = {
       name: 'Item Details', title: `${state.fileName} — Items: specification, submittals, delivery`,
-      columns: [{ header: 'Item', width: 24, style: S.top }, ...(withPh ? [{ header: 'Phase', width: 14, style: S.top }] : []), ...DETAIL_COLS(S), { header: 'Quantity', width: 11, style: S.int }, { header: 'Unit', width: 6, style: S.top }, { header: 'Installed', width: 11, style: S.int },
+      columns: [{ header: 'Item', width: 24, style: S.top }, ...(withTr ? [{ header: 'Trade', width: 16, style: S.top }] : []), ...(withPh ? [{ header: 'Phase', width: 14, style: S.top }] : []), ...DETAIL_COLS(S), { header: 'Quantity', width: 11, style: S.int }, { header: 'Unit', width: 6, style: S.top }, { header: 'Installed', width: 11, style: S.int },
         { header: 'Items', width: 8, style: S.int }, { header: 'Done', width: 8, style: S.int }, { header: '% Complete', width: 11, style: S.pct }],
       rows: dRows, styles: dStyles,
     };
-    const blob = PE.xlsx.workbook([matrix, details, list]);
-    const name = `${baseName().replace(/-(markup|flattened)$/i, '')}-completion.xlsx`;
+    // the notes and action items, what's to do first
+    written.sort((x, y) => (y.e.kind === 'act') - (x.e.kind === 'act') || logOrder(x.e, y.e));
+    const logs = withLog && {
+      name: 'Notes & Actions', title: `${state.fileName} — Notes and action items${cm.trade ? ` · ${shownTrade()}` : ''}`,
+      columns: [{ header: 'Kind', width: 12, style: S.top }, { header: 'What', width: 52, style: S.wrap }, { header: 'Status', width: 11, style: S.top }, { header: 'Who', width: 20, style: S.wrap }, { header: 'Due', width: 12, style: S.dateTop }, ...(withTr ? [{ header: 'Trade', width: 16, style: S.top }] : []),
+        ...tiers.map((t) => ({ header: t, width: 15, style: S.top })), { header: 'Location', width: 24, style: S.top }, { header: 'Item', width: 24, style: S.wrap }, { header: 'Written', width: 18, style: S.date }, { header: 'By', width: 16, style: S.top }, { header: 'Done', width: 18, style: S.date }, { header: 'Done by', width: 16, style: S.top }, { header: 'Sheet', width: 11, style: S.top }],
+      rows: written.map((r) => [LOG_NAME[r.e.kind], r.e.text, r.e.kind === 'note' ? '' : r.e.done ? 'Done' : lateAct(r.e) ? 'Overdue' : 'To do', r.e.who || '', ymdDate(r.e.due), ...(withTr ? [r.tk === null ? r.e.tr || '' : r.tr] : []),
+        ...spaceColumns(r.path), r.path.length ? spaceLocation(r.path) : r.a ? 'Not in a space' : 'Everywhere', r.item, new Date(r.e.at), r.e.by || '', r.e.done ? new Date(r.e.done) : null, r.e.doneBy || '', r.page == null ? '' : pageLabel(r.page)]),
+      styles: written.map((r) => [null, null, r.e.kind === 'note' ? null : r.e.done ? S.stClosed : lateAct(r.e) ? S.stOpen : S.stReady]),
+    };
+    const blob = PE.xlsx.workbook([matrix, ...(logs ? [logs] : []), details, list]);
+    const name = `${baseName().replace(/-(markup|flattened)$/i, '')}-completion${cm.trade ? `-${fileWords(shownTrade()).toLowerCase().replace(/\s+/g, '-')}` : ''}.xlsx`;
     toast(`Completion: ${M.rows.length} space${M.rows.length > 1 ? 's' : ''}, ${M.total} item${M.total === 1 ? '' : 's'}`);
     await deliverFile(blob, name, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Completion list ready');
   }
@@ -8392,6 +9021,11 @@
     store.set('pe:cmSort', e.target.value);
     renderCompletion();
   });
+  $('#cm-ttabs').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-tr]');
+    if (b) showTrade(b.dataset.tr);
+  });
+  $('#cm-sort-trades').addEventListener('click', sortTrades);
   $('#cm-order').addEventListener('click', spaceOrderDialog);
   $('#cm-cols').addEventListener('click', cmColumnsDialog);
   $('#cm-add').addEventListener('click', addItemDialog);
@@ -8415,6 +9049,12 @@
       return activateTab('spaces');
     }
     if (e.target.closest('[data-cm-cols]')) return cmColumnsDialog();
+    if (e.target.closest('[data-cm-empties]')) {
+      cm.empties = !cm.empties;
+      return renderCompletion();
+    }
+    const trh = e.target.closest('th[data-tr]');
+    if (trh) return showTrade(trh.dataset.tr);
     if (e.target.closest('[data-cm-obs]')) return obsToMatrix();
     if (e.target.closest('[data-cm-order]')) return spaceOrderDialog();
     const phh = e.target.closest('th[data-ph]');
@@ -8449,7 +9089,13 @@
   $('#cm-all').addEventListener('click', () => setDone(cm.list, true));
   $('#cm-none').addEventListener('click', () => setDone(cm.list, false));
   $('#cm-dpunch').addEventListener('click', () => cmPunchOpen(cm.list));
+  $('#cm-acts').addEventListener('click', () => {
+    cm.drawer = cm.drawer && cm.drawer.acts ? null : { acts: 'act' };
+    renderCompletion();
+  });
+  $('#p-log').addEventListener('click', logClick);
   $('#cm-items').addEventListener('click', (e) => {
+    if (logClick(e)) return;
     const de = e.target.closest('[data-det-edit]');
     if (de) {
       e.preventDefault();
@@ -8511,6 +9157,8 @@
   $('#cm-items').addEventListener('change', (e) => {
     const ps = e.target.closest('[data-phase-of]');
     if (ps) return pickPhase(ps);
+    const ts = e.target.closest('[data-trade-of]');
+    if (ts) { const k = ts.dataset.tradeOf, l = itemMarkups(k); return setTrade(l, l.length ? [] : [k], ts.value, ts.dataset.tradeName); }
     const inp = e.target.closest('[data-fin-v]');
     const r = inp && cmDrawerItems();
     if (!r || !r.row || !r.row.spaces.length) return;
@@ -8574,6 +9222,23 @@
     $('#p-item [data-action="item-hide-one"]').textContent = a.hidden ? '👁 Show this one' : '🚫 Hide this one';
     $('#p-item [data-action="item-hide-one"]').hidden = !a.hidden && !isMaterial(a);
   }
+  /** The Trade box: every one of the same kind goes with it (several selected: just those). */
+  function renderTradeProps(a) {
+    const wrap = $('#p-trade-wrap');
+    wrap.hidden = !isTracked(a);
+    if (wrap.hidden) return;
+    const n = tradeMates(a).length;
+    $('#p-trade').innerHTML = tradeOptions(a.forTrade || '');
+    $('#p-trade-all').textContent = n > 1 ? ` for every ${cmSubject(a)}` : '';
+  }
+  $('#p-trade').addEventListener('change', (e) => {
+    const a = selected();
+    if (a && isTracked(a)) setTrade(tradeMates(a), [], e.target.value, cmSubject(a));
+  });
+  $('#pm-trade').addEventListener('change', (e) => {
+    const list = multiSel().filter(isTracked), names = new Set(list.map(cmSubject));
+    if (list.length) setTrade(list, [], e.target.value, names.size === 1 ? [...names][0] : 'markup');
+  });
   const countItems = (a) => (a && a.type === 'count' ? a.points.map((_, k) => ({ a, k, done: pointDone(a, k) })) : []);
 
   /* ---------------- punch list ---------------- */
@@ -10169,7 +10834,7 @@
   /** What can be left off it: [key, words, only in this layout] */
   const OPEN_SHOW = [
     ['On each item', [['no', 'Item number'], ['trade', 'Trade', 'log'], ['con', 'Contractor'], ['tag', '“Open” tag', 'log'], ['loc', 'Location'], ['work', 'Demo or New'], ['desc', 'Description'], ['plan', 'Spot on the plan', 'log'],
-      ['sheet', 'Sheet number'], ['added', 'Date added'], ['days', 'Days open'], ['punch', 'Punch list number']]],
+      ['sheet', 'Sheet number'], ['added', 'Date added'], ['days', 'Days open'], ['punch', 'Punch list number'], ['log', 'Notes and action items']]],
     ['On the front page', [['file', 'Drawing set', 'log'], ['by', 'Prepared by', 'log'], ['table', 'Summary table', 'log']]],
     ['To sign off', [['done', 'Check box, date and initials', 'trade'], ['sign', 'Signature lines', 'trade']]],
   ];
@@ -10198,7 +10863,7 @@
       if (it.k >= 0 && seen.has(a.id)) return seen.get(a.id).n++; // a count's photos are of all its points: one item
       const words = it.ob ? it.ob.text : a.comment || ph.map((h) => h.x[h.key]).filter(Boolean).join('\n');
       const e = {
-        it, page: it.page, pt: it.pt, path: it.path, work: it.work, n: 1, trade: (it.ob ? it.ob.trade : a.trade || (a.punch && a.punch.trade) || '').trim() || NO_TRADE,
+        it, page: it.page, pt: it.pt, path: it.path, work: it.work, n: 1, trade: (it.ob ? it.ob.trade || it.tr : it.tr || a.trade || (a.punch && a.punch.trade) || '').trim() || NO_TRADE,
         con: ((it.ob ? it.ob.con : a.con || (a.punch && a.punch.con)) || '').trim() || NO_CON,
         desc: words || '', name: it.ob ? '' : [it.subject, a.label].filter(Boolean).join(' – '), photos: ph.map((h) => h.media), punch: pin ? pin.punch.no : 0,
         added: (it.ob ? it.ph.added : a.created) || a.created || '',
@@ -10288,7 +10953,10 @@
   }
   async function openReportBytes(step) {
     const o = openPref(), on = (k) => o.show[k] !== false, { list: all, left, done } = openItems(), sort = openSort(o), sel = $('#pp-trade'), was = sel.value;
-    const { list, trades, cons } = sortOpen(all, sort), named = cons.some((c) => c !== NO_CON), sig = JSON.stringify([trades, cons]);
+    const { list, trades: trades0, cons } = sortOpen(all, sort), named = cons.some((c) => c !== NO_CON);
+    // the action items still to do, in the same trades
+    const todo = !on('log') ? [] : logRows().filter((r) => logHit(r) && openAct(r.e)).sort((x, y) => logOrder(x.e, y.e)).map((r) => ({ ...r, trade: (r.tk === null ? r.e.tr : r.tr) || NO_TRADE }));
+    const more1 = [...new Set(todo.map((r) => r.trade))].filter((t) => !trades0.includes(t)), trades = [...trades0.filter((t) => t !== NO_TRADE), ...more1.filter((t) => t !== NO_TRADE), ...([...trades0, ...more1].includes(NO_TRADE) ? [NO_TRADE] : [])], sig = JSON.stringify([trades, cons]);
     if (sel.dataset.sig !== sig) {
       // everyone, one trade, or one contractor (con:…)
       const opts = (l, p) => l.map((t) => `<option value="${esc(p + t)}">${esc(t)}</option>`).join('');
@@ -10298,7 +10966,7 @@
       if (sel.selectedIndex < 0) sel.value = '';
     }
     const only = sel.value.replace(/^con:/, ''), ofCon = sel.value !== only;
-    const items = list.filter((e) => !only || (ofCon ? e.con : e.trade) === only), now = new Date();
+    const items = list.filter((e) => !only || (ofCon ? e.con : e.trade) === only), acts = todo.filter((r) => !only || (ofCon ? (r.e.who || NO_CON) : r.trade) === only), now = new Date();
     const more = [
       left.photo && `${left.photo} open item${left.photo > 1 ? 's have' : ' has'} no photo`,
       left.hidden && `${left.hidden} open item${left.hidden > 1 ? 's with photos are' : ' with a photo is'} hidden in the matrix (its search, phase or Columns…)`,
@@ -10306,7 +10974,7 @@
     ].filter(Boolean);
     $('#pp-note').textContent = more.length ? `Not in this report: ${more.join(' · ')}.` : '';
     $('#pp-note').hidden = !more.length;
-    if (!items.length) return null;
+    if (!items.length && !acts.length) return null;
     const day = (iso) => {
       const d = new Date(iso);
       return iso && !isNaN(d) ? d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...(d.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) }) : '';
@@ -10326,6 +10994,7 @@
     if (!step('Putting the pages together…')) return null;
     const floor = (e) => (e.path.length ? e.path[0].name : 'Not in a space'), inParts = o.layout === 'log' && sort === 'floor', groupOf = { floor: (e) => e.part.name, trade: (e) => e.trade, con: (e) => e.con, sheet: (e) => sheetText(e.page), old: () => null }[sort];
     const floors = [...new Set((sort === 'floor' ? items : all.filter((e) => items.includes(e))).map(floor))], shownTrades = trades.filter((t) => items.some((e) => e.trade === t));
+    const said = (e) => (on('log') ? itemLog(e.it).sort(logOrder).map(logLine) : []);
     const works = [...new Set(items.map((e) => e.work))].sort(byWork), oldest = (l) => { const n = l.map((e) => age(e.added)).filter((x) => x != null); return n.length ? Math.max(...n) : '–'; };
     const has = (l, f) => l.filter(f).length || '–', wide = floors.length > 1 && floors.length <= 5;
     const table = (title, head, names, of) => ({
@@ -10338,12 +11007,13 @@
       layout: o.layout, title: 'Open Items Report', project: reportProject(), file: state.fileName, by: o.by || state.author || '',
       date: now.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }), logo: o.logo, tagline: o.line,
       show: o.show,
-      tables: !on('table') ? [] : [sort === 'con' ? table('What’s still open', 'Contractor', cons.filter((c) => items.some((e) => e.con === c)), (e) => e.con) : table('What’s still open', 'Trade', shownTrades, (e) => e.trade), ...(works.length > 1 && on('work') ? [table('Demo and new', 'Work', works.map((w) => w || NO_WORK), (e) => e.work || NO_WORK)] : []), ...(floors.length > 5 ? [table('By floor', tierName(0), floors, floor)] : [])],
-      note: `${only ? `${only} only. `.replace('.. ', '. ') : ''}${one ? 'This is the open item that has a photo.' : `These are the ${items.length} open items that have photos.`}${done ? ` The ${done === 1 ? 'one completed item is' : `${done} completed items are`} left out.` : ''}` +
+      actions: acts.map((r) => ({ text: r.e.text, who: r.e.who || '', due: r.e.due ? dueText(r.e) : '', late: lateAct(r.e), where: logWhere(r), item: r.item, trade: r.trade })), only: cm.trade ? shownTrade() : '',
+      tables: !on('table') || !items.length ? [] : [sort === 'con' ? table('What’s still open', 'Contractor', cons.filter((c) => items.some((e) => e.con === c)), (e) => e.con) : table('What’s still open', 'Trade', shownTrades, (e) => e.trade), ...(works.length > 1 && on('work') ? [table('Demo and new', 'Work', works.map((w) => w || NO_WORK), (e) => e.work || NO_WORK)] : []), ...(floors.length > 5 ? [table('By floor', tierName(0), floors, floor)] : [])],
+      note: !items.length ? 'No open item here has a photo: these are the action items still to do.' : `${only ? `${only} only. `.replace('.. ', '. ') : ''}${one ? 'This is the open item that has a photo.' : `These are the ${items.length} open items that have photos.`}${done ? ` The ${done === 1 ? 'one completed item is' : `${done} completed items are`} left out.` : ''}` +
         `${left.photo ? ` Another ${left.photo} open item${left.photo > 1 ? 's have' : ' has'} no photo and ${left.photo > 1 ? 'are' : 'is'} on the completion list only.` : ''} ${one ? 'It' : 'Each open item'} follows with its photo${[...(on('desc') ? ['what needs to be done'] : []), ...(on('plan') ? ['where it is on the plan'] : [])].map((t, i, l) => (i === l.length - 1 && i ? `, and ${t}` : i || l.length > 1 ? `, ${t}` : ` and ${t}`)).join('')}.`,
-      trades: shownTrades, noTrade: NO_TRADE,
+      trades: trades.filter((t) => shownTrades.includes(t) || acts.some((r) => r.trade === t)), noTrade: NO_TRADE,
       items: items.map((e) => ({
-        no: e.no, trade: e.trade, con: e.con === NO_CON ? '' : e.con, group: groupOf(e), loc: inParts ? e.part.rest : e.path.length ? e.path.map((x) => x.name).join(' › ') : 'Not in a space', work: on('work') ? e.work : '', workColor: workColor(e.work), desc: [e.name && `${e.name}${e.n > 1 ? ` (${e.n} open)` : ''}`, e.desc].filter(Boolean).join('\n'),
+        no: e.no, trade: e.trade, con: e.con === NO_CON ? '' : e.con, group: groupOf(e), loc: inParts ? e.part.rest : e.path.length ? e.path.map((x) => x.name).join(' › ') : 'Not in a space', work: on('work') ? e.work : '', workColor: workColor(e.work), desc: [e.name && `${e.name}${e.n > 1 ? ` (${e.n} open)` : ''}`, e.desc, ...said(e)].filter(Boolean).join('\n'),
         sheet: pageLabel(e.page), added: day(e.added), open: days(age(e.added)), punch: e.punch, photos: e.photos.map((id) => got.get(id) || { id }),
         plan: o.layout === 'log' && on('plan') && e.spot && pp.spots.has(e.spot.key) ? { bytes: pp.spots.get(e.spot.key), fx: e.spot.fx, fy: e.spot.fy } : null,
       })),
@@ -10445,11 +11115,12 @@
   async function openPreview(kind) {
     if (!state.doc) return toast('Open a PDF first');
     if (kind === 'punch' && !punchItems().length) return toast('No punch items yet — use the Punch tool, or select a markup and tap Add to punch list', 5000);
-    if (kind === 'open' && !openItems().list.length) {
+    const todo = () => openPref().show.log !== false && logRows().some((r) => logHit(r) && openAct(r.e)); // (action items: a report without photos too)
+    if (kind === 'open' && !openItems().list.length && !todo()) {
       // its photos' words may not be on the list yet: that's the way there
       const loose = looseObs().length;
       if (loose) return obsToMatrix();
-      return toast(trackItems().some((it) => !it.done) ? 'None of the open items has a photo yet — attach one, or use the Photo Pin' : 'Nothing is open on the completion list — describe your photos, then put them in the matrix with 📷 Observations…', 6000);
+      return toast(trackItems().some((it) => !it.done && tradeHit(it.tk)) ? 'None of the open items has a photo yet — attach one, or use the Photo Pin' : 'Nothing is open on the completion list — describe your photos, then put them in the matrix with 📷 Observations…', 6000);
     }
     pp.kind = kind;
     $('#print-preview').hidden = false;
@@ -12434,6 +13105,7 @@
       if (!del.length) return lockedNote(held);
       pushUndo();
       const gone = new Set(del.map((x) => x.id));
+      keepRoomLog(del);
       state.annots = state.annots.filter((x) => !gone.has(x.id));
       state.multi = held > 1 ? many.filter((x) => x.locked).map((x) => x.id) : null;
       if (held === 1) state.sel = many.find((x) => x.locked).id;
@@ -12445,6 +13117,7 @@
     if (!a) return;
     if (a.locked) return lockedNote();
     pushUndo();
+    keepRoomLog([a]);
     state.annots = state.annots.filter((x) => x !== a);
     state.sel = null;
     const left = a.space && a.space.tie ? state.annots.filter((x) => x.space && x.space.tie === a.space.tie) : []; // (before the last one's tie goes)
@@ -12511,6 +13184,7 @@
     mapGeom(b, (p) => [p[0] + off, p[1] + off]);
     b.created = new Date().toISOString();
     delete b.origin;
+    delete b.log; // (what was written is about the other one)
     delete b.locked; // a copy is free to move
     if (b.space) delete b.space.tie; // and a space of its own
     if (b.seq && isFinite(b.seq.n)) {
@@ -12798,6 +13472,8 @@
     renderPunchProps(isSpace ? null : a);
     renderDoneProps(isSpace ? null : a);
     renderItemProps(isSpace ? null : a);
+    renderTradeProps(many ? null : a);
+    renderLogProps(many ? null : a);
     renderSpaceProps(a);
     const av = a && state.activeVertex && state.activeVertex.id === a.id && VERTEX_TYPES.has(a.type) && a.points[state.activeVertex.k] ? state.activeVertex.k : -1;
     $('#p-vertex-row').hidden = av < 0;
@@ -12882,6 +13558,9 @@
   });
   /** A space's floor, wall, base and ceiling: typed here (rooms inside an apartment use the apartment's unless they have their own). */
   function renderSpaceFin(a) {
+    const on = FINISHES.map(([fin]) => fin).filter(finOn);
+    $('#p-space-fin').hidden = !on.length;
+    if (!on.length) return;
     const row = spaceRowOf(a);
     $('#p-fin-note').textContent = row.leaf ? 'check each one off when it\'s done' : 'the rooms inside use these unless they have their own';
     for (const [fin] of FINISHES) {
@@ -12889,6 +13568,7 @@
       const inp = $(`#p-space-fin [data-fin-in="${fin}"]`);
       if (document.activeElement !== inp) inp.value = own;
       inp.placeholder = !own && inh.v ? `${inh.v}${inh.from ? ` (from ${inh.from})` : ''}` : `e.g. ${FIN_EXAMPLE[fin]}, or N/A`;
+      inp.closest('.sf-row').hidden = !on.includes(fin);
       const b = $(`#p-space-fin [data-fin-chk="${fin}"]`);
       b.hidden = !row.leaf || isNA(own || inh.v);
       b.setAttribute('aria-pressed', d ? 'true' : 'false');
@@ -13128,6 +13808,13 @@
   $('#p-head1').addEventListener('change', (e) => setEnds((hs) => [hs[0], e.target.value]));
   $('#p-ends-swap').addEventListener('click', () => setEnds((hs) => [hs[1], hs[0]]));
   P.subject.addEventListener('input', () => applyProp((s, a) => a && (a.subject = P.subject.value)));
+  P.subject.addEventListener('change', () => {
+    // named like others that are in a trade: in it too
+    const a = selected();
+    if (!a || a.forTrade != null) return;
+    autoTrade(a);
+    if (a.forTrade) changed([a.page]);
+  });
   P.label.addEventListener('input', () => applyProp((s, a) => a && (a.label = P.label.value)));
   /** Comment and status: they change on a locked markup too (the review goes on). */
   function applyReview(fn) {
@@ -13192,6 +13879,9 @@
     $('#pm-status').value = sts.size === 1 ? [...sts][0] : '__mixed';
     const lays = new Set(many.map((a) => a.layer || ''));
     layerOptions($('#pm-layer'), [...lays][0], lays.size > 1);
+    const trs = new Set(many.filter(isTracked).map((a) => cleanTrade(a.forTrade)));
+    $('#pm-trade').innerHTML = tradeOptions([...trs][0] || '', trs.size > 1);
+    $('#pm-trade-wrap').hidden = !trs.size;
     const nLocked = many.filter((a) => a.locked).length;
     $('#pm-lock').textContent = nLocked === many.length ? '🔓 Unlock all' : '🔒 Lock all';
     $('#pm-locked').hidden = !nLocked;
@@ -17284,7 +17974,10 @@
           one.donePts = { 0: a.donePts[k] };
           if (a.donePtsBy && a.donePtsBy[k]) one.donePtsBy = { 0: a.donePtsBy[k] };
         }
-        if (k) delete one.photos; // its photos stay with the first
+        if (k) {
+          delete one.photos; // its photos stay with the first
+          delete one.log;
+        }
         out.push(one);
       });
       n += a.points.length;
@@ -17374,6 +18067,7 @@
                 label: tool ? tool.label : schedLabel(t, row), author: state.author, created: now, comment: '', status: '', fromSched: { id: t.id, key: k, auto: true },
                 ...(layer ? { layer } : {}),
               });
+              autoTrade(made[made.length - 1]);
             }
             pages.add(i);
             kinds.add(`${t.id}|${k}`);
@@ -18343,7 +19037,7 @@
       status: countStatus(a), comment: a.comment || '', photos: (a.photos || []).length, spacePath: spacePath(a), locked: a.locked ? 1 : 0, layer: a.layer || '',
       photoNames: (a.photos || []).map((ph) => ph.name).concat(a.type === 'image' || a.type === 'attachment' ? [a.fileName || ''] : []).filter(Boolean).join(', '),
       photoDescs: (a.photos || []).filter((ph) => obsOf(ph).length).map((ph) => `${ph.name}: ${obsOf(ph).map(obsLine).join('; ')}`).join('\n'),
-      trades: [...new Set([a.punch && a.punch.trade, ...obsOf(a, 'comment').map((o) => o.trade), ...(a.photos || []).flatMap((ph) => obsOf(ph).map((o) => o.trade))].filter(Boolean))].join(', '),
+      trades: [...new Set([a.forTrade, a.punch && a.punch.trade, ...obsOf(a, 'comment').map((o) => o.trade), ...(a.photos || []).flatMap((ph) => obsOf(ph).map((o) => o.trade))].filter(Boolean))].join(', '),
       cons: [...new Set([a.punch && a.punch.con, ...obsOf(a, 'comment').map((o) => o.con), ...(a.photos || []).flatMap((ph) => obsOf(ph).map((o) => o.con))].filter(Boolean))].join(', '),
     };
     r.space = spaceText(r.spacePath);
@@ -20001,7 +20695,7 @@
     const spaces = state.annots.filter((a) => a.type === 'space' && a.space);
     const spacesJson = spaces.length || state.spaceTiers ? JSON.stringify({
       v: 1, tiers: spaceTiers(), locFrom: locFrom(), order: normSpaceOrder(state.spaceOrder) || undefined,
-      spaces: spaces.map((a) => ({ id: a.id, page: a.page, points: a.points, name: a.space.name, tier: a.space.tier, tie: a.space.tie || undefined, work: a.space.work || undefined, fin: a.space.fin || undefined, style: a.style, author: a.author, created: a.created })),
+      spaces: spaces.map((a) => ({ id: a.id, page: a.page, points: a.points, name: a.space.name, tier: a.space.tier, tie: a.space.tie || undefined, work: a.space.work || undefined, fin: a.space.fin || undefined, log: a.log || undefined, style: a.style, author: a.author, created: a.created })),
     }) : null;
     const punchWhere = (a) => { const path = spacePath(a); return { loc: punchLoc(a), above: [aboveText(path), path.work && `Work: ${path.work}`].filter(Boolean).join(' · ') }; };
     const phases = normPhases(state.phases);
@@ -22625,5 +23319,5 @@
   };
 
   // expose for debugging / automation
-  PE.app = { workFromTitle, planTitles, state, auto, autosave, lookForNewer, setAuto, photoList, openMarkupPhotos, closeViewer, undo, tradeChoices, obsToMatrix, cmModel, setDone, exportCompletionExcel, editFileTrades, editFileCons, conChoices, changed, docSaved: () => docStore.get(state.docKey), keepNow: () => persistNow(), deskUpdateCheck, flushOutbox, showOutbox, openFromCloud, openBytes, openFile, save, saveAs, savePdf, buildPdf, sampleDrawing, setTool, setZoom, goToPage, exportCSV, exportExcel, activatePreset, select, selectMany, multiSel, flattenMarkups, unflattenOps, mediaStore, openCompletion, trackItems, activateTab, autoSheets, findSheets, pageWords, linkAt, followLink, goBack, titleCase, sheetNoOf, openSheetReport, sheetReportData, sheetGroups, floorOf, disciplineOf, schedules: { list: () => state.schedules, read: readScheduleIn, readTable: readTableAt, tagAt, open: openSchedules, startRead: startReadSchedule, kinds: SCHED_KINDS, tables: (id) => tablesOf(schedById(id)).map((t) => t.id) }, stamps: { list: allStamps, mine: () => myStamps, use: useStamp, current: currentStamp, standard: STD_STAMPS } };
+  PE.app = { openItems, workFromTitle, planTitles, state, auto, autosave, lookForNewer, setAuto, photoList, openMarkupPhotos, closeViewer, undo, tradeChoices, obsToMatrix, cmModel, setDone, exportCompletionExcel, editFileTrades, editFileCons, conChoices, changed, docSaved: () => docStore.get(state.docKey), keepNow: () => persistNow(), deskUpdateCheck, flushOutbox, showOutbox, openFromCloud, openBytes, openFile, save, saveAs, savePdf, buildPdf, sampleDrawing, setTool, setZoom, goToPage, exportCSV, exportExcel, activatePreset, select, selectMany, multiSel, flattenMarkups, unflattenOps, mediaStore, openCompletion, trackItems, activateTab, autoSheets, findSheets, pageWords, linkAt, followLink, goBack, titleCase, sheetNoOf, openSheetReport, sheetReportData, sheetGroups, floorOf, disciplineOf, schedules: { list: () => state.schedules, read: readScheduleIn, readTable: readTableAt, tagAt, open: openSchedules, startRead: startReadSchedule, kinds: SCHED_KINDS, tables: (id) => tablesOf(schedById(id)).map((t) => t.id) }, stamps: { list: allStamps, mine: () => myStamps, use: useStamp, current: currentStamp, standard: STD_STAMPS } };
 })();

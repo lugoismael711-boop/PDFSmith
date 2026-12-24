@@ -1858,6 +1858,32 @@
       y -= 20;
     };
 
+    /** The action items still to do: a box to tick, what, where, who and by when. more(): on to the next page. */
+    const actionList = (list, low, more) => {
+      const head = () => {
+        text('Action items', M, y, 12.75, bold);
+        y -= 20;
+        line(M, W - M, y, 1.1, ink);
+        y -= 9;
+      };
+      if (y - 80 < low) more();
+      head();
+      for (const a of list) {
+        const dw = a.due ? 104 : 0, tw = CW - 22 - dw, what = wrap(a.text, bold, 10.8, tw).slice(0, 40), sub = wrap([a.where, a.item, a.who && `For ${a.who}`].filter(Boolean).join(' · '), font, 9.6, tw).slice(0, 4), h = what.length * 14 + sub.length * 12.5 + 12;
+        if (y - h < low) {
+          more();
+          head();
+        }
+        page.drawRectangle({ x: M, y: y - 12.5, width: 12.5, height: 12.5, borderColor: ink, borderWidth: 1.2 });
+        lines(what, M + 22, y - 1, 10.8, 14, bold);
+        lines(sub, M + 22, y - 1 - what.length * 14, 9.6, 12.5, font, mid);
+        if (a.due) right(T(`${a.late ? 'Overdue: ' : 'Due '}${a.due}`), W - M, y - 1, 10, bold, a.late ? red : ink);
+        y -= h;
+        line(M, W - M, y + 5);
+      }
+      y -= 14;
+    };
+
     /* ---------- the photo log ---------- */
     const logCover = () => {
       add('');
@@ -1868,7 +1894,7 @@
       y -= 28;
       line(M, W - M, y, 1.5, red);
       y -= 12;
-      const cells = [['Project', data.project], ['Drawing set', on('file') && data.file], ['Date', data.date], ['Prepared by', on('by') && data.by]].filter((c) => c[1]), cw = (CW - 12 * (cells.length - 1)) / cells.length;
+      const cells = [['Project', data.project], ['Trade', data.only], ['Drawing set', on('file') && data.file], ['Date', data.date], ['Prepared by', on('by') && data.by]].filter((c) => c[1]), cw = (CW - 12 * (cells.length - 1)) / cells.length;
       let low = y;
       cells.forEach(([k, v], i) => {
         const x = M + i * (cw + 12);
@@ -1878,6 +1904,10 @@
       y = low - 8;
       line(M, W - M, y);
       y -= 22;
+      if (!data.tables.length && data.actions.length) {
+        actionList(data.actions, BOTTOM, () => add(''));
+        if (!data.items.length) lines(wrap(data.note, font, 10.5, CW * 0.88), M, y, 10.5, 14.5, font, mid);
+      }
       if (!data.tables.length) return; // (no summary: the items start right here)
       const pad = data.tables.length > 1 ? 7 : 13; // (two tables: closer rows, to keep them on one page)
       for (const t of data.tables) {
@@ -1907,6 +1937,7 @@
         row(t.total, bold);
         y -= 16;
       }
+      if (data.actions.length) actionList(data.actions, BOTTOM, () => add(''));
       const note = wrap(data.note, font, 10.5, CW * 0.88);
       if (y - note.length * 14.5 < BOTTOM) add('');
       lines(note, M, y, 10.5, 14.5, font, mid);
@@ -2020,7 +2051,7 @@
 
     /* ---------- a sheet for each trade ---------- */
     const SIGN = on('sign') ? 56 : 0, TPW = 180, TPH = 135, WX = M + TPW + 12, DW = on('done') ? 84 : 0, WW = W - M - DW - (DW ? 14 : 0) - WX;
-    const tradeSheet = async (name, items) => {
+    const tradeSheet = async (name, items, acts) => {
       // the same contractor for all of it: at the top, else on each
       const cons = on('con') ? [...new Set(items.map((it) => it.con))] : [], all = cons.length === 1 ? cons[0] : '';
       const head = () => {
@@ -2040,8 +2071,8 @@
       line(M, W - M, y, 1.5, red);
       y -= 12;
       const todo = DW ? ' Check off, date and initial each one when the work is done, then return this sheet.' : SIGN ? ' Sign and return this sheet when the work is done.' : '';
-      y = lines(wrap(`${items.length} open item${items.length > 1 ? 's' : ''} ${name === data.noTrade ? 'with no trade given yet' : 'for this trade'}.${todo}`, font, 10.5, CW * 0.86), M, y, 10.5, 14.5) - 10;
-      head();
+      y = lines(wrap(!items.length ? 'Action items still to do.' : `${items.length} open item${items.length > 1 ? 's' : ''} ${name === data.noTrade ? 'with no trade given yet' : 'for this trade'}.${todo}`, font, 10.5, CW * 0.86), M, y, 10.5, 14.5) - 10;
+      if (items.length) head();
       const low = BOTTOM + SIGN;
       for (const [i, it] of items.entries()) {
         const no = on('no'), nx = no ? Math.max(19.5, wide(String(it.no), bold, 10) + 11) + 6 : 0, mk = mark(it), px = nx + (mk && mk + 7), loc = on('loc') ? wrap(it.loc, bold, 11, WW - px) : [], desc = on('desc') ? wrap(it.desc || 'No description', font, 11.25, WW) : [];
@@ -2082,6 +2113,11 @@
         if (i < items.length - 1 && y - 9 > low) line(M, W - M, y - 9);
         y -= 18;
       }
+      if (acts.length) actionList(acts, low, () => {
+        add(name);
+        text(`${fit(name, bold, 12, CW - 80)}, continued`, M, y, 12, bold);
+        y -= 24;
+      });
       const sy = BOTTOM + 22;
       if (SIGN) [['Contractor signature', 0, 0.38], ['Print name and company', 0.415, 0.795], ['Date', 0.83, 1]].forEach(([t, a, b]) => {
         line(M + CW * a, M + CW * b, sy, 0.75, ink);
@@ -2089,7 +2125,7 @@
       });
     };
 
-    if (data.layout === 'trade') for (const t of data.trades) await tradeSheet(t, data.items.filter((it) => it.trade === t));
+    if (data.layout === 'trade') for (const t of data.trades) await tradeSheet(t, data.items.filter((it) => it.trade === t), data.actions.filter((a) => a.trade === t));
     else await log();
     for (const p of pages) {
       page = p.page;

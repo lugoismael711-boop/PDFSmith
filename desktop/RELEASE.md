@@ -17,6 +17,8 @@
 - **One sheet at a time:** two fingers forward or back on the trackpad turn the sheets.
 - **The same space on every discipline's sheet:** draw the room once, add it to the plumbing, mechanical and electrical sheets, and the matrix, Excel and the reports count it as one.
 - **New or Demo:** a room that's on a sheet's demolition plan and its new work plan stays one space. Tap New or Demo on each outline, and the matrix, Excel, the punch list and the reports keep the two clear.
+- **By trade:** the Completion matrix has a tab for each trade (windows, light fixtures, appliances…), each with its own list, Excel and report. What you count from a schedule sorts itself.
+- **Notes and action items:** on any item, room or product, stamped with the date, time and your name. Action items have who and a due date, and one list shows everything still to do.
 - **Open items report:** what's still open on the completion list, with its photos and descriptions, to print or save as a PDF: a photo log with a section for each apartment (*3rd Floor › 3F*), or a sheet for each trade to check off and sign, in your own order of spaces. Pick what's printed, and send a contractor only their items.
 - **Contractors:** beside the trade on every photo description and punch item; the names are kept in the PDF to pick from.
 - **Autosave:** turned on once, your markups go into the PDF a few seconds after you stop. Keep it in your OneDrive folder and open it with the OneDrive button on the iPad: both work on the same file, and each opens the other's changes by itself.

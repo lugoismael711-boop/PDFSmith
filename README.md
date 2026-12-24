@@ -98,7 +98,7 @@ the program its version.
 | **Excel export** | **Export to Excel** builds a `.xlsx` workbook like Bluebeam's Markups Summary: a *Summary* sheet with quantities grouped by subject and label plus totals, a *By Page* sheet, and a *Markups* sheet with every markup's length, perimeter, area, depth, volume, count, scale, author, date, status, comments and trade. A *Photos* sheet has a row for each photo (its floor, apartment, trade and description), and a *By Trade* sheet a row for each space and trade, with its status and notes (each photo's description), every trade in the file listed for each apartment, like a trade status form. Each time, you tick the **sheets and columns** to export; your choice is ticked the next time. CSV is also available, with its columns chosen the same way |
 | **Tool Chest** | Tool sets ready for takeoff and review: Markup, Review Stamps, Areas & Volumes (flooring, ceilings, concrete), Linear and Counts. Each tool remembers its color, settings, subject and label, so quantities group correctly in the summary. Save your own tools, then **Export** a set to a tool set file (`.json`) that teammates can **Import** |
 | **Spaces** | Like Bluebeam's Spaces: name your levels (Floor › Apartment › Room › Closet…), draw the spaces, and every markup inside one shows where it is, e.g. *4th floor › 401 › Bedroom 2 › Closet right*. The path appears in Properties, the markups list, Excel (a column per level plus a **By Space** sheet), the punch list and its PDF. Every space tool is on the ribbon's own **Spaces** tab; see [Spaces](#spaces) |
-| **Completion matrix** | Before the punch list (like a Studio Session for completion): every room down the side with each level in its own column (*Floor 1 \| Room 303 \| Kitchen*), its floor, wall and base finishes, the things you track across the top (grab bars, cabinets…), and how many of each are done. Each item holds its specification, submittal and approval, RFI, and order and delivery dates, goes in a phase (sort and filter by phase), and takes its quantity (EA, SF, LF) from what you draw for it, room by room. Tap a cell to check items off. It uses Bluebeam's own **Completed** status, so the office sees the same check-offs. **Excel** and **📍 Punch open items** are one tap away; see [Completion matrix](#completion-matrix-before-the-punch-list) |
+| **Completion matrix** | Before the punch list (like a Studio Session for completion): every room down the side with each level in its own column (*Floor 1 \| Room 303 \| Kitchen*), the things you track across the top (windows, light fixtures, appliances…), and how many of each are done. A tab for each **trade** shows only its list. Every item, room and product takes time-stamped **notes** and **action items**. Each item holds its specification, submittal and approval, RFI, and order and delivery dates, goes in a phase (sort and filter by phase), and takes its quantity (EA, SF, LF) from what you draw for it, room by room. Tap a cell to check items off. It uses Bluebeam's own **Completed** status, so the office sees the same check-offs. **Excel** and **📍 Punch open items** are one tap away; see [Completion matrix](#completion-matrix-before-the-punch-list) |
 | **Punch list** | Tap the spot with the **Punch** tool, add a photo, description and trade, and a numbered pin goes on the drawing. Any markup can join the list too. The **Punch** tab tracks Open, Ready for review and Closed items, and **Export Excel** writes the list with a photo in every row; see [Punch list](#punch-list) |
 | **Photos & attachments** | Put photos on the drawing with the **Photo** tool, attach photos to any markup, and attach photos or files (PDFs, spreadsheets…) to the whole PDF. All of it is saved inside the PDF where Bluebeam can open it; see [Photos and attachments](#photos-and-attachments) |
 | **Legends** | Like Bluebeam's Legend (**Markup › Legend** or **Measure › Legend**, Shift+L): a table of the markups on the sheet (or every sheet), each kind with its symbol, how many and how much, that keeps up as you mark up; see [Legends](#legends) |
@@ -275,8 +275,6 @@ from markups as attachments of the PDF.
 - **Showing them:** spaces stay hidden until you tap **Spaces** (ribbon, matrix, or *Show spaces*
   here). They show on their own while you draw one, and a space you pick in this tab shows while
   it's selected.
-- **Floor, wall, base and ceiling:** every space carries them. Select a space to type each finish and, for a
-  room, check it off when it's done (see [Completion matrix](#completion-matrix-before-the-punch-list)).
 - **Drawing spaces:**
   - **Whole sheet** makes the sheet a space, such as *4th floor*. List more pages to give
     them the same space, for example the architectural, electrical and plumbing plans of that
@@ -315,8 +313,6 @@ from markups as attachments of the PDF.
     with its own check-offs and percentage. The totals of each are at the top.
   - **Excel, the punch list and the open items report** say Demo or New on every item: a **Demo / New** column in
     Excel, a colored mark in the reports. In Bluebeam, a punch item's comment has it (*Work: Demo*).
-  - **Finishes** belong to the new work. A room that's only on a demolition plan isn't asked for any,
-    unless you type one in.
   - With no Demo in a file, nothing says New either.
 - **Deleting a space:** in the Spaces list on the left, swipe its row to the left and tap
   **Delete**, as in Mail on the iPad. A long swipe deletes it at once. A mouse drag works too.
@@ -370,14 +366,27 @@ the kitchens. When the work is nearly done, what's left becomes the punch list.
   it back. A floor you rename keeps its place; one drawn later goes after the ones you put in order.
 - **Reading it:** one row per room, with each of its levels in its own column, for example
   *Floor 1 | Room 303 | Kitchen*. A space with fewer levels leaves the rest blank, for example
-  *Floor 1 | Corridor |* (blank). Next come **Floor finish**, **Wall finish**, **Base** and **Ceiling**, one
-  column per subject (Cabinets, Grab Bars…), then **Done** with the row's percentage. Rows are
+  *Floor 1 | Corridor |* (blank). Next comes one column per subject (Type A, Cabinets, Grab Bars…), then
+  **Done** with the row's percentage. Rows are
   grouped by floor, each floor showing its own progress. A floor or apartment name repeated from
   the row above is shown lighter, so each new one stands out. Each cell shows *done / total*: green
   when all are done, amber when some are, red when none are. Totals are at the bottom and the
   overall count is at the top. Every room gets a row even with nothing in it yet, so nothing is
   missed. Markups that are in an apartment but not in one of its rooms get a row for the apartment
   itself.
+- **One trade at a time:** a row of tabs over the matrix has a tab for each trade (**Windows 12/40**, **Light
+  fixtures 3/356**, **Appliances**…). Tap one and only its items show, in only the rooms that have some; **… more
+  spaces with nothing here** at the bottom shows the rest. **All trades** has them side by side, each under its name.
+  - **Markups from a schedule sort themselves:** what you count from the Lighting Fixture Schedule is in *Light
+    fixtures*, from the Window Schedule in *Windows*, from an Appliance Schedule in *Appliances*. A file made before
+    is sorted when you open it.
+  - **Everything else:** **⇄ Sort into trades…** (later **Trades…**) lists each kind of item once. Tick them, tap
+    their trade (or type one of your own), then **Save**. New markups with the same subject go in the same trade.
+  - One item's trade can also be changed on its card (tap its column heading) or in Properties, for every one of
+    that kind. With several markups selected, **Trade** in Properties changes just those.
+  - A window *Type A* and a light *Type A* are two items, each with its own details, count and notes.
+  - **Excel**, **Open items report…**, **Punch open items…** and **＋ Item** follow the tab you're on. The matrix opens on
+    the tab you left. In Bluebeam, each markup's comment has its trade (*Trade: Windows*).
 - **What your photos show (observations):** an observation written on a photo can be tracked too. Beside
   the photo, tap **▦ Track in Completion matrix** under it. For many at once, tap **📷 Observations…** in the
   matrix (also in the ribbon's Photos & Punch tab, the ⋯ menu and the pin's Properties) and tick the ones
@@ -391,8 +400,9 @@ the kitchens. When the work is nearly done, what's left becomes the punch list.
     pin Completed there checks off everything on it. Bluebeam shows one status for each pin, not for each observation.
   - **Punch open** makes a punch item with the observation's words, trade and photo. The matrix Excel lists
     each one, and the markup Excel's **Photos** and **By Trade** sheets show how many are completed.
-- **Floor, wall, base and ceiling:** every room (a space with no spaces drawn inside it) is expected to have
-  them. Tap the room to type each finish (for example *LVT-1*, *PT-1*, *4" rubber base*, *ACT-1*) and check
+- **Room finishes (floor, wall, base, ceiling):** off to start with. To track them, tick them at the end of **Columns…**;
+  every room (a space with no spaces drawn inside it) then has one of each. (A file that already has some
+  written in keeps those.) Tap the room to type each finish (for example *LVT-1*, *PT-1*, *4" rubber base*, *ACT-1*) and check
   it off when it's done. On iPad, type it or write it in the box with Apple Pencil (Scribble); it's saved
   when you leave the box or tap Return. Type a finish on the apartment and its rooms use it unless they have their
   own; it shows in italics. Type **N/A** when a room doesn't have one, and it's left out. The same
@@ -400,8 +410,8 @@ the kitchens. When the work is nearly done, what's left becomes the punch list.
   checked off, and *—* means nothing has been typed yet.
 - **Checking off:** tap a cell. A list of its items opens with a big check box each (a count's
   points show as *Grab Bars 1, 2…*, matching the numbers on the drawing), with its location. Tap a
-  box to check it off, or use **✓ Check all** / **Clear**. Tap a room's name for everything in it
-  (its finishes first), or a column heading for that item in every room. **Undo** (or Ctrl+Z)
+  box to check it off, or use **✓ Check all** / **Clear**. Tap a room's name for everything in it,
+  or a column heading for that item in every room. **Undo** (or Ctrl+Z)
   takes back the last change. Each check-off records when it was made and who made it. On an iPad
   held upright, the list slides up from the bottom.
 - **On the drawing:** done items get a green ✓; on a count, each checked point gets one. With a
@@ -409,18 +419,41 @@ the kitchens. When the work is nearly done, what's left becomes the punch list.
   buttons, one per point. **Show** in the list goes to the item on the drawing (a ring pulses on
   it), and **▦ Back to Completion** returns you to the matrix.
 - **Narrowing it:** **Find a space…** filters the rows. **Not done** / **Done** show only the spaces
-  with work left, or only the finished ones. **Columns…** chooses which subjects (and finishes) are
+  with work left, or only the finished ones. **Columns…** chooses which subjects (and room finishes) are
   tracked. Notes and measurements (Pen, Text Box, Length…) start hidden.
 - **Excel:** **Excel** writes *<file>-completion.xlsx* with what's on screen. The **Completion**
-  sheet has a column per level, the location, the finishes (*✓ LVT-1* once done), then the matrix
-  with colored cells, done and total, and % complete. The **Items** sheet has every item, the
-  finishes included, with a column per level, its location, status, completed date, who checked it
-  off, sheet and punch number.
+  sheet has a column per level, the location, then the matrix
+  with colored cells, done and total, and % complete. The **Items** sheet has every item, with a column
+  per level, its trade, location, status, completed date, who checked it off, sheet and punch number, and
+  its notes. **Notes & Actions** lists every note and action item. On a trade's tab, all of it is that
+  trade's only (*<file>-completion-windows.xlsx*).
 - **Starting the punch list:** **📍 Punch open items…** makes a punch item for everything shown
   that isn't done, at its spot on the drawing and with its location. It asks for a description (e.g.
   *Not installed*) and a trade. A point of a count gets its own numbered pin, and a room's floor,
   wall, base or ceiling gets a pin in the middle of the room; any other markup joins the list itself. Items already on the punch list are skipped, so you can run it again
   later. The cell list has **📍 Punch open** for just those items.
+
+### Notes and action items
+
+Write what you need to remember or get done, right where it belongs. Each one is stamped with the date, the time and
+your name.
+
+- **Where:** in the matrix, tap **✎** beside any item in a list. Tap a room, a cell or a column heading for **＋ Note** and
+  **＋ Action item** on the room, on that item in the room, or on every one of that item. Select a markup or a space on
+  the drawing and the same box is in Properties.
+- **Note or Action item:** one switch. Type it, or tap the microphone and say it. An action item can have who does it
+  and a due date.
+- **Done:** tap the box beside an action item. It keeps when it was done and by whom; tap again to undo.
+- **To change or delete one,** tap it. It keeps the time it was first written and says when it was changed.
+- **In the matrix,** a number on a cell, a room or a column is how many action items are open there, red when one is
+  overdue. A gray dot is a note.
+- **☑ Action items** lists all of them for the trade you're on: overdue first, then by due date. **Notes** is beside it.
+  **Show** goes to the item.
+- **Excel** has a **Notes & Actions** sheet, and each item's notes are in the last column of **Items**. The **Open items
+  report** lists the action items still to do, and each item's notes under its description (**What to show…** turns
+  them off).
+- They're saved in the PDF, so your other devices have them. Bluebeam doesn't show them. A copied markup starts
+  with none.
 
 ### Open items report
 
@@ -466,7 +499,7 @@ Every item you track can hold what you'd keep in a procurement log:
   **Just this one…** sets only what differs (say, one apartment's cabinets arriving later, or their
   own RFI) and the rest comes from the item. **📦 Arrived today** there marks just that one. The
   matrix list shows *This one: RFI 052 · On site 12/5* under it.
-- **Finishes too:** a floor, wall, base or ceiling finish (*LVT-1*, *PT-1*, *ACT-1*…) can have the same details: tap
+- **Room finishes too, if you track them:** a floor, wall, base or ceiling finish (*LVT-1*, *PT-1*, *ACT-1*…) can have the same details: tap
   the room, then **Add details for LVT-1…** under the finish, or tap the finish's column heading.
 - **Excel:** the completion workbook adds an **Item Details** sheet (one row per item and finish,
   with its details, how many there are, how many are done, and % complete), and every row of the
@@ -524,7 +557,7 @@ Each item can take its quantity from what you draw for it: a **count** (EA), an 
 - **Or start with the markup:** draw an area, length or count and give it the item's name as its
   **Subject** (in Properties, or with a Tool Chest tool). It shows up in the matrix with its
   quantity.
-- **Finishes:** in a room's list, each finish has **📐 Measure**: an area for floors and ceilings, a
+- **Room finishes, if you track them:** in a room's list, each finish has **📐 Measure**: an area for floors and ceilings, a
   polylength for base and walls. What you draw with the finish's name (*LVT-1*) shows in that room's
   finish cell, for example *LVT-1 · 120 SF*, instead of as a column of its own.
 - **The scale first:** square and linear feet need the sheet's scale. If a sheet is still at actual

@@ -355,6 +355,11 @@
                 <button class="btn small" data-action="item-hide-one" title="Hide or show just this markup on the drawing">🚫 Hide this one</button>
               </div>
             </div>
+            <div id="p-log" class="lg-card" hidden>
+              <div class="lg-head"><b>Notes and action items</b></div>
+              <div id="p-log-list"></div>
+              <div class="row gap"><button type="button" class="btn small" data-log-to="p" data-log-kind="note">＋ Note</button><button type="button" class="btn small" data-log-to="p" data-log-kind="act">＋ Action item</button></div>
+            </div>
             <div id="p-link" class="link-props" hidden>
               <label class="block">Goes to <select id="p-link-to"></select></label>
               <div class="muted small" id="p-link-info"></div>
@@ -388,6 +393,7 @@
               <button class="linkish small" data-action="space-levels">Edit the levels…</button>
             </div>
             <label class="block">Subject <input type="text" id="p-subject" /></label>
+            <label class="block" id="p-trade-wrap" hidden>Trade<span id="p-trade-all" class="muted"></span> <select id="p-trade" title="Its list in the Completion matrix, Excel and reports"></select></label>
             <label class="block">Label <input type="text" id="p-label" placeholder="e.g. Level 1 – Carpet" /></label>
             <label class="block">Layer <select id="p-layer" title="The layer it's on: show or hide a layer in View › Layers"></select></label>
             <label class="block" id="p-text-wrap">Text <textarea id="p-text" rows="3"></textarea></label>
@@ -471,6 +477,7 @@
               <div class="locked-note" id="pm-locked" hidden></div>
               <div class="muted small">Drag any of them to move them all · the settings above change all of them</div>
               <label class="block">Subject <input type="text" id="pm-subject" autocomplete="off" /></label>
+              <label class="block" id="pm-trade-wrap">Trade <select id="pm-trade" title="Their list in the Completion matrix, Excel and reports"></select></label>
               <label class="block">Layer <select id="pm-layer" title="Put them all on a layer"></select></label>
               <label class="block">Status
                 <select id="pm-status"><option value="__mixed" disabled>Different</option><option value="">None</option><option>Accepted</option><option>Rejected</option><option>Completed</option><option>Cancelled</option></select>
@@ -605,6 +612,7 @@
   <input type="file" id="attach-input" multiple hidden />
   <datalist id="punch-trades"></datalist>
   <datalist id="punch-cons"></datalist>
+  <datalist id="log-whos"></datalist>
   <datalist id="phase-names"></datalist>
   <script src="js/xlsx.js"></script>
 
@@ -860,8 +868,6 @@
       </div>
       <select id="cm-phase" class="cm-sel" title="Show one phase's items — or set up the phases" aria-label="Phase"></select>
       <select id="cm-sort" class="cm-sel" title="The order of the item columns" aria-label="Sort items" hidden>
-        <option value="phase">⇅ By phase</option>
-        <option value="name">⇅ A–Z</option>
       </select>
       <span class="grow"></span>
       <button class="btn small" id="cm-undo" title="Undo (Ctrl+Z)">↶ Undo</button>
@@ -875,6 +881,11 @@
       <button class="btn small" id="cm-report" title="What's still open, with its photos and descriptions: a photo log, or a sheet for each trade — print it or save it as a PDF">🖨 Open items report…</button>
       <button class="btn small primary" id="cm-excel" title="The matrix and every item in Excel">Excel</button>
       <button class="pv-x" id="cm-close" title="Close (Esc)" aria-label="Close">✕</button>
+    </div>
+    <div class="cm-trades" id="cm-trades" hidden>
+      <div class="cm-ttabs" id="cm-ttabs" role="tablist" aria-label="Trades"></div>
+      <button class="btn small" id="cm-sort-trades" title="Which trade each item is in: windows, light fixtures, appliances…">⇄ Sort into trades…</button>
+      <button class="btn small" id="cm-acts" title="What's to do, by when and for whom — and every note">☑ Action items</button>
     </div>
     <div class="cm-main">
       <div class="cm-wrap" id="cm-wrap"></div>
