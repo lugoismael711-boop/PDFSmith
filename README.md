@@ -317,6 +317,15 @@ from markups as attachments of the PDF.
   - **Excel, the punch list and the open items report** say Demo or New on every item: a **Demo / New** column in
     Excel, a colored mark in the reports. In Bluebeam, a punch item's comment has it (*Work: Demo*).
   - With no Demo in a file, nothing says New either.
+- **A new space like one you have: Duplicate.** Tap a space, then **Duplicate** (beside Copy; Ctrl+D, or right-click, on a
+  computer), and tap where the new one goes, on this sheet or another. It has the same shape, size, level and color, and
+  **no ties** to the first: its own row in the matrix, nothing checked off.
+  - It asks for a name when the first one's would be mixed up with it (a second 1L on the floor). A Bathroom put in the next
+    apartment is a Bathroom there, and 1L on the 2nd floor's sheet is 2L.
+  - **Duplicate another** on the note puts down the next one. Only the outline you picked is duplicated, not the rooms drawn
+    inside it.
+- **The name** of each space is on a tag inside its own outline, clear of the other names; smaller, or on two lines, in a
+  small room. Tap it to select the space. **Font size** in Properties makes it bigger.
 - **A copy is the same space.** Copy an outline and put it anywhere: on the other plan, on another sheet, round a detail or a
   flow diagram off to the side. It's one space, one row in the matrix, and everything marked up in any of its outlines
   counts there, under the floor and apartment the room is in. A space can have as many outlines as it needs.
@@ -325,7 +334,8 @@ from markups as attachments of the PDF.
   - **Drawing one round a detail:** the box that asks its name lists the spaces you have, when it's drawn outside every
     floor and apartment. Pick the room, or type its name. **No, a new space** keeps it apart.
   - **One you've drawn already:** select it and tap **Same space as…** (in the bar at the bottom, or in Properties), and
-    pick the room (every space in the file is there, the likeliest first). Its other outlines go along. **None: make this outline a space of its own** takes it out again.
+    pick the room (every space in the file is there, the likeliest first). Its other outlines go along. **None: make this
+    outline a space of its own** takes it out again.
   - **Listed on their own:** when a room is listed again with less of the building around it (its outline is off to the side,
     or on a sheet where only the cellar is drawn), or as a numbered copy (*Boiler Room 2*), the Spaces list and the matrix
     say so. **Join…** shows them all with the room each is part of, to join in one go. When it could be one of several (two

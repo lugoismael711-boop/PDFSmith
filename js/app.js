@@ -238,7 +238,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.99.32';
+  const APP_VERSION = '1.99.33';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -486,15 +486,28 @@
     return `1:${Math.round(metersPerPt / (0.0254 / 72))} (${s.unit}, calibrated)`;
   }
 
+  /** The names of a sheet's spaces: where each one's tag goes, so that none is over another (worked out as the sheet is drawn;
+   *  one moved since goes by its own outline). */
+  const tagSig = (a) => JSON.stringify([a.points, a.space.name, a.space.work || 0, (a.style && a.style.fontSize) || 0]);
+  function layTags(i) {
+    const list = state.annots.filter((a) => a.page === i && a.type === 'space' && a.space && a.points.length > 2 && markupShown(a)), sigs = new Map(list.map((a) => [a.id, tagSig(a)])), sig = [...sigs].join();
+    const pg = state.pages[i];
+    if (!pg.tags || pg.tags.sig !== sig) pg.tags = { sig, sigs, at: list.length ? G.spaceTags(list) : new Map() };
+  }
+  function tagOf(a) {
+    const t = state.pages[a.page] && state.pages[a.page].tags;
+    return t && t.at.has(a.id) && t.sigs.get(a.id) === tagSig(a) ? t.at.get(a.id) : null;
+  }
+
   /* ---------------- geometry cache ---------------- */
   const geoCache = new WeakMap();
   function geo(a) {
-    const sc = scaleFor(a.page, a);
+    const sc = scaleFor(a.page, a), tag = a.type === 'space' ? tagOf(a) : null;
     // everything the drawing depends on (a pin's colour and number come from its punch status)
-    const sig = JSON.stringify([a.type, a.points, a.breaks || 0, a.holes, a.style, a.text, a.subtext, a.importedText, sc.unitsPerPt, sc.unit, a.type === 'punch' && a.punch ? [a.punch.no, a.punch.status] : 0, a.type === 'photopin' ? (a.photos || []).length : 0, a.mime || 0, a.space ? [a.space.name, a.space.tier, a.space.work || 0] : 0, a.vp ? [a.vp.name, sc.name] : 0, a.offset || 0, a.labelAt == null ? 0 : a.labelAt, a.legend || 0, a.seq || 0]);
+    const sig = JSON.stringify([tag, a.type, a.points, a.breaks || 0, a.holes, a.style, a.text, a.subtext, a.importedText, sc.unitsPerPt, sc.unit, a.type === 'punch' && a.punch ? [a.punch.no, a.punch.status] : 0, a.type === 'photopin' ? (a.photos || []).length : 0, a.mime || 0, a.space ? [a.space.name, a.space.tier, a.space.work || 0] : 0, a.vp ? [a.vp.name, sc.name] : 0, a.offset || 0, a.labelAt == null ? 0 : a.labelAt, a.legend || 0, a.seq || 0]);
     let c = geoCache.get(a);
     if (!c || c.sig !== sig) {
-      const ctx = { scale: sc };
+      const ctx = { scale: sc, tag };
       c = { sig, ops: G.shapeOps(a, ctx), bbox: G.markupBBox(a, ctx), ctx };
       geoCache.set(a, c);
     }
@@ -870,7 +883,7 @@
           if (!sp || !sp.id || !Array.isArray(sp.points) || have.has(sp.id) || seen.has(sp.id) || sp.page >= pages.length) continue;
           state.annots.push({
             id: sp.id, type: 'space', page: sp.page, points: sp.points, style: { ...DEFAULT_STYLES.space, ...(sp.style || {}) },
-            space: { name: sp.name || 'Space', tier: +sp.tier || 0, ...(typeof sp.tie === 'string' && sp.tie ? { tie: sp.tie } : {}), ...(cleanWork(sp.work) ? { work: cleanWork(sp.work) } : {}), ...(sp.fin && typeof sp.fin === 'object' ? { fin: sp.fin } : {}) },
+            space: { name: sp.name || 'Space', tier: +sp.tier || 0, ...(typeof sp.tie === 'string' && sp.tie ? { tie: sp.tie } : {}), ...(cleanWork(sp.work) ? { work: cleanWork(sp.work) } : {}), ...(sp.own ? { own: 1 } : {}), ...(sp.fin && typeof sp.fin === 'object' ? { fin: sp.fin } : {}) },
             subject: 'Space', label: '', author: sp.author || '', created: sp.created || new Date().toISOString(), comment: '', status: '', ...(Array.isArray(sp.log) && sp.log.length ? { log: sp.log } : {}),
           });
           (state.importedIds = state.importedIds || []).push(sp.id);
@@ -1846,8 +1859,9 @@
   function renderAnnots(i) {
     const pg = state.pages[i];
     if (!pg || !pg.layers) return;
-    let main = '', hl = '', spaces = '', links = '';
+    let main = '', hl = '', spaces = '', tags = '', links = '';
     const withPhotos = [];
+    layTags(i);
     for (const a of state.annots) {
       if (a.page !== i || !markupShown(a)) continue;
       if (a.type === 'link') {
@@ -1855,7 +1869,10 @@
         continue;
       }
       if (a.type === 'space') {
-        spaces += opsToSVG(geo(a).ops, a.id);
+        // (the names over every outline)
+        const { paths, texts } = geo(a).ops;
+        spaces += opsToSVG({ paths: paths.filter((p) => !p.tag), texts: [] }, a.id);
+        tags += opsToSVG({ paths: paths.filter((p) => p.tag), texts });
         continue;
       }
       const g = geo(a);
@@ -1876,7 +1893,7 @@
     if (linksShown()) for (const x of sheetLinksOf(pg)) links += extLinkSVG(x);
     pg.layers.annots.innerHTML = links + main;
     pg.layers.hl.innerHTML = hl;
-    pg.layers.spaces.innerHTML = spaces;
+    pg.layers.spaces.innerHTML = spaces + tags;
     pg.layers.badges.innerHTML = withPhotos.length ? badgesSVG(withPhotos) : '';
     renderImages(i);
   }
@@ -2594,6 +2611,7 @@
     if (!list.length) return toast('Select a markup first (a stamp, a cloud…), then Copy');
     state.clipboard = clone(list);
     state.clipCut = null;
+    state.clipNew = false;
     updateUndoButtons();
     const one = list.length === 1 && list[0];
     if (showCopied(list, false, byKey)) return void ($('#toast').hidden = true); // (the bar says it)
@@ -2606,6 +2624,15 @@
     if (cantPaste()) return;
     if (state.pasting && state.pasting.mouse) return toast(`${touchy() ? 'Tap' : 'Click'} the sheet where it goes`, 2500);
     showCopied(clipItems(), isCut());
+  }
+  /** Duplicate, for spaces: a new one like it, no part of the one it's from. The next tap on a sheet is where it goes. */
+  function duplicateSpaces(list) {
+    state.clipboard = clone(list);
+    state.clipCut = null;
+    state.clipNew = true;
+    updateUndoButtons();
+    $('#toast').hidden = true;
+    showCopied(list);
   }
   /** Ctrl+V: at the pointer, when it's over a sheet (again without moving it: a little further along). */
   let pointerAt = null, lastPaste = null;
@@ -4800,6 +4827,7 @@
     for (const a of all) for (const [k, v] of Object.entries(a.space.fin || {})) fin[k] = { ...v, ...(fin[k] || {}) };
     for (const a of all) {
       a.space.tie = tie;
+      delete a.space.own;
       if (Object.keys(fin).length) a.space.fin = clone(fin);
     }
     spaceReindex();
@@ -4884,7 +4912,7 @@
     for (const e of all) deep.set(low(e), Math.max(deep.get(low(e)) || 0, e.path.length));
     for (const e of all) {
       const n = low(e), base = n.replace(/ \d+$/, '');
-      if (!(deep.get(n) > e.path.length || (base !== n && deep.get(base) >= e.path.length)) || e.spaces.every((x) => off.has(x.id))) continue;
+      if (!(deep.get(n) > e.path.length || (base !== n && deep.get(base) >= e.path.length)) || e.spaces.every((x) => x.space.own || off.has(x.id))) continue;
       const like = likelySame(e, all);
       if (like) out.push({ e, to: like.to });
     }
@@ -4988,7 +5016,7 @@
   function showWorkBar() {
     const a = hasMulti() ? null : selected(), bar = $('#work-bar'), on = !!(a && a.type === 'space' && a.space && !a.locked && state.tool === 'select' && !placing && $('#here-bar').hidden);
     bar.hidden = !on;
-    if (on) bar.innerHTML = `<span>${esc(a.space.name || 'Space')}</span><span class="work-sw" role="group" aria-label="New or Demo">${workSwitch(a.space.work || workFrom(a))}</span><button type="button" class="btn small" data-action="space-same" title="A detail, a diagram or a copy of a room you have already: one space, counted together">Same space as…</button>`;
+    if (on) bar.innerHTML = `<span>${esc(a.space.name || 'Space')}</span><span class="work-sw" role="group" aria-label="New or Demo">${workSwitch(a.space.work || workFrom(a))}</span><button type="button" class="btn small" data-action="space-same" title="A detail, a diagram or a copy of a room you have already: one space, counted together">Same space as…</button>${touchy() ? '' : '<button type="button" class="btn small" data-action="duplicate" title="A new space like this one, not tied to it (Ctrl+D)">Duplicate</button>'}`;
     if (on && !$('#toast').hidden) clearBar($('#toast')); // (a note up already moves over it)
   }
 
@@ -5219,11 +5247,12 @@
   const onSpaceEdge = (a, pt, tol) => {
     const P = a.points, w = ((a.style && +a.style.width) || 1) / 2;
     for (let k = 0; k < P.length; k++) if (G.distToSeg(pt, P[k], P[(k + 1) % P.length]) <= tol + w) return true;
-    // or its name
-    const fs = (a.style && +a.style.fontSize) || 11, b = G.bbox(P);
-    const tw = G.textWidth(G.spaceLabel(a), fs, true);
-    return pt[0] >= b.x && pt[0] <= b.x + fs * 0.4 + tw + tol && pt[1] >= b.y && pt[1] <= b.y + fs * 1.5 + tol;
+    return onTag(a, pt, tol); // or its name
   };
+  function onTag(a, pt, tol = 0) {
+    const t = tagOf(a) || G.spaceTag(a);
+    return !!t && pt[0] >= t.x - tol && pt[0] <= t.x + t.w + tol && pt[1] >= t.y - tol && pt[1] <= t.y + t.h + tol;
+  }
 
   /* Spaces tab: the tree (floor › apartment › room…), how many markups are in each */
   let spacesStale = true;
@@ -5610,13 +5639,24 @@
     const m = f && t && f !== t ? new RegExp(`^(\\D*)${f}(\\d\\d[A-Za-z]?|[A-Za-z])$`).exec(name) : null;
     return m ? m[1] + t + m[2] : name;
   }
+  /** Is there another space of its name where it is? (They'd be one row in the matrix.) */
+  function nameTaken(b) {
+    const k = spKey(spacePath(b));
+    return state.annots.some((x) => x !== b && x.type === 'space' && x.space && x.points.length > 2 && spKey(spacePath(x)) === k);
+  }
+  /** Could it be taken for another of its name and level? (Nothing around them says which: a Bathroom in 1R and one in 1L
+   *  are told apart, a second 1L off to the side isn't.) */
+  function nameMixed(b) {
+    const mine = spacePath(b), up = mine.slice(0, -1);
+    return nameTaken(b) || state.annots.some((x) => x !== b && x.type === 'space' && x.space && x.points.length > 2 && (x.space.tier || 0) === (b.space.tier || 0) && sameWord(x.space.name, b.space.name) &&
+      !spacePath(x).slice(0, -1).some((y) => up.some((z) => z.tier === y.tier && !sameWord(z.name, y.name))));
+  }
   /** A copied space as one of its own: nothing checked off, and a name no other space there has. */
-  function ownSpace(b) {
+  function ownSpace(b, taken = nameTaken) {
     delete b.space.tie;
     clearDone(b);
     spaceReindex();
-    const taken = () => { const k = spKey(spacePath(b)); return state.annots.some((x) => x !== b && x.type === 'space' && x.space && x.points.length > 2 && spKey(spacePath(x)) === k); };
-    for (let n = 0; n < 500 && taken(); n++) {
+    for (let n = 0; n < 500 && taken(b); n++) {
       b.space.name = nextName(b.space.name || 'Space');
       spaceReindex();
     }
@@ -5634,7 +5674,7 @@
     return spacePathAt(page, p, null, a.space.tier || 0).some((y) => mine.some((z) => z.tier === y.tier && !sameWord(z.name, y.name))) || tieMembers(a).every((x) => floorsApart(x.page, page));
   }
   async function pasteSpacesAt(page, p) {
-    const doc = state.doc, on = clipOn(page), orig = copiedSpaces(), a = orig[0], src = a ? orig : on.items, box = G.bbox(src.flatMap((x) => x.points.map(on.map))), m = midOf(box);
+    const fresh = !!state.clipNew, doc = state.doc, on = clipOn(page), orig = copiedSpaces(), a = orig[0], src = a ? orig : on.items, box = G.bbox(src.flatMap((x) => x.points.map(on.map))), m = midOf(box);
     const d = keepOn(page, box, [p[0] - m[0], p[1] - m[1]]), at = (q) => { const r = on.map(q); return [Math.round((r[0] + d[0]) * 100) / 100, Math.round((r[1] + d[1]) * 100) / 100]; };
     // New or Demo: what the plan it's put on says, else what it's drawn in there, else what the one it's from is
     const said = a ? await Promise.race([workFromTitle(page, a.points.map(at)).catch(() => ''), new Promise((r) => setTimeout(r, 1500, ''))]) : '';
@@ -5642,7 +5682,7 @@
     const w = said || workAt(page, p) || (a ? workIs(a) : src[0].space.work || 'New');
     // (from another file, or deleted since: the one here of its name and level)
     const named = a ? [] : [...spaceGroups().byKey.values()].filter((e) => sameWord(e.path[e.path.length - 1].name, src[0].space.name) && e.path[e.path.length - 1].tier === (src[0].space.tier || 0));
-    const of = a || (named.length === 1 ? named[0].spaces[0] : null), same = !!of && !elsewhere(of, page, p);
+    const of = a || (named.length === 1 ? named[0].spaces[0] : null), same = !!of && !fresh && !elsewhere(of, page, p);
     if (state.tool !== 'select') setTool('select');
     pushUndo();
     const made = src.map((x) => {
@@ -5657,16 +5697,21 @@
     });
     spaceReindex();
     for (const b of made) { putWork(b, w); spaceReindex(); }
+    let clash = false;
     if (same) {
       (a ? src : [of]).forEach((x, i) => tieTogether([x, made[i]]));
       for (const i of new Set([of.page, page])) tieTwins(i);
     } else made.forEach((b, i) => {
       if (src[i].page !== page && a) b.space.name = floorName(b.space.name || '', src[i].page, page);
-      ownSpace(b);
+      const want = b.space.name;
+      ownSpace(b, fresh ? nameMixed : nameTaken);
+      if (fresh) b.space.own = 1;
+      if (b.space.name !== want) clash = true;
     });
     changed([...new Set([...(a ? [a.page] : []), page])]);
     const b = made[0], name = b.space.name || 'Space';
     if (made.length === 1) select(b.id, narrow());
+    if (fresh) return nameNew(b, clone(src), clash);
     if (same) return saidSame(b, 'Paste another', askPaste);
     const join = () => {
       if (!state.annots.includes(b) || !state.annots.includes(of)) return;
@@ -5678,11 +5723,37 @@
     if (of) return toastAction(`${name} pasted as a space of its own: it’s in another ${tierName(Math.max(0, (of.space.tier || 0) - 1)).toLowerCase()} or on another floor`, 'Make it the same space', join, 9000, 'Rename…', () => renameSpace(b));
     toastAction(`${name} pasted: a space of its own`, 'Rename…', () => renameSpace(b), 8000, 'Paste another', askPaste);
   }
+  /** Duplicated: what the new one's called, when its name would be mixed up with another (a bathroom in the next apartment is
+   *  a Bathroom too: nothing to ask). Cancel takes it out again. */
+  async function nameNew(b, from, ask) {
+    const was = from[0].space.name || '', doc = state.doc;
+    if (ask) {
+      const inside = spaceText(spacePath(b).slice(0, -1).map((x) => ({ name: x.name })));
+      for (let name = b.space.name, no = ''; ;) {
+        const wait = dialog({ title: 'Name of the new space', html: `${inside ? `<p class="muted small">Inside: <b>${esc(inside)}</b></p>` : ''}${no ? `<p class="dlg-no" role="alert">There’s already a ${esc(no)} here. Give this one another name.</p>` : ''}`, fields: [{ name: 'n', label: tierName(b.space.tier || 0), value: name, attrs: { autocomplete: 'off' } }], ok: 'Add space' });
+        $('#dlg-body [name="n"]').select();
+        const r = await wait;
+        if (state.doc !== doc || !state.annots.includes(b)) return;
+        if (!r) {
+          undo();
+          state.redo = [];
+          return updateUndoButtons();
+        }
+        b.space.name = r.n.trim() || b.space.name;
+        spaceReindex();
+        if (!nameMixed(b)) break;
+        no = name = b.space.name;
+      }
+      changed([b.page]);
+    }
+    toastAction(`${b.space.name} is a new space, not tied to ${!was || sameWord(was, b.space.name) ? 'the first one' : was}`, 'Duplicate another', () => duplicateSpaces(from), 8000, 'Rename…', () => renameSpace(b));
+  }
   /** One outline of a space made a space of its own. */
   function splitSpace(b) {
     if (!state.annots.includes(b)) return;
     pushUndo();
     ownSpace(b);
+    b.space.own = 1;
     changed([b.page]);
     toastAction(`${b.space.name} is a space of its own`, 'Rename…', () => renameSpace(b), 7000);
   }
@@ -5737,8 +5808,12 @@
       setPanel('left', false);
       setPanel('right', false);
     }
-    const one = list.length === 1 && list[0], name = one ? (one.space && one.space.name) || one.subject || G.TYPE_NAMES[one.type] : `${list.length} ${sp ? 'spaces' : 'markups'}`;
+    const fresh = sp && state.clipNew, one = list.length === 1 && list[0], name = one ? (one.space && one.space.name) || one.subject || G.TYPE_NAMES[one.type] : `${list.length} ${sp ? 'spaces' : 'markups'}`;
     const where = touchy() ? 'Tap where it goes' : byKey ? 'Ctrl+V puts it at the pointer' : 'Click where it goes';
+    if (fresh) {
+      bar.innerHTML = `<span class="pb-t"><b>Duplicate ${esc(name)}.</b> ${touchy() ? 'Tap' : 'Click'} where the new space goes</span><button type="button" class="pb-x" data-paste-as="x" aria-label="Close" title="Close (Esc)">✕</button>`;
+      return true;
+    }
     bar.innerHTML = `<span class="pb-t"><b>${esc(name)}</b><span class="pb-c"> ${cut ? 'cut' : 'copied'}.</span> ${one ? where : where.replace('it goes', 'they go').replace('puts it', 'puts them')}${sp ? ', or onto its plan:' : ''}</span>` +
       (sp ? `<span class="work-sw" role="group" aria-label="Paste as New or Demo">${['New', 'Demo'].map((x) => `<button type="button" data-paste-as="${x}" style="--wk:${workColor(x)}">${x}</button>`).join('')}</span>` : '<button type="button" class="btn" data-paste-as="" title="As it sits on the sheet it’s from (on that sheet, just beside it)">Same place</button>') +
       '<button type="button" class="pb-x" data-paste-as="x" aria-label="Close" title="Close (Esc)">✕</button>';
@@ -12157,6 +12232,7 @@
   function sheetMenu(i, p, e, a) {
     const rows = [];
     if (a) rows.push(['Cut', () => cutSelection()], ['Copy', () => copySelection()]);
+    if (a && a.type === 'space') rows.push(['Duplicate', () => duplicateSelected()]);
     if (clipItems().length) rows.push(['Paste', () => pasteAt(i, p)]);
     const sp = a ? null : spacesOnPage(i).filter((x) => markupShown(x.a) && x.a.id !== state.sel && G.pointInPoly(p, x.a.points)).sort((x, y) => x.area - y.area)[0];
     if (sp) rows.push([`Select ${sp.a.space.name || 'space'}`, () => { if (state.tool !== 'select') setTool('select'); select(sp.a.id, narrow()); }]);
@@ -12204,8 +12280,10 @@
         if (G.hitTest(a, p, tol, g.ctx, g.ops, g.bbox)) return a;
       }
     }
-    // spaces last, and only by their outline or name (tapping inside a room isn't picking the room)
+    // spaces last, and only by their name or outline (tapping inside a room isn't picking the room)
     if (!(opts && opts.noSpaces)) {
+      const named = state.annots.find((a) => a.page === i && a.type === 'space' && a.points.length > 2 && markupShown(a) && onTag(a, p));
+      if (named) return named;
       for (let k = state.annots.length - 1; k >= 0; k--) {
         const a = state.annots[k];
         if (a.page === i && a.type === 'space' && a.points.length > 2 && markupShown(a) && onSpaceEdge(a, p, tol)) return a;
@@ -13918,7 +13996,7 @@
   selBar.hidden = true;
   selBar.setAttribute('role', 'toolbar');
   selBar.setAttribute('aria-label', 'Selected markup');
-  selBar.innerHTML = '<button type="button" data-action="cut">Cut</button><button type="button" data-action="copy">Copy</button><button type="button" data-action="space-to-sheets" id="sel-sheets" hidden>Other sheets…</button><button type="button" class="del" data-action="delete"><i data-icon="trash"></i> Delete</button>';
+  selBar.innerHTML = '<button type="button" data-action="cut">Cut</button><button type="button" data-action="copy">Copy</button><button type="button" data-action="duplicate" id="sel-dup" hidden>Duplicate</button><button type="button" data-action="space-to-sheets" id="sel-sheets" hidden>Other sheets…</button><button type="button" class="del" data-action="delete"><i data-icon="trash"></i> Delete</button>';
   document.body.append(selBar);
   selBar.addEventListener('mousedown', (e) => e.preventDefault());
   let selBarT = 0;
@@ -13941,6 +14019,7 @@
       u.y0 = Math.min(u.y0, r.top + b.y * s); u.y1 = Math.max(u.y1, r.top + (b.y + b.h) * s);
     }
     if (!(u.x1 > v.left && u.x0 < v.right && u.y1 > v.top && u.y0 < v.bottom)) return;
+    selBar.querySelector('#sel-dup').hidden = !list.every((x) => x.type === 'space');
     selBar.querySelector('#sel-sheets').hidden = !(list.length === 1 && list[0].type === 'space' && state.pages.length > 1);
     selBar.hidden = false;
     const w = selBar.offsetWidth, h = selBar.offsetHeight, gap = 26; // clear of the handles
@@ -13976,7 +14055,8 @@
   }
   function duplicateSelected(offset) {
     const off = offset == null ? 12 : offset;
-    const many = multiSel();
+    const many = multiSel(), one = many.length ? null : selected();
+    if (one && one.type === 'space' && one.space) return duplicateSpaces([one]);
     if (many.length) {
       pushUndo();
       const copies = [];
@@ -13991,9 +14071,8 @@
     const a = selected();
     if (!a) return;
     const b = copyOf(a, off);
-    commit(b, b.space ? () => { spaceReindex(); tieTogether([a, b]); } : null);
+    commit(b);
     select(b.id);
-    if (b.space) saidSame(b);
   }
   /** Paste copied markups on a page, their middle at p (as near as the sheet's edge lets them). */
   function pasteMarkups(items, page, p) {
@@ -21497,7 +21576,7 @@
     const spaces = state.annots.filter((a) => a.type === 'space' && a.space);
     const spacesJson = spaces.length || state.spaceTiers ? JSON.stringify({
       v: 1, tiers: spaceTiers(), locFrom: locFrom(), order: normSpaceOrder(state.spaceOrder) || undefined,
-      spaces: spaces.map((a) => ({ id: a.id, page: a.page, points: a.points, name: a.space.name, tier: a.space.tier, tie: a.space.tie || undefined, work: a.space.work || undefined, fin: a.space.fin || undefined, log: a.log || undefined, style: a.style, author: a.author, created: a.created })),
+      spaces: spaces.map((a) => ({ id: a.id, page: a.page, points: a.points, name: a.space.name, tier: a.space.tier, tie: a.space.tie || undefined, work: a.space.work || undefined, own: a.space.own || undefined, fin: a.space.fin || undefined, log: a.log || undefined, style: a.style, author: a.author, created: a.created })),
     }) : null;
     const punchWhere = (a) => { const path = spacePath(a); return { loc: punchLoc(a), above: [aboveText(path), path.work && `Work: ${path.work}`].filter(Boolean).join(' · ') }; };
     const phases = normPhases(state.phases);

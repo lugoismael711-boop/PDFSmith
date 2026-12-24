@@ -1028,6 +1028,9 @@ body.osk-on .hw-hint { display: none; } /* room for the writing pad above it */
 .sel-bar button { min-height: 42px; padding: 0 15px; border: 0; border-left: 1px solid rgba(255, 255, 255, 0.16); background: none; color: inherit; font: inherit; font-size: 15px; cursor: pointer; }
 .sel-bar button:first-child { border-left: 0; }
 .sel-bar .del { background: #c62828; font-weight: 600; }
+@media (max-width: 520px) { .sel-bar button { padding: 0 9px; font-size: 14px; } }
+.dlg-no { margin: 0 0 8px; color: #c62828; font-weight: 600; font-size: 13px; }
+:root[data-theme='dark'] .dlg-no { color: #ff8a80; }
 .sel-bar svg { width: 16px; height: 16px; vertical-align: -3px; }
 /* a key: all of its place takes the tap (.osk-k), its cap is what's seen (.osk-c) */
 .osk-k { flex: 1 1 0; min-width: 0; height: 62px; padding: 4px 5px; box-sizing: border-box; border: 0; background: none; color: inherit; font: inherit; touch-action: none; -webkit-user-select: none; user-select: none; }

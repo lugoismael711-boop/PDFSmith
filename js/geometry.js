@@ -697,6 +697,100 @@
 
   /** A space's name on the drawing, and what it's marked: "Boiler Room (Demo)". */
   const spaceLabel = (a) => (a.space && a.space.name ? a.space.name + (a.space.work ? ` (${a.space.work})` : '') : '');
+
+  /* Where a space's name goes: on a tag wholly inside its outline (an L-shaped room's corner can be in the next one), as far
+   * up and to the left as it fits; smaller, or on two lines, in a space too small for it. */
+  /** The stretches of a level band (y0 to y1) that a polygon covers from top to bottom — or, with `any`, touches at all. */
+  function bandOf(P, y0, y1, any) {
+    const cuts = [];
+    for (let k = 0; k < P.length; k++) {
+      let a = P[k], b = P[(k + 1) % P.length];
+      if (a[1] > b[1]) [a, b] = [b, a];
+      if (b[1] <= y0 || a[1] >= y1) continue; // (one along the band's edge doesn't cross it)
+      const at = (y) => (b[1] - a[1] < 1e-9 ? null : a[0] + ((b[0] - a[0]) * (y - a[1])) / (b[1] - a[1])), p = a[1] < y0 ? at(y0) : a[0], q = b[1] > y1 ? at(y1) : b[0];
+      cuts.push([Math.min(p, q), Math.max(p, q)]);
+    }
+    cuts.sort((x, y) => x[0] - y[0]);
+    const m = [];
+    for (const c of cuts) {
+      if (m.length && c[0] <= m[m.length - 1][1]) m[m.length - 1][1] = Math.max(m[m.length - 1][1], c[1]);
+      else m.push(c.slice());
+    }
+    const out = any ? m.map((c) => c.slice()) : [], mid = (y0 + y1) / 2;
+    for (let k = 1; k < m.length; k++) if (pointInPoly([(m[k - 1][1] + m[k][0]) / 2, mid], P)) out.push([m[k - 1][1], m[k][0]]);
+    return out.sort((x, y) => x[0] - y[0]);
+  }
+  /** The spot for a tag w × h in an outline, clear of the others (polygons) and boxes: [x, y], or null. */
+  function tagSpot(P, w, h, gap, others, boxes) {
+    const b = bbox(P), H = h + gap * 2, W = w + gap * 2;
+    if (b.w < W || b.h < H) return null;
+    const ys = [];
+    for (const q of [P, ...others]) for (const p of q) ys.push(p[1]);
+    for (const r of boxes) ys.push(r.y + r.h);
+    for (let k = 0, step = Math.max(h / 3, (b.h - H) / 50); b.y + k * step <= b.y + b.h - H; k++) ys.push(b.y + k * step);
+    let last = NaN;
+    for (const y of ys.sort((x, z) => x - z)) {
+      if (y < b.y - 1e-6 || y > b.y + b.h - H + 1e-6 || y - last < 0.05) continue;
+      last = y;
+      let free = bandOf(P, y, y + H);
+      const taken = others.flatMap((q) => bandOf(q, y, y + H, true));
+      for (const r of boxes) if (r.y < y + H && r.y + r.h > y) taken.push([r.x, r.x + r.w]);
+      for (const t of taken) free = free.flatMap((f) => (t[1] <= f[0] || t[0] >= f[1] ? [f] : [[f[0], t[0]], [t[1], f[1]]].filter((g) => g[1] - g[0] >= W)));
+      const at = free.find((f) => f[1] - f[0] >= W - 1e-6);
+      if (at) return [at[0] + gap, y + gap];
+    }
+    return null;
+  }
+  /** Its name on one line, and on two when it has more words: { lines, w } at size 1. */
+  function tagLines(name) {
+    const wide = (l) => Math.max(...l.map((t) => textWidth(t, 100, true))) / 100, one = { lines: [name], w: wide([name]) }, words = name.split(' ');
+    let two = null;
+    for (let k = 1; k < words.length; k++) {
+      const lines = [words.slice(0, k).join(' '), words.slice(k).join(' ')], w = wide(lines);
+      if (!two || w < two.w) two = { lines, w };
+    }
+    return two ? [one, two] : [one];
+  }
+  /** The tag of one space: { x, y, w, h, size, lines }. `others`: the spaces inside it (its name keeps out of them when there's
+   *  room, or it'd read as theirs); `boxes`: the tags there already. */
+  function spaceTag(a, others, boxes) {
+    const name = spaceLabel(a), P = a.points;
+    if (!name || !P || P.length < 3) return null;
+    const full = +((a.style && a.style.fontSize) || 11), ways = tagLines(name), dim = (l, s) => ({ w: l.w * s + s * 0.7, h: s * (0.35 + 1.1 * l.lines.length) });
+    const tries = [];
+    if (others && others.length) tries.push([[1, 0.8], others, boxes || []]);
+    if (boxes && boxes.length) tries.push([[1, 0.85, 0.7, 0.55], [], boxes]);
+    tries.push([[1, 0.85, 0.7, 0.55, 0.42, 0.32, 0.24], [], []]);
+    for (const [sizes, polys, taken] of tries) {
+      for (const k of sizes) {
+        for (const l of ways) {
+          const size = full * k, d = dim(l, size), at = tagSpot(P, d.w, d.h, size * 0.3, polys, taken);
+          if (at) return { x: at[0], y: at[1], ...d, size, lines: l.lines };
+        }
+      }
+    }
+    // a sliver: as small as it gets, over its middle
+    const size = full * 0.24, l = ways[0], d = dim(l, size), c = centroid(P);
+    return { x: c[0] - d.w / 2, y: c[1] - d.h / 2, ...d, size, lines: l.lines };
+  }
+  /** The tags of a sheet's spaces, none over another: id → tag. The smallest first: they've the least room to choose from. */
+  function spaceTags(list) {
+    const all = list.filter((a) => a.points && a.points.length > 2 && spaceLabel(a)).map((a) => ({ a, area: Math.abs(polyArea(a.points)), b: bbox(a.points) }));
+    all.sort((x, y) => x.area - y.area || ((y.a.space.tier || 0) - (x.a.space.tier || 0)));
+    const out = new Map(), done = [];
+    for (const e of all) {
+      const near = done.filter((d) => d.b.x < e.b.x + e.b.w && d.b.x + d.b.w > e.b.x && d.b.y < e.b.y + e.b.h && d.b.y + d.b.h > e.b.y);
+      const tag = spaceTag(e.a, near.filter((d) => d.area < e.area * 0.98).map((d) => d.a.points), near.map((d) => d.tag));
+      out.set(e.a.id, tag);
+      done.push({ ...e, tag });
+    }
+    return out;
+  }
+  /** Black or white: what reads on a color. */
+  function inkOn(color) {
+    const m = /^#?([0-9a-f]{6})$/i.exec(color || ''), n = m ? parseInt(m[1], 16) : 0, lin = (v) => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+    return 0.2126 * lin((n >> 16) & 255) + 0.7152 * lin((n >> 8) & 255) + 0.0722 * lin(n & 255) > 0.36 ? '#1b1f24' : '#ffffff';
+  }
   function shapeOps(a, ctx) {
     ctx = ctx || {};
     const s = a.style || {};
@@ -839,16 +933,16 @@
         break;
       }
       case 'space': {
-        // a named space (floor, unit, room…): light fill, dashed outline, its name in the corner
+        // a named space (floor, unit, room…): light fill, dashed outline, its name on a tag inside it
         if (p.length < 3) {
           if (p.length === 2) paths.push({ ...base, fill: null, cmds: polyCmds(p, false) }); // still drawing
           break;
         }
         paths.push({ ...base, cap: 'butt', fill: fill, fillOpacity, cmds: polyCmds(p, true) });
-        const name = spaceLabel(a);
-        if (name) {
-          const b = bbox(p);
-          texts.push({ x: b.x + fs * 0.4, y: b.y + fs * 1.15, text: name, size: fs, color: stroke, bold: true, opacity: 1 });
+        const t = ctx.tag || spaceTag(a);
+        if (t) {
+          paths.push({ tag: true, stroke: '#ffffff', width: t.size * 0.09, opacity: 0.9, fill: stroke, fillOpacity: 1, dash: null, cap: 'butt', cmds: roundRectCmds({ x: t.x, y: t.y, w: t.w, h: t.h }, t.size * 0.25) });
+          t.lines.forEach((text, k) => texts.push({ x: t.x + t.size * 0.35, y: t.y + t.size * (1.03 + 1.1 * k), text, size: t.size, color: inkOn(stroke), bold: true, opacity: 1 }));
         }
         break;
       }
@@ -1314,7 +1408,7 @@
 
   PE.geo = {
     dist, bbox, rectFrom, polyLength, polyArea, centroid, distToSeg, pointInPoly, textWidth, wrapText, simplify, strokesOf, fontCss, faceOf, tidyInk, inkLines,
-    shapeOps, spaceLabel, markupBBox, hitTest, cmdsToD, flatten, measure, attachmentIcon, leaderExt, labelReach, PUNCH_COLORS, fmtLength, fmtArea, fmtVolume, fmtFtIn, parseLength, netArea,
+    shapeOps, spaceLabel, spaceTag, spaceTags, markupBBox, hitTest, cmdsToD, flatten, measure, attachmentIcon, leaderExt, labelReach, PUNCH_COLORS, fmtLength, fmtArea, fmtVolume, fmtFtIn, parseLength, netArea,
     UNITS, SCALE_PRESETS, DEFAULT_SCALE, MEASURE_TYPES, TYPE_NAMES, stampLayout, STAMP_SIZES, headsOf, END_TYPES, HEADS, NO_SEQ, textX0,
   };
 })();
