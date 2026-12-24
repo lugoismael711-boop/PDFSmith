@@ -93,7 +93,7 @@ the program its version.
 | **Viewing** | **One sheet at a time** (how a drawing opens; **two fingers forward or back turn the sheets**, on a trackpad and on the iPad's screen, and so do ‹ ›, **Ctrl+← / →**, arrow keys and Page Up/Down; the **mouse wheel zooms** there, about the pointer, like Bluebeam) or continuous scrolling (**View › Continuous**). **Pinch on a trackpad** to zoom with your fingers; press the wheel and drag to pan, anywhere. Hide either side panel with the toolbar buttons at each end or the `[` and `]` keys; the drawing refits to the space. Page thumbnails, fit width/page, Ctrl+wheel zoom around the cursor, pan (Space/H/middle mouse), light and dark themes |
 | **Markups** | Text boxes and callouts in **bold**, *italic*, and Helvetica, Times or Courier (Properties › Font, B, I; Bluebeam keeps them), aligned left, center or right. Lines, arrows, polylines and dimensions with the **ends** you pick (arrows, dots, ticks…), and markups **numbered** as you make them (1, 2, 3… or RFI-001…); see [Line ends, alignment and numbering](#line-ends-text-alignment-and-numbered-markups). Pen, **✍ Write** (a pad to write notes big and place them small and neat, or turn handwriting into text; see [Writing notes by hand](#writing-notes-by-hand--write)), highlighter, line, arrow, rectangle, ellipse, revision cloud, Cloud+ (polygon cloud), polyline, polygon, text box, callout, **stamps**: 20 standard ones (Approved, Approved as Noted, Revise and Resubmit, Rejected, Submittal Review with its checkboxes…) and your own, made in the **Stamp Studio** (see [Stamps](#stamps)). **Dimension** (Shift+D) draws a dimension line with arrows: when you lift the pen, a box opens to type its value (such as `8'-6"`) or leave it blank. Tap a selected dimension again to change the value |
 | **Measurement** | Calibrate from a known dimension or pick a preset scale (architectural, engineering, metric), per page or all pages; measuring on a sheet with no scale asks for one, like Bluebeam. **Viewports** give a detail drawn at another scale its own scale (see [Viewports](#viewports-details-at-another-scale)), saved in the PDF for Bluebeam. Length, polylength, perimeter, area (polygon or rectangle), volume (area × depth, in cubic yards for imperial), diameter (with circle area), angle and count. Cutouts subtract openings from areas and volumes. Feet-inches output to 1/16" |
-| **Editing** | Select, move, reshape with vertex handles, nudge with arrow keys, copy/paste/duplicate, undo/redo, color, fill, line width, opacity, dash, font size. **Select several at once** (**Select Multiple**, Shift-click, Ctrl+A) to move, restyle, delete or flatten them together, **Lock** markups so they can't be moved or changed by accident, and **Flatten** markups into the drawing; see [Selecting several markups](#selecting-several-markups), [Locking markups](#locking-markups) and [Flatten](#flatten) |
+| **Editing** | Select, move, reshape with vertex handles, nudge with arrow keys, copy and paste where you tap (see [Moving, copying and pasting](#moving-copying-and-pasting)), duplicate, undo/redo, color, fill, line width, opacity, dash, font size. **Select several at once** (**Select Multiple**, Shift-click, Ctrl+A) to move, restyle, delete or flatten them together, **Lock** markups so they can't be moved or changed by accident, and **Flatten** markups into the drawing; see [Selecting several markups](#selecting-several-markups), [Locking markups](#locking-markups) and [Flatten](#flatten) |
 | **Markups list** | Sortable and filterable table with subject, sheet/page label, label, measurement, author, date, status and comment, plus live totals. **Column filters** like Bluebeam's: tick the subjects, pages, colors, statuses… to show, and **Select all** selects every markup the list shows; see [Picking markups from the list](#picking-markups-from-the-list) |
 | **Excel export** | **Export to Excel** builds a `.xlsx` workbook like Bluebeam's Markups Summary: a *Summary* sheet with quantities grouped by subject and label plus totals, a *By Page* sheet, and a *Markups* sheet with every markup's length, perimeter, area, depth, volume, count, scale, author, date, status, comments and trade. A *Photos* sheet has a row for each photo (its floor, apartment, trade and description), and a *By Trade* sheet a row for each space and trade, with its status and notes (each photo's description), every trade in the file listed for each apartment, like a trade status form. Each time, you tick the **sheets and columns** to export; your choice is ticked the next time. CSV is also available, with its columns chosen the same way |
 | **Tool Chest** | Tool sets ready for takeoff and review: Markup, Review Stamps, Areas & Volumes (flooring, ceilings, concrete), Linear and Counts. Each tool remembers its color, settings, subject and label, so quantities group correctly in the summary. Save your own tools, then **Export** a set to a tool set file (`.json`) that teammates can **Import** |
@@ -308,14 +308,21 @@ from markups as attachments of the PDF.
     title says so (*CELLAR FLOOR DEMOLITION PLAN*).
   - **To change one,** select it (tap its outline, or its row in the Space List; tap the row again for the other
     plan) and tap **New | Demo**, at the bottom of the drawing or at the top of Properties.
-  - Or **copy** the outline: tap it, **Copy**, then **New** or **Demo** in the bar at the bottom. It goes onto that
-    plan of the sheet, as the same space, selected so you can drag it into place. It works on another sheet too.
+  - Or **copy** the outline: tap it, **Copy**, then tap where it goes on the other plan. It's the same space there, and
+    Demo or New by that plan's title. **New** and **Demo** in the bar at the bottom put it onto that plan for you,
+    selected so you can drag it into place. Both work on another sheet too.
   - Set a whole plan to Demo (say, the cellar's outline on the demolition plan), and the rooms inside it are too.
   - **Completion matrix:** one row for the room, and under it a line for its **Demo** and one for its **New**, each
     with its own check-offs and percentage. The totals of each are at the top.
   - **Excel, the punch list and the open items report** say Demo or New on every item: a **Demo / New** column in
     Excel, a colored mark in the reports. In Bluebeam, a punch item's comment has it (*Work: Demo*).
   - With no Demo in a file, nothing says New either.
+- **Copying a room for the next one:** select it, **Copy**, and tap where the next one goes. On the same plan the copy is
+  **a space of its own**, named after the one it's from (401 → 402, 6G → 6H, Bedroom → Bedroom 2), with nothing
+  checked off; **Rename…** is on the note. On another sheet of the same floor it's **the same space**, counted
+  together; **Make it a separate space** is on the note if it isn't. On another floor's sheet it's a space of its own (401 from the 4th floor is 501 on the 5th).
+  While you choose where, the sheet's other spaces show, even with spaces hidden.
+- **Moving a space:** select it and drag it from anywhere inside. The markups in it stay where they are. The note has **Undo**.
 - **Deleting a space:** in the Spaces list on the left, swipe its row to the left and tap
   **Delete**, as in Mail on the iPad. A long swipe deletes it at once. A mouse drag works too.
   The markups inside it stay. **Undo** on the note that appears (or ↶) brings the space back.
@@ -1092,6 +1099,23 @@ the oldest first.
 - **Repeat Tool:** on (the default), a tool stays active so you can place the same markup again and
   again. Off, the app goes back to Select after each markup and selects it, as in Bluebeam.
 
+## Moving, copying and pasting
+
+It works alike for markups, photos, stamps and spaces, with a finger, the Pencil or a mouse.
+
+- **Move:** select it, then drag it from anywhere on it or inside it. Its corners (and the **+** on its edges) still
+  reshape it. One that fills most of the screen is dragged by its outline, so that a finger inside it still scrolls.
+- **Or press and hold** any markup for half a second and drag: it's picked up without selecting it first.
+- At the edge of the screen the drawing scrolls along. It stays on its sheet. Two fingers still zoom and scroll.
+- **Copy, then tap where it goes:** select it (or several), tap **Copy** (or **Cut**) beside it, and tap the drawing. It lands
+  with its middle there, selected, ready to drag. You can scroll, zoom and go to another sheet first. Each tap
+  pastes once; **Paste another** is on the note. **Same place** in the bar puts it where it sits on its own sheet (for a space: **New** or **Demo**, onto that plan).
+  **✕** or Esc ends it.
+- **Or press and hold empty paper** (right-click with a mouse) and tap **Paste**: it goes right there.
+- **Keys:** Ctrl+C, then **Ctrl+V** pastes at the pointer. **Ctrl+Shift+V** pastes in the same place.
+- A copy of a finished item starts as not done. What's cut keeps everything, its comments and status too.
+- To another sheet: **Cut** it, go there, and tap. Locked markups stay put.
+
 ## Selecting several markups
 
 - **Select Multiple** (next to **Select** on the Home, Markup, Measure and Spaces tabs): drag a box
@@ -1208,7 +1232,7 @@ and see what changed.
 **Stamp** (Markup or Home tab, or S) opens the **Stamps** list: tap a stamp, then tap the drawing
 where it goes, with the Pencil or a finger. Tap **Stamp** again for another one. To put the same
 stamp on other sheets: select it, **Copy** (Markup or Home tab › Select, or Properties), go to the
-sheet, **Paste**: it goes in the same place (on its own sheet, just beside it), ready to drag.
+sheet and tap where it goes, or tap **Same place** in the bar at the bottom.
 
 - **Standard stamps,** like Bluebeam's: *Approved, Approved as Noted, Revise and Resubmit,
   Rejected, Not Approved, Reviewed, Submittal Review, For Construction, Not for Construction, For
@@ -1623,7 +1647,8 @@ Works with Apple Pencil (iPad), Surface Pen, Wacom and other styluses in Chrome,
   continuous view (single page: up and down too). Zoomed in, a finger moves the drawing first; at its
   side, the next swipe turns the page. Once a Pencil has been used, it works with any tool.
 - **A markup selected** has **Cut**, **Copy** and **Delete** beside it (tablets and phones); a deleted one
-  comes back with **Undo**.
+  comes back with **Undo**. After Copy or Cut, tap where it goes. A finger drags what's selected, even once a Pencil
+  has been used; anywhere else it scrolls.
 
 ## Dimensions vs. measurements
 

@@ -238,7 +238,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.99.28';
+  const APP_VERSION = '1.99.29';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -295,21 +295,32 @@
     const t = $('#toast');
     t.textContent = msg;
     t.hidden = false;
+    clearBar(t);
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => (t.hidden = true), ms || 2600);
   }
-  /** A note with one button on it (Undo…). */
-  function toastAction(msg, label, fn, ms) {
+  /** Clear of a bar at the foot of the drawing (New | Demo under a space…). */
+  function clearBar(t) {
+    t.style.bottom = '';
+    const r = t.getBoundingClientRect(), bar = [...document.querySelectorAll('.draft-bar:not([hidden])')].map((b) => b.getBoundingClientRect()).find((b) => b.height && b.top < r.bottom && b.bottom > r.top);
+    if (bar) t.style.bottom = `${Math.round(innerHeight - bar.top + 8)}px`;
+  }
+  /** A note with a button on it (Undo…), or two. */
+  function toastAction(msg, label, fn, ms, label2, fn2) {
     toast(msg, ms || 5000);
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'toast-btn';
-    b.textContent = label;
-    b.addEventListener('click', () => {
-      $('#toast').hidden = true;
-      fn();
-    });
-    $('#toast').append(' ', b);
+    for (const [text, act] of [[label, fn], [label2, fn2]]) {
+      if (!text) continue;
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'toast-btn';
+      b.textContent = text;
+      b.addEventListener('click', () => {
+        $('#toast').hidden = true;
+        act();
+      });
+      $('#toast').append(' ', b);
+    }
+    clearBar($('#toast'));
   }
 
   /** Modal form. fields: [{name,label,type,value,options,attrs}] → values | null */
@@ -1414,7 +1425,10 @@
       // (a page of a drawing being rebuilt — a flatten, a page edit — takes no input)
       svg.addEventListener('pointerdown', (e) => state.pages[i] && state.pages[i].svg === svg && onPointerDown(e, i));
       svg.addEventListener('dblclick', (e) => state.pages[i] && state.pages[i].svg === svg && onDblClick(e, i));
-      svg.addEventListener('contextmenu', (e) => e.preventDefault());
+      svg.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        if (state.pages[i] && state.pages[i].svg === svg) rightClick(e, i);
+      });
       pageObserver.observe(el);
       renderAnnots(i);
     });
@@ -2387,7 +2401,8 @@
   function selSVG(a, k) {
     const b = geo(a).bbox;
     const pad = 3 * k;
-    let s = `<rect x="${b.x - pad}" y="${b.y - pad}" width="${b.w + pad * 2}" height="${b.h + pad * 2}" fill="none" stroke="${a.locked ? '#57606a' : '#1f6feb'}" stroke-width="${k}" stroke-dasharray="${4 * k} ${3 * k}"/>`;
+    const up = !a.locked && state.drag && state.drag.lifted && state.drag.a === a; // held: in hand
+    let s = `<rect x="${b.x - pad}" y="${b.y - pad}" width="${b.w + pad * 2}" height="${b.h + pad * 2}" fill="${up ? '#1f6feb' : 'none'}" fill-opacity="${up ? 0.14 : 0}" stroke="${a.locked ? '#57606a' : '#1f6feb'}" stroke-width="${(up ? 2.5 : 1) * k}"${up ? '' : ` stroke-dasharray="${4 * k} ${3 * k}"`}/>`;
     if (a.locked) return s + lockBadge(b.x + b.w + pad, b.y - pad, k); // no handles: it can't be reshaped
     if (a.type === 'image' || a.type === 'viewport' || a.type === 'link') {
       // big square corner handles: drag any corner to resize the photo (or the viewport, or the link)
@@ -2558,24 +2573,42 @@
     $$('[data-action=redo]').forEach((b) => (b.disabled = d ? !(d.back && d.back.length) : !state.redo.length));
     $$('[data-action=paste]').forEach((b) => (b.disabled = !state.clipboard || !state.doc));
   }
-  /** Copy the selected markups (a stamp…), to paste on this sheet or any other. */
-  function copySelection() {
+  /** Copy the selected markups (a stamp…), to paste where you tap, on this sheet or any other. byKey: Ctrl+C (Ctrl+V
+   *  pastes at the pointer: a click goes on picking). */
+  function copySelection(byKey) {
     const list = selection();
     if (!list.length) return toast('Select a markup first (a stamp, a cloud…), then Copy');
     state.clipboard = clone(list);
     state.clipCut = null;
     updateUndoButtons();
     const one = list.length === 1 && list[0];
-    if (showCopied(list)) return void ($('#toast').hidden = true); // (the bar says it, with Paste on it)
-    toast(`${one ? one.subject || G.TYPE_NAMES[one.type] : `${list.length} markups`} copied — Paste puts ${one ? 'it' : 'them'} on this sheet or any other`, 3500);
+    if (showCopied(list, false, byKey)) return void ($('#toast').hidden = true); // (the bar says it)
+    toast(`${one ? one.subject || G.TYPE_NAMES[one.type] : `${list.length} markups`} copied — Ctrl+V puts ${one ? 'it' : 'them'} at the pointer, on this sheet or any other`, 3500);
   }
+  const clipItems = () => (!state.clipboard ? [] : Array.isArray(state.clipboard) ? state.clipboard : [state.clipboard]);
+  const cantPaste = () => (!clipItems().length ? toast('Copy a markup first: select it, then Copy') : !state.doc || !state.pages.length ? toast('Open a PDF first') : false) !== false;
+  /** The Paste button: the bar's up, and the next tap on a sheet is where it goes. */
+  function askPaste() {
+    if (cantPaste()) return;
+    if (state.pasting && state.pasting.mouse) return toast(`${touchy() ? 'Tap' : 'Click'} the sheet where it goes`, 2500);
+    showCopied(clipItems(), isCut());
+  }
+  /** Ctrl+V: at the pointer, when it's over a sheet (again without moving it: a little further along). */
+  let pointerAt = null, lastPaste = null;
+  function pasteByKey() {
+    if (cantPaste()) return;
+    const el = pointerAt && document.elementFromPoint(pointerAt.clientX, pointerAt.clientY), i = el && el.closest && el.closest('svg.overlay') ? pageUnder(pointerAt) : null;
+    if (i == null) return pasteClipboard();
+    const again = lastPaste && lastPaste.x === pointerAt.clientX && lastPaste.y === pointerAt.clientY && lastPaste.i === i ? lastPaste.n + 1 : 0, p = pagePoint(pointerAt, i), off = (again * 14) / state.scale;
+    lastPaste = { x: pointerAt.clientX, y: pointerAt.clientY, i, n: again };
+    return pasteAt(i, [p[0] + off, p[1] + off], true);
+  }
+  /** In the same place: as it sits on its own sheet (a little off, on that one) — or, when you've gone somewhere else on
+   *  its sheet, in the middle of what you see. */
   function pasteClipboard() {
-    if (!state.clipboard) return toast('Copy a markup first: select it, then Copy');
-    if (!state.doc) return toast('Open a PDF first');
-    pasteMarkups(Array.isArray(state.clipboard) ? state.clipboard : [state.clipboard]);
-    const n = Array.isArray(state.clipboard) ? state.clipboard.length : 1;
-    showCopied(null);
-    toast(n > 1 ? `Pasted ${n} markups — drag them where they go` : 'Pasted — drag it where it goes', 2500);
+    if (cantPaste()) return;
+    const items = clipItems(), i = state.current, here = items.every((b) => b.page === i), box = boxOfAll(items), m = midOf(box);
+    return pasteAt(i, !here ? m : box.w && box.h && !inSight(box, i) ? midOf(viewOf(i)) : [m[0] + 16, m[1] + 16], true);
   }
 
   /** Light up on/off buttons (every copy in the ribbon). */
@@ -2685,6 +2718,8 @@
     const wasTool = state.tool, wasItem = state.preset && state.preset.item;
     if (t !== 'pen') penRun = { page: -1, ids: [] };
     if (state.draft && state.draft.type !== t) finishDraft();
+    if (state.pasting && t !== 'select' && t !== 'selectbox' && t !== 'pan') showCopied(null);
+    hideSheetMenu();
     if (t !== 'dimension') closeInlineEditor(true);
     renderSnap(null);
     state.tool = t;
@@ -5325,18 +5360,170 @@
     }
     toast(`${made.length > 1 ? `${made.length} spaces` : name}${hasWorks() ? ` (${w})` : ''} pasted: the same space${made.length > 1 ? 's' : ''}, counted together. Drag ${made.length > 1 ? 'them' : 'it'} into place`, 5000);
   }
-  /** After Copy: what's copied, and Paste beside it, until it's pasted or closed (null: put away). */
-  function showCopied(list, cut) {
+  /* ---------------- pasted where you tap ----------------
+   * After Copy (or Cut, or the Paste button) the bar's up and the next tap on any sheet puts a copy there, its middle under
+   * the finger: state.pasting = { mouse: a click does too }. Dragging and pinching move the sheet as ever. */
+  const isCut = () => !!(state.clipCut && state.clipCut.doc === state.docKey && clipItems().some((c) => !backFrom(c)));
+  /** A cut one that's back in the drawing (pasted already, or the cut was undone): from then on, it's a copy. */
+  const backFrom = (c) => state.annots.some((x) => x.id === c.id || (state.clipCut && state.clipCut.put && x.id === state.clipCut.put.get(c.id)));
+  /** How far to move a box so that it stays on its sheet (where it fits). */
+  function keepOn(page, b, d) {
+    const v = state.pages[page].vp, one = (lo, size, max, n) => (size <= max ? Math.min(Math.max(n, -lo), max - lo - size) : n);
+    return [one(b.x, b.w, v.width, d[0]), one(b.y, b.h, v.height, d[1])];
+  }
+  /** What's copied as it would be on a page: each one's own points there (a space to that sheet's scale), and its box. */
+  function clipOn(page) {
+    const items = clipItems(), a = !isCut() && items.every((x) => x.type === 'space' && x.space) ? copiedSpaces()[0] : null;
+    const map = a && a.page !== page ? startOn(a, page) : (p) => p;
+    return { items, map, box: G.bbox(items.flatMap((x) => x.points.map(map))) };
+  }
+  async function pasteAt(page, p, quiet) {
+    if (cantPaste() || !state.pages[page]) return;
+    const items = clipItems(), cut = isCut();
+    showCopied(null); // (one tap, one copy)
+    if (items.every((a) => a.type === 'space' && a.space) && !cut) return pasteSpacesAt(page, p);
+    const made = pasteMarkups(items, page, p), n = made.length;
+    if (made.length === 1 && narrow()) setPanel('right', false);
+    if (quiet) return toast(n > 1 ? `Pasted ${n} markups — drag them where they go` : 'Pasted — drag it where it goes', 2500);
+    toastAction(`${n > 1 ? `${n} markups` : made[0].type === 'space' ? made[0].space.name : made[0].subject || G.TYPE_NAMES[made[0].type]} pasted. Drag ${n > 1 ? 'them' : 'it'} to adjust`, 'Paste another', askPaste, 6000);
+  }
+  /** The name after this one: 401 → 402, 6G → 6H, Bedroom → Bedroom 2. */
+  function nextName(name) {
+    const l = /^(.*\d[\s-]?)([A-Ya-y])$/.exec(name), n = /^(.*?)(\d+)$/.exec(name);
+    if (l) return l[1] + String.fromCharCode(l[2].charCodeAt(0) + 1);
+    if (n) return n[1] + String(+n[2] + 1).padStart(n[2].length, '0');
+    return `${name} 2`;
+  }
+  /** An apartment's name on another floor's sheet: 401 on the 4th is 501 on the 5th, 4A is 5A. */
+  function floorName(name, from, to) {
+    const g = sheetGroups(), num = (i) => { const n = ((g[i] && g[i].floor) || '').match(/\d+/g); return n && n.length === 1 ? n[0] : ''; }, f = num(from), t = num(to);
+    const m = f && t && f !== t ? new RegExp(`^(\\D*)${f}(\\d\\d[A-Za-z]?|[A-Za-z])$`).exec(name) : null;
+    return m ? m[1] + t + m[2] : name;
+  }
+  /** A copied space as one of its own: nothing checked off, and a name no other space there has. */
+  function ownSpace(b) {
+    delete b.space.tie;
+    clearDone(b);
+    spaceReindex();
+    const taken = () => { const k = spKey(spacePath(b)); return state.annots.some((x) => x !== b && x.type === 'space' && x.space && x.points.length > 2 && spKey(spacePath(x)) === k); };
+    for (let n = 0; n < 500 && taken(); n++) {
+      b.space.name = nextName(b.space.name || 'Space');
+      spaceReindex();
+    }
+  }
+  /** A copy isn't done because the one it's from is. */
+  function clearDone(b) {
+    if (b.status === 'Completed') b.status = '';
+    for (const k of ['doneAt', 'doneBy', 'donePts', 'donePtsBy']) delete b[k];
+    if (b.space && b.space.fin) for (const f of Object.values(b.space.fin)) { delete f.at; delete f.by; }
+  }
+  /** Is a copy of `a` put there the same space (the room on the other plan of the sheet, or on another discipline's sheet of
+   *  its floor)? Not beside one of its kind that's there already, nor in another apartment or on another floor. */
+  function sameSpaceAt(a, page, p, w) {
+    if (tieMembers(a).some((x) => x.page === page && workIs(x) === w)) return false;
+    const mine = spacePath(a);
+    if (spacePathAt(page, p, null, a.space.tier || 0).some((y) => mine.some((z) => z.tier === y.tier && !sameWord(z.name, y.name)))) return false;
+    if (page === a.page) return true;
+    const g = sheetGroups(), f = g[a.page], h = g[page];
+    return !(f && h && f.fkey && h.fkey && !floorsMeet(f.fkey, h.fkey));
+  }
+  async function pasteSpacesAt(page, p) {
+    const doc = state.doc, on = clipOn(page), orig = copiedSpaces(), a = orig[0], src = a ? orig : on.items, box = G.bbox(src.flatMap((x) => x.points.map(on.map))), m = midOf(box);
+    const d = keepOn(page, box, [p[0] - m[0], p[1] - m[1]]), at = (q) => { const r = on.map(q); return [Math.round((r[0] + d[0]) * 100) / 100, Math.round((r[1] + d[1]) * 100) / 100]; };
+    // New or Demo: what the plan it's put on says, else what it's drawn in there, else what the one it's from is
+    const said = a ? await Promise.race([workFromTitle(page, a.points.map(at)).catch(() => ''), new Promise((r) => setTimeout(r, 1500, ''))]) : '';
+    if (state.doc !== doc || !state.pages[page] || (a && !state.annots.includes(a))) return;
+    const w = said || workAt(page, p) || (a ? workIs(a) : src[0].space.work || 'New'), same = !!a && sameSpaceAt(a, page, p, w);
+    if (state.tool !== 'select') setTool('select');
+    pushUndo();
+    const made = src.map((x) => {
+      const b = newSpace(page, x.points.map(at), x.space.name, x.space.tier);
+      b.style = clone(x.style);
+      b.space = clone(x.space);
+      delete b.space.work;
+      delete b.space.tie;
+      if (x.layer) b.layer = x.layer;
+      state.annots.push(b);
+      return b;
+    });
+    spaceReindex();
+    for (const b of made) { putWork(b, w); spaceReindex(); }
+    if (same) {
+      src.forEach((x, i) => tieTogether([x, made[i]]));
+      for (const i of new Set([a.page, page])) tieTwins(i);
+    } else made.forEach((b, i) => {
+      if (src[i].page !== page && a) b.space.name = floorName(b.space.name || '', src[i].page, page);
+      ownSpace(b);
+    });
+    changed([...new Set([...(a ? [a.page] : []), page])]);
+    const b = made[0], name = b.space.name || 'Space';
+    if (made.length === 1) select(b.id, narrow());
+    if (same) return toastAction(`${name}${hasWorks() ? ` (${w})` : ''} pasted: the same space ${page === a.page ? 'on both plans' : `as on ${sheetShort(a.page)}`}, counted together`, 'Make it a separate space', () => splitSpace(b), 8000);
+    toastAction(`${name} pasted: a space of its own`, 'Rename…', () => renameSpace(b), 8000, 'Paste another', askPaste);
+  }
+  /** One outline of a space made a space of its own. */
+  function splitSpace(b) {
+    if (!state.annots.includes(b)) return;
+    pushUndo();
+    ownSpace(b);
+    changed([b.page]);
+    toastAction(`${b.space.name} is a space of its own`, 'Rename…', () => renameSpace(b), 7000);
+  }
+  async function renameSpace(b) {
+    if (!state.annots.includes(b)) return;
+    const r = await dialog({ title: 'Name of the space', fields: [{ name: 'n', label: tierName(b.space.tier || 0), value: b.space.name || '', attrs: { autocomplete: 'off' } }], ok: 'Save' }), name = r && r.n.trim();
+    if (!name || name === b.space.name || !state.annots.includes(b)) return;
+    pushUndo();
+    b.space.name = name;
+    changed([b.page]);
+  }
+  /** Under a mouse (or a Pencil held above the screen): what a tap would put there. */
+  function pasteGhost(e) {
+    const q = state.pasting, i = q && e ? pageUnder(e) : null, pg = i == null ? null : state.pages[i];
+    if (ghostOn != null && ghostOn !== i) {
+      const was = state.pages[ghostOn];
+      if (was && was.layers) was.layers.draft.innerHTML = '';
+      ghostOn = null;
+    }
+    if (!pg || !pg.layers) return;
+    if (!q.by) q.by = new Map();
+    if (!q.by.has(i)) {
+      const c = clipOn(i);
+      c.svg = c.items.map((x) => {
+        const b = clone(x);
+        mapGeom(b, c.map);
+        b.page = i;
+        const g = G.bbox(b.points);
+        return b.type === 'image' ? `<rect x="${g.x}" y="${g.y}" width="${g.w}" height="${g.h}" fill="#1f6feb" fill-opacity="0.25" stroke="#1f6feb"/>` : opsToSVG(G.shapeOps(b, { scale: scaleFor(i, b) }));
+      }).join('');
+      q.by.set(i, c);
+    }
+    const c = q.by.get(i), p = pagePoint(e, i), m = midOf(c.box), d = keepOn(i, c.box, [p[0] - m[0], p[1] - m[1]]);
+    pg.layers.draft.innerHTML = `<g class="paste-ghost" opacity="0.6" transform="translate(${d[0]} ${d[1]})">${c.svg}</g>`;
+    ghostOn = i;
+  }
+  let ghostOn = null;
+  /** After Copy: what's copied, until it's pasted or closed (null: put away). */
+  function showCopied(list, cut, byKey) {
     const bar = $('#paste-bar'), sp = !!list && !cut && list.every((a) => a.type === 'space' && a.space);
-    bar.hidden = !(list && list.length && (sp || touchy()));
+    bar.hidden = !(list && list.length && (sp || touchy() || !byKey));
+    const seen = !!(state.pasting && state.pasting.spaces);
+    state.pasting = bar.hidden ? null : { mouse: !byKey, spaces: list.some((a) => a.type === 'space') }; // (the other spaces show, to put it beside them)
+    viewer.classList.toggle('pasting', !!state.pasting && state.pasting.mouse);
+    pasteGhost(null);
+    if (state.showSpaces === false && seen !== !!(state.pasting && state.pasting.spaces)) renderAllAnnots();
+    placeSelBar();
     if (bar.hidden) return false;
+    if (state.tool !== 'select' && state.tool !== 'selectbox' && state.tool !== 'pan') setTool('select');
+    planTitles(state.current).catch(() => {}); // (read by the time it's put down)
     if (narrow()) { // a phone: the panels lie over it
       setPanel('left', false);
       setPanel('right', false);
     }
     const one = list.length === 1 && list[0], name = one ? (one.space && one.space.name) || one.subject || G.TYPE_NAMES[one.type] : `${list.length} ${sp ? 'spaces' : 'markups'}`;
-    bar.innerHTML = `<span class="pb-t"><b>${esc(name)}</b><span class="pb-c"> ${cut ? 'cut' : 'copied'}${sp ? '.' : ''}</span>${sp ? '<span> Paste as</span>' : ''}</span>` +
-      (sp ? `<span class="work-sw" role="group" aria-label="Paste as New or Demo">${['New', 'Demo'].map((x) => `<button type="button" data-paste-as="${x}" style="--wk:${workColor(x)}">${x}</button>`).join('')}</span>` : '<button type="button" class="btn primary" data-paste-as="">Paste</button>') +
+    const where = touchy() ? 'Tap where it goes' : byKey ? 'Ctrl+V puts it at the pointer' : 'Click where it goes';
+    bar.innerHTML = `<span class="pb-t"><b>${esc(name)}</b><span class="pb-c"> ${cut ? 'cut' : 'copied'}.</span> ${one ? where : where.replace('it goes', 'they go').replace('puts it', 'puts them')}${sp ? ', or onto its plan:' : ''}</span>` +
+      (sp ? `<span class="work-sw" role="group" aria-label="Paste as New or Demo">${['New', 'Demo'].map((x) => `<button type="button" data-paste-as="${x}" style="--wk:${workColor(x)}">${x}</button>`).join('')}</span>` : '<button type="button" class="btn" data-paste-as="" title="As it sits on the sheet it’s from (on that sheet, just beside it)">Same place</button>') +
       '<button type="button" class="pb-x" data-paste-as="x" aria-label="Close" title="Close (Esc)">✕</button>';
     return true;
   }
@@ -7369,7 +7556,7 @@
     if (a.type === 'viewport') return true;
     if (a.type === 'link') return linksShown();
     // spaces show while you draw them, and while you mark up an item (to see which room you're in)
-    if (a.type === 'space') return state.showSpaces !== false || !!(placing && placing.ids.includes(a.id)) || state.tool === 'space' || state.tool === 'spacerect' || !!(state.preset && state.preset.item) || !!state.pickRoom;
+    if (a.type === 'space') return state.showSpaces !== false || !!(placing && placing.ids.includes(a.id)) || state.tool === 'space' || state.tool === 'spacerect' || !!(state.preset && state.preset.item) || !!state.pickRoom || !!(state.pasting && state.pasting.spaces);
     if (a.hidden) return false;
     if (!isMaterial(a)) return true;
     const key = markupTypeKey(a);
@@ -11638,6 +11825,157 @@
     return p[0] >= r.x - t && p[0] <= r.x + r.w + t && p[1] >= r.y - t && p[1] <= r.y + r.h + t ? a : hit;
   }
 
+  /* What's selected can be dragged from anywhere on it or inside it, by a finger, the Pencil or a mouse. One that fills
+   * what you see is dragged by its outline, so the drawing can still be scrolled — or held for a moment first: that picks
+   * up whatever is there. */
+  const CLOSED_TYPES = new Set(['space', 'polygon', 'polycloud', 'area', 'volume', 'perimeter']);
+  const BOXY_TYPES = new Set(['rect', 'ellipse', 'cloud', 'text', 'callout', 'stamp', 'image', 'attachment', 'legend', 'pen', 'highlight', 'diameter']);
+  function grabs(a, p, e, held) {
+    const g = geo(a), b = g.bbox, tol = reach(e, 5) / state.scale, inBox = p[0] >= b.x && p[0] <= b.x + b.w && p[1] >= b.y && p[1] <= b.y + b.h;
+    const closed = CLOSED_TYPES.has(a.type), inside = closed ? G.pointInPoly(p, a.points) : BOXY_TYPES.has(a.type) && inBox;
+    const edge = a.type === 'space' ? onSpaceEdge(a, p, tol) : closed ? a.points.some((q, k) => G.distToSeg(p, q, a.points[(k + 1) % a.points.length]) <= tol) : !inside && G.hitTest(a, p, tol, g.ctx, g.ops, b);
+    if (edge) return true;
+    if (inside) {
+      if (held || a.type === 'image' || a.type === 'attachment') return true;
+      const v = viewOf(a.page);
+      return meets(b, v) < v.w * v.h * 0.5;
+    }
+    // a small one: a fingertip round it
+    const r = e.pointerType === 'touch' ? 22 / state.scale : 0;
+    return b.w < r * 2 && b.h < r * 2 && Math.abs(p[0] - b.x - b.w / 2) <= r && Math.abs(p[1] - b.y - b.h / 2) <= r;
+  }
+  /** A finger's or a Pencil's tap wobbles: how far it goes before it's a drag. */
+  const slackOf = (e) => (e.pointerType === 'touch' ? 8 : e.pointerType === 'pen' ? 4 : 2);
+  const dragOne = (e, i, p, a, more) => ({
+    kind: 'move', locked: !!a.locked, a, start: p, orig: clone(a.points), origHoles: a.holes ? clone(a.holes) : null, undone: false, page: i, pointerId: e.pointerId, pointerType: e.pointerType, pull: null, slack: slackOf(e), ...more,
+  });
+  const dragMany = (e, i, p, group, more) => {
+    const list = group.filter((a) => !a.locked); // locked ones stay put
+    return {
+      kind: 'movemany', list, held: group.length - list.length, tap: null, start: p, undone: false, page: i, pointerId: e.pointerId, pointerType: e.pointerType, slack: slackOf(e),
+      orig: new Map(list.map((a) => [a.id, { points: clone(a.points), holes: a.holes ? clone(a.holes) : null }])), ...more,
+    };
+  };
+  /** How far a drag moves things: they stay on their sheet, unless they were off it. */
+  function onSheet(dg, dx, dy) {
+    if (!dg.box) dg.box = G.bbox(dg.kind === 'move' ? dg.orig : [...dg.orig.values()].flatMap((o) => o.points));
+    const b = dg.box, pg = state.pages[dg.page];
+    if (!pg || !pg.vp) return [dx, dy];
+    const d = keepOn(dg.page, b, [dx, dy]), v = pg.vp;
+    return [b.x >= 0 && b.x + b.w <= v.width ? d[0] : dx, b.y >= 0 && b.y + b.h <= v.height ? d[1] : dy];
+  }
+  /* Dragged to the edge of the screen: the drawing scrolls along. */
+  let edgeRaf = 0, edgeTo = null;
+  function edgePan(e) {
+    const v = viewer.getBoundingClientRect(), m = 34, far = (lo, hi, n) => Math.max(-1, Math.min(1, n < lo + m ? (n - lo - m) / m : n > hi - m ? (n - hi + m) / m : 0));
+    const x = far(v.left, v.right, e.clientX), y = far(v.top, v.bottom, e.clientY);
+    edgeTo = x || y ? { x, y, e: { clientX: e.clientX, clientY: e.clientY, pointerId: e.pointerId, pointerType: e.pointerType, buttons: e.buttons, shiftKey: e.shiftKey } } : null;
+    if (edgeTo && !edgeRaf) edgeRaf = requestAnimationFrame(edgeStep);
+  }
+  function edgeStep() {
+    edgeRaf = 0;
+    const dg = state.drag, t = edgeTo;
+    if (!t || !dg || (dg.kind !== 'move' && dg.kind !== 'movemany')) return void (edgeTo = null);
+    const sl = viewer.scrollLeft, st = viewer.scrollTop;
+    viewer.scrollLeft = sl + t.x * 13;
+    viewer.scrollTop = st + t.y * 13;
+    if (viewer.scrollLeft !== sl || viewer.scrollTop !== st) onPointerMove(t.e);
+    if (edgeTo && !edgeRaf) edgeRaf = requestAnimationFrame(edgeStep);
+  }
+
+  /* Press and hold (a finger, the Pencil): what's there is picked up, to drag. On empty paper: a small menu — Paste, right
+   * there, and the space it's in. */
+  const hold = { t: 0, id: null };
+  function holdStop() {
+    clearTimeout(hold.t);
+    hold.id = null;
+  }
+  function holdStart(e) {
+    holdStop();
+    if (e.pointerType === 'mouse' || e.button || !state.pages.length || touches.size || !['select', 'selectbox', 'pan'].includes(state.tool) || !(e.target.closest && e.target.closest('svg.overlay'))) return;
+    if (state.pasting || state.draft || state.pickRoom || state.pickSchedule || tagReview || placing) return;
+    Object.assign(hold, { id: e.pointerId, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, type: e.pointerType, t: setTimeout(holdFire, 480) });
+  }
+  function holdFire() {
+    const dg = state.drag, e = { clientX: hold.x, clientY: hold.y, pointerId: hold.id, pointerType: hold.type };
+    holdStop();
+    if (!dg || dg.pointerId !== e.pointerId || dg.undone || dg.paste || (e.pointerType === 'touch' && palmTouch(dg.t0 || 0))) return;
+    if (dg.kind === 'move' || dg.kind === 'movemany') {
+      // in hand already: it shows
+      dg.lifted = true;
+      if (!dg.pin) renderSel();
+      return;
+    }
+    if (dg.kind !== 'pan') return;
+    const i = pageUnder(e);
+    if (i == null) return;
+    const p = pagePoint(e, i), many = multiSel().filter((x) => x.page === i), one = selected();
+    let a = null;
+    if (state.tool !== 'pan') {
+      a = many.find((x) => grabs(x, p, e, true)) || keepPhoto(i, p, hitAt(i, p, reach(e, 5) / state.scale, { noViewports: true })) || (one && one.page === i && one.type !== 'viewport' && one.type !== 'link' && grabs(one, p, e, true) ? one : null);
+    }
+    state.drag = null;
+    viewer.classList.remove('panning');
+    if (!a) return void sheetMenu(i, p, e, null);
+    if (many.includes(a)) state.drag = dragMany(e, i, p, many, { lifted: true });
+    else if (state.tool === 'selectbox' && multiOk(a)) {
+      selectMany([...selection().map((x) => x.id), a.id]);
+      state.drag = dragMany(e, i, p, selection().filter((x) => x.page === i), { lifted: true });
+    } else {
+      if (state.tool !== 'select') setTool('select');
+      select(a.id, true); // (Properties opening now would shift the drawing under the finger)
+      state.drag = dragOne(e, i, p, a, { lifted: true });
+    }
+    renderSel();
+  }
+
+  /** The menu for a spot on a sheet (held, or right-clicked): the markup there, if any; Paste, right there; its space. */
+  const sheetMenuEl = document.createElement('div');
+  sheetMenuEl.className = 'sel-bar sheet-menu';
+  sheetMenuEl.hidden = true;
+  sheetMenuEl.setAttribute('role', 'menu');
+  document.body.append(sheetMenuEl);
+  function hideSheetMenu() { sheetMenuEl.hidden = true; }
+  function sheetMenu(i, p, e, a) {
+    const rows = [];
+    if (a) rows.push(['Cut', () => cutSelection()], ['Copy', () => copySelection()]);
+    if (clipItems().length) rows.push(['Paste', () => pasteAt(i, p)]);
+    const sp = a ? null : spacesOnPage(i).filter((x) => markupShown(x.a) && x.a.id !== state.sel && G.pointInPoly(p, x.a.points)).sort((x, y) => x.area - y.area)[0];
+    if (sp) rows.push([`Select ${sp.a.space.name || 'space'}`, () => { if (state.tool !== 'select') setTool('select'); select(sp.a.id, narrow()); }]);
+    if (a) rows.push(['Delete', () => deleteSelected()]);
+    if (!rows.length) return false;
+    sheetMenuEl.innerHTML = '';
+    for (const [text, act] of rows) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = text;
+      if (text === 'Delete') b.className = 'del';
+      b.addEventListener('click', () => { hideSheetMenu(); act(); });
+      sheetMenuEl.append(b);
+    }
+    sheetMenuEl.hidden = selBar.hidden = false;
+    selBar.hidden = true;
+    clearTimeout(selBarT);
+    const w = sheetMenuEl.offsetWidth, h = sheetMenuEl.offsetHeight, v = viewer.getBoundingClientRect(), up = e.clientY - h - 18;
+    sheetMenuEl.style.left = `${Math.round(Math.max(v.left + 6, Math.min(v.right - w - 6, e.clientX - w / 2)))}px`;
+    sheetMenuEl.style.top = `${Math.round(up >= v.top + 2 ? up : e.clientY + 18)}px`;
+    return true;
+  }
+  document.addEventListener('pointerdown', (e) => !sheetMenuEl.hidden && !sheetMenuEl.contains(e.target) && hideSheetMenu(), true);
+  document.addEventListener('keydown', (e) => e.key === 'Escape' && hideSheetMenu(), true);
+  viewer.addEventListener('scroll', hideSheetMenu);
+  /** Right-click: the menu for what's there. */
+  function rightClick(e, i) {
+    if ((e.pointerType ? e.pointerType !== 'mouse' : touchy()) || e.ctrlKey || state.draft || state.drag || state.pickRoom || state.pickSchedule || tagReview || placing || !['select', 'selectbox', 'pan'].includes(state.tool)) return;
+    const p = pagePoint(e, i), one = selected(), tol = 5 / state.scale;
+    const a = multiSel().find((x) => x.page === i && grabs(x, p, e)) || keepPhoto(i, p, hitAt(i, p, tol, { noViewports: true })) || (one && one.page === i && one.type !== 'viewport' && one.type !== 'link' && grabs(one, p, e) ? one : null);
+    if (a && !selection().includes(a)) {
+      if (state.tool === 'pan') setTool('select');
+      select(a.id);
+    }
+    sheetMenu(i, p, e, a);
+  }
+
   function hitAt(i, p, tolerance, opts) {
     const tol = tolerance || 5 / state.scale;
     for (const photos of [false, true]) { // photos are drawn underneath the other markups
@@ -11697,6 +12035,13 @@
       return;
     }
     if (e.button !== 0) return;
+    if (state.pasting && (e.pointerType !== 'mouse' || state.pasting.mouse) && !state.pickRoom && !state.pickSchedule) {
+      // the next tap is where the copy goes (a drag moves the drawing)
+      startPan(e);
+      state.drag.paste = true;
+      capture(svg, e.pointerId);
+      return;
+    }
     let p = pagePoint(e, i);
     if (state.pickRoom) {
       capture(svg, e.pointerId);
@@ -11737,7 +12082,7 @@
     }
     // a space being put in place on this sheet: dragged from anywhere in it (its corners and + still reshape it)
     if (t === 'select' && placing && placing.page === i && inPlaced(p)) {
-      const a = selected(), near = reach(e, 7) / state.scale;
+      const a = selected(), near = a && a.page === i ? handleReach(a, p, e, 7) : 0;
       if (!a || a.page !== i || !(handlePoints(a).some((h) => G.dist(h, p) <= near) || midpointHit(a, p, e) >= 0)) {
         const list = placedNow();
         state.drag = { kind: 'movemany', list, held: 0, tap: null, start: p, undone: false, page: i, pointerId: e.pointerId, pointerType: e.pointerType, orig: new Map(list.map((x) => [x.id, { points: clone(x.points), holes: null }])) };
@@ -11753,12 +12098,9 @@
         const g = geo(a);
         return G.hitTest(a, p, tol, g.ctx, g.ops, g.bbox);
       });
-      if (onGroup && !addKey) {
-        const list = group.filter((a) => !a.locked); // locked ones stay put
-        state.drag = {
-          kind: 'movemany', list, held: group.length - list.length, tap: onGroup, start: p, undone: false, page: i, pointerId: e.pointerId, pointerType: e.pointerType,
-          orig: new Map(list.map((a) => [a.id, { points: clone(a.points), holes: a.holes ? clone(a.holes) : null }])),
-        };
+      const inGroup = !onGroup && group.length > 1 && (t === 'select' || e.pointerType === 'touch') && !hitAt(i, p, tol, { noSpaces: true, noViewports: true }) && group.find((a) => grabs(a, p, e));
+      if ((onGroup || inGroup) && !addKey) {
+        state.drag = dragMany(e, i, p, group, { tap: onGroup || null, inside: !onGroup });
         return;
       }
       // Select Multiple (or Shift with Select on empty paper): drag a box round the markups to pick;
@@ -11774,9 +12116,9 @@
     if (t === 'select') {
       const a = selected();
       if (a && a.page === i && !a.locked) {
-        const hp = handlePoints(a);
+        const hp = handlePoints(a), near = handleReach(a, p, e, 7);
         for (let k = 0; k < hp.length; k++) {
-          if (G.dist(hp[k], p) <= reach(e, 7) / state.scale) {
+          if (G.dist(hp[k], p) <= near) {
             // double-tap a corner of a space / polygon / area / polyline: remove it
             const now = performance.now();
             if (VERTEX_TYPES.has(a.type) && lastVertexTap && lastVertexTap.id === a.id && lastVertexTap.k === k && now - lastVertexTap.t < 400) {
@@ -11816,11 +12158,17 @@
       }
       const hit = keepPhoto(i, p, hitAt(i, p, reach(e, 5) / state.scale));
       if (hit && hit.type === 'photopin') return pressPin(e, i, p, hit);
+      if (!hit && a && a.page === i && !a.locked && a.type !== 'viewport' && a.type !== 'link' && grabs(a, p, e)) {
+        // inside what's selected: dragged, it moves; a tap there is a tap on the paper
+        state.drag = dragOne(e, i, p, a, { inside: true });
+        clickTargets(i, p, reach(e, 2) / state.scale, true);
+        return;
+      }
       if (hit) {
         const wasSelected = state.sel === hit.id;
         select(hit.id);
         state.drag = {
-          kind: 'move', wasSelected, locked: !!hit.locked, a: hit, start: p, orig: clone(hit.points), origHoles: hit.holes ? clone(hit.holes) : null, undone: false, page: i, pointerId: e.pointerId, pointerType: e.pointerType,
+          kind: 'move', slack: slackOf(e), wasSelected, locked: !!hit.locked, a: hit, start: p, orig: clone(hit.points), origHoles: hit.holes ? clone(hit.holes) : null, undone: false, page: i, pointerId: e.pointerId, pointerType: e.pointerType,
           // a length or dimension: dragging pulls its line out (its ends stay pinned to what was measured);
           // grabbed by its text, dragging along the line slides the text instead
           pull: PULL_TYPES.has(hit.type) && hit.points.length > 1 ? { off0: +hit.offset || 0, lab0: hit.labelAt, onLabel: onDimLabel(hit, p, reach(e, 3) / state.scale) } : null,
@@ -11935,8 +12283,14 @@
     }
     return out;
   }
+  /** How near a corner (or a +) a press has to be. Inside a small shape they reach less far, so its middle moves it. */
+  function handleReach(a, p, e, px, share) {
+    const r = reach(e, px) / state.scale, b = G.bbox(handlePoints(a).length ? handlePoints(a) : a.points);
+    const inside = CLOSED_TYPES.has(a.type) ? G.pointInPoly(p, a.points) : BOXY_TYPES.has(a.type) && p[0] > b.x && p[0] < b.x + b.w && p[1] > b.y && p[1] < b.y + b.h;
+    return inside ? Math.min(r, Math.max(5 / state.scale, Math.min(b.w, b.h) * (share || 0.3))) : r;
+  }
   function midpointHit(a, p, e) {
-    const r = reach(e, 8) / state.scale;
+    const r = handleReach(a, p, e, 8, 0.22);
     let best = -1, bd = Infinity;
     for (const m of edgeMidpoints(a)) {
       const d = G.dist(m.p, p);
@@ -12052,6 +12406,11 @@
         closeOpenStroke(false, 'pen');
       }
     }
+    if (e.pointerType === 'mouse') pointerAt = { clientX: e.clientX, clientY: e.clientY, pointerType: 'mouse' };
+    if (hold.id === e.pointerId) {
+      if (Math.hypot(e.clientX - hold.x0, e.clientY - hold.y0) > slackOf(e) + 1) holdStop();
+      else Object.assign(hold, { x: e.clientX, y: e.clientY });
+    }
     if (e.pointerType === 'touch' && touches.has(e.pointerId)) {
       touches.set(e.pointerId, [e.clientX, e.clientY]);
       const st0 = multiTap && multiTap.start.get(e.pointerId);
@@ -12077,6 +12436,7 @@
       viewer.scrollTop = dg.st - (e.clientY - dg.y);
       return;
     }
+    if (state.pasting && !dg && e.pointerType !== 'touch' && !e.buttons && (state.pasting.mouse || e.pointerType === 'pen')) pasteGhost(e);
     // locate page under cursor for status / rubber band
     const pgI = dg && dg.page != null ? dg.page : state.draft ? state.draft.page : pageUnder(e);
     if (pgI == null) return;
@@ -12099,9 +12459,9 @@
       return;
     }
     if (dg && dg.kind === 'movemany') {
-      const dx = p[0] - dg.start[0], dy = p[1] - dg.start[1];
+      let dx = p[0] - dg.start[0], dy = p[1] - dg.start[1];
       if (!dg.undone) {
-        if (Math.hypot(dx, dy) * state.scale < 3) return;
+        if (Math.hypot(dx, dy) * state.scale < (dg.lifted ? 3 : Math.max(3, dg.slack || 0))) return;
         if (dg.held && !dg.noted) {
           dg.noted = true;
           if (dg.list.length) toast(`${dg.held} locked one${dg.held > 1 ? 's stay' : ' stays'} where ${dg.held > 1 ? 'they are' : 'it is'}`, 2500);
@@ -12111,6 +12471,8 @@
         pushUndo();
         dg.undone = true;
       }
+      [dx, dy] = onSheet(dg, dx, dy);
+      edgePan(e);
       for (const a of dg.list) {
         const o = dg.orig.get(a.id);
         a.points = o.points.map((q) => [q[0] + dx, q[1] + dy, ...q.slice(2)]);
@@ -12132,7 +12494,7 @@
       }
       if (!dg.undone) {
         // grabbed by its text: which way it goes decides (along the line or across), so a few pixels first
-        if (Math.hypot(dx, dy) * state.scale < (dg.slack || (dg.pull && dg.pull.onLabel ? 6 : 2))) return;
+        if (Math.hypot(dx, dy) * state.scale < (dg.lifted ? 3 : Math.max(dg.slack || 2, dg.pull && dg.pull.onLabel ? 6 : 0))) return;
         pushUndo();
         dg.undone = true;
       }
@@ -12146,14 +12508,9 @@
         renderSel();
         return;
       }
-      let mx = dx, my = dy;
-      if (dg.a.type === 'image') {
-        // a photo stays on its sheet (beyond its edge, its corners couldn't be grabbed); one hanging off it moves freely
-        const pg = state.pages[dg.a.page], xs = dg.orig.map((q) => q[0]), ys = dg.orig.map((q) => q[1]);
-        const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
-        if (pg && pg.vp && x0 >= 0 && x1 <= pg.vp.width) mx = Math.max(-x0, Math.min(pg.vp.width - x1, dx));
-        if (pg && pg.vp && y0 >= 0 && y1 <= pg.vp.height) my = Math.max(-y0, Math.min(pg.vp.height - y1, dy));
-      }
+      // it stays on its sheet (beyond its edge it couldn't be grabbed); one hanging off it moves freely
+      const [mx, my] = onSheet(dg, dx, dy);
+      edgePan(e);
       dg.a.points = dg.orig.map((q) => [q[0] + mx, q[1] + my, ...q.slice(2)]);
       if (dg.origHoles) dg.a.holes = dg.origHoles.map((h) => h.map((q) => [q[0] + mx, q[1] + my]));
       renderAnnots(dg.a.page);
@@ -12228,7 +12585,7 @@
       const corner = sa && sa.type === 'image' && sa.page === pgI ? photoCorners(sa).findIndex((c) => G.dist(c, p) <= 8 / state.scale) : -1;
       const onMid = sa && sa.page === pgI && corner < 0 && midpointHit(sa, p, e) >= 0;
       const onVertex = sa && sa.page === pgI && VERTEX_TYPES.has(sa.type) && handlePoints(sa).some((h) => G.dist(h, p) <= 7 / state.scale);
-      const hit = corner < 0 && !onMid && !onVertex && hitAt(pgI, p);
+      const hit = corner < 0 && !onMid && !onVertex && (hitAt(pgI, p) || (sa && sa.page === pgI && !sa.locked && sa.type !== 'viewport' && sa.type !== 'link' && grabs(sa, p, e)));
       state.pages[pgI].svg.style.cursor = corner >= 0 ? (corner % 2 ? 'nesw-resize' : 'nwse-resize') : onMid ? 'copy' : onVertex ? 'grab' : hit ? 'move' : '';
     }
     if (state.tool === 'selectbox' && !dg) {
@@ -12261,9 +12618,11 @@
         if (t.n >= 2 && e.type === 'pointerup' && performance.now() - t.t0 < 450 && t.moved < 14 && !palmTouch(t.t0)) return multiFingerTap(t);
       }
     }
+    if (hold.id === e.pointerId) holdStop();
     const dg = state.drag;
     if (dg && dg.pointerId != null && e.pointerId !== dg.pointerId) return;
     state.drag = null;
+    edgeTo = null;
     viewer.classList.remove('panning');
     if (refitPending) {
       refitPending = false;
@@ -12271,6 +12630,21 @@
     }
     if (dg && (dg.kind === 'handle' || dg.kind === 'draw')) renderSnap(null);
     if (!dg) return;
+    if (dg.lifted && !dg.undone) renderSel(); // (put down where it was)
+    if (dg.kind === 'pan' && dg.paste && state.pasting && e.type === 'pointerup' && Math.hypot(e.clientX - dg.x, e.clientY - dg.y) < (e.pointerType === 'touch' ? 10 : reach(e, 5))) {
+      if (e.pointerType === 'touch' && palmTouch(dg.t0)) return;
+      const i = pageUnder(e);
+      if (i != null) pasteAt(i, pagePoint(e, i));
+      return;
+    }
+    if (dg.inside && !dg.undone) {
+      // a tap inside what's selected: as on the paper there
+      if (e.type !== 'pointerup' || dg.lifted || dg.noted) return;
+      if (e.pointerType === 'touch') return fingerTap(e);
+      if (dg.link) return followLink(dg.link);
+      if (dg.tag) return pinTagCard(dg.tag);
+      return select(null);
+    }
     // a count being checked: a quick tap on a tag lit up — left out, or counted again
     if (dg.kind === 'pan' && dg.review && e.type === 'pointerup' && Math.hypot(e.clientX - dg.x, e.clientY - dg.y) < reach(e, 6) && performance.now() - dg.t0 < 700) {
       reviewTapAt(dg.review.i, dg.review.p, dg.review.tol);
@@ -12336,7 +12710,7 @@
       if (dg.undone) {
         for (const a of dg.list) a.points = a.points.map((q) => [Math.round(q[0] * 100) / 100, Math.round(q[1] * 100) / 100, ...q.slice(2)]);
         changed([dg.page]);
-      } else if (e.type === 'pointerup' && dg.tap) {
+      } else if (e.type === 'pointerup' && dg.tap && !dg.lifted) {
         // a tap on one of them: Select Multiple takes it out, Select picks just that one
         if (state.tool === 'selectbox') toggleSel(dg.tap.id);
         else select(dg.tap.id);
@@ -12363,6 +12737,7 @@
         dg.a.points = dg.a.points.map((p) => [Math.round(p[0] * 100) / 100, Math.round(p[1] * 100) / 100, ...p.slice(2)]);
         if (dg.a.type === 'link') delete dg.a.auto; // put where you want it: Auto Sheets leaves it there
         changed([dg.a.page]);
+        if (dg.kind === 'move' && dg.a.type === 'space' && dg.a.space && !placing) toastAction(`${dg.a.space.name || 'Space'} moved`, 'Undo', undo, 3500);
         if (dg.pin && e.type === 'pointerup') releasePin(dg.a, true);
       }
       return;
@@ -12959,8 +13334,9 @@
     'pointerdown',
     (e) => {
       if (tagCard.hit) hideTagCard();
+      holdStart(e);
       // the selected markup's handle beyond its sheet's edge: grabbed (a mouse, the Pencil, one finger) as on the sheet
-      const off = e.pointerType === 'touch' && touches.size ? null : offPageHandle(e);
+      const off = state.pasting || (e.pointerType === 'touch' && touches.size) ? null : offPageHandle(e);
       if (off != null) {
         if (e.pointerType === 'pen') penLanded(e);
         if (e.pointerType === 'touch') touches.set(e.pointerId, [e.clientX, e.clientY]);
@@ -13008,8 +13384,17 @@
         return;
       }
       const onPage = e.target.closest && e.target.closest('svg.overlay');
-      // with a pen around, one finger scrolls — except on a Photo Pin (it moves), the selected markup's handles or a
-      // selected photo
+      if (onPage && state.pages.length && state.pasting && !state.pickRoom && !state.pickSchedule) {
+        // the next tap is where the copy goes; one finger still scrolls
+        e.stopPropagation();
+        e.preventDefault();
+        capture(viewer, e.pointerId);
+        startPan(e);
+        Object.assign(state.drag, { pointerType: 'touch', paste: true });
+        return;
+      }
+      // with a pen around, one finger scrolls — except on a Photo Pin (it moves), or on what's selected (its handles,
+      // and anywhere on it)
       if (onPage && state.pages.length && pinUnder(e)) return;
       if (onPage && fingersScroll() && state.pages.length && fingerOnSelection(e)) return;
       if (onPage && state.pickSchedule && state.pages.length) return; // reading a schedule: one finger draws its box
@@ -13024,21 +13409,34 @@
     { capture: true },
   );
 
-  /** Is this finger on a handle of the selected markup, or on a selected photo (to move it)? */
+  /** Is this finger on a handle of the selected markup, or on what's selected (to move it)? */
   function fingerOnSelection(e) {
     const a = selected();
     if (placing && !placing.draw && state.tool === 'select' && touches.size <= 1 && state.pages[placing.page] && state.pages[placing.page].svg && inPlaced(pagePoint(e, placing.page))) return true;
+    const many = touches.size > 1 || (state.tool !== 'select' && state.tool !== 'selectbox') ? [] : multiSel();
+    if (many.length) {
+      const i = pageUnder(e);
+      if (i == null || !state.pages[i].svg) return false;
+      const p = pagePoint(e, i), over = hitAt(i, p, reach(e, 5) / state.scale, { noSpaces: true, noViewports: true });
+      return over ? many.includes(over) : many.some((x) => x.page === i && grabs(x, p, e));
+    }
     if (!a || a.locked || (state.tool !== 'select' && !(state.tool === 'link' && a.type === 'link')) || touches.size > 1) return false;
     // its own sheet's point (not the sheet under the finger: a handle beyond the sheet's edge — a photo hanging off it — counts)
     const i = a.page;
     if (!state.pages[i] || !state.pages[i].svg) return false;
     const p = pagePoint(e, i);
-    if (handlePoints(a).some((h) => G.dist(h, p) <= reach(e, 7) / state.scale)) return true;
+    const near = handleReach(a, p, e, 7);
+    if (handlePoints(a).some((h) => G.dist(h, p) <= near)) return true;
     if (pageUnder(e) !== i) return false; // its body (moving a photo): on its sheet
     if (midpointHit(a, p, e) >= 0) return true;
-    if (a.type !== 'image' && a.type !== 'attachment' && a.type !== 'link') return false;
-    const g = geo(a);
-    return G.hitTest(a, p, reach(e, 3) / state.scale, g.ctx, g.ops, g.bbox);
+    if (a.type === 'viewport') return false;
+    if (a.type === 'link') {
+      const g = geo(a);
+      return G.hitTest(a, p, reach(e, 3) / state.scale, g.ctx, g.ops, g.bbox);
+    }
+    // (another markup drawn over it, or a room in it: the finger's on that one)
+    const over = keepPhoto(i, p, hitAt(i, p, reach(e, 5) / state.scale));
+    return (!over || over === a) && grabs(a, p, e);
   }
 
   function pageUnder(e) {
@@ -13269,15 +13667,15 @@
     else if (touchy()) toastAction(`${a.subject || G.TYPE_NAMES[a.type]} deleted`, 'Undo', undo, 4000);
   }
   /** Cut: copied, then deleted (locked ones stay). */
-  function cutSelection() {
+  function cutSelection(byKey) {
     const list = selection().filter((x) => !x.locked);
     if (!list.length) return selection().length ? lockedNote() : toast('Select a markup first, then Cut');
-    copySelection();
+    copySelection(byKey);
     state.clipboard = clone(list);
     // (moved: pasted in the same drawing it keeps its notes, and a space is still one with its other outlines)
     state.clipCut = { doc: state.docKey, ties: new Map(list.filter((x) => x.type === 'space' && x.space).map((x) => [x.id, tieMembers(x).filter((y) => !list.includes(y)).map((y) => y.id)])) };
-    showCopied(list, true);
     deleteSelected();
+    showCopied(list, true, byKey);
   }
 
   /* ---- a tablet or phone: what's selected on the drawing, with Cut, Copy and Delete beside it ---- */
@@ -13301,7 +13699,7 @@
     const list = selection().filter((a) => state.pages[a.page] && state.pages[a.page].el && markupShown(a));
     if (!list.length || (state.tool !== 'select' && state.tool !== 'selectbox')) return;
     if (state.drag || state.gesture) return (selBarT = setTimeout(showSelBar, 200)); // when it's let go
-    if (state.draft || state.inlineEditor || HW.open || placing) return;
+    if (state.draft || state.inlineEditor || HW.open || placing || state.pasting) return;
     const v = viewer.getBoundingClientRect(), u = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
     for (const a of list) {
       const b = geo(a).bbox, r = state.pages[a.page].el.getBoundingClientRect(), s = state.scale;
@@ -13321,7 +13719,7 @@
   window.addEventListener('resize', placeSelBar);
 
   /** A copy of a markup, off by `off` (or [x, y]; on `page` if given): a new markup, the current author's unless keepAuthor. */
-  function copyOf(a, off, page, keepAuthor) {
+  function copyOf(a, off, page, keepAuthor, moved) {
     const b = clone(a);
     b.id = uid();
     if (page != null) b.page = page;
@@ -13332,6 +13730,7 @@
     delete b.log; // (what was written is about the other one)
     delete b.locked; // a copy is free to move
     if (b.space) delete b.space.tie; // and a space of its own
+    if (!moved) clearDone(b);
     if (b.seq && isFinite(b.seq.n)) {
       const n = nextSeq(b.seq.fmt, 1);
       b.seq = { ...b.seq, n, text: fmtSeq(b.seq.fmt, n) };
@@ -13339,7 +13738,7 @@
     if (!keepAuthor) b.author = state.author;
     renumberPunch(b);
     // its observations in the matrix are the copy's own
-    for (const h of obsHolders(b)) if (h.x.obs) h.x.obs = h.x.obs.map((o) => (o.track ? cleanOb({ ...o, track: { ...o.track, id: uid() } }) : o));
+    for (const h of obsHolders(b)) if (h.x.obs) h.x.obs = h.x.obs.map((o) => (o.track ? cleanOb({ ...o, track: moved ? { ...o.track, id: uid() } : { id: uid(), col: o.track.col } }) : o));
     return b;
   }
   function duplicateSelected(offset) {
@@ -13359,50 +13758,34 @@
     const a = selected();
     if (!a) return;
     const b = copyOf(a, off);
-    commit(b);
+    commit(b, b.space ? () => ownSpace(b) : null);
     select(b.id);
   }
-  /** Paste copied markups on the page you're on (a little off, when they're from this page). */
-  function pasteMarkups(items) {
-    if (!items.length || !state.pages.length) return;
-    const here = items.every((b) => b.page === state.current), box = boxOfAll(items), P = state.pages[state.current].vp;
-    let off = here ? 16 : 0;
-    if (here && box.w && box.h && !inSight(box, state.current)) {
-      // you went somewhere else on the sheet: there, in the middle of what you see
-      const c = midOf(viewOf(state.current)), m = midOf(box);
-      off = [Math.min(Math.max(c[0] - m[0], -box.x), P.width - box.x - box.w), Math.min(Math.max(c[1] - m[1], -box.y), P.height - box.y - box.h)];
-    }
+  /** Paste copied markups on a page, their middle at p (as near as the sheet's edge lets them). */
+  function pasteMarkups(items, page, p) {
+    const box = boxOfAll(items), m = midOf(box), off = keepOn(page, box, [p[0] - m[0], p[1] - m[1]]);
     if (state.tool !== 'select' && state.tool !== 'selectbox') setTool('select');
     const cut = state.clipCut && state.clipCut.doc === state.docKey ? state.clipCut : null;
-    /** Cut, and put back: what was written on it, and (a space) the outlines it was one with. */
-    const moved = (src, b) => {
-      if (!cut || state.annots.some((x) => x.id === src.id)) return;
-      const log = (src.log || []).filter((e) => !findLog(e.id)), mate = b.space && state.annots.find((x) => (cut.ties.get(src.id) || []).includes(x.id));
-      if (log.length) b.log = clone(log);
-      if (mate) return () => tieTogether([mate, b]);
-    };
-    if (items.length === 1) {
-      const b = copyOf(items[0], off, state.current, true), tie = moved(items[0], b);
-      if (tie) {
-        pushUndo();
-        state.annots.push(b);
-        spaceReindex();
-        tie();
-        changed([state.current]);
-      } else commit(b);
-      return select(b.id);
-    }
     pushUndo();
     const copies = [];
     for (const src of items) {
-      const b = copyOf(src, off, state.current, true), tie = moved(src, b);
+      const back = !!cut && !backFrom(src), b = copyOf(src, off, page, true, back);
       state.annots.push(b);
-      spaceReindex();
-      if (tie) tie();
       copies.push(b);
+      if (back) {
+        // cut, and put back: what was written on it, and (a space) the outlines it was one with
+        (cut.put = cut.put || new Map()).set(src.id, b.id);
+        const log = (src.log || []).filter((e) => !findLog(e.id)), mate = b.space && state.annots.find((x) => (cut.ties.get(src.id) || []).includes(x.id));
+        if (log.length) b.log = clone(log);
+        spaceReindex();
+        if (mate) tieTogether([mate, b]);
+      } else if (b.space) ownSpace(b);
     }
-    changed([state.current]);
-    selectMany(copies.map((b) => b.id));
+    spaceReindex();
+    changed([page]);
+    if (copies.length === 1) select(copies[0].id);
+    else selectMany(copies.map((x) => x.id));
+    return copies;
   }
 
   function mapGeom(a, fn) {
@@ -22681,7 +23064,7 @@
       ['Shift+A', 'Perimeter'], ['Shift+R / Shift+E', 'Area (polygon / rectangle)'], ['Shift+V', 'Volume'], ['D', 'Diameter'], ['U', 'Angle'], ['O', 'Count'], ['Enter / double-click', 'Finish polyline, area, count'],
       ['Shift+D', 'Dimension (type your own value)'], ['X', 'Eraser (or flip the pen to its eraser end)'], ['Two fingers', 'Pinch to zoom, drag to scroll'], ['Esc', 'Cancel / deselect'], ['Delete', 'Delete selected'], ['Arrows (+Shift)', 'Nudge selected'],
       ['Shift-click / Ctrl-click', 'Add a markup to the selection (or take it out)'], ['Shift + drag on empty paper', 'Select the markups inside a box'], ['Ctrl+A', 'Select every markup on the page (in the markups list: every markup it shows)'],
-      ['Ctrl+Z / Ctrl+Y', 'Undo / Redo'], ['Two-finger tap / three-finger tap', 'Undo / Redo (iPad)'], ['Ctrl+C / Ctrl+X / Ctrl+V / Ctrl+D', 'Copy / Cut / Paste / Duplicate'], ['Ctrl+S', 'Save'], ['Ctrl+Shift+S', 'Save As'],
+      ['Ctrl+Z / Ctrl+Y', 'Undo / Redo'], ['Two-finger tap / three-finger tap', 'Undo / Redo (iPad)'], ['Ctrl+C / Ctrl+X / Ctrl+V / Ctrl+D', 'Copy / Cut / Paste at the pointer / Duplicate'], ['Ctrl+Shift+V', 'Paste in the same place'], ['Right-click, or press and hold', 'Cut, Copy, Paste here, Delete'], ['Ctrl+S', 'Save'], ['Ctrl+Shift+S', 'Save As'],
       ['Ctrl+O', 'Open'], ['[ / ]', 'Hide or show the left / right panel'], ['Ctrl+← / Ctrl+→', 'Previous / next page'], ['← / → (single page view)', 'Previous / next page'], ['Home / End', 'First / last page'], ['PgUp / PgDn', 'Previous / next page'],
       ['Ctrl + wheel, pinch on a trackpad, Ctrl +/-', 'Zoom'], ['Mouse wheel (single page view)', 'Zoom about the pointer (two fingers on a trackpad scroll)'], ['Wheel pressed + drag', 'Pan'], ['Ctrl+0', 'Fit width'],
     ];
@@ -22970,7 +23353,7 @@
     duplicate: () => duplicateSelected(),
     copy: () => copySelection(),
     'number-them': () => numberThem(),
-    paste: () => pasteClipboard(),
+    paste: () => askPaste(),
     'to-chest': () => saveToChest(true),
     'save-chest': () => saveToChest(false),
     shortcuts: showShortcuts,
@@ -23293,11 +23676,11 @@
         const inList = document.activeElement && document.activeElement.closest && document.activeElement.closest('#markups');
         return inList ? selectListed() : selectAllOnPage(state.current);
       }
-      if (key === 'c' && selection().length) return copySelection();
-      if (key === 'x' && selection().length) { e.preventDefault(); return cutSelection(); }
+      if (key === 'c' && selection().length) return copySelection(true);
+      if (key === 'x' && selection().length) { e.preventDefault(); return cutSelection(true); }
       if (key === 'v' && state.clipboard) {
         e.preventDefault();
-        return pasteClipboard();
+        return e.shiftKey ? pasteClipboard() : pasteByKey(); // (Ctrl+Shift+V: in the same place, as in Bluebeam)
       }
       if (key === '=' || key === '+') { e.preventDefault(); return zoomBy(1.25); }
       if (key === '-') { e.preventDefault(); return zoomBy(0.8); }
@@ -23486,5 +23869,5 @@
   };
 
   // expose for debugging / automation
-  PE.app = { openItems, workFromTitle, planTitles, state, auto, autosave, lookForNewer, setAuto, photoList, openMarkupPhotos, closeViewer, undo, tradeChoices, obsToMatrix, cmModel, setDone, exportCompletionExcel, editFileTrades, editFileCons, conChoices, changed, docSaved: () => docStore.get(state.docKey), keepNow: () => persistNow(), deskUpdateCheck, flushOutbox, showOutbox, openFromCloud, openBytes, openFile, save, saveAs, savePdf, buildPdf, sampleDrawing, setTool, setZoom, goToPage, exportCSV, exportExcel, activatePreset, select, selectMany, multiSel, flattenMarkups, unflattenOps, mediaStore, openCompletion, trackItems, activateTab, autoSheets, findSheets, pageWords, linkAt, followLink, goBack, titleCase, sheetNoOf, openSheetReport, sheetReportData, sheetGroups, floorOf, disciplineOf, schedules: { list: () => state.schedules, read: readScheduleIn, readTable: readTableAt, tagAt, open: openSchedules, startRead: startReadSchedule, kinds: SCHED_KINDS, tables: (id) => tablesOf(schedById(id)).map((t) => t.id) }, stamps: { list: allStamps, mine: () => myStamps, use: useStamp, current: currentStamp, standard: STD_STAMPS } };
+  PE.app = { pasteAt, nextName, spacePath, openItems, workFromTitle, planTitles, state, auto, autosave, lookForNewer, setAuto, photoList, openMarkupPhotos, closeViewer, undo, tradeChoices, obsToMatrix, cmModel, setDone, exportCompletionExcel, editFileTrades, editFileCons, conChoices, changed, docSaved: () => docStore.get(state.docKey), keepNow: () => persistNow(), deskUpdateCheck, flushOutbox, showOutbox, openFromCloud, openBytes, openFile, save, saveAs, savePdf, buildPdf, sampleDrawing, setTool, setZoom, goToPage, exportCSV, exportExcel, activatePreset, select, selectMany, multiSel, flattenMarkups, unflattenOps, mediaStore, openCompletion, trackItems, activateTab, autoSheets, findSheets, pageWords, linkAt, followLink, goBack, titleCase, sheetNoOf, openSheetReport, sheetReportData, sheetGroups, floorOf, disciplineOf, schedules: { list: () => state.schedules, read: readScheduleIn, readTable: readTableAt, tagAt, open: openSchedules, startRead: startReadSchedule, kinds: SCHED_KINDS, tables: (id) => tablesOf(schedById(id)).map((t) => t.id) }, stamps: { list: allStamps, mine: () => myStamps, use: useStamp, current: currentStamp, standard: STD_STAMPS } };
 })();
