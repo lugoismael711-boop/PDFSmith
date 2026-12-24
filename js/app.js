@@ -13125,7 +13125,7 @@
       else Object.assign(hold, { x: e.clientX, y: e.clientY });
     }
     if (e.pointerType === 'touch' && touches.has(e.pointerId)) {
-      touches.set(e.pointerId, [e.clientX, e.clientY]);
+      touchAt(e);
       const st0 = multiTap && multiTap.start.get(e.pointerId);
       if (st0) multiTap.moved = Math.max(multiTap.moved, Math.hypot(e.clientX - st0[0], e.clientY - st0[1]));
       // a hand resting on the screen while the Pencil writes (or just after) doesn't zoom — moved on purpose after, it does
@@ -13893,7 +13893,8 @@
 
   /* ---------------- pen & touch ---------------- */
   // Fingers: 'auto' = draw until a pen is used, then scroll; 'scroll' = always scroll; 'draw' = always draw.
-  const touches = new Map(), touchFrom = new Map(); // where each finger is; where and when it came down
+  const touches = new Map(), touchFrom = new Map(); // where each finger is; where and when it came down, and was last heard from
+  const touchAt = (e) => { touches.set(e.pointerId, [e.clientX, e.clientY]); const f = touchFrom.get(e.pointerId); if (f) f.seen = performance.now(); };
   const penDown = new Set();
   let penT = -1e9, penC = -1e9; // when the Pencil was last over the screen (or on it); on it
   /** Is the Pencil writing, or was it a moment ago (or is it hovering)? Fingers moving then are a hand resting on the screen. */
@@ -14098,7 +14099,7 @@
       const off = state.pasting || (e.pointerType === 'touch' && touches.size) ? null : offPageHandle(e);
       if (off != null) {
         if (e.pointerType === 'pen') penLanded(e);
-        if (e.pointerType === 'touch') touches.set(e.pointerId, [e.clientX, e.clientY]);
+        if (e.pointerType === 'touch') touchAt(e);
         e.stopPropagation();
         onPointerDown(e, off);
         return;
@@ -14128,14 +14129,15 @@
         e.preventDefault();
         return;
       }
-      if (e.isPrimary && touches.size) {
-        // the first finger down, and others still counted: their lifts were lost
+      if (e.isPrimary && touches.size && [...touches.keys()].every((id) => performance.now() - (touchFrom.get(id) || { seen: 0 }).seen > 1000)) {
+        // the first finger down, and others still counted, not heard from for a while: their lifts were lost
         abortTouchDrag();
         touches.clear();
+        touchFrom.clear();
         state.gesture = multiTap = null;
       }
       touches.set(e.pointerId, [e.clientX, e.clientY]);
-      touchFrom.set(e.pointerId, { x: e.clientX, y: e.clientY, t: performance.now() });
+      touchFrom.set(e.pointerId, { x: e.clientX, y: e.clientY, t: performance.now(), seen: performance.now() });
       // a quick tap with two fingers undoes, three fingers redoes (remember how things were before it)
       const now = performance.now();
       if (touches.size === 1) {
