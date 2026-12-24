@@ -238,7 +238,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.99.29';
+  const APP_VERSION = '1.99.30';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -1662,7 +1662,7 @@
     showOnly(state.current);
     if (state.zoomMode) setZoom(state.zoomMode, null, true);
     goToPage(state.current, true);
-    if (!quiet) toast(state.viewMode === 'single' ? 'One sheet at a time: two fingers forward or back turn the sheets (so do ‹ › and Ctrl+← →); the mouse wheel zooms' : 'Continuous scrolling');
+    if (!quiet) toast(state.viewMode === 'single' ? 'One sheet at a time: swipe left or right to change sheets (so do ‹ › and Ctrl+← →); up and down on the touchpad, or the mouse wheel, zooms' : 'Continuous scrolling');
   }
 
   function updateViewModeButtons() {
@@ -1675,8 +1675,8 @@
     }
   }
 
-  /** To the sheet after (step 1) or before (-1), turned that way: across, or up and down. False when there's none. */
-  function turnPage(step, across) {
+  /** To the sheet after (step 1) or before (-1). False when there's none. */
+  function turnPage(step) {
     const to = state.current + step;
     if (!state.pages[to]) {
       toast(step > 0 ? 'This is the last page' : 'This is the first page', 1400);
@@ -1685,74 +1685,88 @@
     const left = viewer.scrollLeft;
     goToPage(to, true);
     viewer.scrollLeft = left; // zoomed in: the same side of the next sheet
-    if (!across && step < 0) viewer.scrollTop = viewer.scrollHeight; // back from its top: the end of the page before
-    pagesEl.classList.remove('turn-next', 'turn-prev', 'turn-up', 'turn-down');
+    pagesEl.classList.remove('turn-next', 'turn-prev');
     void pagesEl.offsetWidth;
-    pagesEl.classList.add(across ? (step > 0 ? 'turn-next' : 'turn-prev') : step > 0 ? 'turn-up' : 'turn-down');
+    pagesEl.classList.add(step > 0 ? 'turn-next' : 'turn-prev');
     return true;
   }
 
-  // single page view, two fingers on a trackpad: they move around the sheet, and past its edge turn it — one sheet a push
+  /* Only sideways turns the page: two fingers on a trackpad, on the screen, or one finger. Up and down never does (on a
+   * trackpad it zooms, in single page view, as the mouse wheel does). */
+  /** Which way a push on a trackpad goes: 'x', 'y', or '' until it's plain. It keeps to it, though the fingers waver, until
+   *  it's pushed again or plainly goes the other way. */
+  let push = { t: 0 };
+  function pushWay(w) {
+    const now = performance.now(), x = Math.abs(w.dx), y = Math.abs(w.dy);
+    if (now - push.t > 160) push = { x: 0, y: 0, way: '', other: 0 };
+    push.t = now;
+    if (!push.way) {
+      push.x += x;
+      push.y += y;
+      if (push.x + push.y >= 5) push.way = push.x > push.y * 1.2 ? 'x' : 'y';
+    } else {
+      push.other = (push.way === 'x' ? y > x * 3 && y > 5 : x > y * 3 && x > 5) ? push.other + 1 : 0;
+      if (push.other >= 4) {
+        push.way = push.way === 'x' ? 'y' : 'x';
+        push.other = 0;
+      }
+    }
+    return push.way;
+  }
+  /** Two fingers sideways on a trackpad: zoomed in, they move across the sheet; past its side they turn it — one sheet a push. */
   let wp = { t: 0 };
   function wheelPage(e, w) {
-    const now = performance.now(), across = Math.abs(w.dx) > Math.abs(w.dy), d = across ? w.dx : w.dy, a = Math.abs(d);
+    const now = performance.now(), d = w.dx, a = Math.abs(d);
     if (!a) return;
-    const fresh = () => ({ t: now, acc: 0, across, moved: false, edge: 0, spent: false });
+    const fresh = () => ({ t: now, acc: 0, moved: false, edge: 0, spent: false });
     if (now - wp.t > 160) wp = fresh();
     wp.t = now;
     if (wp.spent) {
       // the rest of that push (a trackpad goes on sending it for a while), until it's pushed again
       if (now - wp.turned < 320 || a < wp.low * 1.6 + 8) {
         wp.low = Math.min(wp.low, a);
-        e.preventDefault();
         return;
       }
       wp = fresh();
     }
-    const max = across ? viewer.scrollWidth - viewer.clientWidth : viewer.scrollHeight - viewer.clientHeight, at = across ? viewer.scrollLeft : viewer.scrollTop;
-    const more = d > 0 ? max - at : at;
+    const max = viewer.scrollWidth - viewer.clientWidth, more = d > 0 ? max - viewer.scrollLeft : viewer.scrollLeft;
     if (more > 2) {
       if (more > 40) wp.moved = true;
       wp.acc = 0;
       wp.edge = 0;
-      return; // more of this sheet that way
+      viewer.scrollLeft += d; // more of this sheet that way
+      return;
     }
-    e.preventDefault();
     if (state.draft || placing) return; // something half drawn, or being put in place here
-    if (across !== wp.across || d * wp.acc < 0) wp.acc = 0;
-    wp.across = across;
+    if (d * wp.acc < 0) wp.acc = 0;
     wp.acc += d;
     wp.edge = wp.edge || now;
     // it came to the edge in this same push: only a good deal more turns it
     if (Math.abs(wp.acc) < (wp.moved ? 220 : 60) || (wp.moved && now - wp.edge < 250)) return;
-    turnPage(d > 0 ? 1 : -1, across);
+    turnPage(d > 0 ? 1 : -1);
     Object.assign(wp, { spent: true, turned: now, low: a, acc: 0 });
   }
 
-  /** Two fingers moved together on the screen (not a pinch), single page view: pulled past the sheet's edge, it turns.
-   *  Zoomed in, they move around the sheet first. `want`: where the fingers would have it scrolled to. */
+  /** Two fingers moved sideways together on the screen (not a pinch), single page view: pulled past the sheet's side, it
+   *  turns. Zoomed in, they move around the sheet first. `want`: where the fingers would have it scrolled to. */
   function fingersTurn(g, want, mid) {
-    const mx = mid[0] - g.mid0[0], my = mid[1] - g.mid0[1], across = Math.abs(mx) > Math.abs(my) * 1.4;
-    if ((!across && Math.abs(my) < Math.abs(mx) * 1.4) || state.draft || placing || state.pages.length < 2) return;
-    const past = across ? want[0] - viewer.scrollLeft : want[1] - viewer.scrollTop, moved = Math.abs(across ? viewer.scrollLeft - g.sl : viewer.scrollTop - g.st) > 40;
-    if (Math.abs(past) < (moved ? 150 : 70)) return;
+    const mx = mid[0] - g.mid0[0], my = mid[1] - g.mid0[1];
+    if (Math.abs(mx) <= Math.abs(my) * 1.4 || state.draft || placing || state.pages.length < 2) return;
+    const past = want[0] - viewer.scrollLeft;
+    if (Math.abs(past) < (Math.abs(viewer.scrollLeft - g.sl) > 40 ? 150 : 70)) return;
     g.spent = true; // one sheet each time, until they're lifted
-    turnPage(past > 0 ? 1 : -1, across);
+    turnPage(past > 0 ? 1 : -1);
   }
 
-  /** A finger (or the Pencil) that swiped across the drawing: the next page, or the one before. Only past the edge it was
-   *  at already: zoomed in, a drag moves the drawing until its side is reached. In single page view, up and down too.
-   *  True when it turned (or there was no page to turn to). */
+  /** A finger (or the Pencil) that swiped sideways across the drawing: the next page, or the one before. Only past the side
+   *  it was at already: zoomed in, a drag moves the drawing until its side is reached. True when it turned (or there was no
+   *  page to turn to). */
   function swipePage(dg, e) {
     if (e.type !== 'pointerup' || e.pointerType === 'mouse' || state.draft || state.pages.length < 2 || touches.size) return false;
-    const dx = e.clientX - dg.x, dy = e.clientY - dg.y, ax = Math.abs(dx), ay = Math.abs(dy), quick = performance.now() - dg.t0 < 700;
-    const across = ax > ay * 1.7, along = state.viewMode === 'single' && ay > ax * 1.7;
-    if (!across && !along) return false;
-    const d = across ? dx : dy, size = across ? viewer.clientWidth : viewer.clientHeight;
-    if (Math.abs(d) < (quick ? 45 : size * 0.3)) return false;
-    const from = across ? dg.sl : dg.st, end = across ? viewer.scrollWidth - viewer.clientWidth : viewer.scrollHeight - viewer.clientHeight;
-    if ((d < 0 ? end - from : from) > 40) return false; // more of this page that way: it scrolled (a sliver doesn't count)
-    turnPage(d < 0 ? 1 : -1, across);
+    const d = e.clientX - dg.x, quick = performance.now() - dg.t0 < 700;
+    if (Math.abs(d) <= Math.abs(e.clientY - dg.y) * 1.7 || Math.abs(d) < (quick ? 45 : viewer.clientWidth * 0.3)) return false;
+    if ((d < 0 ? viewer.scrollWidth - viewer.clientWidth - dg.sl : dg.sl) > 40) return false; // more of this page that way: it scrolled (a sliver doesn't count)
+    turnPage(d < 0 ? 1 : -1);
     return true;
   }
 
@@ -13259,10 +13273,14 @@
       const mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
       let d = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
       if (g.one) {
-        // one sheet at a time: two fingers moved together turn it, so they zoom only once they're clearly spread or
-        // pinched (from there it catches up with them, without a jump)
-        const by = d - g.d0, slack = 26, over = Math.abs(by) - slack;
-        if (over > 0) g.zooming = true;
+        // one sheet at a time: two fingers moved sideways together turn it, so then they zoom only once they're clearly
+        // spread or pinched (from there it catches up with them, without a jump)
+        const by = d - g.d0;
+        if (!g.zooming && Math.abs(by) > (Math.abs(mid[0] - g.mid0[0]) > Math.abs(by) ? 26 : 6)) {
+          g.zooming = true;
+          g.slack = Math.min(26, Math.abs(by));
+        }
+        const slack = g.slack || 26, over = g.zooming ? Math.abs(by) - slack : 0;
         d = over > 0 ? d - Math.sign(by) * slack * Math.max(0, 1 - over / (3 * slack)) : g.d0;
       }
       const s = Math.max(0.05, Math.min(16, (g.s0 * d) / g.d0));
@@ -13489,9 +13507,10 @@
   /* The wheel and the trackpad:
    *  - a pinch on a trackpad zooms with the fingers (browsers send it as Ctrl + wheel, e^(−Δ/100) the spread; Safari
    *    as gesture events), and Ctrl + the mouse wheel zooms a step a notch — about the pointer, in either view;
-   *  - in single page view the mouse wheel zooms too (like Bluebeam), while two fingers on a trackpad still scroll the
-   *    page (and, past its end, turn it): Ctrl+← / → turns pages, and the wheel pressed drags the drawing about;
-   *  - in continuous view the wheel scrolls. */
+   *  - in single page view the mouse wheel zooms too (like Bluebeam), and so do two fingers up and down on a trackpad;
+   *    sideways they turn the page (zoomed in, they move across the sheet first). A drag on empty paper, or with the wheel
+   *    pressed, moves the drawing about;
+   *  - in continuous view the wheel scrolls; sideways on a trackpad turns the page there too. */
   const APPLE = /Mac|iPad|iPhone|iPod/.test(navigator.platform || '') || /Macintosh/.test(navigator.userAgent);
   let padUntil = 0, wheelZ = null, gest = null;
   /** The wheel's step in pixels (deltaMode read first: Firefox gives a mouse wheel in lines then). */
@@ -13514,13 +13533,15 @@
   /** Zoom by f about a point of the viewer — once a frame, as a pinch sends many. The spot of the drawing under it is
    *  kept for the stream (the scroll is in whole pixels: worked out again each step, it would creep). */
   let wheelAnchor = null;
-  function wheelZoom(f, at) {
+  function wheelZoom(f, at, least) {
     if (!wheelZ) {
       wheelZ = { f: 1, at };
       requestAnimationFrame(() => {
         const z = wheelZ, now = performance.now();
         wheelZ = null;
-        if (!state.pages.length || Math.abs(z.f - 1) < 1e-4) return;
+        if (!state.pages.length) return;
+        if (z.least && z.f < 1) z.f = Math.max(z.f, Math.min(1, z.least / state.scale)); // no smaller than that
+        if (Math.abs(z.f - 1) < 1e-4) return;
         if (!z.at) return zoomBy(z.f);
         const w = wheelAnchor, vr = viewer.getBoundingClientRect();
         // the same stream: soon after, at the same spot, nothing else zoomed or scrolled since
@@ -13536,6 +13557,7 @@
     }
     wheelZ.f *= f;
     wheelZ.at = at;
+    wheelZ.least = least || 0;
   }
   const viewerAt = (e) => {
     const r = viewer.getBoundingClientRect();
@@ -13551,15 +13573,22 @@
         if (gest) return; // Safari's gesture events have it
         return wheelZoom(Math.min(1.25, Math.max(0.8, Math.exp(-w.dy / 100))), viewerAt(e));
       }
-      if (state.viewMode !== 'single') return; // continuous: the wheel scrolls
       if (e.shiftKey || (e.target.closest && e.target.closest('input, textarea, select'))) return;
       const sideways = Math.abs(w.dx) > Math.abs(w.dy);
-      if (sideways && w.mode !== 0) return;
-      if (!sideways && fromMouseWheel(e, w)) {
+      if (state.viewMode !== 'single') {
+        // continuous: the wheel scrolls (sideways, with no more of the sheet that way: the next page, or the one before)
+        if (w.mode !== 0 || !w.dx || pushWay(w) !== 'x' || (w.dx > 0 ? viewer.scrollWidth - viewer.clientWidth - viewer.scrollLeft : viewer.scrollLeft) > 2) return;
         e.preventDefault();
-        return wheelZoom(Math.min(2, Math.max(0.5, Math.exp(-w.dy * 0.0022))), viewerAt(e));
+        return wheelPage(e, w);
       }
-      if (state.pages.length > 1) wheelPage(e, w);
+      if (sideways && w.mode !== 0) return;
+      e.preventDefault();
+      const whole = () => Math.min(state.scale, fitScale('fit-page')); // out, it stops at the whole sheet: a push goes on by itself for a while
+      if (!sideways && fromMouseWheel(e, w)) return wheelZoom(Math.min(2, Math.max(0.5, Math.exp(-w.dy * 0.0022))), viewerAt(e), whole());
+      const way = pushWay(w);
+      if (way === 'x') return wheelPage(e, w);
+      // up and down: in and out, about the pointer
+      if (way === 'y' && w.dy) wheelZoom(Math.min(1.25, Math.max(0.8, Math.exp(-w.dy * 0.002))), viewerAt(e), whole());
     },
     { passive: false },
   );
@@ -23066,7 +23095,7 @@
       ['Shift-click / Ctrl-click', 'Add a markup to the selection (or take it out)'], ['Shift + drag on empty paper', 'Select the markups inside a box'], ['Ctrl+A', 'Select every markup on the page (in the markups list: every markup it shows)'],
       ['Ctrl+Z / Ctrl+Y', 'Undo / Redo'], ['Two-finger tap / three-finger tap', 'Undo / Redo (iPad)'], ['Ctrl+C / Ctrl+X / Ctrl+V / Ctrl+D', 'Copy / Cut / Paste at the pointer / Duplicate'], ['Ctrl+Shift+V', 'Paste in the same place'], ['Right-click, or press and hold', 'Cut, Copy, Paste here, Delete'], ['Ctrl+S', 'Save'], ['Ctrl+Shift+S', 'Save As'],
       ['Ctrl+O', 'Open'], ['[ / ]', 'Hide or show the left / right panel'], ['Ctrl+← / Ctrl+→', 'Previous / next page'], ['← / → (single page view)', 'Previous / next page'], ['Home / End', 'First / last page'], ['PgUp / PgDn', 'Previous / next page'],
-      ['Ctrl + wheel, pinch on a trackpad, Ctrl +/-', 'Zoom'], ['Mouse wheel (single page view)', 'Zoom about the pointer (two fingers on a trackpad scroll)'], ['Wheel pressed + drag', 'Pan'], ['Ctrl+0', 'Fit width'],
+      ['Ctrl + wheel, pinch on a trackpad, Ctrl +/-', 'Zoom'], ['Mouse wheel (single page view)', 'Zoom in and out about the pointer'], ['Two fingers up / down on a touchpad (single page view)', 'Zoom in and out about the pointer'], ['Two fingers left / right on a touchpad, or a finger swiped sideways', 'Next / previous page'], ['Wheel pressed + drag', 'Pan'], ['Ctrl+0', 'Fit width'],
     ];
     dialog({ title: 'Keyboard shortcuts', cancel: false, html: `<table class="kbd-table">${rows.map(([k, v]) => `<tr><td><kbd>${esc(k)}</kbd></td><td>${esc(v)}</td></tr>`).join('')}</table>` });
   }

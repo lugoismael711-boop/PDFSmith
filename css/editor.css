@@ -125,8 +125,6 @@ i[data-icon] { display: inline-grid; place-items: center; font-style: normal; }
 @media (prefers-reduced-motion: no-preference) {
   #pages.turn-next { animation: turn 0.2s ease-out; --tx: 70px; }
   #pages.turn-prev { animation: turn 0.2s ease-out; --tx: -70px; }
-  #pages.turn-up { animation: turn 0.2s ease-out; --ty: 70px; }
-  #pages.turn-down { animation: turn 0.2s ease-out; --ty: -70px; }
 }
 @keyframes turn { from { translate: var(--tx, 0) var(--ty, 0); opacity: 0.35; } }
 .panel { background: var(--panel); display: flex; flex-direction: column; min-height: 0; }
@@ -196,7 +194,7 @@ textarea { resize: vertical; width: 100%; }
 
 /* ---------- viewer ---------- */
 .viewer-wrap { position: relative; min-width: 0; min-height: 0; }
-#viewer { position: absolute; inset: 0; overflow: auto; background: var(--viewer); outline: none; touch-action: none; -webkit-touch-callout: none; }
+#viewer { position: absolute; inset: 0; overflow: auto; overscroll-behavior: contain; background: var(--viewer); outline: none; touch-action: none; -webkit-touch-callout: none; }
 #pages { display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 20px; width: max-content; min-width: 100%; }
 .page { position: relative; background: #fff; box-shadow: var(--shadow); flex: none; }
 .page canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
