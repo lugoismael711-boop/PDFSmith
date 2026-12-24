@@ -298,7 +298,7 @@ from markups as attachments of the PDF.
   - Select the space and tap **＋ Add to other disciplines' sheets…** in Properties (or **Other Sheets** in
     the ribbon's Spaces tab, **Other sheets…** beside it on the iPad, or the note after drawing one).
   - Tick the sheets: those of the same floor are listed by discipline; any other sheet can be picked too.
-    The spaces inside it can go along.
+    Only that space goes, unless you tick **With the spaces inside it**.
   - On each sheet, **drag it into place** from anywhere inside it (**−** and **＋** size it, its corners
     reshape it), or tap **Draw it instead** and tap its corners. Then **Next**, and **✓ Done** on the last. The
     next space you add to that sheet starts lined up like the one before.
@@ -336,8 +336,11 @@ from markups as attachments of the PDF.
 - **A copy is the same space.** Copy an outline and put it anywhere: on the other plan, on another sheet, round a detail or a
   flow diagram off to the side. It's one space, one row in the matrix, and everything marked up in any of its outlines
   counts there, under the floor and apartment the room is in. A space can have as many outlines as it needs.
-  - Put inside a **different** apartment, or on another floor's sheet, a copy is a space of its own (401 from the 4th floor
-    is 501 on the 5th). **Make it the same space** is on the note if it is one after all.
+  - **On any page:** only the space you copied goes, not the ones inside it, and it stays connected: rename it once and it's
+    renamed everywhere. For a new space like it, use **Duplicate** (or **Make it a separate space** on the note).
+  - **A building on several floors** is one building, and each floor's work stays under its own floor: a light in *Building A*
+    on the 1st floor's sheets is in *1st Floor › Building A*, one on the cellar's in *Cellar › Building A*. The floor is the one
+    drawn around it (**Whole sheet** draws one). An apartment or a room stays on the floor it was first drawn on.
   - **Drawing one round a detail:** the box that asks its name lists the spaces you have, when it's drawn outside every
     floor and apartment. Pick the room, or type its name. **No, a new space** keeps it apart.
   - **One you've drawn already:** select it and tap **Same space as…** (in the bar at the bottom, or in Properties), and

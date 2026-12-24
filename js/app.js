@@ -238,7 +238,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.99.35';
+  const APP_VERSION = '1.99.36';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -4704,7 +4704,7 @@
   const spaceTiers = () => (state.spaceTiers && state.spaceTiers.length ? state.spaceTiers : store.get('pe:spaceTiers', DEFAULT_TIERS));
   const tierName = (t) => spaceTiers()[t] || `Level ${t + 1}`;
   const spaceText = (path) => path.map((x) => x.name).join(' › ') + (path.work ? ` (${path.work})` : '');
-  let spaceIndex = { arr: null, v: -1, n: -1, map: new Map(), ties: new Map(), paths: new Map(), works: false };
+  let spaceIndex = { arr: null, v: -1, n: -1, map: new Map(), ties: new Map(), parts: new Map(), paths: new Map(), works: false };
   function spaceIdx() {
     if (spaceIndex.arr !== state.annots || spaceIndex.v !== state.editVersion || spaceIndex.n !== state.annots.length) {
       const map = new Map(), ties = new Map();
@@ -4716,7 +4716,7 @@
         map.get(a.page).push({ a, area: Math.abs(G.polyArea(a.points)) });
         if (a.space.tie) (ties.get(a.space.tie) || ties.set(a.space.tie, []).get(a.space.tie)).push(a);
       }
-      spaceIndex = { arr: state.annots, v: state.editVersion, n: state.annots.length, map, ties, paths: new Map(), works };
+      spaceIndex = { arr: state.annots, v: state.editVersion, n: state.annots.length, map, ties, parts: new Map(), paths: new Map(), works };
       // tied ones as they agree now (a file just opened, a step undone): what a change is told from (syncTies)
       for (const all of ties.values()) for (const part of TIE_PARTS) for (const l of part.groups(all)) if (new Set(l.map(part.sig)).size === 1) for (const a of l) part.was.set(a.id, part.sig(a));
     }
@@ -4725,8 +4725,33 @@
   /** Changed since, though not a step of its own yet (labels and ties being set). */
   const spaceReindex = () => (spaceIndex.v = -1);
   const spacesOnPage = (page) => spaceIdx().map.get(page) || [];
-  /** A space and the same one on other disciplines' sheets (tied: space.tie, the first one's id). */
-  const tieMembers = (a) => (a.space && a.space.tie && spaceIdx().ties.get(a.space.tie)) || [a];
+  /** A space and the same one on every other sheet it's on (tied: space.tie, the first one's id). */
+  const tieAll = (a) => (a.space && a.space.tie && spaceIdx().ties.get(a.space.tie)) || [a];
+  /** The ones of them that are in one place with it: all, for a room or an apartment (a detail of the cellar's boiler room is the
+   *  cellar's, whatever sheet it's on). A building is on every floor: it's one building, by name, level and color, and what's
+   *  in it on the 1st floor's sheets is on the 1st floor. */
+  function tieMembers(a) {
+    const l = tieAll(a);
+    if (l.length < 2) return l;
+    const parts = spaceIdx().parts;
+    if (!parts.has(a.space.tie)) parts.set(a.space.tie, floorParts(l));
+    return parts.get(a.space.tie).find((x) => x.includes(a)) || [a];
+  }
+  /** Tied outlines, the ones of one floor together. */
+  function floorParts(l) {
+    const tier = Math.min(...l.map((x) => x.space.tier || 0)), fl = spaceTiers().findIndex((n) => levelKind(n) === 'floor');
+    if (fl < 0 || fl >= tier || (levelKind(tierName(tier)) || spaceKind(l[0].space.name || '')) !== 'bldg') return [l];
+    const floor = new Map(l.map((x) => [x, (spacePathAt(x.page, anchorOf(x), x, tier).find((y) => y.tier === fl) || { name: '' }).name]));
+    // (no floor drawn round it: what its sheet's title says)
+    const apart = (x, y) => { const m = floor.get(x), n = floor.get(y); return m && n ? !sameWord(m, n) : !!(m || n) && floorsApart(x.page, y.page); };
+    const parts = [], first = l.find((x) => x.id === x.space.tie), rank = (x) => (floor.get(x) ? 0 : 2) + (x === first ? 0 : 1);
+    for (const x of [...l].sort((y, z) => rank(y) - rank(z))) {
+      const p = parts.find((q) => q.every((y) => !apart(x, y)));
+      if (p) p.push(x);
+      else parts.push([x]);
+    }
+    return parts;
+  }
   /** The one it was first drawn as: a tied space counts under it on every sheet. */
   function tieHead(a) {
     const l = tieMembers(a);
@@ -4760,16 +4785,17 @@
   /** A tied space's path, the same on each of its sheets: from the sheet with the most drawn around it (the first one's,
    *  when they're alike). */
   function tiedPath(a) {
-    const idx = spaceIdx(), had = idx.paths.get(a.space.tie);
+    const idx = spaceIdx(), head = tieHead(a), had = idx.paths.get(head.id);
     if (had) return had;
-    const l = tieMembers(a), head = tieHead(a), tier = Math.min(...l.map((x) => x.space.tier || 0));
+    const l = tieMembers(a), tier = Math.min(...l.map((x) => x.space.tier || 0));
     let up = [];
     for (const x of [head, ...l.filter((y) => y !== head)]) {
       const p = spacePathAt(x.page, anchorOf(x), x, tier);
-      if (p.length > up.length) up = p;
+      // (put on another floor's sheet, or in another apartment, it's still where it was)
+      if (p.length > up.length && !floorsApart(head.page, x.page) && p.every((y) => up.every((z) => z.tier !== y.tier || sameWord(z.name, y.name)))) up = p;
     }
     const path = [...up, { tier, name: head.space.name, id: head.id }];
-    idx.paths.set(a.space.tie, path);
+    idx.paths.set(head.id, path);
     return path;
   }
   /** "4th floor › 401 › Bedroom 2 › Closet right" for a markup (a space: its parents and itself). */
@@ -4825,19 +4851,22 @@
   }
   /** Spaces made one (tied): their name, level and finishes the same from then on. */
   function tieTogether(list) {
-    const all = [...new Set(list.flatMap(tieMembers))], tie = (all.find((a) => a.space.tie) || all[0]).space.tie || all[0].id, fin = {};
-    for (const a of all) for (const [k, v] of Object.entries(a.space.fin || {})) fin[k] = { ...v, ...(fin[k] || {}) };
+    const all = [...new Set(list.flatMap(tieAll))], tie = (all.find((a) => a.space.tie) || all[0]).space.tie || all[0].id;
     for (const a of all) {
       a.space.tie = tie;
       delete a.space.own;
-      if (Object.keys(fin).length) a.space.fin = clone(fin);
     }
     spaceReindex();
+    for (const l of new Set(all.map(tieMembers))) {
+      const fin = {};
+      for (const a of l) for (const [k, v] of Object.entries(a.space.fin || {})) fin[k] = { ...v, ...(fin[k] || {}) };
+      if (Object.keys(fin).length) for (const a of l) a.space.fin = clone(fin);
+    }
   }
   /** Outlines made part of a space (and the ones each was one with): its name and level, its place in the building. Each
    *  stays Demo or New as it was. */
   function joinSpaces(to, list) {
-    const mine = tieMembers(to), go = [...new Set(list.flatMap(tieMembers))].filter((x) => !mine.includes(x)), works = new Map(go.map((x) => [x, workIs(x)]));
+    const mine = tieAll(to), go = [...new Set(list.flatMap(tieAll))].filter((x) => !mine.includes(x)), works = new Map(go.map((x) => [x, workIs(x)]));
     for (const x of go) {
       const like = mine.find((y) => workIs(y) === works.get(x)) || to;
       delete x.space.tie;
@@ -4859,7 +4888,7 @@
    *  name; its name but for a copy's number (Boiler Room 2); its level; its sheet. `any`: the ones at odds too, last (in
    *  another apartment, on another floor's sheets): you say which it is. */
   function sameChoices(a, name, groups, any) {
-    const nm = String(name == null ? a.space.name : name).trim().toLowerCase(), up = spacePath(a).slice(0, -1), mine = new Set(tieMembers(a)), by = spaceSorter();
+    const nm = String(name == null ? a.space.name : name).trim().toLowerCase(), up = spacePath(a).slice(0, -1), mine = new Set(tieAll(a)), by = spaceSorter();
     const out = [];
     for (const e of groups || spaceGroups().byKey.values()) {
       if (e.spaces.some((x) => mine.has(x))) continue;
@@ -4952,7 +4981,7 @@
       n++;
     }
     changed();
-    toastAction(n === 1 || new Set(picks.map((x) => x.to)).size === 1 ? `${last.space.name} is one space now, ${tieMembers(last).length} outlines counted together` : `${n} spaces joined`, 'Undo', undo, 7000);
+    toastAction(n === 1 || new Set(picks.map((x) => x.to)).size === 1 ? `${last.space.name} is one space now, ${tieAll(last).length} outlines counted together` : `${n} spaces joined`, 'Undo', undo, 7000);
   }
   document.addEventListener('click', (e) => {
     if (e.target.closest('[data-join-loose]')) return void joinLoose();
@@ -4966,13 +4995,13 @@
   /** Same space as…: the one selected made part of another (or, one of several outlines, a space of its own again). */
   async function askSame(a) {
     if (!a || a.type !== 'space' || !a.space) return toast('Select a space first: tap its outline, or its row in the Space List');
-    const list = sameChoices(a, null, null, true), many = tieMembers(a).length > 1, doc = state.doc;
+    const list = sameChoices(a, null, null, true), many = tieAll(a).length > 1, doc = state.doc;
     if (!list.length && !many) return toast('There’s no other space yet to make it one with', 3500);
     const best = plainlySame(list, true) || list.find((x) => x.exact && !x.odds) || list.find((x) => x.copy && !x.odds);
     const options = [...(best ? [] : [{ value: '', label: 'Pick a space…' }]), ...list.map((x) => ({ value: x.key, label: spaceText([...x.path]) })), ...(many ? [{ value: '~own', label: '— None: make this outline a space of its own' }] : [])];
     const r = await dialog({
       title: `${a.space.name || 'This space'} is the same space as…`, ok: 'Save', focus: false,
-      html: `<p class="muted small">For a detail, a diagram or another plan of a room you have already. It takes that room’s name, floor and row in the matrix, and everything marked up in it counts there.${many ? ` Its ${tieMembers(a).length} outlines go along.` : ''}</p>`,
+      html: `<p class="muted small">For a detail, a diagram or another plan of a room you have already. It takes that room’s name, floor and row in the matrix, and everything marked up in it counts there.${many ? ` Its ${tieAll(a).length} outlines go along.` : ''}</p>`,
       fields: [{ name: 'to', label: 'Space', type: 'select', value: best ? best.key : '', options }],
     });
     if (!r || !r.to || state.doc !== doc || !state.annots.includes(a)) return;
@@ -4986,8 +5015,8 @@
   }
   /** After it became one with another: what it's part of, and the way back. */
   function saidSame(a, label2, fn2) {
-    const w = workOf(a);
-    toastAction(`${spaceText(spacePath(a).map((x) => ({ name: x.name })))}${w ? ` (${w})` : ''}: the same space, ${tieMembers(a).length} outlines counted together`, 'Make it a separate space', () => splitSpace(a), 8000, label2, fn2);
+    const w = workOf(a), all = tieAll(a), here = tieMembers(a), away = [...new Set(all.filter((x) => !here.includes(x)).map((x) => sheetShort(x.page)))];
+    toastAction(`${spaceText(spacePath(a).map((x) => ({ name: x.name })))}${w ? ` (${w})` : ''}: ${away.length ? `connected to ${away.length > 3 ? `the one on ${away.length} other sheets` : `${a.space.name} on ${andList(away)}`}. ${spacePath(a).some((x) => levelKind(tierName(x.tier)) === 'floor') ? 'Each floor counts under its own floor' : 'Draw the floor on this sheet too (Whole sheet), so that what’s here shows it'}` : `the same space, ${all.length} outlines counted together`}`, 'Make it a separate space', () => splitSpace(a), 8000, label2, fn2);
   }
   /** Rooms drawn on two plans of a sheet, one Demo and one New: one space, and both outlines say which. (Two Demo bathrooms
    *  can't be told apart: left as they are.) */
@@ -5190,7 +5219,7 @@
       if (r.same && state.annots.includes(r.same)) joinSpaces(r.same, [a]);
       else if (hasWorks()) tieTwins(a.page);
     });
-    if (r.same && tieMembers(a).includes(r.same)) return saidSame(a);
+    if (r.same && tieAll(a).includes(r.same)) return saidSame(a);
     const both = tieMembers(a).filter((x) => x.page === a.page);
     const said = both.length > 1 ? `${a.space.name} is one space on both plans, ${andList(both.map(workOf))}: what's marked up in each says which` : `Space added: ${spaceText(spacePath(a))} — anything drawn in it shows this`;
     if (floorMates(a.page)) toastAction(said, 'Add it to other disciplines…', () => spaceToSheets(a), 7000);
@@ -5259,7 +5288,7 @@
   /** These spaces put on another level, each with its outlines on other sheets, in that level's color. */
   function putOnLevel(list, t) {
     if (list.length) keepPaths(() => {
-      for (const a of new Set(list.flatMap((x) => tieMembers(x)))) {
+      for (const a of new Set(list.flatMap((x) => tieAll(x)))) {
         const std = levelColored(a);
         a.space.tier = t;
         if (std) a.style.stroke = a.style.fill = levelColor(t, a);
@@ -5356,7 +5385,7 @@
     pushUndo();
     const loc = locFrom();
     if (loc >= f.from) state.spaceLocFrom = loc + 1;
-    keepPaths(() => { for (const a of new Set(f.off.flatMap((x) => tieMembers(x)))) a.space.tier = (+a.space.tier || 0) + 1; });
+    keepPaths(() => { for (const a of new Set(f.off.flatMap((x) => tieAll(x)))) a.space.tier = (+a.space.tier || 0) + 1; });
     putOnLevel(picked.flatMap((x) => x.spaces), f.from);
     changed();
     renderSel();
@@ -5679,13 +5708,18 @@
   const andList = (l) => (l.length < 2 ? l.join('') : `${l.slice(0, -1).join(', ')} and ${l[l.length - 1]}`);
   /** A change to a tied space's name, level or finishes: on its other sheets too. The pages to draw again. */
   const TIE_PARTS = [{
-    was: new Map(), groups: (l) => [l], sig: (a) => JSON.stringify([a.space.name, a.space.tier, a.space.fin || null]),
+    was: new Map(), groups: (l) => [l], sig: (a) => JSON.stringify([a.space.name, a.space.tier]),
     copy(a, src) {
       a.space.name = src.space.name;
       if (a.space.tier !== src.space.tier) {
         if (levelColored(a)) a.style.stroke = a.style.fill = levelColor(+src.space.tier || 0, a);
         a.space.tier = src.space.tier;
       }
+      spaceReindex();
+    },
+  }, {
+    was: new Map(), groups: (l) => [...new Set(l.map(tieMembers))], sig: (a) => JSON.stringify(a.space.fin || null),
+    copy(a, src) {
       if (src.space.fin) a.space.fin = clone(src.space.fin);
       else delete a.space.fin;
     },
@@ -5734,7 +5768,7 @@
     const like = (x, pg) => x.type === 'space' && x.space && x.page === pg && x.points.length > 2 && x.space.tier === a.space.tier && x.space.name.trim().toLowerCase() === a.space.name.trim().toLowerCase();
     // (one on two plans of that sheet: Demo to Demo, New to New)
     const w = workOf(a).toLowerCase(), first = (x) => (workOf(x).toLowerCase() === w ? 0 : 1);
-    const there = state.annots.filter((x) => like(x, page) && tieMembers(x).every((y) => y.page === page)).sort((x, y) => first(x) - first(y)), key = spKey(spacePath(a));
+    const there = state.annots.filter((x) => like(x, page) && tieAll(x).every((y) => y.page === page)).sort((x, y) => first(x) - first(y)), key = spKey(spacePath(a));
     const exact = there.filter((x) => spKey(spacePath(x)) === key);
     if (exact.length) return exact[0];
     const alone = there.length === 1 && state.annots.filter((x) => like(x, a.page)).length === 1;
@@ -5806,7 +5840,7 @@
     const fits = (x) => x.x >= 0 && x.y >= 0 && x.x + x.w <= P.width && x.y + x.h <= P.height;
     if (page !== a.page) {
       // from its outline of that kind on its own sheet, if there is one; else onto that kind of plan here
-      const from = tieMembers(a).find((x) => x.page === a.page && workIs(x) === w), to = startOn(from || a, page);
+      const from = tieAll(a).find((x) => x.page === a.page && workIs(x) === w), to = startOn(from || a, page);
       const e = from ? midOf(G.bbox(from.points)).map((n, k) => n - midOf(G.bbox(a.points))[k]) : [0, 0], put = (p) => to([p[0] + e[0], p[1] + e[1]]);
       const d = from ? null : await toOtherPlan(page, a.points.map(put), workIs(a), w), all = (f) => G.bbox(list.flatMap((x) => x.points.map(f)));
       const on = (p) => { const q = put(p); return [q[0] + d[0], q[1] + d[1]]; };
@@ -5829,10 +5863,10 @@
       if (w === 'Demo' || hasWorks()) state.clipboard = (state.clipboard || []).map((c) => (c.space ? { ...c, space: { ...c.space, work: w } } : c));
       return pasteClipboard();
     }
-    const name = a.space.name || 'Space', drawn = list.length === 1 && !another && [...tieMembers(a), ...twinsOf(a), ...(page === a.page ? [] : [sameSpaceOn(a, page)])].find((x) => x && x.page === page && workIs(x) === w);
+    const name = a.space.name || 'Space', drawn = list.length === 1 && !another && [...tieAll(a), ...twinsOf(a), ...(page === a.page ? [] : [sameSpaceOn(a, page)])].find((x) => x && x.page === page && workIs(x) === w);
     if (drawn) {
       // it's there already
-      if (!tieMembers(a).includes(drawn)) {
+      if (!tieAll(a).includes(drawn)) {
         pushUndo();
         tieTogether([a, drawn]);
         changed([...new Set([a.page, page])]);
@@ -5843,7 +5877,7 @@
     }
     const spot = await pasteSpot(list, page, w), put = G.bbox(list.flatMap((x) => x.points.map(spot))), P = state.pages[page].vp;
     // one more of it: beside the ones there, not over them
-    const there = tieMembers(a).filter((x) => x.page === page).map((x) => G.bbox(x.points)), gap = Math.max(12, put.w * 0.1);
+    const there = tieAll(a).filter((x) => x.page === page).map((x) => G.bbox(x.points)), gap = Math.max(12, put.w * 0.1);
     const step = [[0, 0], [put.w + gap, 0], [-put.w - gap, 0], [0, put.h + gap], [0, -put.h - gap]].find((e) => {
       const m = { ...put, x: put.x + e[0], y: put.y + e[1] };
       return m.x >= 0 && m.y >= 0 && m.x + m.w <= P.width && m.y + m.h <= P.height && !there.some((x) => meets(m, x) > m.w * m.h * 0.25);
@@ -5863,6 +5897,7 @@
     spaceReindex();
     for (const b of made) { putWork(b, w); spaceReindex(); }
     list.forEach((s, i) => tieTogether([s, made[i]]));
+    made.forEach(newFloor);
     for (const i of new Set([a.page, page])) tieTwins(i);
     changed([...new Set([a.page, page])]);
     showCopied(null);
@@ -5874,6 +5909,7 @@
       viewer.scrollLeft += (m[0] - c[0]) * state.scale;
       viewer.scrollTop += (m[1] - c[1]) * state.scale;
     }
+    if (made.length === 1 && tieAll(made[0]).length > tieMembers(made[0]).length) return saidSame(made[0]);
     toast(`${made.length > 1 ? `${made.length} spaces` : name}${hasWorks() ? ` (${w})` : ''} pasted: the same space${made.length > 1 ? 's' : ''}, counted together. Drag ${made.length > 1 ? 'them' : 'it'} into place`, 5000);
   }
   /* ---------------- pasted where you tap ----------------
@@ -5944,11 +5980,10 @@
     for (const k of ['doneAt', 'doneBy', 'donePts', 'donePtsBy']) delete b[k];
     if (b.space && b.space.fin) for (const f of Object.values(b.space.fin)) { delete f.at; delete f.by; }
   }
-  /** A copy of a space is the same space, wherever it's put — a detail or a diagram off to the side too — unless it's put in
-   *  another apartment or on another floor than its own. */
-  function elsewhere(a, page, p) {
-    const mine = spacePath(a);
-    return spacePathAt(page, p, null, a.space.tier || 0).some((y) => mine.some((z) => z.tier === y.tier && !sameWord(z.name, y.name))) || tieMembers(a).every((x) => floorsApart(x.page, page));
+  /** A copy of a space is the same space, on whatever sheet it's put (Duplicate makes a new one). A building's first outline on
+   *  another floor: nothing there is done because it is on the floor it's from. */
+  function newFloor(b) {
+    if (tieMembers(b).length < 2) clearDone(b);
   }
   async function pasteSpacesAt(page, p) {
     const fresh = !!state.clipNew, doc = state.doc, on = clipOn(page), orig = copiedSpaces(), a = orig[0], src = a ? orig : on.items, box = G.bbox(src.flatMap((x) => x.points.map(on.map))), m = midOf(box);
@@ -5959,7 +5994,7 @@
     const w = said || workAt(page, p) || (a ? workIs(a) : src[0].space.work || 'New');
     // (from another file, or deleted since: the one here of its name and level)
     const named = a ? [] : [...spaceGroups().byKey.values()].filter((e) => sameWord(e.path[e.path.length - 1].name, src[0].space.name) && e.path[e.path.length - 1].tier === (src[0].space.tier || 0));
-    const of = a || (named.length === 1 ? named[0].spaces[0] : null), same = !!of && !fresh && !elsewhere(of, page, p);
+    const of = a || (named.length === 1 ? named[0].spaces[0] : null), same = !!of && !fresh;
     if (state.tool !== 'select') setTool('select');
     pushUndo();
     const made = src.map((x) => {
@@ -5977,6 +6012,7 @@
     let clash = false;
     if (same) {
       (a ? src : [of]).forEach((x, i) => tieTogether([x, made[i]]));
+      made.forEach(newFloor);
       for (const i of new Set([of.page, page])) tieTwins(i);
     } else made.forEach((b, i) => {
       if (src[i].page !== page && a) b.space.name = floorName(b.space.name || '', src[i].page, page);
@@ -5990,14 +6026,6 @@
     if (made.length === 1) select(b.id, narrow());
     if (fresh) return nameNew(b, clone(src), clash);
     if (same) return saidSame(b, 'Paste another', askPaste);
-    const join = () => {
-      if (!state.annots.includes(b) || !state.annots.includes(of)) return;
-      pushUndo();
-      joinSpaces(of, [b]);
-      changed();
-      saidSame(b);
-    };
-    if (of) return toastAction(`${name} pasted as a space of its own: it’s in another ${tierName(Math.max(0, (of.space.tier || 0) - 1)).toLowerCase()} or on another floor`, 'Make it the same space', join, 9000, 'Rename…', () => renameSpace(b));
     toastAction(`${name} pasted: a space of its own`, 'Rename…', () => renameSpace(b), 8000, 'Paste another', askPaste);
   }
   /** Duplicated: what the new one's called, when its name would be mixed up with another (a bathroom in the next apartment is
@@ -6117,7 +6145,7 @@
     if (!a || a.type !== 'space' || !a.space) return toast('Select the space first: tap its outline or its name on the drawing, or tap it in the Space List', 4500);
     if (state.pages.length < 2) return toast('This PDF has only this sheet');
     if (placing) endPlacing();
-    const on = [...new Set(tieMembers(a).map((x) => x.page))], m = floorMates(a.page), name = a.space.name || 'Space', hid = tieHead(a).id;
+    const on = [...new Set(tieAll(a).map((x) => x.page))], m = floorMates(a.page), name = a.space.name || 'Space', hid = tieHead(a).id;
     const mates = (m ? m.list.map((x) => x.page) : []).filter((i) => !on.includes(i)), rest = state.pages.map((_, i) => i).filter((i) => !on.includes(i) && !mates.includes(i));
     if (!mates.length && !rest.length) return toast(`${name} is on every sheet already`);
     const kids = state.annots.filter((x) => x.type === 'space' && x.space && x !== a && x.page === a.page && x.space.tier > a.space.tier && spacePath(x).some((y) => y.id === hid) && (tieMembers(a).filter((y) => y.page === a.page).length < 2 || G.pointInPoly(anchorOf(x), a.points)));
@@ -6128,7 +6156,7 @@
       fields: [
         ...(mates.length ? [{ type: 'heading', label: `${m.floor}: the other sheets` }, ...mates.map((i) => ({ name: 's' + i, type: 'checkbox', cls: 'pick', label: sheetNamed(i) + (sameSpaceOn(a, i) ? ' (drawn there already: it will be tied)' : ''), value: false }))] : []),
         ...(rest.length ? [{ name: 'other', label: mates.length ? 'Another sheet' : 'Sheet', type: 'select', value: '', options: [{ value: '', label: mates.length ? 'None' : 'Pick a sheet…' }, ...rest.map((i) => ({ value: String(i), label: sheetText(i) }))] }] : []),
-        ...(kids.length ? [{ name: 'kids', type: 'checkbox', cls: 'pick', label: kids.length === 1 ? `With ${kids[0].space.name || 'the space'}, inside it` : `With the ${kids.length} spaces inside it`, value: true }] : []),
+        ...(kids.length ? [{ name: 'kids', type: 'checkbox', cls: 'pick', label: kids.length === 1 ? `With ${kids[0].space.name || 'the space'}, inside it` : `With the ${kids.length} spaces inside it`, value: false }] : []),
       ],
       ok: 'Next', focus: false,
     });
@@ -6161,7 +6189,7 @@
     q.page = t;
     q.ids = [];
     for (const s of list) {
-      if (tieMembers(s).some((x) => x.page === t)) continue;
+      if (tieAll(s).some((x) => x.page === t)) continue;
       const tie = s.space.tie || s.id, same = sameSpaceOn(s, t);
       s.space.tie = tie;
       if (same) {
@@ -6174,6 +6202,8 @@
       b.space = clone(s.space);
       if (s.layer) b.layer = s.layer;
       state.annots.push(b);
+      spaceReindex();
+      newFloor(b);
       q.ids.push(b.id);
       planTitles(t).catch(() => {}); // (read while it's put in place)
     }
@@ -6223,6 +6253,8 @@
     b.style = clone(s.style);
     b.space = clone(s.space);
     state.annots.push(b);
+    spaceReindex();
+    newFloor(b);
     Object.assign(q, { ids: [b.id], main: b.id, draw: false });
     changed([q.page]);
     nextPlacing();
@@ -6234,9 +6266,9 @@
     if (!q || !said) return;
     const a = state.annots.find((x) => x.id === q.src[0]);
     if (!a) return;
-    const l = tieMembers(a), pages = [...new Set(l.map((x) => x.page))];
+    const l = tieAll(a), pages = [...new Set(l.map((x) => x.page))], floors = new Set(l.map(tieMembers)).size;
     if (q.main && state.annots.some((x) => x.id === q.main)) select(q.main, narrow());
-    if (l.length > 1) toast(`${a.space.name} is one space on ${andList(pages.map(sheetShort))}: what's marked up in it counts together${q.tied.length ? ` (it was drawn on ${andList(q.tied.map(sheetShort))} already: tied)` : ''}`, 6000);
+    if (l.length > 1) toast(`${a.space.name} is one space on ${andList(pages.map(sheetShort))}: what's marked up in it counts ${floors > 1 ? 'under the floor it’s on' : 'together'}${q.tied.length ? ` (it was drawn on ${andList(q.tied.map(sheetShort))} already: tied)` : ''}`, 6000);
   }
   function placeAct(act) {
     const q = placing;
@@ -14262,7 +14294,7 @@
     copySelection(byKey);
     state.clipboard = clone(list);
     // (moved: pasted in the same drawing it keeps its notes, and a space is still one with its other outlines)
-    state.clipCut = { doc: state.docKey, ties: new Map(list.filter((x) => x.type === 'space' && x.space).map((x) => [x.id, tieMembers(x).filter((y) => !list.includes(y)).map((y) => y.id)])) };
+    state.clipCut = { doc: state.docKey, ties: new Map(list.filter((x) => x.type === 'space' && x.space).map((x) => [x.id, tieAll(x).filter((y) => !list.includes(y)).map((y) => y.id)])) };
     deleteSelected();
     showCopied(list, true, byKey);
   }
@@ -14376,11 +14408,8 @@
     // the spaces among them, the apartment before its rooms: each the same space as the one it's from, as when copied alone
     for (const [src, b] of spaces.sort((x, y) => (x[1].space.tier || 0) - (y[1].space.tier || 0))) {
       const first = state.annots.find((x) => x !== b && (x.id === src.id || (cut && cut.put && x.id === cut.put.get(src.id))));
-      if (first && !elsewhere(first, page, anchorOf(b))) tieTogether([first, b]);
-      else {
-        if (first && first.page !== page) b.space.name = floorName(b.space.name || '', first.page, page);
-        ownSpace(b);
-      }
+      if (first) { tieTogether([first, b]); newFloor(b); }
+      else ownSpace(b);
     }
     spaceReindex();
     changed([page]);
@@ -14689,7 +14718,7 @@
     sel.innerHTML = [...tiers.map((n, i) => `<option value="${i}">${i + 1}. ${esc(n)}</option>`), ...(a.space.tier >= tiers.length ? [`<option value="${a.space.tier}">${a.space.tier + 1}. Level ${a.space.tier + 1}</option>`] : [])].join('');
     sel.value = String(a.space.tier);
     $('#p-space-work').innerHTML = workSwitch(a.space.work || workFrom(a));
-    const hid = tieHead(a).id, inside = state.annots.filter((x) => listed(x) && spacePath(x).some((y) => y.id === hid)), on2 = tieMembers(a);
+    const hid = tieHead(a).id, inside = state.annots.filter((x) => listed(x) && spacePath(x).some((y) => y.id === hid)), on2 = tieAll(a);
     $('#p-space-sheets').innerHTML = on2.length > 1 ? `<span class="muted small">One space on</span> ${on2.map((x) => `<button type="button" class="btn small${x === a ? ' active' : ''}" data-sp-go="${esc(x.id)}" title="${esc(sheetText(x.page))}">${esc(sheetShort(x.page))}${on2.some((y) => y !== x && y.page === x.page) ? ` · ${esc([workOf(x), on2.filter((y) => y.page === x.page && workOf(y) === workOf(x)).length > 1 ? on2.filter((y) => y.page === x.page && workOf(y) === workOf(x)).indexOf(x) + 1 : ''].filter(Boolean).join(' '))}` : ''}</button>`).join('')}` : '';
     $('#p-space-sheets').hidden = on2.length < 2;
     const m = G.measure({ type: 'area', points: a.points }, scaleFor(a.page, a));
