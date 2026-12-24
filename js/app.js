@@ -238,7 +238,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.99.33';
+  const APP_VERSION = '1.99.34';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -770,6 +770,7 @@
       // item details (specification, submittals, delivery): this device's, else the ones saved in the PDF
       state.matVis = (saved && saved.matVis) || {};
       state.showIn = (saved && saved.showIn) || {};
+      state.spFold = (saved && Array.isArray(saved.spFold) && saved.spFold) || [];
       // layers: the PDF's own (shown or hidden as you left them here) and the ones made here
       state.layers = mergeLayers(layersFromPdf(state.ocConfig), saved && saved.layers);
       state.layersDropped = (saved && Array.isArray(saved.layersDropped) && saved.layersDropped) || [];
@@ -2488,7 +2489,7 @@
 
   /* ---------------- history & persistence ---------------- */
   function snapshot() {
-    return JSON.stringify({ annots: state.annots, scales: state.scales, itemTypes: state.itemTypes || {}, phases: state.phases || null, spaceOrder: state.spaceOrder || null, labels: state.pageLabels || null, labelsEdited: !!state.labelsEdited, bookmarks: state.bookmarks || null, bookmarksEdited: !!state.bookmarksEdited, sheetIndex: state.sheetIndex || null, sheetRuns: state.sheetRuns || [], schedules: state.schedules || [] });
+    return JSON.stringify({ annots: state.annots, scales: state.scales, itemTypes: state.itemTypes || {}, phases: state.phases || null, spaceOrder: state.spaceOrder || null, spaceTiers: state.spaceTiers || null, spaceLocFrom: state.spaceLocFrom != null ? state.spaceLocFrom : null, labels: state.pageLabels || null, labelsEdited: !!state.labelsEdited, bookmarks: state.bookmarks || null, bookmarksEdited: !!state.bookmarksEdited, sheetIndex: state.sheetIndex || null, sheetRuns: state.sheetRuns || [], schedules: state.schedules || [] });
   }
   function pushUndo() {
     state.undo.push(snapshot());
@@ -2506,6 +2507,7 @@
       refreshPhaseNames();
     }
     if ('spaceOrder' in o) state.spaceOrder = o.spaceOrder;
+    if ('spaceTiers' in o && o.spaceTiers) [state.spaceTiers, state.spaceLocFrom] = [o.spaceTiers, o.spaceLocFrom];
     if ('labels' in o) {
       const was = JSON.stringify(state.pageLabels || null);
       state.pageLabels = o.labels;
@@ -2694,7 +2696,7 @@
     if (!state.docKey || docLoading) return persisting;
     if (state.projectId) projectsDB.patch(state.projectId, (state.cloud || state.fileHandle) && state.dirty ? { markups: nMarkups(), unsynced: true } : { markups: nMarkups() });
     const docFiles = { added: state.docFilesAdded || [], removed: state.docFilesRemoved || [], edits: state.docFilesEdits || {} };
-    const key = state.docKey, data = { annots: state.annots, scales: state.scales, imported: state.importedIds || [], importVersion: IMPORT_VERSION, docFiles, spaceTiers: state.spaceTiers || null, spaceOrder: normSpaceOrder(state.spaceOrder), spaceLocFrom: state.spaceLocFrom != null ? state.spaceLocFrom : null, itemTypes: state.itemTypes || {}, phases: normPhases(state.phases), matVis: state.matVis || {}, showIn: state.showIn || {}, layers: state.layers, layersDropped: state.layersDropped, activeLayer: state.activeLayer, labels: state.labelsEdited ? state.pageLabels || false : null, bookmarks: state.bookmarksEdited ? state.bookmarks || [] : null, sheetIndex: state.sheetIndex || null, sheetRuns: state.sheetRuns || [], schedules: state.schedules || [], schedulesWhen: state.schedulesWhen || null, trades: state.trades || [], tradesWhen: state.tradesWhen || null, cons: state.cons || [], consWhen: state.consWhen || null, name: state.fileName, t: Date.now() };
+    const key = state.docKey, data = { annots: state.annots, scales: state.scales, imported: state.importedIds || [], importVersion: IMPORT_VERSION, docFiles, spaceTiers: state.spaceTiers || null, spaceOrder: normSpaceOrder(state.spaceOrder), spaceLocFrom: state.spaceLocFrom != null ? state.spaceLocFrom : null, itemTypes: state.itemTypes || {}, phases: normPhases(state.phases), matVis: state.matVis || {}, showIn: state.showIn || {}, spFold: state.spFold || [], layers: state.layers, layersDropped: state.layersDropped, activeLayer: state.activeLayer, labels: state.labelsEdited ? state.pageLabels || false : null, bookmarks: state.bookmarksEdited ? state.bookmarks || [] : null, sheetIndex: state.sheetIndex || null, sheetRuns: state.sheetRuns || [], schedules: state.schedules || [], schedulesWhen: state.schedulesWhen || null, trades: state.trades || [], tradesWhen: state.tradesWhen || null, cons: state.cons || [], consWhen: state.consWhen || null, name: state.fileName, t: Date.now() };
     persisting = persisting.then(() => docStore.set(key, data)).then((where) => {
       if (where) {
         if (persistFailed) toast('Your changes are kept on this device again', 4000);
@@ -5147,8 +5149,26 @@
     fill();
     return () => { const e = sel.value && spaceGroups().byKey.get(sel.value); return e ? e.spaces[0] : null; };
   }
+  /** A level's color: the one its spaces have (of the levels' colors: not one picked by hand), else one no other level has. */
+  function levelColor(t, not) {
+    const n = new Map();
+    for (const a of state.annots) {
+      if (a.type !== 'space' || !a.space || a === not || !TIER_COLORS.includes(a.style.stroke)) continue;
+      const k = +a.space.tier || 0, m = n.get(k) || n.set(k, new Map()).get(k);
+      m.set(a.style.stroke, (m.get(a.style.stroke) || 0) + 1);
+    }
+    const most = (m) => [...m].sort((x, y) => y[1] - x[1])[0][0], own = TIER_COLORS[t % TIER_COLORS.length];
+    if (n.has(t)) return most(n.get(t));
+    const used = new Set([...n.values()].map(most));
+    return used.has(own) ? TIER_COLORS.find((c) => !used.has(c)) || own : own;
+  }
+  /** Is it in its level's color still (not one picked by hand)? */
+  const levelColored = (a) => a.style.stroke === TIER_COLORS[a.space.tier % TIER_COLORS.length] || a.style.stroke === levelColor(+a.space.tier || 0, a);
   function newSpace(page, pts, name, tier) {
-    const col = TIER_COLORS[tier % TIER_COLORS.length];
+    const col = levelColor(tier);
+    // this drawing's levels are its own from its first space on, whatever is set for the next one
+    if (!state.spaceTiers) state.spaceTiers = [...spaceTiers()];
+    if (state.spaceLocFrom == null) state.spaceLocFrom = locFrom();
     const a = newMarkup({ type: 'space', page, points: pts, style: { ...clone(state.toolStyles.space || DEFAULT_STYLES.space), stroke: col, fill: col } });
     a.space = { name, tier };
     a.subject = 'Space';
@@ -5223,26 +5243,214 @@
     if (!pts || pts.length < 3) return toast('Select a polyline, rectangle, polygon, area, cloud or pen outline to make a space from');
     createSpace({ page: a.page, points: pts });
   }
-  async function editSpaceLevels() {
-    const cur = spaceTiers();
+  /* ---------------- the levels ----------------
+   * A space keeps its level by number (space.tier: 0 the top one). Levels added, moved or taken out here take their spaces
+   * along: a room stays a room. */
+  /** A change to spaces' levels; what's kept by a space's path (your own order, the rooms shown) goes along. */
+  function keepPaths(change) {
+    const all = state.annots.filter((a) => a.type === 'space' && a.space), was = all.map((a) => spKey(spacePath(a))), to = new Map();
+    change(all);
+    spaceReindex();
+    all.forEach((a, i) => { if (!to.has(was[i])) to.set(was[i], spKey(spacePath(a))); });
+    const at = (k) => to.get(k) || k;
+    if (state.spaceOrder && state.spaceOrder.list) state.spaceOrder = { ...state.spaceOrder, list: [...new Set(state.spaceOrder.list.map(at))], when: new Date().toISOString() };
+    state.showIn = Object.fromEntries(Object.entries(state.showIn || {}).map(([k, v]) => [at(k), v]));
+  }
+  /** These spaces put on another level, each with its outlines on other sheets, in that level's color. */
+  function putOnLevel(list, t) {
+    if (list.length) keepPaths(() => {
+      for (const a of new Set(list.flatMap((x) => tieMembers(x)))) {
+        const std = levelColored(a);
+        a.space.tier = t;
+        if (std) a.style.stroke = a.style.fill = levelColor(t, a);
+      }
+    });
+  }
+  /** The spaces on a level, by name: [{ name, spaces }] (one on several sheets once). */
+  function onLevel(t) {
+    const by = new Map();
+    for (const a of state.annots) {
+      if (a.type !== 'space' || !a.space || (+a.space.tier || 0) !== t || tieHead(a) !== a) continue;
+      const k = String(a.space.name || '').trim().toLowerCase();
+      (by.get(k) || by.set(k, { name: a.space.name || 'Space', spaces: [] }).get(k)).spaces.push(a);
+    }
+    return [...by.values()].sort((x, y) => cmCmp(x.name, y.name));
+  }
+  const fewNames = (l, max = 3) => (l.length > max + 1 ? `${l.slice(0, max).map((x) => x.name).join(', ')} and ${l.length - max} more` : andList(l.map((x) => x.name)));
+  /** What a level, or a space, is by its name. */
+  const levelKind = (n) => (/apart|\bapt|\bunit|suite|dwelling|\bflat\b/i.test(n) ? 'apt' : /room|area|closet/i.test(n) ? 'room' : /building|\bbldg|tower|\bwing\b/i.test(n) ? 'bldg' : /floor|stor(e?y|ies)|\blevel\b/i.test(n) ? 'floor' : '');
+  const spaceKind = (n) => (/^\s*(apt|apartment|unit|suite)\b|^\s*(\d{1,2}|PH)\s?-?\s?[A-Z]{1,2}\s*$|^\s*\d{3,4}\s?[A-Z]?\s*$/i.test(n) ? 'apt' : /room|stair|\bhall|corridor|closet|bath|kitchen|living|lobby|laundry|foyer|vestibule|storage|elevator|mechanical|electric|janitor/i.test(n) ? 'room' : /^\s*(building|bldg|tower|wing)\b/i.test(n) ? 'bldg' : '');
+  /** Spaces one level too high, as adding a level above them used to leave them: apartments on "Building" and rooms on
+   *  "Apartment", with the right level just under each. One in a space that goes down goes with it when they'd meet; one on
+   *  its own level already (drawn since) stays. { from: the first such level, off, moves: by level, near: the ones above it }. */
+  function levelsOff() {
+    const tiers = spaceTiers(), kinds = tiers.map(levelKind), up = tiers.map(() => 0), ok = tiers.map(() => 0), all = [];
+    for (const a of state.annots) {
+      if (a.type !== 'space' || !a.space || tieHead(a) !== a) continue;
+      const t = +a.space.tier || 0, k = spaceKind(a.space.name);
+      all.push({ a, t, k });
+      if (!k || t >= tiers.length) continue;
+      if (k === kinds[t]) ok[t]++;
+      else if (k === kinds[t + 1]) up[t]++;
+    }
+    const from = up.findIndex((n, t) => n > ok[t]);
+    if (from < 1 || !(up[from + 1] > ok[from + 1])) return null;
+    const off = new Map();
+    for (const { a, t, k } of all.filter((x) => x.t >= from).sort((x, y) => x.t - y.t)) {
+      const path = spacePath(a), over = path.length > 1 ? off.get(path[path.length - 2].id) : null;
+      if ((k ? k !== kinds[t] && k === kinds[t + 1] : up[t] > ok[t]) || (over && over.t + 1 >= t)) off.set(a.id, { a, t });
+    }
+    const moves = [], ids = new Set(off.keys());
+    for (let t = from; t < tierList().length; t++) {
+      const l = onLevel(t).map((x) => ({ ...x, spaces: x.spaces.filter((a) => ids.has(a.id)) })).filter((x) => x.spaces.length);
+      if (l.length) moves.push({ l, was: tierName(t), now: tierName(t + 1) });
+    }
+    return { from, off: [...off.values()].map((x) => x.a), moves, near: kinds[from] && kinds[from] === kinds[from - 1] ? onLevel(from - 1) : [] };
+  }
+  const levelsLeft = () => !!state.docKey && (store.get('pe:levelsNo', []) || []).includes(state.docKey);
+  function levelsNote() {
+    const f = levelsLeft() ? null : levelsOff();
+    if (!f) return '';
+    return `<div class="sp-note sp-loose sp-lvoff"><span>${f.moves.slice(0, 2).map((m) => `<b>${esc(fewNames(m.l, 2))}</b> ${m.l.length > 1 ? 'are' : 'is'} on ${esc(m.was)}`).join(', and ')}: one level too high.</span>` +
+      '<span class="sp-loose-b"><button type="button" class="btn small primary" data-levels-fix>Fix levels…</button><button type="button" class="mini" data-levels-off title="Leave them as they are" aria-label="Leave them as they are">✕</button></span></div>';
+  }
+  /** Fix levels…: they go one level down; which of the ones above go with them is asked. */
+  async function fixLevels() {
+    const f = levelsOff();
+    if (!f) return;
+    const here = tierName(f.from), above = tierName(f.from - 1), starts = (n) => n.trim().toLowerCase().startsWith(here.trim().toLowerCase());
     const r = await dialog({
-      title: 'Space levels',
-      html: '<p class="muted small">One level per line, top level first — for example Floor, Apartment, Room, Closet. A space drawn inside another one gets the next level down; you can change it.</p>' +
-        '<p class="muted small"><b>Location</b> reads the spaces from the level you pick down: <i>Room 401 › Bedroom › Closet</i> reads <b>Room 401 Bedroom Closet</b>. It fills in the location of punch items and the Location column in Excel.</p>',
-      fields: [
-        { name: 'l', label: 'Levels', type: 'textarea', rows: 6, value: cur.join('\n') },
-        { name: 'loc', label: 'Location starts at', type: 'select', value: String(Math.min(locFrom(), cur.length - 1)), options: cur.map((n, i) => ({ value: String(i), label: `${i + 1}. ${n}` })) },
-      ],
-      ok: 'Save',
+      title: 'Put the spaces back on their levels',
+      html: `<div class="lv-moves">${f.moves.map((m) => `<div><b>${esc(fewNames(m.l, 4))}</b><span>${esc(m.was)} → <b>${esc(m.now)}</b></span></div>`).join('')}</div>` +
+        (f.near.length ? `<p class="lv-ask">Which of these go on <b>${esc(here)}</b>? <span class="muted small">The others stay on ${esc(above)}.</span></p>` : ''),
+      fields: f.near.map((x, i) => ({ name: `n${i}`, label: x.name, type: 'checkbox', cls: 'pick', value: starts(x.name) })),
+      ok: 'Fix levels',
+      focus: false,
     });
     if (!r) return;
-    const tiers = r.l.split('\n').map((x) => x.trim()).filter(Boolean).slice(0, 12);
-    if (!tiers.length) return;
-    state.spaceTiers = tiers;
-    store.set('pe:spaceTiers', tiers);
-    state.spaceLocFrom = Math.min(+r.loc || 0, tiers.length - 1);
-    store.set('pe:spaceLocFrom', state.spaceLocFrom);
+    const picked = f.near.filter((x, i) => r[`n${i}`]);
+    state.spaceTiers = [...spaceTiers()];
+    pushUndo();
+    const loc = locFrom();
+    if (loc >= f.from) state.spaceLocFrom = loc + 1;
+    keepPaths(() => { for (const a of new Set(f.off.flatMap((x) => tieMembers(x)))) a.space.tier = (+a.space.tier || 0) + 1; });
+    putOnLevel(picked.flatMap((x) => x.spaces), f.from);
     changed();
+    renderSel();
+    renderCompletion();
+    const m = f.moves[0];
+    toastAction(`${fewNames(m.l, 2)} ${m.l.length > 1 ? 'are' : 'is'} on ${m.now} now`, 'Undo', undo, 7000);
+  }
+  document.addEventListener('click', (e) => {
+    if (e.target.closest('[data-levels-fix]')) {
+      if ($('#dlg').open) $('#dlg').close('cancel'); // (from the Levels box)
+      return void setTimeout(fixLevels, 0);
+    }
+    if (!e.target.closest('[data-levels-off]')) return;
+    e.target.closest('.sp-lvoff').remove();
+    store.set('pe:levelsNo', [...new Set([...(store.get('pe:levelsNo', []) || []), state.docKey])].slice(-40));
+    renderSpaces();
+  });
+  async function editSpaceLevels() {
+    const cur = tierList(), rows = cur.map((name, i) => ({ name, was: i, on: onLevel(i) }));
+    let loc = rows[Math.min(locFrom(), rows.length - 1)];
+    const wait = dialog({
+      title: 'Space levels',
+      html: levelsNote() + '<p class="muted small">The top level first: a floor, the apartments in it, the rooms in those. Tap a name to change it; ▲ ▼ move it. The spaces on a level stay on it.</p>' +
+        '<div class="lv-list" id="lv-list"></div><button type="button" class="btn small" data-lv-add>＋ Add a level</button>' +
+        '<p class="muted small"><b>Location</b> reads the spaces from the level you pick down: <i>Room 401 › Bedroom › Closet</i> reads <b>Room 401 Bedroom Closet</b>. It fills in the location of punch items and the Location column in Excel.</p>',
+      fields: [{ name: 'loc', label: 'Location starts at', type: 'select', value: '', options: [] }],
+      ok: 'Save',
+      focus: false,
+    });
+    const list = $('#lv-list'), sel = $('#dlg-body [name="loc"]'), kept = () => rows.filter((r) => !r.gone);
+    /** Where the spaces of a level taken out go: the next one down, else the one above. */
+    const heir = (r) => rows.slice(rows.indexOf(r) + 1).find((x) => !x.gone) || rows.slice(0, rows.indexOf(r)).reverse().find((x) => !x.gone);
+    const locs = () => {
+      const k = kept();
+      if (loc.gone || !rows.includes(loc)) loc = (rows.includes(loc) && heir(loc)) || k[0];
+      sel.innerHTML = k.map((r, i) => `<option value="${i}">${i + 1}. ${esc(r.name.trim() || '…')}</option>`).join('');
+      sel.value = String(k.indexOf(loc));
+    };
+    const nSpaces = (l) => l.reduce((n, x) => n + x.spaces.length, 0);
+    const draw = () => {
+      let n = 0;
+      list.innerHTML = rows.map((r, i) => {
+        const many = nSpaces(r.on), what = many ? `${many} space${many > 1 ? 's' : ''}` : '', say = esc(r.name.trim() || 'this level');
+        if (r.gone) return `<div class="lv-row gone" data-lv="${i}"><span class="lv-no"></span><span class="lv-mid"><s>${say}</s><span class="muted small">Its ${what} go${many > 1 ? '' : 'es'} to ${esc((heir(r).name || '').trim() || 'the next level')}</span></span><button type="button" class="btn small" data-lv-keep>Keep it</button></div>`;
+        n++;
+        return `<div class="lv-row" data-lv="${i}"><span class="lv-no">${n}</span><span class="lv-mid"><input type="text" value="${esc(r.name)}" data-lv-name aria-label="Level ${n}" placeholder="Name of the level" autocomplete="off" />` +
+          `<span class="muted small">${what ? `${what}: ${esc(fewNames(r.on))}` : 'No spaces yet'}</span></span>` +
+          `<button type="button" class="btn small so-mv" data-lv-mv="-1"${i ? '' : ' disabled'} aria-label="Move ${say} up">▲</button><button type="button" class="btn small so-mv" data-lv-mv="1"${i < rows.length - 1 ? '' : ' disabled'} aria-label="Move ${say} down">▼</button>` +
+          `<button type="button" class="btn small so-mv" data-lv-x${kept().length > 1 ? '' : ' disabled'} aria-label="Take ${say} out">✕</button></div>`;
+      }).join('');
+      $('#dlg-body [data-lv-add]').disabled = kept().length >= 12;
+      locs();
+    };
+    const rowAt = (el) => rows[+el.closest('[data-lv]').dataset.lv];
+    list.addEventListener('input', (e) => { if (e.target.matches('[data-lv-name]')) { rowAt(e.target).name = e.target.value; locs(); } });
+    list.addEventListener('click', (e) => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      const r = rowAt(b), i = rows.indexOf(r);
+      if (b.dataset.lvMv) rows.splice(i + +b.dataset.lvMv, 0, rows.splice(i, 1)[0]);
+      else if ('lvKeep' in b.dataset) r.gone = false;
+      else if (r.on.length) r.gone = true;
+      else rows.splice(i, 1);
+      draw();
+      const again = b.dataset.lvMv && list.querySelector(`[data-lv="${rows.indexOf(r)}"] [data-lv-mv="${b.dataset.lvMv}"]`);
+      if (again && !again.disabled) again.focus({ preventScroll: true });
+    });
+    $('#dlg-body [data-lv-add]').addEventListener('click', () => {
+      rows.push({ name: '', was: null, on: [] });
+      draw();
+      const box = list.querySelector('.lv-row:last-child input');
+      box.scrollIntoView({ block: 'center' });
+      box.focus();
+    });
+    sel.addEventListener('change', () => { loc = kept()[+sel.value] || loc; });
+    draw();
+    if (!(await wait)) return;
+    for (const r of rows) r.name = r.name.trim() || (r.was != null ? cur[r.was] : '');
+    for (let i = rows.length - 1; i >= 0; i--) if (!rows[i].name) rows.splice(i, 1);
+    const k = kept(), names = k.map((r) => r.name);
+    if (!k.length) return;
+    const to = new Map(rows.filter((r) => r.was != null).map((r) => [r.was, k.indexOf(r.gone ? heir(r) : r)])), from = Math.max(0, k.indexOf(loc.gone || !rows.includes(loc) ? k[0] : loc));
+    const moved = [...to].some(([a, b]) => a !== b), had = spaceTiers();
+    if (!moved && from === locFrom() && JSON.stringify(names) === JSON.stringify(had)) return;
+    state.spaceTiers = [...had]; // (what Undo goes back to)
+    pushUndo();
+    state.spaceTiers = names;
+    store.set('pe:spaceTiers', names);
+    state.spaceLocFrom = from;
+    store.set('pe:spaceLocFrom', from);
+    if (moved) keepPaths((all) => { for (const a of all) if (to.has(+a.space.tier || 0)) a.space.tier = to.get(+a.space.tier || 0); });
+    changed();
+    renderSel();
+    renderCompletion();
+    // a level put in among the others: which of the spaces beside it are on it
+    for (const r of k) if (r.was == null) await askOnLevel(k.indexOf(r));
+  }
+  /** A new level: which of the spaces on the level under it (and over it, when it's the same kind) go on it? */
+  async function askOnLevel(t) {
+    const kind = levelKind(tierName(t)), near = [...(t && kind && kind === levelKind(tierName(t - 1)) ? onLevel(t - 1) : []), ...onLevel(t + 1)], name = tierName(t);
+    if (!near.length || near.length > 40) return;
+    const r = await dialog({
+      title: `Which spaces go on ${name}?`,
+      html: `<p class="muted small">The others stay on the level they’re on.</p>`,
+      fields: near.map((x, i) => ({ name: `n${i}`, label: x.name, type: 'checkbox', cls: 'pick', value: false })),
+      ok: `Put on ${name}`,
+      cancel: 'None',
+      focus: false,
+    });
+    const picked = r ? near.filter((x, i) => r[`n${i}`]) : [];
+    if (!picked.length) return;
+    pushUndo();
+    putOnLevel(picked.flatMap((x) => x.spaces), t);
+    changed();
+    renderSel();
+    renderCompletion();
+    toastAction(`${fewNames(picked)} ${picked.length > 1 ? 'are' : 'is'} on ${name} now`, 'Undo', undo, 6000);
   }
   const onSpaceEdge = (a, pt, tol) => {
     const P = a.points, w = ((a.style && +a.style.width) || 1) / 2;
@@ -5266,6 +5474,7 @@
     $('#sp-levels').textContent = spaceTiers().join(' › ');
     $('#sp-show').checked = state.showSpaces !== false;
     const spaces = state.annots.filter((a) => a.type === 'space' && a.space && tieHead(a) === a); // (on several sheets: once)
+    $('#sp-fold-all').hidden = true;
     if (!spaces.length) {
       $('#sp-tree').innerHTML = '<p class="muted small">No spaces yet. Draw the floor (or use <b>Whole sheet</b>), then the apartments, rooms and closets inside it. Everything drawn inside a space shows its name — like <i>4th floor › 401 › Bedroom 2 › Closet right</i>.</p>';
       return;
@@ -5291,14 +5500,22 @@
     const bySpace = spaceSorter(), pathOf = new Map(spaces.map((sp) => [sp, spacePath(sp)])), pages = state.spaceOrder && state.spaceOrder.by === 'page';
     const inOrder = (x, y) => (pages ? x.page - y.page : 0) || bySpace(pathOf.get(x), pathOf.get(y), x.page, y.page) || x.page - y.page;
     const pagesUsed = new Set(spaces.map((x) => x.page));
-    let html = looseNote('sp-note');
+    let html = levelsNote() + looseNote('sp-note');
+    // the spaces in a space can be hidden (▾): it says how many, and is lit when the one selected is among them
+    const shut = new Set(state.spFold || []), cur = selected(), inSel = new Set(cur && cur.type === 'space' && cur.space ? spacePath(cur).slice(0, -1).map((x) => x.id) : []);
+    const under = (sp) => (kids.get(sp.id) || []).reduce((n, c) => n + 1 + under(c), 0);
+    spParents = [...kids.keys()];
+    $('#sp-fold-all').hidden = !kids.size;
+    $('#sp-fold-all').textContent = spaces.some((sp) => kids.has(sp.id) && !shut.has(sp.id)) ? 'Hide child spaces' : 'Show child spaces';
     const row = (sp, depth) => {
+      const inside = under(sp), folded = inside > 0 && shut.has(sp.id);
       const n = counts.get(sp.id) || 0, pn = punches.get(sp.id) || 0, on = tieMembers(sp), sheets = [...new Set(on.map((x) => sheetShort(x.page)))], works = hasWorks() ? [...new Set(on.map(workOf))].filter((w, i, l) => l.length > 1 || w === 'Demo').sort(byWork) : [];
-      html += `<div class="sp-row${on.some((x) => x.id === state.sel) ? ' sel' : ''}" data-sp="${esc(sp.id)}" style="--d:${depth}">` +
+      html += `<div class="sp-row${on.some((x) => x.id === state.sel) ? ' sel' : folded && inSel.has(sp.id) ? ' has-sel' : ''}" data-sp="${esc(sp.id)}" style="--d:${depth}">` +
         `<button type="button" class="sp-del" data-sp-del="${esc(sp.id)}" tabindex="-1" title="Delete this space (the markups inside stay)">Delete</button><div class="sp-slide">` +
-        `<span class="sp-dot" style="background:${esc(sp.style.stroke)}"></span><span class="sp-name"><b>${esc(sp.space.name)}</b><span class="muted small${works.length ? ' wks' : ''}">${esc(tierName(sp.space.tier))}${works.length ? ` ${works.map((w) => workPill(w)).join(' ')}` : ''}${sheets.length > 1 ? ` · <b class="sp-on" title="The same space on these sheets">${esc(sheets.join(', '))}</b>` : pagesUsed.size > 1 && !depth ? ' · ' + esc(pageLabel(sp.page)) : ''}</span></span>` +
+        (inside ? `<button type="button" class="sp-fold" data-sp-fold="${esc(sp.id)}" aria-expanded="${!folded}" aria-label="${folded ? 'Show' : 'Hide'} the spaces in ${esc(sp.space.name)}" title="${folded ? 'Show' : 'Hide'} the spaces in it"><i style="border-top-color:${esc(sp.style.stroke)}"></i></button>` : `<span class="sp-dot" style="background:${esc(sp.style.stroke)}"></span>`) +
+        `<span class="sp-name"><b>${esc(sp.space.name)}</b><span class="muted small${works.length ? ' wks' : ''}">${esc(tierName(sp.space.tier))}${folded ? ` · ${inside} space${inside > 1 ? 's' : ''} in it` : ''}${works.length ? ` ${works.map((w) => workPill(w)).join(' ')}` : ''}${sheets.length > 1 ? ` · <b class="sp-on" title="The same space on these sheets">${esc(sheets.join(', '))}</b>` : pagesUsed.size > 1 && !depth ? ' · ' + esc(pageLabel(sp.page)) : ''}</span></span>` +
         `<span class="sp-n muted small">${n ? n + ' markup' + (n > 1 ? 's' : '') : ''}${pn ? ` · 📍${pn}` : ''}</span></div></div>`;
-      for (const c of (kids.get(sp.id) || []).sort(inOrder)) row(c, depth + 1);
+      if (!folded) for (const c of (kids.get(sp.id) || []).sort(inOrder)) row(c, depth + 1);
     };
     roots.sort(inOrder).forEach((sp) => row(sp, 0));
     $('#sp-tree').innerHTML = html;
@@ -5363,6 +5580,21 @@
   };
   $('#sp-tree').addEventListener('pointerup', spEnd);
   $('#sp-tree').addEventListener('pointercancel', spEnd);
+  let spParents = []; // the spaces with spaces in them, as listed last
+  /** Hide, or show, the spaces inside these ones in the list (kept with the drawing on this device). */
+  function foldSpaces(ids, hide) {
+    const s = new Set(state.spFold || []);
+    for (const id of ids) hide ? s.add(id) : s.delete(id);
+    state.spFold = [...s];
+    persist();
+    renderSpaces();
+    const again = ids.length === 1 && $(`#sp-tree [data-sp-fold="${CSS.escape(ids[0])}"]`);
+    if (again) again.focus({ preventScroll: true });
+  }
+  $('#sp-fold-all').addEventListener('click', () => {
+    const shut = new Set(state.spFold || []);
+    foldSpaces(spParents, spParents.some((id) => !shut.has(id)));
+  });
   /** Delete a space (one undo step); the markups inside it stay. */
   function deleteSpace(id) {
     const a = state.annots.find((x) => x.id === id && x.type === 'space');
@@ -5384,6 +5616,8 @@
     // right after a swipe, or with a row open: just close it
     if (performance.now() < spSwipe.until) return;
     if (spSwipe.open && spCloseOpen()) return;
+    const f = e.target.closest('[data-sp-fold]');
+    if (f) return foldSpaces([f.dataset.spFold], f.getAttribute('aria-expanded') === 'true');
     const r = e.target.closest('[data-sp]');
     const first = r && state.annots.find((x) => x.id === r.dataset.sp), here = first ? tieMembers(first).filter((x) => x.page === state.current) : [];
     const a = here[(here.findIndex((x) => x.id === state.sel) + 1) % (here.length || 1)] || first; // (on two plans of the sheet: tapped again, the other one)
@@ -5406,7 +5640,7 @@
     copy(a, src) {
       a.space.name = src.space.name;
       if (a.space.tier !== src.space.tier) {
-        if (a.style.stroke === TIER_COLORS[a.space.tier % TIER_COLORS.length]) a.style.stroke = a.style.fill = TIER_COLORS[src.space.tier % TIER_COLORS.length];
+        if (levelColored(a)) a.style.stroke = a.style.fill = levelColor(+src.space.tier || 0, a);
         a.space.tier = src.space.tier;
       }
       if (src.space.fin) a.space.fin = clone(src.space.fin);
@@ -6066,7 +6300,8 @@
           if (i != null || j != null) return (i == null ? 1e9 : i) - (j == null ? 1e9 : j); // new ones after the ones put in order
         }
         if (!k && o.by === 'page' && gx !== gy) return gx - gy;
-        const up = b.tier - a.tier || floorRank(a.name) - floorRank(b.name) || cmCmp(a.name, b.name);
+        if (a.tier !== b.tier) return a.tier - b.tier; // side by side: the upper level first (Project Building before Building)
+        const up = floorRank(a.name) - floorRank(b.name) || cmCmp(a.name, b.name);
         return !k && o.by === 'down' ? -up : up;
       }
     };
@@ -14501,9 +14736,9 @@
   });
   $('#p-space-tier').addEventListener('change', (e) => applyProp((s2, a) => {
     if (!a || !a.space) return;
-    const old = TIER_COLORS[a.space.tier % TIER_COLORS.length];
+    const std = levelColored(a);
     a.space.tier = +e.target.value;
-    if (a.style.stroke === old) a.style.stroke = a.style.fill = TIER_COLORS[a.space.tier % TIER_COLORS.length]; // keep tier colours unless changed by hand
+    if (std) a.style.stroke = a.style.fill = levelColor(a.space.tier, a); // keep the levels' colors unless changed by hand
   }));
 
   /** Punch section of Properties. */

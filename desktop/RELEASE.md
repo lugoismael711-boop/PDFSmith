@@ -16,6 +16,7 @@
 - **Say it instead of typing it:** tap the microphone in a photo's description, or a new punch item's, and talk. It downloads its speech model once (50 MB); after that it works offline, and what you say stays on your PC.
 - **One sheet at a time:** two fingers left or right on the trackpad change the sheet; up and down, they zoom.
 - **The same space on every discipline's sheet:** draw the room once, add it to the plumbing, mechanical and electrical sheets, and the matrix, Excel and the reports count it as one.
+- **Levels your way:** add a level (a Project Building above a Building) and every space stays on its own; hide the spaces inside a floor or a building in the Spaces list.
 - **New or Demo:** a room that's on a sheet's demolition plan and its new work plan stays one space. Copy the outline and paste it as New or Demo onto the other plan, or tap New or Demo on each outline, and the matrix, Excel, the punch list and the reports keep the two clear.
 - **By trade:** the Completion matrix has a tab for each trade (windows, light fixtures, appliances…), each with its own list, Excel and report. What you count from a schedule sorts itself.
 - **Notes and action items:** on any item, room or product, stamped with the date, time and your name. Action items have who and a due date, and one list shows everything still to do.

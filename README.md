@@ -265,9 +265,14 @@ from markups as attachments of the PDF.
   - **Completion:** the **Completion** matrix and **Matrix Excel**, its workbook straight away.
   - **Snap:** **Snap Markup**, **Snap Drawing** and **Repeat Tool**, to trace walls.
 - **Levels:** in the space list on the left (**Space List**), tap **Edit** next to *Levels* (or **Levels** in the
-  ribbon) and type one level per
-  line, top first. The default is Floor, Apartment, Room, Area; you could use, say, Floor, Unit,
-  Room, Closet. Use as many levels as you need.
+  ribbon). Each level has a row, the top one first, with the spaces on it under its name. The default is Floor, Apartment,
+  Room, Area; you could use, say, Floor, Building, Unit, Room, Closet (up to 12).
+  - Tap a name to change it, **▲ ▼** to move it, **✕** to take it out, **＋ Add a level** for another.
+  - **The spaces keep their level:** put *Project Building* above *Building*, and an apartment is still an Apartment and a
+    room still a Room. It then asks which spaces go on the new level. A level taken out says where its spaces go. **Undo**
+    takes it all back.
+  - **Spaces one level too high?** Before 1.99.34, adding a level moved the spaces under it up a name (apartments on
+    *Building*, rooms on *Apartment*). The Spaces list says so: **Fix levels…** shows what goes where and puts them back.
 - **Location:** the spaces below the floor read as the location: *Room 401 › Bedroom › Closet*
   reads **Room 401 Bedroom Closet**. Punch items fill in their location from it, and every Excel
   export has a **Location** column. **Location starts at** (in the same Levels box) chooses the
@@ -360,6 +365,9 @@ from markups as attachments of the PDF.
   comment (*Space: 4th floor › 401*) and in its camera icon's comment and file description.
 - **While drawing:** the status bar shows the space under your pen or finger. After you place
   a markup, it says which space the markup went into.
+- **Hiding child spaces:** in the Spaces list, tap the arrow **▾** of a floor, building or apartment to hide the spaces in it;
+  it then says how many there are. **Hide child spaces** over the list does it for all of them, and **Show child spaces**
+  brings them back. It's only the list: the drawing, the matrix and Excel keep them all. Each drawing remembers it.
 - **The tree:** the space list (**Space List**) shows the floors, the apartments in them, the rooms in those, and so
   on, with how many markups and punch items are in each. Tap one to go to it. Select a space (tap
   its outline or name) to rename it, change its level or color, or move its corners.
@@ -387,7 +395,8 @@ the kitchens. When the work is nearly done, what's left becomes the punch list.
   the ribbon's Spaces tab, or **⋯ → Completion matrix**. **Matrix Excel** in the ribbon's
   Spaces tab saves the workbook without opening the matrix.
 - **The order of the floors:** from the lowest up (Cellar, Ground, 2nd, 3rd… Roof), each floor's
-  apartments and rooms by name, whatever order you drew them in. **⇅ Order…** on the bar (or tap the
+  apartments and rooms by name, whatever order you drew them in, with an upper level before a lower one beside it (a
+  Project Building before a Building). **⇅ Order…** on the bar (or tap the
   *Floor* heading; also in the Spaces tab) changes it: **Highest floor first**, **As on the sheets**, or
   **My own order** — drag a floor by ☰ (what's in it comes along) or use ▲ ▼; an apartment or room moves
   within its floor. The matrix, the Spaces tab and Excel follow it. It's kept in the PDF, and Undo takes
