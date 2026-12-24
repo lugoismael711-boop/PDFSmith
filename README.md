@@ -325,9 +325,11 @@ from markups as attachments of the PDF.
   - **Drawing one round a detail:** the box that asks its name lists the spaces you have, when it's drawn outside every
     floor and apartment. Pick the room, or type its name. **No, a new space** keeps it apart.
   - **One you've drawn already:** select it and tap **Same space as…** (in the bar at the bottom, or in Properties), and
-    pick the room. Its other outlines go along. **None: make this outline a space of its own** takes it out again.
-  - **Listed on their own:** when a space outside every floor has a room's name (or a copy's: *Boiler Room 2*), the Spaces
-    list and the matrix say so. **Join…** shows them all with the room each is part of, to join in one go.
+    pick the room (every space in the file is there, the likeliest first). Its other outlines go along. **None: make this outline a space of its own** takes it out again.
+  - **Listed on their own:** when a room is listed again with less of the building around it (its outline is off to the side,
+    or on a sheet where only the cellar is drawn), or as a numbered copy (*Boiler Room 2*), the Spaces list and the matrix
+    say so. **Join…** shows them all with the room each is part of, to join in one go. When it could be one of several (two
+    buildings, each with a boiler room), you pick which.
   - While you choose where a copy goes, the sheet's other spaces show, even with spaces hidden.
 - **Moving a space:** select it and drag it from anywhere inside. The markups in it stay where they are. The note has **Undo**.
 - **Deleting a space:** in the Spaces list on the left, swipe its row to the left and tap

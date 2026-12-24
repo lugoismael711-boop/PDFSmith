@@ -14,7 +14,7 @@
 - Its own window and icon; works offline from the start.
 - PDFs open by double-click (Open with › PDFSmith), by dragging them in, or with **Open**; **Save** (Ctrl+S) writes your markups straight back into the PDF; **Save As** asks where.
 - **Say it instead of typing it:** tap the microphone in a photo's description, or a new punch item's, and talk. It downloads its speech model once (50 MB); after that it works offline, and what you say stays on your PC.
-- **One sheet at a time:** two fingers forward or back on the trackpad turn the sheets.
+- **One sheet at a time:** two fingers left or right on the trackpad change the sheet; up and down, they zoom.
 - **The same space on every discipline's sheet:** draw the room once, add it to the plumbing, mechanical and electrical sheets, and the matrix, Excel and the reports count it as one.
 - **New or Demo:** a room that's on a sheet's demolition plan and its new work plan stays one space. Copy the outline and paste it as New or Demo onto the other plan, or tap New or Demo on each outline, and the matrix, Excel, the punch list and the reports keep the two clear.
 - **By trade:** the Completion matrix has a tab for each trade (windows, light fixtures, appliances…), each with its own list, Excel and report. What you count from a schedule sorts itself.
