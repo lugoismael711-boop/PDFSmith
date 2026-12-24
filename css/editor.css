@@ -1300,6 +1300,21 @@ body.osk-on .toast { bottom: calc(var(--osk-h, 0px) + 12px); z-index: 311; }
 .space-sheets[hidden] { display: none; }
 .space-sheets .btn.active { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
 .sp-on { font-weight: 600; color: var(--accent); }
+/* spaces listed on their own that a room's name says are part of it: join them */
+.sp-loose { display: flex; align-items: center; gap: 10px; }
+.sp-loose > span:first-child { flex: 1; min-width: 0; }
+.sp-loose-b { flex: none; display: flex; align-items: center; gap: 4px; }
+.sp-loose .btn { min-height: 36px; }
+.sp-loose .mini { width: 34px; height: 34px; }
+.sp-note { flex-direction: column; align-items: stretch; gap: 6px; margin: 0 0 8px; padding: 8px 10px; border: 1px solid var(--accent); border-radius: 8px; background: var(--accent-soft); font-size: 12.5px; line-height: 1.4; }
+.sp-note .sp-loose-b { justify-content: space-between; }
+.cm-note.sp-loose { max-width: 900px; border-color: var(--accent); }
+.jl { display: flex; flex-direction: column; }
+.jl-row { display: flex; flex-direction: column; gap: 4px; padding: 9px 0; border-top: 1px solid var(--border); font-size: 14px; }
+.jl-row select { width: 100%; min-height: 38px; }
+.work-bar .btn { min-height: 36px; }
+/* a tablet upright: beside the panel that's over the drawing, not under it */
+@media (min-width: 700px) and (max-width: 820px) { #app:not(.hide-right) .work-bar { right: 302px; } #app:not(.hide-left) .work-bar { left: 302px; } }
 .wk { display: inline-block; padding: 0 7px; border-radius: 9px; background: var(--wk); color: #fff; font-size: 10.5px; font-weight: 700; line-height: 1.6; letter-spacing: 0; text-transform: none; white-space: nowrap; vertical-align: middle; max-width: 160px; overflow: hidden; text-overflow: ellipsis; }
 .work-sw { display: inline-flex; border: 1px solid var(--border); border-radius: 9px; overflow: hidden; background: var(--panel-2); }
 .work-sw[hidden] { display: none; }
