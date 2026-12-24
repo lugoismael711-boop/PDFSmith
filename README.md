@@ -308,6 +308,8 @@ from markups as attachments of the PDF.
     title says so (*CELLAR FLOOR DEMOLITION PLAN*).
   - **To change one,** select it (tap its outline, or its row in the Space List; tap the row again for the other
     plan) and tap **New | Demo**, at the bottom of the drawing or at the top of Properties.
+  - Or **copy** the outline: tap it, **Copy**, then **New** or **Demo** in the bar at the bottom. It goes onto that
+    plan of the sheet, as the same space, selected so you can drag it into place. It works on another sheet too.
   - Set a whole plan to Demo (say, the cellar's outline on the demolition plan), and the rooms inside it are too.
   - **Completion matrix:** one row for the room, and under it a line for its **Demo** and one for its **New**, each
     with its own check-offs and percentage. The totals of each are at the top.

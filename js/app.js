@@ -238,7 +238,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.99.27';
+  const APP_VERSION = '1.99.28';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -2563,8 +2563,10 @@
     const list = selection();
     if (!list.length) return toast('Select a markup first (a stamp, a cloud…), then Copy');
     state.clipboard = clone(list);
+    state.clipCut = null;
     updateUndoButtons();
     const one = list.length === 1 && list[0];
+    if (showCopied(list)) return void ($('#toast').hidden = true); // (the bar says it, with Paste on it)
     toast(`${one ? one.subject || G.TYPE_NAMES[one.type] : `${list.length} markups`} copied — Paste puts ${one ? 'it' : 'them'} on this sheet or any other`, 3500);
   }
   function pasteClipboard() {
@@ -2572,6 +2574,7 @@
     if (!state.doc) return toast('Open a PDF first');
     pasteMarkups(Array.isArray(state.clipboard) ? state.clipboard : [state.clipboard]);
     const n = Array.isArray(state.clipboard) ? state.clipboard.length : 1;
+    showCopied(null);
     toast(n > 1 ? `Pasted ${n} markups — drag them where they go` : 'Pasted — drag it where it goes', 2500);
   }
 
@@ -5210,6 +5213,144 @@
     const s = r > 0.05 && r < 20 ? r : 1, same = Math.abs(v.width - w.width) < 3 && Math.abs(v.height - w.height) < 3, c1 = same ? c0 : [(c0[0] / v.width) * w.width, (c0[1] / v.height) * w.height];
     return (p) => [c1[0] + (p[0] - c0[0]) * s, c1[1] + (p[1] - c0[1]) * s];
   }
+
+  /* ---------------- a space copied, and pasted on the other plan (or sheet) ----------------
+   * It's the same space there (tied), as New or Demo: the bar after Copy asks which. It goes where that plan has it: as a
+   * room drawn on both plans sits, else as the plans' titles do; or the middle of what you're looking at, if you went there. */
+  const workIs = (a) => a.space.work || workFrom(a);
+  const midOf = (b) => [b.x + b.w / 2, b.y + b.h / 2];
+  const boxOfAll = (list) => G.bbox(list.flatMap((a) => a.points));
+  /** What's on the screen of a page, in its own points; and whether a box of it is. */
+  function viewOf(page) {
+    const r = state.pages[page].el.getBoundingClientRect(), v = viewer.getBoundingClientRect(), s = state.scale, p = state.pages[page].vp;
+    const x0 = Math.max(0, (v.left - r.left) / s), y0 = Math.max(0, (v.top - r.top) / s), x1 = Math.min(p.width, (v.right - r.left) / s), y1 = Math.min(p.height, (v.bottom - r.top) / s);
+    return { x: x0, y: y0, w: Math.max(0, x1 - x0), h: Math.max(0, y1 - y0) };
+  }
+  const meets = (a, b) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+  const inSight = (b, page) => meets(b, viewOf(page)) > b.w * b.h * 0.3;
+  /** How far a sheet's plan of one kind (w) is from the one of the other kind an outline is on; null when it can't be told. */
+  async function toOtherPlan(page, pts, kind, w) {
+    if (kind === w) return null;
+    const titles = await planTitles(page).catch(() => null), t = titles && planTitleOf(titles, page, pts);
+    if (t && t.work === w) return null; // it's on that one
+    const c = midOf(G.bbox(pts)), here = (l, k) => l.find((x) => x.page === page && !wholeSheet(x) && workIs(x) === k);
+    let near = null;
+    for (const l of spaceIdx().ties.values()) {
+      const x = here(l, kind), y = x && here(l, w);
+      if (!y) continue;
+      const m = midOf(G.bbox(x.points)), n = midOf(G.bbox(y.points)), d = G.dist(m, c);
+      if (!near || d < near.d) near = { d, by: [n[0] - m[0], n[1] - m[1]] };
+    }
+    if (near) return near.by;
+    if (!t) return null;
+    // the title that says the same but for that: CELLAR FLOOR DEMOLITION PLAN - BUILDING B, CELLAR FLOOR NEW WORK PLAN - BUILDING B
+    const words = (x) => x.text.toUpperCase().replace(/\b(DEMO(LITION|LISH(ED)?|S)?|REMOVALS?|NEW|PROPOSED|CONSTRUCTION|WORK|PLANS?|LAYOUT)\b/g, ' ').split(/[^A-Z0-9]+/).filter(Boolean), mine = words(t);
+    const like = (x) => { const l = words(x), same = l.filter((y) => mine.includes(y)).length; return (2 * same) / (l.length + mine.length || 1); };
+    const to = titles.list.filter((x) => x !== t && (x.work || 'New') === w).map((x) => ({ x, s: like(x) })).sort((x, y) => y.s - x.s);
+    return to.length && to[0].s >= 0.5 && (to.length === 1 || to[0].s > to[1].s) ? [to[0].x.x - t.x, to[0].x.y - t.y] : null;
+  }
+  /** Where copied spaces go on a page: a point there for each of theirs. */
+  async function pasteSpot(list, page, w) {
+    const a = list[0], b = boxOfAll(list), P = state.pages[page].vp, by = (d) => (p) => [p[0] + d[0], p[1] + d[1]], moved = (d) => ({ ...b, x: b.x + d[0], y: b.y + d[1] });
+    const fits = (x) => x.x >= 0 && x.y >= 0 && x.x + x.w <= P.width && x.y + x.h <= P.height;
+    if (page !== a.page) {
+      // from its outline of that kind on its own sheet, if there is one; else onto that kind of plan here
+      const from = tieMembers(a).find((x) => x.page === a.page && workIs(x) === w), to = startOn(from || a, page);
+      const e = from ? midOf(G.bbox(from.points)).map((n, k) => n - midOf(G.bbox(a.points))[k]) : [0, 0], put = (p) => to([p[0] + e[0], p[1] + e[1]]);
+      const d = from ? null : await toOtherPlan(page, a.points.map(put), workIs(a), w), all = (f) => G.bbox(list.flatMap((x) => x.points.map(f)));
+      const on = (p) => { const q = put(p); return [q[0] + d[0], q[1] + d[1]]; };
+      return d && fits(all(on)) ? on : put;
+    }
+    const went = !inSight(b, page), d = await toOtherPlan(page, a.points, workIs(a), w); // (its original isn't on the screen any more: you went where it goes)
+    if (d && fits(moved(d)) && (!went || inSight(moved(d), page))) return by(d);
+    const v = viewOf(page), c = midOf(v), m = midOf(b), at = [c[0] - m[0], c[1] - m[1]];
+    const keep = (e) => [Math.min(Math.max(e[0], -b.x), P.width - b.x - b.w), Math.min(Math.max(e[1], -b.y), P.height - b.y - b.h)];
+    if (meets(moved(keep(at)), b) < b.w * b.h * 0.25) return by(keep(at));
+    const gap = Math.max(12, b.w * 0.1); // not on top of the one it's from: beside it
+    return by([[b.w + gap, 0], [-b.w - gap, 0], [0, b.h + gap], [0, -b.h - gap]].find((e) => fits(moved(e))) || keep([16, 16]));
+  }
+  /** The copied spaces that are still in the drawing. */
+  const copiedSpaces = () => (Array.isArray(state.clipboard) ? state.clipboard : []).map((c) => state.annots.find((x) => x.id === c.id && x.type === 'space' && x.space)).filter(Boolean);
+  async function pasteSpacesAs(w, another) {
+    const page = state.current, list = copiedSpaces().sort((x, y) => (x.space.tier || 0) - (y.space.tier || 0)), a = list[0], doc = state.doc;
+    if (!a) {
+      // from another file (or it's been deleted since): a space of its own here
+      if (w === 'Demo' || hasWorks()) state.clipboard = (state.clipboard || []).map((c) => (c.space ? { ...c, space: { ...c.space, work: w } } : c));
+      return pasteClipboard();
+    }
+    const name = a.space.name || 'Space', drawn = list.length === 1 && !another && [...tieMembers(a), ...twinsOf(a), ...(page === a.page ? [] : [sameSpaceOn(a, page)])].find((x) => x && x.page === page && workIs(x) === w);
+    if (drawn) {
+      // it's there already
+      if (!tieMembers(a).includes(drawn)) {
+        pushUndo();
+        tieTogether([a, drawn]);
+        changed([...new Set([a.page, page])]);
+      }
+      showCopied(null);
+      select(drawn.id);
+      return toastAction(`${name} is on this sheet as ${w} already: this one`, 'Paste another', () => { state.clipboard = [clone(a)]; pasteSpacesAs(w, true); }, 7000);
+    }
+    const spot = await pasteSpot(list, page, w), put = G.bbox(list.flatMap((x) => x.points.map(spot))), P = state.pages[page].vp;
+    // one more of it: beside the ones there, not over them
+    const there = tieMembers(a).filter((x) => x.page === page).map((x) => G.bbox(x.points)), gap = Math.max(12, put.w * 0.1);
+    const step = [[0, 0], [put.w + gap, 0], [-put.w - gap, 0], [0, put.h + gap], [0, -put.h - gap]].find((e) => {
+      const m = { ...put, x: put.x + e[0], y: put.y + e[1] };
+      return m.x >= 0 && m.y >= 0 && m.x + m.w <= P.width && m.y + m.h <= P.height && !there.some((x) => meets(m, x) > m.w * m.h * 0.25);
+    }) || [16, 16], at = (p) => { const q = spot(p); return [q[0] + step[0], q[1] + step[1]]; };
+    if (state.doc !== doc || state.current !== page || list.some((x) => !state.annots.includes(x))) return;
+    if (state.tool !== 'select') setTool('select');
+    pushUndo();
+    const made = list.map((s) => {
+      const b = newSpace(page, s.points.map((p) => at(p).map((n) => Math.round(n * 100) / 100)), s.space.name, s.space.tier);
+      b.style = clone(s.style);
+      b.space = clone(s.space);
+      delete b.space.work;
+      if (s.layer) b.layer = s.layer;
+      state.annots.push(b);
+      return b;
+    });
+    spaceReindex();
+    for (const b of made) { putWork(b, w); spaceReindex(); }
+    list.forEach((s, i) => tieTogether([s, made[i]]));
+    for (const i of new Set([a.page, page])) tieTwins(i);
+    changed([...new Set([a.page, page])]);
+    showCopied(null);
+    if (made.length === 1) select(made[0].id);
+    else selectMany(made.map((b) => b.id));
+    const b = boxOfAll(made);
+    if (!inSight(b, page)) {
+      const v = viewOf(page), c = midOf(v), m = midOf(b);
+      viewer.scrollLeft += (m[0] - c[0]) * state.scale;
+      viewer.scrollTop += (m[1] - c[1]) * state.scale;
+    }
+    toast(`${made.length > 1 ? `${made.length} spaces` : name}${hasWorks() ? ` (${w})` : ''} pasted: the same space${made.length > 1 ? 's' : ''}, counted together. Drag ${made.length > 1 ? 'them' : 'it'} into place`, 5000);
+  }
+  /** After Copy: what's copied, and Paste beside it, until it's pasted or closed (null: put away). */
+  function showCopied(list, cut) {
+    const bar = $('#paste-bar'), sp = !!list && !cut && list.every((a) => a.type === 'space' && a.space);
+    bar.hidden = !(list && list.length && (sp || touchy()));
+    if (bar.hidden) return false;
+    if (narrow()) { // a phone: the panels lie over it
+      setPanel('left', false);
+      setPanel('right', false);
+    }
+    const one = list.length === 1 && list[0], name = one ? (one.space && one.space.name) || one.subject || G.TYPE_NAMES[one.type] : `${list.length} ${sp ? 'spaces' : 'markups'}`;
+    bar.innerHTML = `<span class="pb-t"><b>${esc(name)}</b><span class="pb-c"> ${cut ? 'cut' : 'copied'}${sp ? '.' : ''}</span>${sp ? '<span> Paste as</span>' : ''}</span>` +
+      (sp ? `<span class="work-sw" role="group" aria-label="Paste as New or Demo">${['New', 'Demo'].map((x) => `<button type="button" data-paste-as="${x}" style="--wk:${workColor(x)}">${x}</button>`).join('')}</span>` : '<button type="button" class="btn primary" data-paste-as="">Paste</button>') +
+      '<button type="button" class="pb-x" data-paste-as="x" aria-label="Close" title="Close (Esc)">✕</button>';
+    return true;
+  }
+  $('#paste-bar').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-paste-as]');
+    if (!b) return;
+    const w = b.dataset.pasteAs;
+    if (w === 'x') showCopied(null);
+    else if (w) pasteSpacesAs(w);
+    else pasteClipboard();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !$('#paste-bar').hidden && !document.querySelector('dialog[open]')) showCopied(null);
+  });
 
   let placing = null; // being put in place: { src: [ids], page, queue: [pages], ids: [its copies there], draw, done: [pages] }
   const placedNow = () => (placing && !placing.draw ? state.annots.filter((a) => placing.ids.includes(a.id)) : []);
@@ -13133,6 +13274,9 @@
     if (!list.length) return selection().length ? lockedNote() : toast('Select a markup first, then Cut');
     copySelection();
     state.clipboard = clone(list);
+    // (moved: pasted in the same drawing it keeps its notes, and a space is still one with its other outlines)
+    state.clipCut = { doc: state.docKey, ties: new Map(list.filter((x) => x.type === 'space' && x.space).map((x) => [x.id, tieMembers(x).filter((y) => !list.includes(y)).map((y) => y.id)])) };
+    showCopied(list, true);
     deleteSelected();
   }
 
@@ -13176,12 +13320,13 @@
   viewer.addEventListener('scroll', placeSelBar);
   window.addEventListener('resize', placeSelBar);
 
-  /** A copy of a markup, off by `off` (on `page` if given): a new markup, the current author's unless keepAuthor. */
+  /** A copy of a markup, off by `off` (or [x, y]; on `page` if given): a new markup, the current author's unless keepAuthor. */
   function copyOf(a, off, page, keepAuthor) {
     const b = clone(a);
     b.id = uid();
     if (page != null) b.page = page;
-    mapGeom(b, (p) => [p[0] + off, p[1] + off]);
+    const [dx, dy] = Array.isArray(off) ? off : [off, off];
+    mapGeom(b, (p) => [p[0] + dx, p[1] + dy]);
     b.created = new Date().toISOString();
     delete b.origin;
     delete b.log; // (what was written is about the other one)
@@ -13220,18 +13365,40 @@
   /** Paste copied markups on the page you're on (a little off, when they're from this page). */
   function pasteMarkups(items) {
     if (!items.length || !state.pages.length) return;
-    const off = items.every((b) => b.page === state.current) ? 16 : 0;
+    const here = items.every((b) => b.page === state.current), box = boxOfAll(items), P = state.pages[state.current].vp;
+    let off = here ? 16 : 0;
+    if (here && box.w && box.h && !inSight(box, state.current)) {
+      // you went somewhere else on the sheet: there, in the middle of what you see
+      const c = midOf(viewOf(state.current)), m = midOf(box);
+      off = [Math.min(Math.max(c[0] - m[0], -box.x), P.width - box.x - box.w), Math.min(Math.max(c[1] - m[1], -box.y), P.height - box.y - box.h)];
+    }
     if (state.tool !== 'select' && state.tool !== 'selectbox') setTool('select');
+    const cut = state.clipCut && state.clipCut.doc === state.docKey ? state.clipCut : null;
+    /** Cut, and put back: what was written on it, and (a space) the outlines it was one with. */
+    const moved = (src, b) => {
+      if (!cut || state.annots.some((x) => x.id === src.id)) return;
+      const log = (src.log || []).filter((e) => !findLog(e.id)), mate = b.space && state.annots.find((x) => (cut.ties.get(src.id) || []).includes(x.id));
+      if (log.length) b.log = clone(log);
+      if (mate) return () => tieTogether([mate, b]);
+    };
     if (items.length === 1) {
-      const b = copyOf(items[0], off, state.current, true);
-      commit(b);
+      const b = copyOf(items[0], off, state.current, true), tie = moved(items[0], b);
+      if (tie) {
+        pushUndo();
+        state.annots.push(b);
+        spaceReindex();
+        tie();
+        changed([state.current]);
+      } else commit(b);
       return select(b.id);
     }
     pushUndo();
     const copies = [];
     for (const src of items) {
-      const b = copyOf(src, off, state.current, true);
+      const b = copyOf(src, off, state.current, true), tie = moved(src, b);
       state.annots.push(b);
+      spaceReindex();
+      if (tie) tie();
       copies.push(b);
     }
     changed([state.current]);

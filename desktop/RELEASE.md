@@ -16,7 +16,7 @@
 - **Say it instead of typing it:** tap the microphone in a photo's description, or a new punch item's, and talk. It downloads its speech model once (50 MB); after that it works offline, and what you say stays on your PC.
 - **One sheet at a time:** two fingers forward or back on the trackpad turn the sheets.
 - **The same space on every discipline's sheet:** draw the room once, add it to the plumbing, mechanical and electrical sheets, and the matrix, Excel and the reports count it as one.
-- **New or Demo:** a room that's on a sheet's demolition plan and its new work plan stays one space. Tap New or Demo on each outline, and the matrix, Excel, the punch list and the reports keep the two clear.
+- **New or Demo:** a room that's on a sheet's demolition plan and its new work plan stays one space. Copy the outline and paste it as New or Demo onto the other plan, or tap New or Demo on each outline, and the matrix, Excel, the punch list and the reports keep the two clear.
 - **By trade:** the Completion matrix has a tab for each trade (windows, light fixtures, appliances…), each with its own list, Excel and report. What you count from a schedule sorts itself.
 - **Notes and action items:** on any item, room or product, stamped with the date, time and your name. Action items have who and a due date, and one list shows everything still to do.
 - **Open items report:** what's still open on the completion list, with its photos and descriptions, to print or save as a PDF: a photo log with a section for each apartment (*3rd Floor › 3F*), or a sheet for each trade to check off and sign, in your own order of spaces. Pick what's printed, and send a contractor only their items.

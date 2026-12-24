@@ -1330,6 +1330,16 @@ body.osk-on .toast { bottom: calc(var(--osk-h, 0px) + 12px); z-index: 311; }
 .place-bar { flex-wrap: wrap; justify-content: center; }
 .place-bar #place-info { font-size: 13px; }
 .draft-bar:not([hidden]) ~ .place-bar { display: none; }
+.paste-bar { font-size: 13px; padding: 6px 8px 6px 14px; gap: 10px; flex-wrap: nowrap; }
+.paste-bar[hidden], .draft-bar:not([hidden]) ~ .paste-bar { display: none; }
+.paste-bar .pb-t { display: flex; flex: 0 1 auto; min-width: 0; white-space: pre; }
+.paste-bar .pb-t b { overflow: hidden; text-overflow: ellipsis; min-width: 0; max-width: 260px; }
+.paste-bar .work-sw { flex: none; }
+@media (max-width: 560px) { .paste-bar .pb-c { display: none; } }
+.paste-bar .work-sw button { background: var(--wk); color: #fff; font-weight: 700; }
+.paste-bar .work-sw button + button { border-left: 2px solid var(--panel); }
+.paste-bar .btn { min-height: 36px; padding: 6px 18px; }
+.paste-bar .pb-x { flex: none; width: 36px; height: 36px; border: 0; border-radius: 50%; background: transparent; color: var(--text); font-size: 15px; cursor: pointer; }
 .cm-room-acts { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
 .cm-mkhere { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
 .cm-mkrow { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel-2); }
