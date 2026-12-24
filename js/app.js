@@ -238,7 +238,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.99.36';
+  const APP_VERSION = '1.99.37';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -1735,6 +1735,8 @@
     const fresh = () => ({ t: now, acc: 0, moved: false, edge: 0, spent: false });
     if (now - wp.t > 160) wp = fresh();
     wp.t = now;
+    if (wp.dir && d * wp.dir < 0 && a > 2) wp = fresh(); // the other way: not the rest of that push
+    if (wp.no) return;
     if (wp.spent) {
       // the rest of that push (a trackpad goes on sending it for a while), until it's pushed again
       if (now - wp.turned < 320 || a < wp.low * 1.6 + 8) {
@@ -1757,8 +1759,8 @@
     wp.edge = wp.edge || now;
     // it came to the edge in this same push: only a good deal more turns it
     if (Math.abs(wp.acc) < (wp.moved ? 220 : 60) || (wp.moved && now - wp.edge < 250)) return;
-    turnPage(d > 0 ? 1 : -1);
-    Object.assign(wp, { spent: true, turned: now, low: a, acc: 0 });
+    wp.no = !turnPage(d > 0 ? 1 : -1); // (no sheet that way: said once)
+    Object.assign(wp, { spent: true, dir: Math.sign(d), turned: now, low: a, acc: 0 });
   }
 
   /** Two fingers moved sideways together on the screen (not a pinch), single page view: pulled past the sheet's side, it
@@ -1768,8 +1770,10 @@
     if (Math.abs(mx) <= Math.abs(my) * 1.4 || state.draft || placing || state.pages.length < 2) return;
     const past = want[0] - viewer.scrollLeft;
     if (Math.abs(past) < (Math.abs(viewer.scrollLeft - g.sl) > 40 ? 150 : 70)) return;
-    g.spent = true; // one sheet each time, until they're lifted
     turnPage(past > 0 ? 1 : -1);
+    // one sheet each time, until they're lifted; this one they move about on
+    startPinch();
+    state.gesture.turned = true;
   }
 
   /** A finger (or the Pencil) that swiped sideways across the drawing: the next page, or the one before. Only past the side
@@ -4704,19 +4708,21 @@
   const spaceTiers = () => (state.spaceTiers && state.spaceTiers.length ? state.spaceTiers : store.get('pe:spaceTiers', DEFAULT_TIERS));
   const tierName = (t) => spaceTiers()[t] || `Level ${t + 1}`;
   const spaceText = (path) => path.map((x) => x.name).join(' › ') + (path.work ? ` (${path.work})` : '');
-  let spaceIndex = { arr: null, v: -1, n: -1, map: new Map(), ties: new Map(), parts: new Map(), paths: new Map(), works: false };
+  let spaceIndex = { arr: null, v: -1, n: -1, map: new Map(), ties: new Map(), parts: new Map(), paths: new Map(), ups: new Map(), names: new Map(), round: new Map(), rooms: new Map(), works: false };
   function spaceIdx() {
     if (spaceIndex.arr !== state.annots || spaceIndex.v !== state.editVersion || spaceIndex.n !== state.annots.length) {
-      const map = new Map(), ties = new Map();
+      const map = new Map(), ties = new Map(), names = new Map();
       let works = false;
       for (const a of state.annots) {
         if (a.type !== 'space' || !a.space || a.points.length < 3) continue;
+        const nk = nameKey(a);
+        (names.get(nk) || names.set(nk, []).get(nk)).push(a);
         if (a.space.work === 'Demo') works = true;
         if (!map.has(a.page)) map.set(a.page, []);
         map.get(a.page).push({ a, area: Math.abs(G.polyArea(a.points)) });
         if (a.space.tie) (ties.get(a.space.tie) || ties.set(a.space.tie, []).get(a.space.tie)).push(a);
       }
-      spaceIndex = { arr: state.annots, v: state.editVersion, n: state.annots.length, map, ties, parts: new Map(), paths: new Map(), works };
+      spaceIndex = { arr: state.annots, v: state.editVersion, n: state.annots.length, map, ties, parts: new Map(), paths: new Map(), ups: new Map(), names, round: new Map(), rooms: new Map(), works };
       // tied ones as they agree now (a file just opened, a step undone): what a change is told from (syncTies)
       for (const all of ties.values()) for (const part of TIE_PARTS) for (const l of part.groups(all)) if (new Set(l.map(part.sig)).size === 1) for (const a of l) part.was.set(a.id, part.sig(a));
     }
@@ -4725,6 +4731,7 @@
   /** Changed since, though not a step of its own yet (labels and ties being set). */
   const spaceReindex = () => (spaceIndex.v = -1);
   const spacesOnPage = (page) => spaceIdx().map.get(page) || [];
+  const nameKey = (a) => `${a.space.tier || 0}|${String(a.space.name || '').trim().toLowerCase()}`;
   /** A space and the same one on every other sheet it's on (tied: space.tie, the first one's id). */
   const tieAll = (a) => (a.space && a.space.tie && spaceIdx().ties.get(a.space.tie)) || [a];
   /** The ones of them that are in one place with it: all, for a room or an apartment (a detail of the cellar's boiler room is the
@@ -4780,23 +4787,67 @@
     // in a space tied to other sheets: its floor and apartment are the space's own, though they aren't drawn on this one
     let k = list.length - 1;
     while (k >= 0 && tieMembers(list[k]).length < 2) k--;
-    return pathWork([...(k < 0 ? [] : tiedPath(list[k])), ...list.slice(k + 1).map((a) => ({ tier: a.space.tier || 0, name: a.space.name, id: a.id }))], workAt(page, pt, exclude, below) || (list.length && spaceIdx().works ? 'New' : ''));
+    return pathWork([...(k < 0 ? [] : tiedPath(list[k])), ...list.slice(k + 1).flatMap((a) => [...roomsIn(a), { tier: a.space.tier || 0, name: a.space.name, id: a.id }])], workAt(page, pt, exclude, below) || (list.length && spaceIdx().works ? 'New' : ''));
   }
   /** A tied space's path, the same on each of its sheets: from the sheet with the most drawn around it (the first one's,
    *  when they're alike). */
   function tiedPath(a) {
     const idx = spaceIdx(), head = tieHead(a), had = idx.paths.get(head.id);
     if (had) return had;
+    const path = [...tiedUp(a), ...roomsIn(a), { tier: Math.min(...tieMembers(a).map((x) => x.space.tier || 0)), name: head.space.name, id: head.id }];
+    idx.paths.set(head.id, path);
+    return path;
+  }
+  function tiedUp(a) {
+    const idx = spaceIdx(), head = tieHead(a), had = idx.ups.get(head.id);
+    if (had) return had;
     const l = tieMembers(a), tier = Math.min(...l.map((x) => x.space.tier || 0));
     let up = [];
     for (const x of [head, ...l.filter((y) => y !== head)]) {
       const p = spacePathAt(x.page, anchorOf(x), x, tier);
       // (put on another floor's sheet, or in another apartment, it's still where it was)
-      if (p.length > up.length && !floorsApart(head.page, x.page) && p.every((y) => up.every((z) => z.tier !== y.tier || sameWord(z.name, y.name)))) up = p;
+      if (p.length > up.length && !floorsApart(head.page, x.page) && !atOdds(p, up)) up = p;
     }
-    const path = [...up, { tier, name: head.space.name, id: head.id }];
-    idx.paths.set(head.id, path);
-    return path;
+    idx.ups.set(head.id, up);
+    return up;
+  }
+  /** The levels above a space. */
+  const upPath = (a) => (tieMembers(a).length > 1 ? tiedUp(a) : spacePathAt(a.page, anchorOf(a), a, a.space.tier || 0));
+  /** The spaces of its own level that an outline is drawn inside of, the outermost first: Bedroom 1, for a closet that's on the
+   *  Room level too. (Nearly all of it is in there: not a hall that goes round a room. A floor isn't in a floor.) */
+  function roomsRound(a) {
+    const idx = spaceIdx(), had = a.id && idx.round.get(a.id);
+    if (had) return had;
+    const t = a.space.tier || 0, area = Math.abs(G.polyArea(a.points)), b = G.bbox(a.points), out = [];
+    let dots = null;
+    if (levelKind(tierName(t)) !== 'floor') for (const x of spacesOnPage(a.page)) {
+      if (x.a === a || (x.a.space.tier || 0) !== t || x.area < area * 1.1 || sameWord(x.a.space.name, a.space.name) || (a.space.tie && x.a.space.tie === a.space.tie)) continue;
+      if (!dots) {
+        dots = [];
+        for (let i = 0; i < 25; i++) { const q = [b.x + (b.w * ((i % 5) + 0.5)) / 5, b.y + (b.h * (Math.floor(i / 5) + 0.5)) / 5]; if (G.pointInPoly(q, a.points)) dots.push(q); }
+        if (!dots.length) dots.push(anchorOf(a));
+      }
+      if (dots.filter((q) => G.pointInPoly(q, x.a.points)).length >= dots.length * 0.85) out.push(x);
+    }
+    const list = out.sort((x, y) => y.area - x.area).map((x) => x.a);
+    if (a.id) idx.round.set(a.id, list);
+    return list;
+  }
+  /** …when they tell it from another one of its name: a closet in Bedroom 1 and one in Bedroom 2 are two rooms, each listed in its
+   *  bedroom. (With one closet there, its place is what the levels say.) */
+  function roomsIn(a) {
+    const idx = spaceIdx(), like = idx.names.get(nameKey(a)) || [], head = tieHead(a), had = idx.rooms.get(head.id);
+    if (had) return had;
+    const round = (x) => { for (const y of [tieHead(x), ...tieMembers(x)]) { const l = roomsRound(y); if (l.length) return l; } return []; };
+    const at = (l) => l.map((x) => ({ tier: x.space.tier || 0, name: x.space.name, id: tieHead(x).id })), mine = like.length > 1 ? at(round(a)) : [];
+    let out = [];
+    if (mine.length) {
+      const all = new Set(tieAll(a)), pages = new Set([...all].map((x) => x.page)), up = spKey(upPath(a));
+      const other = (x) => { const its = at(round(x)); return pages.has(x.page) ? spKey(its) !== spKey(mine) : placesApart(its, mine); };
+      if (like.some((x) => !all.has(x) && other(x) && spKey(upPath(x)) === up)) out = mine;
+    }
+    idx.rooms.set(head.id, out);
+    return out;
   }
   /** "4th floor › 401 › Bedroom 2 › Closet right" for a markup (a space: its parents and itself). */
   function spacePath(a) {
@@ -4804,7 +4855,7 @@
     if (a.type === 'space') {
       if (!a.space) return [];
       if (tieMembers(a).length > 1) return pathWork([...tiedPath(a)], workOf(a));
-      return pathWork([...spacePathAt(a.page, anchorOf(a), a, a.space.tier), { tier: a.space.tier, name: a.space.name, id: a.id }], workOf(a));
+      return pathWork([...spacePathAt(a.page, anchorOf(a), a, a.space.tier), ...roomsIn(a), { tier: a.space.tier, name: a.space.name, id: a.id }], workOf(a));
     }
     return spacePathAt(a.page, anchorOf(a));
   }
@@ -4843,11 +4894,23 @@
     if (w && w !== workFrom(a)) a.space.work = w;
     else delete a.space.work; // (goes without saying)
   }
+  /** Two places (the spaces around each) in different spaces: each is in one that the other isn't in. A Bathroom in 1R and one in
+   *  1L are two rooms. (With less drawn around one of them it could be either: a detail, off to the side.) */
+  const placesApart = (p, q) => { const lacks = (l, m) => l.some((y) => !m.some((z) => z.tier === y.tier && sameWord(z.name, y.name))); return lacks(p, q) && lacks(q, p); };
+  /** Two paths that can't be one place's: on some level, each has a space that the other hasn't. */
+  function atOdds(p, q) {
+    const at = (l, t) => l.filter((x) => x.tier === t), lacks = (l, m) => l.some((y) => !m.some((z) => sameWord(z.name, y.name)));
+    return p.some((y) => { const l = at(p, y.tier), m = at(q, y.tier); return m.length > 0 && lacks(l, m) && lacks(m, l); });
+  }
+  /** Told apart by what they're in: that, or right inside spaces of different names (Building A's hall, and 34 Oak's in it). */
+  const toldApart = (p, q) => placesApart(p, q) || (p.length > 0 && q.length > 0 && !sameWord(p[p.length - 1].name, q[q.length - 1].name));
+  /** What's around an outline where it is itself, on its own sheet. */
+  const aroundIt = (a) => [...spacePathAt(a.page, anchorOf(a), a, a.space.tier || 0), ...roomsRound(a).map((x) => ({ tier: x.space.tier || 0, name: x.space.name, id: x.id }))];
   /** The same room elsewhere on its sheet: its name and level, with nothing at odds above it (another apartment's bathroom). */
   function twinsOf(a, path) {
     const p = path || spacePath(a);
     return spacesOnPage(a.page).map((x) => x.a).filter((x) => x !== a && (x.space.tier || 0) === (a.space.tier || 0) && sameWord(x.space.name, a.space.name) &&
-      spacePath(x).every((y) => p.every((z) => z.tier !== y.tier || sameWord(z.name, y.name))));
+      !atOdds(spacePath(x), p) && !placesApart(aroundIt(x), aroundIt(a)));
   }
   /** Spaces made one (tied): their name, level and finishes the same from then on. */
   function tieTogether(list) {
@@ -4889,11 +4952,11 @@
    *  another apartment, on another floor's sheets): you say which it is. */
   function sameChoices(a, name, groups, any) {
     const nm = String(name == null ? a.space.name : name).trim().toLowerCase(), up = spacePath(a).slice(0, -1), mine = new Set(tieAll(a)), by = spaceSorter();
-    const out = [];
+    const out = [], around = aroundIt(a), apartHere = (e) => { const l = e.spaces.filter((x) => x.page === a.page); return l.length > 0 && l.every((x) => placesApart(around, aroundIt(x))); };
     for (const e of groups || spaceGroups().byKey.values()) {
       if (e.spaces.some((x) => mine.has(x))) continue;
       const last = e.path[e.path.length - 1], n = last.name.trim().toLowerCase();
-      const odds = up.some((y) => e.path.some((z) => z.tier === y.tier && !sameWord(z.name, y.name))) ? 'room' : e.spaces.every((x) => floorsApart(x.page, a.page)) ? 'floor' : '';
+      const odds = atOdds(up, e.path.slice(0, -1)) || up.some((y) => y.tier === last.tier && y.tier < (a.space.tier || 0) && !sameWord(y.name, last.name)) || apartHere(e) ? 'room' : e.spaces.every((x) => floorsApart(x.page, a.page)) ? 'floor' : '';
       if (odds && !any) continue;
       out.push({ ...e, odds, last, exact: !!nm && n === nm, copy: !!nm && nm.startsWith(n + ' ') && /^\d+$/.test(nm.slice(n.length + 1)), here: e.spaces.some((x) => x.page === a.page), level: last.tier === (a.space.tier || 0) });
     }
@@ -5115,7 +5178,7 @@
   /** Name per level, for Excel columns (blank where the path has no space at that level). */
   function spaceColumns(path) {
     const out = tierList().map(() => '');
-    for (const x of path) if (x.tier < out.length) out[x.tier] = x.name;
+    for (const x of path) if (x.tier < out.length) out[x.tier] = out[x.tier] ? `${out[x.tier]} › ${x.name}` : x.name; // (Bedroom 1 › Closet: both rooms)
     return out;
   }
 
@@ -5138,7 +5201,7 @@
     }
     const same = at ? samePicker(at, init.tier) : null, r = await wait;
     if (!r || !r.name.trim()) return null;
-    return { name: r.name.trim(), tier: +r.tier, pages: r.pages, work: at ? r.work : '', same: same ? same() : null };
+    return { name: r.name.trim(), tier: +r.tier, pages: r.pages, work: at ? r.work : '', ...(same ? same() : { same: null }) };
   }
   /** In that box, for an outline just drawn: which space it's another outline of, if any. Off to the side of the plans (in no
    *  other space) every space can be picked, and one of the name typed is; elsewhere, those of that name are offered. */
@@ -5158,16 +5221,31 @@
       sel.innerHTML = `<option value="">${loose ? 'No, a new space' : 'A space of its own'}</option>${list.map((x) => `<option value="${esc(x.key)}">${esc(spaceText([...x.path]))}</option>`).join('')}`;
       box.hidden = !list.length;
       // (on a sheet with only the floor drawn: the one room of that name in it)
-      const deep = list.filter((x) => x.path.length > depth), plain = loose ? plainlySame(list) : deep.length === 1 ? deep[0] : null;
+      const deep = list.filter((x) => x.path.length > depth), plain = loose ? plainlySame(list) : deep.length === 1 && !deep[0].here ? deep[0] : null;
       sel.value = mine && list.some((x) => x.key === was) ? was : mine || !plain ? '' : plain.key;
+      twin();
+    };
+    // ("There's a Boiler Room in Building A too": which is which)
+    const says = document.createElement('p');
+    says.className = 'muted small sp-twin';
+    box.after(says);
+    const twin = () => {
+      const l = loose || sel.value || !name.value.trim() ? [] : sameChoices(out, name.value, null, true).filter((x) => x.exact && x.here && x.level);
+      const its = aroundIt(out).pop();
+      says.hidden = !l.length || !its;
+      if (says.hidden) return;
+      const of = [...new Set(l.flatMap((x) => x.spaces.filter((s) => s.page === at.page).map((s) => (aroundIt(s).pop() || {}).name)))].filter((n) => n && !sameWord(n, its.name));
+      says.hidden = !of.length;
+      says.innerHTML = `There’s a ${esc(l[0].last.name)} in <b>${esc(of.length > 3 ? `${of.length} other spaces` : andList(of))}</b> too. This one is <b>${esc(its.name)}</b>’s own.`;
     };
     sel.addEventListener('change', () => {
       mine = true;
       const x = list.find((y) => y.key === sel.value);
-      if (!x) return;
+      if (!x) return twin();
       name.value = x.last.name;
       if (![...level.options].some((o) => +o.value === x.last.tier)) level.add(new Option(`${x.last.tier + 1}. ${tierName(x.last.tier)}`, x.last.tier));
       level.value = String(x.last.tier);
+      twin();
     });
     name.addEventListener('input', () => {
       const x = list.find((y) => y.key === sel.value);
@@ -5176,7 +5254,7 @@
     });
     level.addEventListener('change', fill);
     fill();
-    return () => { const e = sel.value && spaceGroups().byKey.get(sel.value); return e ? e.spaces[0] : null; };
+    return () => { const e = sel.value && spaceGroups().byKey.get(sel.value); return { same: e ? e.spaces[0] : null, own: !e && list.some((x) => x.exact) }; };
   }
   /** A level's color: the one its spaces have (of the levels' colors: not one picked by hand), else one no other level has. */
   function levelColor(t, not) {
@@ -5213,6 +5291,7 @@
     const r = await spaceDialog('New space', { tier, at: tmp, html: parents.length ? `<p class="muted small">Inside: <b>${esc(spaceText([...parents]))}</b></p>` : '' });
     if (!r) return;
     const a = newSpace(d.page, pts, r.name, r.tier);
+    if (r.own) a.space.own = 1; // (offered as one there is, and it isn't: not asked again)
     putWork(a, r.work);
     place(a, () => {
       spaceReindex();
@@ -5960,9 +6039,9 @@
   /** Could it be taken for another of its name and level? (Nothing around them says which: a Bathroom in 1R and one in 1L
    *  are told apart, a second 1L off to the side isn't.) */
   function nameMixed(b) {
-    const mine = spacePath(b), up = mine.slice(0, -1);
+    const up = spacePath(b).slice(0, -1);
     return nameTaken(b) || state.annots.some((x) => x !== b && x.type === 'space' && x.space && x.points.length > 2 && (x.space.tier || 0) === (b.space.tier || 0) && sameWord(x.space.name, b.space.name) &&
-      !spacePath(x).slice(0, -1).some((y) => up.some((z) => z.tier === y.tier && !sameWord(z.name, y.name))));
+      !toldApart(spacePath(x).slice(0, -1), up));
   }
   /** A copied space as one of its own: nothing checked off, and a name no other space there has. */
   function ownSpace(b, taken = nameTaken) {
@@ -5980,7 +6059,15 @@
     for (const k of ['doneAt', 'doneBy', 'donePts', 'donePtsBy']) delete b[k];
     if (b.space && b.space.fin) for (const f of Object.values(b.space.fin)) { delete f.at; delete f.by; }
   }
-  /** A copy of a space is the same space, on whatever sheet it's put (Duplicate makes a new one). A building's first outline on
+  /** Copied, and put in another space on its own sheet (Building A's boiler room, into Building B)? That's another room of the
+   *  same name. A building put on another floor's plan there is still that building. */
+  function inAnother(a, page, pts) {
+    const l = tieAll(a).filter((x) => x.page === page), t = a.space.tier || 0;
+    if (!l.length || a.page !== page) return false;
+    const bldg = (levelKind(tierName(t)) || spaceKind(a.space.name || '')) === 'bldg', cut = (up) => (bldg ? up.filter((y) => levelKind(tierName(y.tier)) !== 'floor') : up), up = cut(aroundIt({ type: 'space', page, points: pts, space: { ...a.space } }));
+    return l.every((x) => placesApart(up, cut(aroundIt(x))));
+  }
+  /** Else a copy of a space is the same space, on whatever sheet it's put (Duplicate makes a new one). A building's first outline on
    *  another floor: nothing there is done because it is on the floor it's from. */
   function newFloor(b) {
     if (tieMembers(b).length < 2) clearDone(b);
@@ -5994,7 +6081,7 @@
     const w = said || workAt(page, p) || (a ? workIs(a) : src[0].space.work || 'New');
     // (from another file, or deleted since: the one here of its name and level)
     const named = a ? [] : [...spaceGroups().byKey.values()].filter((e) => sameWord(e.path[e.path.length - 1].name, src[0].space.name) && e.path[e.path.length - 1].tier === (src[0].space.tier || 0));
-    const of = a || (named.length === 1 ? named[0].spaces[0] : null), same = !!of && !fresh;
+    const of = a || (named.length === 1 ? named[0].spaces[0] : null), other = !!of && !fresh && inAnother(of, page, src[0].points.map(at)), same = !!of && !fresh && !other;
     if (state.tool !== 'select') setTool('select');
     pushUndo();
     const made = src.map((x) => {
@@ -6018,7 +6105,7 @@
       if (src[i].page !== page && a) b.space.name = floorName(b.space.name || '', src[i].page, page);
       const want = b.space.name;
       ownSpace(b, fresh ? nameMixed : nameTaken);
-      if (fresh) b.space.own = 1;
+      if (fresh || other) b.space.own = 1;
       if (b.space.name !== want) clash = true;
     });
     changed([...new Set([...(a ? [a.page] : []), page])]);
@@ -6026,6 +6113,13 @@
     if (made.length === 1) select(b.id, narrow());
     if (fresh) return nameNew(b, clone(src), clash);
     if (same) return saidSame(b, 'Paste another', askPaste);
+    if (other) return toastAction(`${spaceText(spacePath(b).map((x) => ({ name: x.name })))}: a space of its own, with the same name`, 'Make it the same space', () => {
+      if (!state.annots.includes(b) || !state.annots.includes(of)) return;
+      pushUndo();
+      joinSpaces(of, [b]);
+      changed();
+      saidSame(b);
+    }, 9000, 'Paste another', askPaste);
     toastAction(`${name} pasted: a space of its own`, 'Rename…', () => renameSpace(b), 8000, 'Paste another', askPaste);
   }
   /** Duplicated: what the new one's called, when its name would be mixed up with another (a bathroom in the next apartment is
@@ -6148,7 +6242,7 @@
     const on = [...new Set(tieAll(a).map((x) => x.page))], m = floorMates(a.page), name = a.space.name || 'Space', hid = tieHead(a).id;
     const mates = (m ? m.list.map((x) => x.page) : []).filter((i) => !on.includes(i)), rest = state.pages.map((_, i) => i).filter((i) => !on.includes(i) && !mates.includes(i));
     if (!mates.length && !rest.length) return toast(`${name} is on every sheet already`);
-    const kids = state.annots.filter((x) => x.type === 'space' && x.space && x !== a && x.page === a.page && x.space.tier > a.space.tier && spacePath(x).some((y) => y.id === hid) && (tieMembers(a).filter((y) => y.page === a.page).length < 2 || G.pointInPoly(anchorOf(x), a.points)));
+    const kids = state.annots.filter((x) => x.type === 'space' && x.space && x !== a && x.page === a.page && x.space.tier >= a.space.tier && spacePath(x).slice(0, -1).some((y) => y.id === hid) && (tieMembers(a).filter((y) => y.page === a.page).length < 2 || G.pointInPoly(anchorOf(x), a.points)));
     const r = await dialog({
       title: `Add ${name} to other sheets`,
       html: `<p class="muted small">Tick the sheets. You then put it in place on each one. It stays <b>one space</b>: whatever is marked up in it, on any of its sheets, counts together in the matrix, Excel and the reports.</p>` +
@@ -6364,6 +6458,8 @@
   function spaceSorter(order) {
     const o = order || state.spaceOrder || { by: 'up', list: [] };
     const at = o.by === 'mine' ? new Map(o.list.map((k, i) => [k, i])) : null;
+    // (put in order before there was another of its name: without the room it's in)
+    const put = (l) => { const i = at.get(spKey(l)); return i != null ? i : at.get(spKey(l.filter((x, n) => !l[n + 1] || l[n + 1].tier !== x.tier))); };
     return (px, py, gx, gy) => {
       if (!px.length || !py.length) return (!px.length) - (!py.length); // not in a space: last
       for (let k = 0; ; k++) {
@@ -6371,7 +6467,7 @@
         if (!a || !b) return (!!a) - (!!b) || byWork(px.work, py.work);
         if (a.tier === b.tier && a.name.trim().toLowerCase() === b.name.trim().toLowerCase()) continue;
         if (at) {
-          const i = at.get(spKey(px.slice(0, k + 1))), j = at.get(spKey(py.slice(0, k + 1)));
+          const i = put(px.slice(0, k + 1)), j = put(py.slice(0, k + 1));
           if (i != null || j != null) return (i == null ? 1e9 : i) - (j == null ? 1e9 : j); // new ones after the ones put in order
         }
         if (!k && o.by === 'page' && gx !== gy) return gx - gy;
@@ -7276,7 +7372,8 @@
       const path = spacePath(sp), k = spKey(path);
       if (!byKey.has(k)) byKey.set(k, { key: k, path: [...path], spaces: [] }); // (its names: Demo or New is each outline's own)
       byKey.get(k).spaces.push(sp);
-      if (path.length > 1) parents.add(spKey(path.slice(0, -1)));
+      const up = path.filter((x) => x.tier < sp.space.tier); // (a bedroom with a closet in it is a room still)
+      if (up.length) parents.add(spKey(up));
     }
     return { byKey, parents };
   }
@@ -7482,8 +7579,7 @@
     const tierCols = [...new Set(allRows.flatMap((r) => r.path.map((x) => x.tier)))].sort((x, y) => x - y);
     if (!tierCols.length) tierCols.push(0);
     const nameAt = (r, t) => {
-      const e = r.path.find((x) => x.tier === t);
-      return e ? e.name : '';
+      return r.path.filter((x) => x.tier === t).map((x) => x.name).join(' › ');
     };
     const q = cm.filter.trim().toLowerCase();
     // one trade: the spaces with nothing of it are left out, until asked for
@@ -12301,7 +12397,18 @@
   /* ---------------- pointer interaction ---------------- */
   function startPan(e) {
     state.drag = { kind: 'pan', x: e.clientX, y: e.clientY, sl: viewer.scrollLeft, st: viewer.scrollTop, pointerId: e.pointerId, t0: performance.now() };
+    holdSheet(state.drag, e);
     viewer.classList.add('panning');
+  }
+  /** The sheet follows the finger from here (x, y: where it went down stay as they are, for a tap or a swipe). */
+  const holdSheet = (dg, e) => Object.assign(dg, { ax: e.clientX, ay: e.clientY, al: viewer.scrollLeft, at: viewer.scrollTop });
+  function panTo(dg, e) {
+    const left = dg.al - (e.clientX - dg.ax), top = dg.at - (e.clientY - dg.ay);
+    viewer.scrollLeft = left;
+    viewer.scrollTop = top;
+    // at the sheet's edge: the way back starts at once, not after as far as it was pulled past it
+    if (Math.abs(viewer.scrollLeft - left) > 1) Object.assign(dg, { ax: e.clientX, al: viewer.scrollLeft });
+    if (Math.abs(viewer.scrollTop - top) > 1) Object.assign(dg, { ay: e.clientY, at: viewer.scrollTop });
   }
 
   function capture(el, id) {
@@ -13022,7 +13129,12 @@
       const st0 = multiTap && multiTap.start.get(e.pointerId);
       if (st0) multiTap.moved = Math.max(multiTap.moved, Math.hypot(e.clientX - st0[0], e.clientY - st0[1]));
       // a hand resting on the screen while the Pencil writes (or just after) doesn't zoom — moved on purpose after, it does
-      if (state.gesture) return penBusy() ? startPinch() : pinchMove();
+      if (state.gesture) return palmMoves() ? startPinch() : pinchMove();
+    }
+    if (restFinger === e.pointerId && !state.drag && touches.size === 1) {
+      // (it could have been a tap with two fingers: it moves, so it isn't)
+      const f = multiTap && multiTap.start.get(e.pointerId);
+      if (!f || Math.hypot(e.clientX - f[0], e.clientY - f[1]) >= 14 || performance.now() - multiTap.t0 >= 450) goOn(e.pointerId, [e.clientX, e.clientY]);
     }
     const dg = state.drag;
     if (dg && dg.pointerId != null && e.pointerId !== dg.pointerId) return;
@@ -13032,15 +13144,13 @@
       hoverTag(hi, hi == null ? null : pagePoint(e, hi));
     }
     if (dg && dg.kind === 'pan') {
-      if (dg.pointerType === 'touch' && penBusy()) {
+      if (dg.pointerType === 'touch' && palmMoves()) {
         // a hand resting on the screen while the Pencil writes (or just after): the page stays put — moved on purpose
         // after, it scrolls from there
         Object.assign(dg, { x: e.clientX, y: e.clientY, sl: viewer.scrollLeft, st: viewer.scrollTop });
-        return;
+        return void holdSheet(dg, e);
       }
-      viewer.scrollLeft = dg.sl - (e.clientX - dg.x);
-      viewer.scrollTop = dg.st - (e.clientY - dg.y);
-      return;
+      return void panTo(dg, e);
     }
     if (state.pasting && !dg && e.pointerType !== 'touch' && !e.buttons && (state.pasting.mouse || e.pointerType === 'pen')) pasteGhost(e);
     // locate page under cursor for status / rubber band
@@ -13216,7 +13326,15 @@
     }
     if (e.pointerType === 'touch') {
       touches.delete(e.pointerId);
-      if (state.gesture && touches.size < 2) state.gesture = null;
+      touchFrom.delete(e.pointerId);
+      if (state.gesture && touches.size > 1) startPinch(); // (of three: from where the other two are)
+      else if (state.gesture) {
+        state.gesture = null;
+        const [id, q] = [...touches][0] || [];
+        if (q && !state.drag && !(multiTap && multiTap.n > 1 && multiTap.moved < 14 && performance.now() - multiTap.t0 < 450)) goOn(id, q);
+        else if (q) restFinger = id;
+      }
+      if (restFinger === e.pointerId) restFinger = null;
       if (!touches.size && multiTap) {
         const t = multiTap;
         multiTap = null;
@@ -13237,6 +13355,7 @@
     if (dg && (dg.kind === 'handle' || dg.kind === 'draw')) renderSnap(null);
     if (!dg) return;
     if (dg.lifted && !dg.undone) renderSel(); // (put down where it was)
+    if (dg.rest) return;
     if (dg.kind === 'pan' && dg.paste && state.pasting && e.type === 'pointerup' && Math.hypot(e.clientX - dg.x, e.clientY - dg.y) < (e.pointerType === 'touch' ? 10 : reach(e, 5))) {
       if (e.pointerType === 'touch' && palmTouch(dg.t0)) return;
       const i = pageUnder(e);
@@ -13774,11 +13893,19 @@
 
   /* ---------------- pen & touch ---------------- */
   // Fingers: 'auto' = draw until a pen is used, then scroll; 'scroll' = always scroll; 'draw' = always draw.
-  const touches = new Map();
+  const touches = new Map(), touchFrom = new Map(); // where each finger is; where and when it came down
   const penDown = new Set();
   let penT = -1e9, penC = -1e9; // when the Pencil was last over the screen (or on it); on it
   /** Is the Pencil writing, or was it a moment ago (or is it hovering)? Fingers moving then are a hand resting on the screen. */
   const penBusy = () => penDown.size > 0 || performance.now() - penT < 800;
+  /** Is it a hand resting on the screen that moves? It is while the Pencil writes and a moment after, and while the Pencil's
+   *  only near — unless a finger goes well away from where it came down: that moves the sheet, the Pencil in hand or not. */
+  function palmMoves() {
+    if (!penBusy()) return false;
+    if (penDown.size) return true;
+    const now = performance.now();
+    return ![...touches].some(([id, q]) => { const f = touchFrom.get(id); return f && Math.hypot(q[0] - f.x, q[1] - f.y) > 30 && (now - penC > 800 || f.t > penC + 100); });
+  }
   /** A touch while the Pencil was on the screen, or just before: a hand resting on it, not a tap (the Pencil only hovering
    *  near doesn't stop a two-finger tap). */
   const palmTouch = (t0) => penDown.size > 0 || penC > t0 - 300;
@@ -13849,10 +13976,17 @@
     toast('Undo', 1000);
   }
 
+  /** Of two fingers, the one still down: it moves the sheet from where it is (no tap, and no swipe to the next sheet). */
+  let restFinger = null;
+  function goOn(id, q) {
+    restFinger = null;
+    startPan({ pointerId: id, clientX: q[0], clientY: q[1] });
+    Object.assign(state.drag, { pointerType: 'touch', rest: true });
+  }
   function startPinch() {
     const [a, b] = [...touches.values()];
     const mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
-    state.gesture = { d0: Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, s0: state.scale, anchor: pointAtClient(mid[0], mid[1]), mid0: mid, sl: viewer.scrollLeft, st: viewer.scrollTop, one: state.viewMode === 'single', zooming: false, spent: false };
+    state.gesture = { d0: Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, s0: state.scale, anchor: pointAtClient(mid[0], mid[1]), mid0: mid, sl: viewer.scrollLeft, st: viewer.scrollTop, one: state.viewMode === 'single', zooming: false, turned: false };
   }
   let pinchRaf = 0;
   function pinchMove() {
@@ -13860,7 +13994,7 @@
     pinchRaf = requestAnimationFrame(() => {
       pinchRaf = 0;
       const g = state.gesture;
-      if (!g || g.spent || touches.size < 2) return;
+      if (!g || touches.size < 2) return;
       const [a, b] = [...touches.values()];
       const mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
       let d = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
@@ -13886,7 +14020,22 @@
       }
       viewer.scrollLeft = want[0];
       viewer.scrollTop = want[1];
-      if (g.one && !g.zooming) fingersTurn(g, want, mid);
+      if (Math.abs(s / g.s0 - 1) < 0.02) {
+        // at an edge: from there, the way back starts at once (past its side the sheet turns: how far they went counts,
+        // until they come back)
+        const past = want[0] - viewer.scrollLeft, over = want[1] - viewer.scrollTop;
+        g.far = Math.sign(past) === Math.sign(g.far || 0) && Math.abs(past) < Math.abs(g.far) ? g.far : past;
+        const back = Math.abs(past) > 1 && (!g.one || g.turned || Math.abs(g.far) - Math.abs(past) > 8);
+        if (g.anchor && state.pages[g.anchor.page]) {
+          if (back) g.anchor.pt[0] -= past / state.scale;
+          if (Math.abs(over) > 1) g.anchor.pt[1] -= over / state.scale;
+        } else {
+          if (back) g.sl -= past;
+          if (Math.abs(over) > 1) g.st -= over;
+        }
+        if (back) g.far = 0;
+      }
+      if (g.one && !g.zooming && !g.turned) fingersTurn(g, want, mid);
     });
   }
 
@@ -13968,13 +14117,25 @@
         return;
       }
       if (e.pointerType !== 'touch') return;
+      if (penDown.size && performance.now() - penT > 1500) {
+        // (a Pencil on the screen never stops sending: its lift was lost)
+        penDown.clear();
+        closeOpenStroke(false, 'pen');
+      }
       if (penDown.size) {
         // a hand resting on the screen while the pen is down
         e.stopPropagation();
         e.preventDefault();
         return;
       }
+      if (e.isPrimary && touches.size) {
+        // the first finger down, and others still counted: their lifts were lost
+        abortTouchDrag();
+        touches.clear();
+        state.gesture = multiTap = null;
+      }
       touches.set(e.pointerId, [e.clientX, e.clientY]);
+      touchFrom.set(e.pointerId, { x: e.clientX, y: e.clientY, t: performance.now() });
       // a quick tap with two fingers undoes, three fingers redoes (remember how things were before it)
       const now = performance.now();
       if (touches.size === 1) {
@@ -13990,6 +14151,7 @@
           state.drag = null;
           viewer.classList.remove('panning');
         } else abortTouchDrag();
+        for (const id of touches.keys()) capture(viewer, id);
         if (touches.size === 2) startPinch();
         return;
       }

@@ -336,7 +336,7 @@ from markups as attachments of the PDF.
 - **A copy is the same space.** Copy an outline and put it anywhere: on the other plan, on another sheet, round a detail or a
   flow diagram off to the side. It's one space, one row in the matrix, and everything marked up in any of its outlines
   counts there, under the floor and apartment the room is in. A space can have as many outlines as it needs.
-  - **On any page:** only the space you copied goes, not the ones inside it, and it stays connected: rename it once and it's
+  - **On another page:** only the space you copied goes, not the ones inside it, and it stays connected: rename it once and it's
     renamed everywhere. For a new space like it, use **Duplicate** (or **Make it a separate space** on the note).
   - **A building on several floors** is one building, and each floor's work stays under its own floor: a light in *Building A*
     on the 1st floor's sheets is in *1st Floor › Building A*, one on the cellar's in *Cellar › Building A*. The floor is the one
@@ -351,6 +351,11 @@ from markups as attachments of the PDF.
     say so. **Join…** shows them all with the room each is part of, to join in one go. When it could be one of several (two
     buildings, each with a boiler room), you pick which.
   - While you choose where a copy goes, the sheet's other spaces show, even with spaces hidden.
+- **The same name twice on a page:** a *Boiler Room* in *Building A* and one in *Building B* are two spaces, each with its own row.
+  Draw it, duplicate it, or copy and paste it into the other building: the name stays, with no number added. The box for a new
+  space says where the other one is. They can be on the same level as what they're in: a *Closet* in *Bedroom 1* and one in
+  *Bedroom 2*, all of them rooms, are listed as *Bedroom 1 › Closet* and *Bedroom 2 › Closet*. Two of one name right inside the
+  same space still need different names.
 - **Moving a space:** select it and drag it from anywhere inside. The markups in it stay where they are. The note has **Undo**.
 - **Deleting a space:** in the Spaces list on the left, swipe its row to the left and tap
   **Delete**, as in Mail on the iPad. A long swipe deletes it at once. A mouse drag works too.
@@ -1679,6 +1684,8 @@ Works with Apple Pencil (iPad), Surface Pen, Wacom and other styluses in Chrome,
 - **Swipe to turn the page:** swipe left for the next page, right for the one before, in single page and
   continuous view. Up and down never turns it. Zoomed in, a finger moves the drawing first; at its
   side, the next swipe turns the page. Once a Pencil has been used, it works with any tool.
+- **Moving around a sheet** keeps going for as long as your fingers do: with the Pencil still in your hand, after you lift one of two
+  fingers, back from the sheet's edge, and on a sheet you just turned to. A hand resting while you write doesn't move it.
 - **A markup selected** has **Cut**, **Copy** and **Delete** beside it (tablets and phones); a deleted one
   comes back with **Undo**. After Copy or Cut, tap where it goes. A finger drags what's selected, even once a Pencil
   has been used; anywhere else it scrolls.
