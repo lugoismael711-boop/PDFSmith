@@ -286,11 +286,12 @@ ipcMain.handle('desk:ready', () => {
   return { version: app.getVersion(), pages: appVersionIn(root.dir), site: SITE }; // site: where the pages look for a newer version
 });
 ipcMain.handle('desk:open-dialog', async () => {
-  const r = await dialog.showOpenDialog(win, { title: 'Open a PDF', defaultPath: lastDir || app.getPath('documents'), filters: [{ name: 'PDF', extensions: ['pdf'] }], properties: ['openFile'] });
+  const r = await dialog.showOpenDialog(win, { title: 'Open a PDF', defaultPath: lastDir || app.getPath('documents'), filters: [{ name: 'PDF', extensions: ['pdf'] }], properties: ['openFile', 'multiSelections'] });
   if (r.canceled || !r.filePaths[0]) return null;
-  const p = r.filePaths[0];
-  lastDir = path.dirname(p);
-  return { path: p, name: path.basename(p), bytes: await fsp.readFile(p) };
+  lastDir = path.dirname(r.filePaths[0]);
+  // several picked: a tab for each
+  const [first, ...more] = await Promise.all(r.filePaths.map(async (p) => ({ path: p, name: path.basename(p), bytes: await fsp.readFile(p) })));
+  return { ...first, more };
 });
 ipcMain.handle('desk:save-dialog', async (e, suggested) => {
   const name = String(suggested || 'document.pdf').replace(/[\\/:*?"<>|]+/g, '-');

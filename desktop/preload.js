@@ -15,7 +15,8 @@ if (location.origin === 'app://pdfsmith') {
     onMenu: (cb) => ipcRenderer.on('desk:menu', (e, name) => cb(String(name))),
     openDialog: async () => {
       const r = await ipcRenderer.invoke('desk:open-dialog');
-      return r ? { path: r.path, name: r.name, bytes: bytesOf(r.bytes) } : null;
+      const file = (f) => ({ path: f.path, name: f.name, bytes: bytesOf(f.bytes) });
+      return r ? { ...file(r), more: (r.more || []).map(file) } : null; // (.more: the others, when several are picked)
     },
     saveDialog: (suggestedName) => ipcRenderer.invoke('desk:save-dialog', suggestedName),
     readFile: async (p) => bytesOf(await ipcRenderer.invoke('desk:read', p)),

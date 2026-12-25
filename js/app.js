@@ -238,7 +238,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.99.42';
+  const APP_VERSION = '1.99.43';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -523,16 +523,21 @@
 
   /* ---------------- document loading ---------------- */
   function loadPdfJs(bytes) {
+    let asked = false;
     const task = pdfjsLib.getDocument({ data: bytes.slice(), isEvalSupported: false });
     task.onPassword = async (update, reason) => {
       const r = await dialog({
         title: reason === 2 ? 'Incorrect password — try again' : 'This PDF is password protected',
         fields: [{ name: 'pw', label: 'Password', type: 'password' }],
       });
+      asked = true;
       if (r) update(r.pw);
       else task.destroy();
     };
-    return task.promise;
+    return task.promise.then((doc) => {
+      doc.asked = asked; // (its password was typed: kept open in its tab, not asked again)
+      return doc;
+    });
   }
 
   const IMPORT_SUBTYPES = new Set(['Square', 'Circle', 'Line', 'PolyLine', 'Polygon', 'Ink', 'FreeText', 'Stamp', 'FileAttachment']);
@@ -560,8 +565,9 @@
     return has('/VP') || (u8.length < 30e6 && has('/ObjStm'));
   }
   let importVps = null; // the file's viewports, while its markups are read
-  async function openBytes(bytes, name, opts) {
-    opts = opts || {};
+  /** A PDF opened (or the one open now, rebuilt: opts.keepAnnots) in the tab on screen; opts.tab: in a tab of its own (openInTab). */
+  const openBytes = (bytes, name, opts) => (opts && opts.tab ? openNow(bytes, name, opts) : during(() => openNow(bytes, name, opts || {})));
+  async function openNow(bytes, name, opts) {
     if (saveTimer) await persistNow(); // the drawing open now: its last changes kept first
     let doc, work = bytes, imported = null, fileVps = null;
     try {
@@ -600,6 +606,15 @@
       }
     }
     const keepPage = opts.keepPage != null ? opts.keepPage : 0;
+    if (opts.tab) {
+      // the drawing on screen goes on in its tab, just as it is
+      if (state.doc && !(await leaveDrawing())) {
+        doc.destroy();
+        return AGAIN;
+      }
+      if (state.doc) park();
+      startTab(opts.tab);
+    } else if (!tabOn) startTab();
     if (state.doc) state.doc.destroy();
     state.doc = doc;
     // the PDF's layers (CAD layers, Bluebeam's markup layers): pdf.js shows what's on the visible ones
@@ -609,7 +624,7 @@
       state.ocConfig = null;
     }
     if (!opts.keepAnnots) {
-      mediaStore.dropImported();
+      mediaStore.dropImported(tabOn);
       viewHistory.length = 0; // another drawing: nothing to go back to
     }
     state.bytes = work;
@@ -937,10 +952,6 @@
     applyLayerVis();
     if (!$('[data-body="layers"]').hidden) renderLayers();
 
-    $('#drop-hint').hidden = true;
-
-    $('#page-count').textContent = pages.length;
-    $('#page-input').max = pages.length;
     if (!opts.keepAnnots) {
       state.fileHandle = null;
       state.projectId = null;
@@ -948,6 +959,14 @@
       state.sync = null;
       autoReset();
     }
+    showDrawing(keepPage);
+    return true;
+  }
+  /** The open drawing put on screen: its sheets, lists and bars, at this page. */
+  function showDrawing(page) {
+    $('#drop-hint').hidden = true;
+    $('#page-count').textContent = state.pages.length;
+    $('#page-input').max = state.pages.length;
     updateTitle();
     buildPages();
     buildThumbs();
@@ -960,10 +979,9 @@
     state.prebuilt = null;
     schedulePrebuild();
     state.current = -1; // force the page indicator and thumbnail highlight to refresh
-    goToPage(Math.min(keepPage, pages.length - 1), true);
+    goToPage(Math.min(page, state.pages.length - 1), true);
     refreshAll();
     setTimeout(camRecover, 900);
-    return true;
   }
 
   /* ---------------- PDF annotations → editable markups ---------------- */
@@ -2766,34 +2784,312 @@
     return persisting;
   }
 
-  /** ✕ on the drawing's tab: it's put away (its markups are kept on this device), and the start screen is back. */
-  async function closeDoc() {
-    if (!state.doc || docBusy) return;
-    if (state.draft) finishDraft();
+  /* ---------------- several drawings open: a tab for each ----------------
+   * The one on screen is `state`, as ever. The others are kept as they were left (tab.kept: their markups, undo, unsaved
+   * changes, page and zoom), so going back to one is at once. Only a few keep their PDF open for that: the rest read it
+   * again from memory when they're shown (an iPad has little room). tab.later: open last time, read when it's tapped. */
+  const tabs = []; // as in the row
+  let tabOn = null, tabN = 0; // the one on screen (null: the start screen)
+  const AGAIN = {}; // a question was asked first: the same again once it's answered
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  /** Nothing open: what a drawing has of its own, empty. */
+  const noDrawing = () => ({
+    doc: null, bytes: null, origBytes: null, prebuilt: null, fileName: '', docKey: '', fileHandle: null, projectId: null, cloud: null, sync: null, savedInPlace: false, saveNote: '', dirty: false, undo: [], redo: [],
+    pages: [], current: 0, textCache: {}, pageLabels: null, labelsEdited: false, bookmarks: null, bookmarksEdited: false, bmSel: null, sheetIndex: null, sheetRuns: [], scaleAsked: null,
+    annots: [], importedIds: [], colFilter: {}, scales: { all: G.DEFAULT_SCALE, pages: {} }, flattened: [], revs: [], oldPdfs: new Map(), docFilesFromPdf: [], docFilesAdded: [], docFilesRemoved: [], docFilesEdits: {},
+    layers: [], layersDropped: [], activeLayer: '', ocConfig: null, schedules: [], schedulesWhen: null, trades: [], tradesWhen: null, cons: [], consWhen: null,
+    spaceTiers: null, spaceOrder: null, spaceLocFrom: null, matVis: {}, showIn: {}, spFold: [], itemTypes: {}, phases: { list: [], of: {} },
+  });
+  const AUTO_KEPT = ['seq', 'since', 'cost', 'last', 'savedAt', 'offered', 'noted'];
+
+  let working = 0;
+  /** Something that changes the open drawing once it's ready (a page turned, photos read…): it's finished before another is shown. */
+  async function during(fn) {
+    working++;
+    try {
+      return await fn();
+    } finally {
+      working--;
+    }
+  }
+  let turn = Promise.resolve();
+  /** Drawings are opened, shown and closed one at a time, however fast they're asked for. */
+  async function inTurn(fn) {
+    for (let k = 0; ; k++) {
+      const p = turn.then(fn);
+      turn = p.then(() => {}, () => {});
+      const r = await p;
+      if (r !== AGAIN) return r;
+      if (k > 4) return false;
+      while (bothChanged.asking || auto.manual || $('#dlg').open) await wait(150);
+    }
+  }
+  /** You're in the middle of something that belongs to the drawing on screen: a photo being taken or marked up, a question. */
+  const yoursFirst = () => cam.open || !$('#photo-editor').hidden || $('#dlg').open;
+
+  /** The project a tab's drawing is kept as on this device. */
+  const tabProject = (t) => (t === tabOn ? state.projectId : t.kept ? t.kept.projectId : t.later);
+  const openIn = (id) => !!id && tabs.some((t) => t !== tabOn && tabProject(t) === id);
+  /** The tab that has this file open already: the same contents, the same file on this computer, the same one in OneDrive. */
+  async function tabOf({ handle, key, cloud }) {
+    for (const t of [...tabs]) {
+      let k = t === tabOn ? state : t.kept;
+      if (!k && t.later) {
+        // open last time: as it's kept on this device
+        const meta = await projectsDB.get(t.later).catch(() => null);
+        k = meta && { docKey: t.later, cloud: meta.cloud, fileHandle: deskHandle(meta.handle) };
+      }
+      if (!k || (t === tabOn && !state.doc)) continue;
+      if (key && k.docKey === key && !k.cloud && (!handle || !k.fileHandle)) return t;
+      if (cloud && k.cloud && k.cloud.id === cloud.id && k.cloud.driveId === cloud.driveId) return t;
+      const h = k.fileHandle;
+      if (!handle || !h) continue;
+      if (h.deskPath && handle.deskPath ? h.deskPath.toLowerCase() === handle.deskPath.toLowerCase() : h.isSameEntry && (await h.isSameEntry(handle).catch(() => false))) return t;
+    }
+    return null;
+  }
+
+  /** The drawing on screen made ready to leave it: what's half done finished, its work kept on this device and (autosave) in its
+   *  file. False: it has a question for you first. Nothing may come between this and park(). */
+  async function leaveDrawing() {
+    for (let k = 0; ; k++) {
+      while (docBusy || working || auto.manual || yoursFirst()) await wait(60);
+      const el = document.activeElement;
+      if (el && el !== document.body && el.blur) el.blur(); // (what's typed goes in)
+      if (state.inlineEditor) closeInlineEditor(true);
+      if (state.draft) await finishDraft();
+      if (HW.open) {
+        if (HW.edit || padInkMarkup() || padTextMarkup()) placePad(); // what's written goes on the drawing
+        closePad();
+      }
+      for (const [id, close] of [['#schedules', closeSchedules], ['#sheet-report', closeSheetReport], ['#compare', closeCompare], ['#revisions', closeRevisions], ['#as-review', closeReview], ['#print-preview', closePreview], ['#photo-viewer', closeViewer]]) if (!$(id).hidden) close();
+      closeReview();
+      closeSheetReport();
+      closeCompletion();
+      if (state.pickRoom) cancelPickRoom();
+      if (state.pickSchedule) cancelReadSchedule();
+      if (tagReview) endTagReview();
+      if (placing) endPlacing();
+      if (state.tool === 'cutout' || state.tool === 'calibrate' || state.tool === 'region') setTool('select');
+      closeCheck();
+      closeColFilter();
+      if (tagCard.hit) hideTagCard();
+      select(null);
+      await savedFirst(true);
+      if (bothChanged.asking) return false;
+      if (!(docBusy || working || auto.manual || yoursFirst() || state.draft || state.drag) || k > 5) break;
+    }
+    if (saveTimer) persistNow();
+    return true;
+  }
+
+  /** The drawing on screen into its tab, just as it is. */
+  function park() {
+    const k = { view: { page: state.current, scale: state.scale, zoomMode: state.zoomMode, left: viewer.scrollLeft, top: viewer.scrollTop, w: viewer.clientWidth, h: viewer.clientHeight } };
+    for (const f of Object.keys(noDrawing())) k[f] = state[f];
+    k.prebuilt = null;
+    k.auto = Object.fromEntries(AUTO_KEPT.map((f) => [f, auto[f]]));
+    k.cm = { trade: cm.trade, filter: cm.filter, empties: cm.empties };
+    k.back = viewHistory.slice();
+    if (pageObserver) pageObserver.disconnect();
+    if (thumbObserver) thumbObserver.disconnect();
+    visible.clear();
+    for (const pg of k.pages) unpaint(pg);
+    pagesEl.innerHTML = '';
+    if (tabOn) {
+      tabOn.kept = k;
+      tabOn.name = k.fileName;
+      tabOn.used = ++tabN;
+    } else if (k.doc) k.doc.destroy();
+    tabOn = null;
+    clearDoc();
+    resting();
+    setTimeout(() => inTurn(makeRoom), 1500);
+  }
+  /** A page off the screen: its picture's memory given back. */
+  function unpaint(pg) {
+    if (pg.task) pg.task.cancel();
+    if (pg.canvas) freeCanvas(pg.canvas);
+    for (const f of ['el', 'canvas', 'svg', 'layers', 'imgEls', 'task', 'renderedScale', 'renderingScale']) pg[f] = null;
+    try {
+      pg.pdfPage.cleanup();
+    } catch (e) { /* still drawing: its document tidies up */ }
+  }
+  let TABS_LIVE = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) ? 1 : 4;
+  /** Only the ones shown last keep their PDF open; the others read it again from memory. */
+  function resting() {
+    const live = tabs.filter((t) => t.kept && t.kept.doc && !t.kept.doc.asked).sort((a, b) => b.used - a.used);
+    for (const t of live.slice(TABS_LIVE)) {
+      const doc = t.kept.doc;
+      t.kept.doc = t.kept.ocConfig = null;
+      for (const pg of t.kept.pages) Object.assign(pg, { pdfPage: null, extLinksP: null });
+      doc.destroy();
+    }
+  }
+  let tabsRoom = TABS_LIVE === 1 ? 160e6 : 900e6;
+  /** Big sets open together (an iPad closes the app when it runs out of room): the ones left longest are put down, and read
+   *  again from this device when they're shown, as after a restart. */
+  async function makeRoom() {
+    const size = (k) => (k.bytes ? k.bytes.length : 0) + (k.origBytes ? k.origBytes.length : 0);
+    let room = tabsRoom - size(state);
+    for (const t of tabs.filter((x) => x.kept).sort((a, b) => b.used - a.used)) {
+      const k = t.kept;
+      room -= size(k);
+      if (room >= 0 || !k.projectId || auto.job || (k.doc && k.doc.asked)) continue;
+      await persisting;
+      const file = persistFailed ? null : await projectsDB.file(k.projectId).catch(() => null);
+      if (t.kept !== k || !file || file.size !== (k.origBytes || k.bytes).length) continue; // (only what's surely on this device)
+      Object.assign(t, { later: k.projectId, unsaved: !!(k.dirty && k.annots.length), kept: null });
+      if (k.doc) k.doc.destroy();
+      room += size(k);
+      mediaStore.dropImported(t);
+    }
+    paintTabs();
+  }
+  /** Nothing of a drawing left in what the app remembers about the one on screen. */
+  function clearDoc() {
+    Object.assign(state, noDrawing(), { sel: null, multi: null, draft: null, drag: null, activeVertex: null, cutoutTarget: null, afterCalibrate: null, afterViewport: null, afterRegion: null, calibrateIn: null, pendingEditor: null });
+    state.editVersion = (state.editVersion || 0) + 1;
+    schedVer++;
+    contentIndex.clear();
+    viewHistory.length = 0;
+    look.page = -1;
+    look.v = '';
+    rc.id = null;
+    $('#rev-card').hidden = true;
+    for (const o of oldDocs.values()) o.then((x) => x.doc.destroy(), () => {});
+    oldDocs.clear();
+    closeFind(true);
+    autoReset();
+  }
+  /** A tab for the drawing being opened: a new one at the end, or this one (open last time). */
+  function startTab(t) {
+    if (t && t !== true) t.later = t.unsaved = null;
+    else tabs.push((t = { n: ++tabN, name: '', kept: null, later: null }));
+    tabOn = t;
+    state.zoomMode = 'fit-width';
+  }
+  /** A PDF opened in a tab of its own (or in `t`, open last time): true once it's there. */
+  async function openInTab(bytes, name, t) {
+    const from = tabOn;
+    let ok = false;
+    try {
+      ok = await openBytes(bytes, name, { tab: t || true });
+    } catch (e) {
+      console.error(e);
+      toast(`Could not open ${name}: ${e.message || e}`, 5000);
+      if (tabOn && tabOn !== from) {
+        dropTab(tabOn);
+        if (from && from.kept) await showTab(from);
+      }
+    }
+    return ok;
+  }
+
+  /** A tab's drawing on screen, where you left it. */
+  async function showTab(t) {
+    if (!t || !tabs.includes(t)) return false;
+    if (t === tabOn) {
+      showStart(false);
+      lookForNewer();
+      return true;
+    }
+    if (t.later) return projectNow(t.later);
+    const k = t.kept;
+    if (!k.doc) {
+      // its PDF is read again first (the one on screen stays till then)
+      toast(`Opening ${t.name}…`, 20000);
+      try {
+        const doc = await loadPdfJs(k.bytes), got = [];
+        for (let i = 1; i <= doc.numPages; i++) got.push(await doc.getPage(i));
+        k.ocConfig = await doc.getOptionalContentConfig().catch(() => null);
+        got.forEach((p, i) => (k.pages[i].pdfPage = p));
+        k.doc = doc;
+      } catch (e) {
+        console.error(e);
+        toast(`Couldn't show ${t.name}: ${e.message || e}`, 5000);
+        return false;
+      }
+      $('#toast').hidden = true;
+    }
+    if (state.doc) {
+      if (!(await leaveDrawing())) return AGAIN;
+      t.kept = null; // (first: park() closes the PDFs of the ones not shown)
+      park();
+    }
+    tabOn = t;
+    t.kept = null;
+    const { view, auto: a, cm: c, back, dirty, ...own } = k;
+    setDirty(dirty);
+    Object.assign(state, own);
+    Object.assign(auto, a, { looked: 0 });
+    Object.assign(cm, c);
+    viewHistory.push(...back);
+    state.scale = view.scale;
+    state.zoomMode = view.zoomMode;
+    state.editVersion = (state.editVersion || 0) + 1;
+    refreshPhaseNames();
+    drawingTools(true);
+    applyLayerVis();
+    if (!$('[data-body="layers"]').hidden) renderLayers();
+    showDrawing(view.page);
+    if (Math.abs(state.scale - view.scale) < 1e-6 && (view.zoomMode || view.h === viewer.clientHeight || view.w === viewer.clientWidth)) {
+      viewer.scrollLeft = view.left;
+      viewer.scrollTop = view.top;
+    }
+    updateLinkBack();
+    updateUndoButtons();
+    autoOffer();
+    // changed on another device meanwhile? And what isn't in its file yet goes in
+    Promise.resolve(auto.looking).then(() => (tabOn === t ? lookForNewer() : null)).then(() => tabOn === t && autoSoon(500));
+    return true;
+  }
+  /** The next tab in the row (or the one before). */
+  function nextTab(by) {
+    const i = tabs.indexOf(tabOn);
+    return inTurn(() => showTab(tabs[(i + by + tabs.length) % tabs.length]));
+  }
+
+  /** ✕ on the tab on screen. */
+  const closeDoc = () => closeTab(tabOn);
+  /** ✕ on a tab: its drawing is put away (its markups are kept on this device). The tab beside it is shown, or the start screen. */
+  function closeTab(t) {
+    return inTurn(() => (t && t === tabOn ? closeShown() : t && tabs.includes(t) ? closeKept(t) : false));
+  }
+  const closeAnyway = (name) => confirm(`You have unsaved changes in ${name}. Close it anyway?\n\n(Your markups stay in this browser and come back when you reopen it.)`);
+  function closeKept(t) {
+    const k = t.kept;
+    if ((k ? k.dirty && k.annots.length : t.unsaved) && !closeAnyway(t.name)) return false;
+    dropTab(t);
+    if (k && k.doc) k.doc.destroy();
+    mediaStore.dropImported(t);
+    return true;
+  }
+  async function closeShown() {
+    if (!state.doc || docBusy) return false;
+    if (state.draft) await finishDraft();
     await savedFirst();
-    if (state.dirty && state.annots.length && !confirm(`You have unsaved changes in ${state.fileName}. Close it anyway?\n\n(Your markups stay in this browser and come back when you reopen it.)`)) return;
+    if (bothChanged.asking) return false;
+    if (state.dirty && state.annots.length && !closeAnyway(state.fileName)) return false;
     if (saveTimer) await persistNow();
     await persisting;
     if (state.pickRoom) cancelPickRoom();
     if (state.pickSchedule) cancelReadSchedule();
     if (placing) endPlacing();
-    showCopied(null);
-    setTool('select');
     select(null);
-    closeFind(true);
-    const doc = state.doc;
-    Object.assign(state, {
-      doc: null, bytes: null, origBytes: null, prebuilt: null, fileName: '', docKey: '', fileHandle: null, projectId: null, cloud: null, sync: null, dirty: false, undo: [], redo: [],
-      pages: [], current: 0, textCache: {}, pageLabels: null, labelsEdited: false, bookmarks: null, bookmarksEdited: false, bmSel: null, sheetIndex: null, sheetRuns: [],
-      annots: [], importedIds: [], colFilter: {}, scales: { all: G.DEFAULT_SCALE, pages: {} }, flattened: [], revs: [], oldPdfs: new Map(), docFilesFromPdf: [], docFilesAdded: [], docFilesRemoved: [], docFilesEdits: {},
-      layers: [], layersDropped: [], activeLayer: '', ocConfig: null, schedules: [], schedulesWhen: null, trades: [], tradesWhen: null, cons: [], consWhen: null,
-      spaceTiers: null, spaceOrder: null, spaceLocFrom: null, matVis: {}, showIn: {}, spFold: [], itemTypes: {}, phases: { list: [], of: {} },
-    });
-    schedVer++;
-    contentIndex.clear();
-    mediaStore.dropImported();
-    viewHistory.length = 0;
-    autoReset();
+    const doc = state.doc, was = tabOn, i = tabs.indexOf(was), next = tabs[i + 1] || tabs[i - 1] || null;
+    if (!next) {
+      showCopied(null);
+      setTool('select');
+    }
+    if (pageObserver) pageObserver.disconnect();
+    for (const pg of state.pages) unpaint(pg);
+    tabs.splice(i, 1);
+    tabOn = null;
+    clearDoc();
+    doc.destroy();
+    mediaStore.dropImported(was);
+    if (next && next.kept && (await showTab(next)) === true) return true;
     closeColFilter();
     drawingTools(true);
     buildPages();
@@ -2811,7 +3107,85 @@
     updateTitle();
     if (dock) activateTab(dock, true);
     showStart(true);
-    doc.destroy();
+    if (next && next.later) await showTab(next);
+    return true;
+  }
+  function dropTab(t) {
+    const i = tabs.indexOf(t);
+    if (i >= 0) tabs.splice(i, 1);
+    if (t === tabOn) tabOn = null;
+    paintTabs();
+  }
+
+  /* ---- the row of tabs ---- */
+  function paintTabs() {
+    keepTabs();
+    const row = $('#doctabs'), on = $('#tab-on');
+    const list = tabs.map((t) => ({ n: t.n, on: t === tabOn, name: t === tabOn ? state.fileName : t.name, dirty: t !== tabOn && !!(t.kept ? t.kept.dirty : t.unsaved), later: !!t.later }));
+    const sig = JSON.stringify([list, !!state.doc]);
+    if (sig === paintTabs.sig) return;
+    const moved = paintTabs.on !== tabOn;
+    paintTabs.sig = sig;
+    paintTabs.on = tabOn;
+    row.querySelectorAll('[data-doc]').forEach((el) => el.remove());
+    on.hidden = !tabOn && tabs.length > 0;
+    row.classList.toggle('many', tabs.length > 1);
+    for (const t of list) {
+      if (t.on) {
+        row.append(on);
+        continue;
+      }
+      const el = document.createElement('div');
+      el.className = `doctab${t.later ? ' later' : ''}`;
+      el.dataset.doc = t.n;
+      el.innerHTML = `<button type="button" class="dt-go${t.dirty ? ' unsaved' : ''}" title="${esc(t.name)}${t.dirty ? ' (not saved into the file yet)' : ''}">${esc(t.name)}</button><button type="button" class="dt-x" title="Close ${esc(t.name)}" aria-label="Close ${esc(t.name)}">✕</button>`;
+      row.append(el);
+    }
+    if (moved) tabInView();
+  }
+  /** The tab on screen whole in the row, however many there are. */
+  function tabInView() {
+    const row = $('#doctabs'), a = row.getBoundingClientRect(), b = $('#tab-on').getBoundingClientRect();
+    if (b.width) row.scrollLeft += b.left < a.left || b.width > a.width ? b.left - a.left : Math.max(0, b.right - a.right);
+  }
+  new ResizeObserver(tabInView).observe($('#doctabs'));
+  $('#doctabs').addEventListener('click', (e) => {
+    const el = e.target.closest('[data-doc]'), t = el && tabs.find((x) => x.n === +el.dataset.doc);
+    if (!t) return void (e.target.closest('#st-file') && state.doc && showStart(false));
+    if (e.target.closest('.dt-x')) closeTab(t);
+    else inTurn(() => showTab(t));
+  });
+  $('#doctabs').addEventListener('wheel', (e) => {
+    const row = e.currentTarget;
+    if (row.scrollWidth <= row.clientWidth || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+    e.preventDefault();
+    row.scrollLeft += e.deltaY;
+  }, { passive: false });
+  /** Which drawings are open, for next time (an iPad closes the app whenever it needs the room). */
+  function keepTabs() {
+    if (!keepTabs.ready) return;
+    const list = tabs.map((t) => ({ id: tabProject(t), name: t === tabOn ? state.fileName : t.name })).filter((t) => t.id), s = JSON.stringify(list);
+    if (s === keepTabs.was) return;
+    keepTabs.was = s;
+    store.set('pe:tabs', list);
+  }
+  /** Starting: the drawings open last time have their tabs again, each read when it's tapped. */
+  async function tabsFromLast() {
+    const last = store.get('pe:tabs', []), have = Array.isArray(last) && last.length ? new Set((await projectsDB.list()).map((p) => p.id)) : new Set();
+    keepTabs.ready = true;
+    const back = [...new Map((Array.isArray(last) ? last : []).filter((t) => t && have.has(t.id) && !tabs.some((x) => tabProject(x) === t.id)).map((t) => [t.id, t])).values()];
+    tabs.unshift(...back.map((t) => ({ n: ++tabN, name: String(t.name || 'Drawing'), kept: null, later: t.id })));
+    paintTabs();
+  }
+
+  /* ---- photos and files in memory, from the PDFs that are open ---- */
+  const mediaOf = (list) => list.flatMap((a) => [a.media, a.mediaOrig, ...(a.photos || []).flatMap((p) => [p.id, p.orig])]).filter(Boolean);
+  /** Markups pasted from another drawing: their photos are kept on this device, as this one's PDF doesn't have them yet. */
+  function keepMedia(items) {
+    for (const id of mediaOf(items)) {
+      const r = mediaStore.rec(id);
+      if (r && !r.local && !state.annots.some((a) => mediaOf([a]).includes(id))) mediaStore.put(Object.assign(r, { id }));
+    }
   }
 
   /** Call after any markup/scale mutation. */
@@ -4040,7 +4414,8 @@
     inp.value = '';
     inp.click();
   }
-  async function addPicked(files, target, asPhotos) {
+  const addPicked = (files, target, asPhotos) => during(() => addPickedNow(files, target, asPhotos));
+  async function addPickedNow(files, target, asPhotos) {
     if (!files.length || !target) return;
     const noun = asPhotos ? 'photo' : 'file';
     toast(files.length > 1 ? `Adding ${files.length} ${noun}s…` : `Adding ${noun}…`, 30000);
@@ -14666,7 +15041,9 @@
     const box = boxOfAll(items), m = midOf(box), off = keepOn(page, box, [p[0] - m[0], p[1] - m[1]]);
     if (state.tool !== 'select' && state.tool !== 'selectbox') setTool('select');
     const cut = state.clipCut && state.clipCut.doc === state.docKey ? state.clipCut : null;
+    keepMedia(items);
     pushUndo();
+    for (const x of items) if (x.layer && !layerOf(x.layer)) state.layers.push({ name: x.layer, visible: true, own: true });
     const copies = [], spaces = [];
     for (const src of items) {
       const back = !!cut && !backFrom(src), b = copyOf(src, off, page, true, back);
@@ -16953,16 +17330,20 @@
     if (asr.open && asr.doc === state.doc) return showReview(); // still being reviewed
     if (autoBusy) return;
     autoBusy = true;
+    const doc = state.doc;
     try {
       toast('Auto Sheets: reading the title blocks…', 8000);
       const found = await findSheets((k, n) => toast(`Auto Sheets: reading sheet ${k + 1} of ${n}…`, 8000));
+      if (state.doc !== doc) return; // another drawing on screen now
       if (!found.words.some((pw) => pw.phrases.length)) {
         toast('Auto Sheets: these sheets have no text to read (scans, or lettering drawn as lines) — set the labels in Labels… › Page by page', 9000);
         return;
       }
       await Promise.all(state.pages.map((_, i) => extLinksOf(i))); // links already in the PDF stay: none made on top of them
       $('#toast').hidden = true;
-      openReview(found);
+      if (state.doc === doc) openReview(found);
+    } catch (e) {
+      if (state.doc === doc) throw e;
     } finally {
       autoBusy = false;
     }
@@ -21781,16 +22162,18 @@
     },
     /** A file that came out of the open PDF. */
     adopt(id, f) {
-      if (this.mem.has(id) || !f || !f.bytes) return;
+      const had = this.mem.get(id);
+      if (had) had.of = (had.of || new Set()).add(tabOn); // (the tabs whose PDFs have it)
+      if (had || !f || !f.bytes) return;
       const type = f.type || guessMime(f.name);
-      this.mem.set(id, { blob: new Blob([f.bytes], { type }), name: f.name || 'Attachment', type, size: f.bytes.length });
+      this.mem.set(id, { blob: new Blob([f.bytes], { type }), name: f.name || 'Attachment', type, size: f.bytes.length, of: new Set([tabOn]) });
       this.missing.delete(id);
     },
     put(rec) {
       rec.local = true;
       this.mem.set(rec.id, rec);
       this.missing.delete(rec.id);
-      const { url, thumbUrl, u8, ...data } = rec;
+      const { url, thumbUrl, u8, of, ...data } = rec;
       return projectsDB.run(['media'], 'readwrite', (t) => t.objectStore('media').put({ ...data, t: Date.now() }));
     },
     load(id) {
@@ -21837,10 +22220,11 @@
       if (!r.u8) r.u8 = new Uint8Array(await r.blob.arrayBuffer()); // kept: the iPad save is rebuilt after every change
       return { bytes: r.u8, name: r.name, type: r.type };
     },
-    /** Forget files of the previously open PDF. */
-    dropImported() {
+    /** Forget the files of a PDF that's closed (its tab): not the ones another open PDF has too, nor what's copied. */
+    dropImported(t) {
+      const copied = new Set(mediaOf(clipItems()));
       for (const [id, r] of this.mem) {
-        if (r.local) continue;
+        if (!r.of || !r.of.delete(t) || r.of.size || r.local || copied.has(id)) continue;
         if (r.url) URL.revokeObjectURL(r.url);
         if (r.thumbUrl) URL.revokeObjectURL(r.thumbUrl);
         this.mem.delete(id);
@@ -22302,8 +22686,9 @@
     });
   }
 
-  /** Keep the open PDF in Recent projects (the bytes whose fingerprint is state.docKey). */
-  async function rememberProject(bytes, handle) {
+  /** Keep the open PDF in Recent projects (the bytes whose fingerprint is state.docKey), before another one is shown. */
+  const rememberProject = (bytes, handle) => during(() => rememberNow(bytes, handle));
+  async function rememberNow(bytes, handle) {
     if (!state.doc || !bytes || state.fileName === 'Sample-A-101.pdf') return;
     const id = state.docKey;
     const old = await projectsDB.list();
@@ -22321,7 +22706,7 @@
     }
     if (!ok) {
       // storage full: make room by dropping the oldest projects, then try once more
-      for (const p of old.filter((p) => p.id !== id).slice(-3)) await projectsDB.remove(p.id);
+      for (const p of old.filter((p) => p.id !== id && !openIn(p.id)).slice(-3)) await projectsDB.remove(p.id);
       ok = await projectsDB.put(meta, blob);
     }
     if (!ok) {
@@ -22330,14 +22715,18 @@
     }
     state.projectId = id;
     // one entry per file name (an older copy of the same file is replaced)
-    for (const p of old) if (p.id !== id && p.name === meta.name) await (p.unsynced ? putAside(p) : projectsDB.remove(p.id));
+    for (const p of old) {
+      if (p.id === id || p.name !== meta.name || openIn(p.id)) continue; // (another drawing of that name, open in its tab: both stay)
+      await (p.unsynced ? putAside(p) : projectsDB.remove(p.id));
+    }
     await pruneProjects();
     if (!meta.thumb) makeProjectThumb(id);
-    if (navigator.storage && navigator.storage.persist && !rememberProject.asked) {
-      rememberProject.asked = true;
+    if (navigator.storage && navigator.storage.persist && !rememberNow.asked) {
+      rememberNow.asked = true;
       navigator.storage.persist().catch(() => {});
     }
     renderProjects();
+    keepTabs();
   }
 
   /** A recent file with work that never went into it, when a newer copy of it is opened: kept in Projects, under its own name. */
@@ -22353,7 +22742,7 @@
     const list = await projectsDB.list();
     for (let k = 0; k < list.length; k++) {
       total += list[k].size || 0;
-      if (k > 0 && (k >= MAX_PROJECTS || total > MAX_PROJECT_BYTES)) await projectsDB.remove(list[k].id);
+      if (k > 0 && (k >= MAX_PROJECTS || total > MAX_PROJECT_BYTES) && !openIn(list[k].id)) await projectsDB.remove(list[k].id);
     }
   }
 
@@ -22405,12 +22794,18 @@
     PE.icons.hydrate($('#recent-list'));
   }
 
-  async function openProject(id) {
+  /** A recent project: in its tab when it's open already, else in a new one. */
+  const openProject = (id) => inTurn(() => projectNow(id));
+  async function projectNow(id) {
     if (state.doc && state.projectId === id) return showStart(false);
+    const t = tabs.find((x) => x !== tabOn && tabProject(x) === id);
+    if (t && t.kept) return showTab(t);
     const meta = await projectsDB.get(id);
-    if (!meta) return renderProjects();
-    await savedFirst();
-    if (state.doc && state.dirty && state.annots.length && !confirm(`You have unsaved changes in ${state.fileName}. Open ${meta.name} anyway?\n\n(Your markups stay in this browser and come back when you reopen it.)`)) return;
+    if (!meta) {
+      if (t) dropTab(t);
+      return renderProjects();
+    }
+
     let bytes = null;
     meta.handle = deskHandle(meta.handle);
     const blob = await projectsDB.file(id);
@@ -22424,18 +22819,18 @@
     if (!bytes) {
       toast(`${meta.name} is no longer stored on this device — open it again from Files`);
       await projectsDB.remove(id);
+      if (t) dropTab(t);
       return renderProjects();
     }
-    state.zoomMode = 'fit-width';
-    const ok = await openBytes(bytes, meta.name);
-    if (!ok) return;
+    const unsaved = !!(t && t.unsaved), ok = await openInTab(bytes, meta.name, t);
+    if (ok !== true) return ok;
     state.fileHandle = meta.handle || null;
     state.savedInPlace = false;
     state.projectId = state.docKey;
     state.cloud = meta.cloud || null;
     await projectsDB.patch(state.projectId, { opened: Date.now(), pages: state.pages.length, markups: nMarkups() });
     if (meta.handle && !state.cloud) state.sync = { hash: (meta.sync && meta.sync.hash) || id, stamp: null, old: !meta.sync };
-    if (meta.unsynced && autoOn() && canAuto()) state.dirty = true; // what was done here goes into its file now
+    if (unsaved || (meta.unsynced && autoOn() && canAuto())) state.dirty = true; // what was done here goes into its file now
     updateTitle();
     renderProjects();
     if (state.cloud) checkCloudNewer(meta);
@@ -22448,6 +22843,10 @@
     if (!meta || !confirm(`Remove "${meta.name}" from Recent projects on this device?\n\nThe file itself (and any saved copies) are not affected.`)) return;
     await projectsDB.remove(id);
     if (state.projectId === id) state.projectId = null;
+    const t = tabs.find((x) => x !== tabOn && tabProject(x) === id);
+    if (t && t.kept) t.kept.projectId = null;
+    else if (t) dropTab(t);
+    keepTabs();
     renderProjects();
   }
 
@@ -22470,6 +22869,7 @@
     st.classList.toggle('cloud', !!(state.doc && state.cloud));
     st.dataset.where = state.cloud ? state.cloud.where : '';
     $('#doc-x').hidden = !state.doc;
+    paintTabs();
     paintAuto();
   }
 
@@ -22480,18 +22880,33 @@
       return;
     }
     const buf = new Uint8Array(await file.arrayBuffer());
-    await savedFirst();
-    if (state.doc && state.dirty && state.annots.length && !confirm(`You have unsaved changes in ${state.fileName}. Open another file anyway?\n\n(Your markups stay in this browser and come back when you reopen it.)`)) return;
-    state.zoomMode = 'fit-width';
-    const ok = await openBytes(buf, file.name);
-    if (ok) {
-      state.fileHandle = handle || null;
-      state.savedInPlace = false;
-      if (handle) knowFile(handle, buf);
-      rememberProject(buf, handle);
-      updateTitle();
-      autoOffer();
+    return inTurn(() => fileNow(file.name, buf, handle));
+  }
+  async function fileNow(name, buf, handle) {
+    const t = await tabOf({ handle, key: hashBytes(buf) });
+    if (t) {
+      // open already: its tab
+      const r = await showTab(t);
+      if (handle && r !== AGAIN && tabOn === t && !state.fileHandle && !state.cloud) {
+        // (opened before from somewhere it can't be saved into: now it can)
+        state.fileHandle = handle;
+        knowFile(handle, buf);
+        if (state.projectId) projectsDB.patch(state.projectId, { handle });
+        updateTitle();
+        autoOffer();
+      }
+      return r;
     }
+
+    const ok = await openInTab(buf, name);
+    if (ok !== true) return ok;
+    state.fileHandle = handle || null;
+    state.savedInPlace = false;
+    if (handle) knowFile(handle, buf);
+    rememberProject(buf, handle);
+    updateTitle();
+    autoOffer();
+    return true;
   }
 
   /* ---------------- the Windows app (desktop/): Windows' own Open and Save dialogs, PDFs by their path ---------------- */
@@ -22534,14 +22949,13 @@
 
   async function pickAndOpen() {
     if (desk) {
-      const f = await desk.openDialog();
-      if (f) await openFile(new File([f.bytes], f.name, { type: 'application/pdf' }), new DeskHandle(f.path, f.name));
+      const r = await desk.openDialog();
+      for (const f of r ? [r, ...(r.more || [])] : []) await openFile(new File([f.bytes], f.name, { type: 'application/pdf' }), new DeskHandle(f.path, f.name));
       return;
     }
     if (!canPick) return $('#file-input').click();
     try {
-      const [h] = await window.showOpenFilePicker({ types: PDF_TYPES, multiple: false, id: 'ish-pdf' });
-      await openFile(await h.getFile(), h);
+      for (const h of await window.showOpenFilePicker({ types: PDF_TYPES, multiple: true, id: 'ish-pdf' })) await openFile(await h.getFile(), h);
     } catch (e) {
       if (e && e.name === 'AbortError') return;
       console.warn(e);
@@ -22625,7 +23039,8 @@
     state.saveNote = n ? ` — ${n} photo${n > 1 ? 's' : ''} or file${n > 1 ? 's' : ''} weren't found on this device and were left out` : '';
   }
 
-  async function buildPdf(flat) {
+  const buildPdf = (flat) => during(() => buildNow(flat));
+  async function buildNow(flat) {
     while (docBusy) await new Promise((r) => setTimeout(r, 50)); // a flatten (or its undo) is still changing the file
     if (!state.doc) {
       toast('Open a PDF first');
@@ -23056,8 +23471,9 @@
       return;
     }
     if (!item) return;
-    await savedFirst();
-    if (state.doc && state.dirty && state.annots.length && !confirm(`You have unsaved changes in ${state.fileName}. Open ${item.name} anyway?\n\n(Your markups stay in this browser and come back when you reopen it.)`)) return;
+    const there = await tabOf({ cloud: item });
+    if (there) return inTurn(() => showTab(there));
+
     toast(`Opening ${item.name}…`, 60000);
     let got;
     try {
@@ -23066,11 +23482,15 @@
       if (e.code !== 'signing-in') toast(`Couldn't open ${item.name}: ${e.message}`, 6000);
       return;
     }
-    state.zoomMode = 'fit-width';
-    if (!(await openBytes(got.bytes, got.ref.name))) return;
-    state.cloud = got.ref;
-    rememberProject(got.bytes, null);
-    updateTitle();
+    const ok = await inTurn(async () => {
+      const r = await openInTab(got.bytes, got.ref.name);
+      if (r !== true) return r;
+      state.cloud = got.ref;
+      rememberProject(got.bytes, null);
+      updateTitle();
+      return true;
+    });
+    if (ok !== true) return;
     toast(autoOn() ? `Opened from ${got.ref.where} — your markups save into this file by themselves` : `Opened from ${got.ref.where} — Save writes straight back to this file`, 4500);
     autoOffer();
   }
@@ -23114,10 +23534,12 @@
       if (!confirm(`${ref.name} was updated in ${ref.where}${cur.by ? ` by ${cur.by}` : ''} since you last opened it here.\n\nOpen the latest version?`)) return;
       toast(`Opening the latest ${ref.name}…`, 60000);
       const got = await PE.cloud.download(ref);
-      if (!(await openBytes(got.bytes, got.ref.name))) return;
-      state.cloud = got.ref;
-      rememberProject(got.bytes, null);
-      updateTitle();
+      await inTurn(async () => {
+        if (state.cloud !== ref || !(await openBytes(got.bytes, got.ref.name))) return; // (another drawing on screen meanwhile)
+        state.cloud = got.ref;
+        rememberProject(got.bytes, null);
+        updateTitle();
+      });
     } catch (e) { /* offline or signed out: keep working on this copy */ }
   }
 
@@ -23141,8 +23563,10 @@
   const canAuto = () => !!(state.doc && (state.cloud || (state.fileHandle && state.fileHandle.createWritable)));
   const fileWhere = () => (state.cloud ? state.cloud.where : 'the file');
   // every change marks the drawing unsaved (state.dirty): that's what autosave goes by
+  let setDirty; // as it was when its tab is shown again: not a change
   {
     let dirty = !!state.dirty;
+    setDirty = (v) => (dirty = !!v);
     Object.defineProperty(state, 'dirty', {
       enumerable: true,
       get: () => dirty,
@@ -23184,17 +23608,21 @@
       autoSoon(1000);
       return Promise.resolve();
     }
-    auto.job = autoRun()
-      .catch((e) => autoFailed(e))
+    const tab = (auto.tab = tabOn);
+    auto.ready = new Promise((r) => (auto.isReady = r)); // (what goes into the file is made: the drawing isn't needed any more)
+    auto.job = autoRun(tab)
+      .catch((e) => (tabOn === tab ? autoFailed(e) : tabFailed(tab, e)))
       .finally(() => {
         auto.job = null;
+        auto.isReady();
+        paintTabs();
         paintAuto();
         autoSoon();
       });
     paintAuto();
     return auto.job;
   }
-  async function autoRun() {
+  async function autoRun(tab) {
     const cloud = state.cloud, h = cloud ? null : state.fileHandle, pid = state.projectId, seq = auto.seq, t0 = Date.now();
     const same = () => state.doc && state.cloud === cloud && (cloud || state.fileHandle === h);
     if (cloud && !navigator.onLine) return void (auto.stuck = 'offline');
@@ -23204,15 +23632,26 @@
       if (n && n.gone) return void (auto.stuck = 'gone');
       if (n) return void bothChanged(fromFile(h, n));
     }
+    auto.made = seq;
     const o = await saveOpts();
     const out = await PE.pdfio.annotate(state.bytes, state.annots, state.pages.map((p) => p.vp), scaleFor, o);
     if (!same()) return; // another drawing opened meanwhile
     noteMissing(o.report);
     if (cloud) {
-      const now = await cloudPut(cloud, out, { silent: true, pid });
-      if (same()) state.cloud = now;
+      auto.isReady();
+      const now = await cloudPut(cloud, out, { silent: true, pid }), k = tabOn === tab ? state : tab && tab.kept;
+      if (k && k.cloud === cloud) k.cloud = now;
       if (pid) await projectsDB.patch(pid, { cloud: now });
       if (outboxCount) outbox.remove(outboxId('cloud', cloud)).then(refreshOutboxUI);
+      if (tabOn !== tab) {
+        // its drawing is in its tab now: saved there
+        const p = tab && tab.kept;
+        if (!p || p.cloud !== now || p.auto.seq !== seq) return;
+        p.dirty = false;
+        Object.assign(p.auto, { savedAt: Date.now(), last: Date.now(), since: 0 });
+        if (pid) await projectsDB.patch(pid, { unsynced: false });
+        return;
+      }
       if (state.cloud !== now) return;
     } else {
       const w = await h.createWritable();
@@ -23253,13 +23692,25 @@
       auto.why = state.cloud ? e.message || String(e) : whyNotSaved(e);
     }
   }
-  /** Before another drawing is opened: this one's changes into its file (no connection: kept to go later). */
-  async function savedFirst() {
-    if (!state.doc || !state.dirty || !autoOn() || !canAuto()) return;
+  /** A drawing's save that didn't work, when it's in its tab already: it stays unsaved there (●), and is tried again once it's shown. */
+  function tabFailed(tab, e) {
+    console.warn('Autosave', e);
+    if (!tab || !tab.kept) return;
+    toast(e.code === 'conflict' ? `${tab.name} was changed on another device too — open its tab to choose what to do` : `${tab.name} isn't in its file yet — it's saved once you're back on its tab`, 6000);
+  }
+  /** Before another drawing is shown, or this one is closed: its changes into its file (no connection: kept to go later).
+   *  going: it stays open in its tab, so sending them to OneDrive can finish while you're on the other one. */
+  async function savedFirst(going) {
+    const sent = () => (going && state.cloud && auto.tab === tabOn ? Promise.race([auto.job, auto.ready]) : auto.job);
+    if (going && auto.job && auto.tab === tabOn) await sent(); // (its markups are being read for it)
+    if (!state.doc || !state.dirty || !autoOn() || !canAuto() || (going && auto.job && auto.tab === tabOn && auto.seq === auto.made)) return;
     if (state.draft) await finishDraft();
     toast(`Saving ${state.fileName}…`, 60000);
     if (auto.job) await auto.job;
-    if (state.dirty && !AUTO_YOU.has(auto.stuck)) await autosave(true);
+    if (state.dirty && !AUTO_YOU.has(auto.stuck)) {
+      autosave(true);
+      await sent();
+    }
     if (state.dirty && state.cloud && (auto.stuck === 'offline' || auto.stuck === 'retry')) {
       const out = await buildPdf(false);
       if (out) await queueSave('cloud', out);
@@ -23381,6 +23832,9 @@
   async function takeNewer(x) {
     const cloud = state.cloud, h = state.fileHandle, name = state.fileName, oldKey = state.docKey, oldId = state.projectId, n = state.pages.length;
     const got = await x.get();
+    return inTurn(() => newerNow(x, got, { cloud, h, name, oldKey, oldId, n }));
+  }
+  async function newerNow(x, got, { cloud, h, name, oldKey, oldId, n }) {
     if (state.docKey !== oldKey || state.cloud !== cloud || (state.dirty && !x.dropped)) return false;
     const old = oldId && (await projectsDB.get(oldId)), clean = !state.dirty && !(old && old.unsynced);
     // how this device shows it (what's hidden, the scales of sheets with nothing on them) goes along
@@ -23495,7 +23949,7 @@
   };
   /** The Windows program told whether changes are on their way into the file: closing it waits for them. */
   function tellDesk() {
-    const on = !!(state.doc && state.dirty && autoOn() && canAuto() && !AUTO_YOU.has(auto.stuck));
+    const on = !!(state.doc && state.dirty && autoOn() && canAuto() && !AUTO_YOU.has(auto.stuck)) || (!!auto.job && auto.tab !== tabOn);
     if (on === auto.told || !desk || !desk.autosaving) return;
     auto.told = on;
     desk.autosaving(on);
@@ -23519,7 +23973,7 @@
       tip = "This PDF isn't open from a file PDFSmith can save into by itself — tap for how";
     } else if (on) {
       cls = 'on';
-      if (auto.job) [text, tip, cls] = ['Saving…', `Saving into ${fileWhere()}`, 'on busy'];
+      if (auto.job && auto.tab === tabOn) [text, tip, cls] = ['Saving…', `Saving into ${fileWhere()}`, 'on busy'];
       else if (auto.stuck && state.dirty) [text, tip, cls] = [AUTO_SAYS[auto.stuck][0], AUTO_SAYS[auto.stuck][1] || `${auto.why}. Tap to try again.`, 'stuck'];
       else if (auto.newer) [text, tip] = ['Newer file ready', 'Your other device changed the file: it opens once you are back on the drawing'];
       else if (auto.savedAt && !state.dirty) [text, tip] = [`✓ Saved ${new Date(auto.savedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`, `Everything is in ${fileWhere()}. Tap to turn autosave off.`];
@@ -23581,7 +24035,7 @@
   }, 5000);
 
   function savePdf(flat) {
-    return flat ? saveAs(null, true) : save();
+    return flat ? during(() => saveAs(null, true)) : save();
   }
 
   /** Share the marked-up PDF through the system share sheet (email, Teams, AirDrop…). */
@@ -23703,8 +24157,7 @@
   // Installed app: open PDFs passed by the operating system ("Open with…")
   if ('launchQueue' in window) {
     window.launchQueue.setConsumer(async (params) => {
-      const h = params.files && params.files[0];
-      if (h) openFile(await h.getFile(), h);
+      for (const h of params.files || []) await openFile(await h.getFile(), h);
     });
   }
 
@@ -24905,7 +25358,8 @@
     const pick = fl.filter((_, k) => r[`f${k}`]);
     if (pick.length) return unflattenOps(pick);
   }
-  async function unflattenOps(pick) {
+  const unflattenOps = (pick) => during(() => unflattenNow(pick));
+  async function unflattenNow(pick) {
     while (docBusy) await new Promise((res) => setTimeout(res, 50));
     const ids = pick.map((f) => f.id);
     const back = pick.flatMap((f) => clone(f.markups || []));
@@ -24954,7 +25408,8 @@
     toastAction(`Unflattened ${back.length} markup${back.length > 1 ? 's' : ''}: markups again`, 'Undo', undo, 6000);
   }
 
-  async function pageOp(kind) {
+  const pageOp = (kind) => during(() => pageOpNow(kind));
+  async function pageOpNow(kind) {
     if (!state.doc) return toast('Open a PDF first');
     const i = state.current;
     const pg = state.pages[i];
@@ -25070,6 +25525,9 @@
 
   async function appendPdf(file) {
     if (!state.doc) return openFile(file);
+    return during(() => appendNow(file));
+  }
+  async function appendNow(file) {
     try {
       const other = new Uint8Array(await file.arrayBuffer());
       const bytes = await PE.pdfio.appendPdf(state.bytes, other);
@@ -25107,9 +25565,11 @@
 
   async function newBlank() {
     const bytes = new Uint8Array(await PE.pdfio.newDocument());
-    await savedFirst();
-    state.zoomMode = 'fit-width';
-    if (await openBytes(bytes, 'Untitled.pdf')) rememberProject(bytes, null);
+    await inTurn(async () => {
+      const ok = await openInTab(bytes, 'Untitled.pdf');
+      if (ok === true) rememberProject(bytes, null);
+      return ok;
+    });
   }
 
   /** A small floor plan drawn at 1/4" = 1'-0" for trying the measurement tools. */
@@ -25184,9 +25644,8 @@
     page.drawLine({ start: { x: 832, y: 700 }, end: { x: 825, y: 688 }, thickness: 1.5, color: black });
     page.drawLine({ start: { x: 832, y: 700 }, end: { x: 839, y: 688 }, thickness: 1.5, color: black });
     const bytes = await doc.save();
-    state.zoomMode = 'fit-width';
-    const ok = await openBytes(new Uint8Array(bytes), 'Sample-A-101.pdf');
-    if (ok && !state.annots.length) {
+    const ok = await inTurn(() => openInTab(new Uint8Array(bytes), 'Sample-A-101.pdf'));
+    if (ok === true && !state.annots.length) {
       state.scales = { all: { ...G.SCALE_PRESETS.find((p) => p.name.startsWith('1/4"')) }, pages: {} };
       changed();
       toast('Sample sheet at 1/4" = 1\'-0" — try Length (M), Area (Shift+R) and Count (O)', 5000);
@@ -25237,7 +25696,7 @@
       ['Ctrl+F', 'Find words on the drawings, your notes and spaces'], ['Enter / Shift+Enter (or F3 / Shift+F3)', 'Find: the next one / the one before'],
       ['Shift-click / Ctrl-click', 'Add a markup to the selection (or take it out)'], ['Shift + drag on empty paper', 'Select the markups inside a box'], ['Ctrl+A', 'Select every markup on the page (in the markups list: every markup it shows)'],
       ['Ctrl+Z / Ctrl+Y', 'Undo / Redo'], ['Two-finger tap / three-finger tap', 'Undo / Redo (iPad)'], ['Ctrl+C / Ctrl+X / Ctrl+V / Ctrl+D', 'Copy / Cut / Paste at the pointer / Duplicate'], ['Ctrl+Shift+V', 'Paste in the same place'], ['Right-click, or press and hold', 'Cut, Copy, Paste here, Delete'], ['Ctrl+S', 'Save'], ['Ctrl+Shift+S', 'Save As'],
-      ['Ctrl+O', 'Open'], ['[ / ]', 'Hide or show the panel / Properties'], ['Ctrl+← / Ctrl+→', 'Previous / next page'], ['← / → (single page view)', 'Previous / next page'], ['Home / End', 'First / last page'], ['PgUp / PgDn', 'Previous / next page'],
+      ['Ctrl+O', 'Open'], ['Ctrl+Tab / Ctrl+Shift+Tab', 'The next open drawing / the one before'], ['[ / ]', 'Hide or show the panel / Properties'], ['Ctrl+← / Ctrl+→', 'Previous / next page'], ['← / → (single page view)', 'Previous / next page'], ['Home / End', 'First / last page'], ['PgUp / PgDn', 'Previous / next page'],
       ['Ctrl + wheel, pinch on a trackpad, Ctrl +/-', 'Zoom'], ['Mouse wheel (single page view)', 'Zoom in and out about the pointer'], ['Two fingers up / down on a touchpad (single page view)', 'Zoom in and out about the pointer'], ['Two fingers left / right on a touchpad, or a finger swiped sideways', 'Next / previous page'], ['Wheel pressed + drag', 'Pan'], ['Ctrl+0', 'Fit width'],
     ];
     dialog({ title: 'Keyboard shortcuts', cancel: false, html: `<table class="kbd-table">${rows.map(([k, v]) => `<tr><td><kbd>${esc(k)}</kbd></td><td>${esc(v)}</td></tr>`).join('')}</table>` });
@@ -25672,9 +26131,11 @@
     }
   });
 
-  $('#file-input').addEventListener('change', (e) => {
-    openFile(e.target.files[0]);
+  $('#file-input').multiple = !isIOS; // (an iPad opens the one you tap at once; several would need a second tap)
+  $('#file-input').addEventListener('change', async (e) => {
+    const files = [...e.target.files];
     e.target.value = '';
+    for (const f of files) await openFile(f);
   });
   $('#append-input').addEventListener('change', (e) => {
     if (e.target.files[0]) appendPdf(e.target.files[0]);
@@ -25709,24 +26170,26 @@
   });
   $('#page-input').addEventListener('change', (e) => goToPage(Math.max(0, Math.min(state.pages.length - 1, (+e.target.value || 1) - 1))));
 
-  // drag & drop
+  // drag & drop: on the drawing, or on the row of tabs
   const hint = $('#drop-hint');
-  const dropZone = $('.viewer-wrap');
-  dropZone.addEventListener('dragover', (e) => {
+  const onDrop = (type, fn) => ['.viewer-wrap', '.docbar'].forEach((z) => $(z).addEventListener(type, fn));
+  onDrop('dragover', (e) => {
     e.preventDefault();
     hint.classList.add('dragging');
   });
-  dropZone.addEventListener('dragleave', () => hint.classList.remove('dragging'));
-  dropZone.addEventListener('drop', async (e) => {
+  onDrop('dragleave', () => hint.classList.remove('dragging'));
+  onDrop('drop', async (e) => {
     e.preventDefault();
     hint.classList.remove('dragging');
     const files = [...e.dataTransfer.files];
-    const k = files.findIndex((x) => /\.pdf$/i.test(x.name) || x.type === 'application/pdf');
-    if (k < 0) return;
     const items = [...e.dataTransfer.items].filter((i) => i.kind === 'file');
-    const hp = items[k] && items[k].getAsFileSystemHandle ? items[k].getAsFileSystemHandle().catch(() => null) : null;
-    const handle = hp ? await hp : null;
-    openFile(files[k], handle && handle.kind === 'file' ? handle : null);
+    // (each one's handle asked for now: the drop is over after the first wait)
+    const pdfs = files.map((f, k) => ({ f, h: items[k] && items[k].getAsFileSystemHandle ? items[k].getAsFileSystemHandle().catch(() => null) : null }))
+      .filter(({ f }) => /\.pdf$/i.test(f.name) || f.type === 'application/pdf');
+    for (const { f, h } of pdfs) {
+      const handle = await h;
+      await openFile(f, handle && handle.kind === 'file' ? handle : null);
+    }
   });
 
   let fitRaf = 0;
@@ -25748,7 +26211,7 @@
     clearDrawing();
   }, { capture: true });
   window.addEventListener('beforeunload', (e) => {
-    if (state.dirty && (state.annots.length || (autoOn() && canAuto()))) {
+    if ((state.dirty && (state.annots.length || (autoOn() && canAuto()))) || tabs.some((t) => t.kept && t.kept.dirty && t.kept.annots.length)) {
       e.preventDefault();
       e.returnValue = '';
     }
@@ -25811,6 +26274,14 @@
     const inField = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName) || $('#dlg').open;
     const mod = e.ctrlKey || e.metaKey;
     const key = e.key.toLowerCase();
+    if (e.ctrlKey && e.key === 'Tab') {
+      e.preventDefault();
+      return void (tabs.length > 1 && !yoursFirst() && nextTab(e.shiftKey ? -1 : 1));
+    }
+    if (desk && mod && key === 'w' && !e.shiftKey) {
+      e.preventDefault();
+      return void (tabOn && !yoursFirst() && closeDoc());
+    }
     if (!$('#photo-editor').hidden && !$('#dlg').open) {
       if (e.key === 'Escape') return closePhotoEditor();
       if (mod && key === 'z') {
@@ -26012,6 +26483,7 @@
   setViewMode(store.get('pe:view', 'single'), true);
   renderChest();
   renderProjects();
+  tabsFromLast();
   PE.cloud.resume().then(async (p) => {
     if (!p) return;
     if (p.action === 'error') return toast(`Microsoft sign-in didn't finish: ${p.message}`, 8000);
@@ -26115,5 +26587,5 @@
   };
 
   // expose for debugging / automation
-  PE.app = { revisions: { open: openRevisions, close: closeRevisions, rows: () => rv.rows, put: putRevisions, look: lookAt, of: revOf, toCheck, putBack: putOldBack }, joinSpaces, looseSpaces, pasteAt, nextName, spacePath, openItems, workFromTitle, planTitles, state, auto, autosave, lookForNewer, setAuto, photoList, openMarkupPhotos, closeViewer, undo, tradeChoices, obsToMatrix, cmModel, setDone, exportCompletionExcel, editFileTrades, editFileCons, conChoices, changed, docSaved: () => docStore.get(state.docKey), keepNow: () => persistNow(), deskUpdateCheck, flushOutbox, showOutbox, openFromCloud, openBytes, openFile, save, saveAs, savePdf, buildPdf, sampleDrawing, setTool, setZoom, goToPage, exportCSV, exportExcel, activatePreset, select, selectMany, multiSel, flattenMarkups, unflattenOps, mediaStore, openCompletion, trackItems, activateTab, autoSheets, findSheets, pageWords, linkAt, followLink, goBack, titleCase, sheetNoOf, openSheetReport, sheetReportData, sheetGroups, floorOf, disciplineOf, schedules: { list: () => state.schedules, read: readScheduleIn, readTable: readTableAt, tagAt, open: openSchedules, startRead: startReadSchedule, kinds: SCHED_KINDS, tables: (id) => tablesOf(schedById(id)).map((t) => t.id) }, stamps: { list: allStamps, mine: () => myStamps, use: useStamp, current: currentStamp, standard: STD_STAMPS } };
+  PE.app = { tabs: { list: () => tabs.map((t) => ({ name: t === tabOn ? state.fileName : t.name, on: t === tabOn, later: t.later, dirty: t === tabOn ? state.dirty : !!(t.kept && t.kept.dirty), asleep: !!(t.kept && !t.kept.doc) })), show: (i) => inTurn(() => showTab(tabs[i])), close: (i) => closeTab(tabs[i]), keep: () => keepTabs(), live: (n) => (TABS_LIVE = n), room: (n) => ((tabsRoom = n), inTurn(makeRoom)) }, revisions: { open: openRevisions, close: closeRevisions, rows: () => rv.rows, put: putRevisions, look: lookAt, of: revOf, toCheck, putBack: putOldBack }, joinSpaces, looseSpaces, pasteAt, nextName, spacePath, openItems, workFromTitle, planTitles, state, auto, autosave, lookForNewer, setAuto, photoList, openMarkupPhotos, closeViewer, undo, tradeChoices, obsToMatrix, cmModel, setDone, exportCompletionExcel, editFileTrades, editFileCons, conChoices, changed, docSaved: () => docStore.get(state.docKey), keepNow: () => persistNow(), deskUpdateCheck, flushOutbox, showOutbox, openFromCloud, openBytes, openFile, save, saveAs, savePdf, buildPdf, sampleDrawing, setTool, setZoom, goToPage, exportCSV, exportExcel, activatePreset, select, selectMany, multiSel, flattenMarkups, unflattenOps, mediaStore, openCompletion, trackItems, activateTab, autoSheets, findSheets, pageWords, linkAt, followLink, goBack, titleCase, sheetNoOf, openSheetReport, sheetReportData, sheetGroups, floorOf, disciplineOf, schedules: { list: () => state.schedules, read: readScheduleIn, readTable: readTableAt, tagAt, open: openSchedules, startRead: startReadSchedule, kinds: SCHED_KINDS, tables: (id) => tablesOf(schedById(id)).map((t) => t.id) }, stamps: { list: allStamps, mine: () => myStamps, use: useStamp, current: currentStamp, standard: STD_STAMPS } };
 })();

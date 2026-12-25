@@ -25,8 +25,10 @@
       <button class="tb" data-action="theme" title="Dark or light" aria-label="Dark or light"><i data-icon="theme"></i></button>
     </header>
     <div class="docbar">
-      <div class="doctab"><span id="st-file">No document</span><button id="doc-x" data-action="close-doc" title="Close this drawing" aria-label="Close this drawing" hidden>✕</button></div>
-      <button class="tb" data-action="open" title="Open a PDF (Ctrl+O)" aria-label="Open a PDF"><i data-icon="plus"></i></button>
+      <div id="doctabs" class="doctabs" role="group" aria-label="Open drawings">
+        <div class="doctab on" id="tab-on"><span id="st-file">No document</span><button id="doc-x" data-action="close-doc" title="Close this drawing" aria-label="Close this drawing" hidden>✕</button></div>
+      </div>
+      <button class="tb" data-action="open" title="Open another PDF, in a tab of its own (Ctrl+O)" aria-label="Open a PDF"><i data-icon="plus"></i></button>
       <b id="page-lab" class="page-lab" hidden></b>
       <div id="floor-tabs" class="floor-tabs" hidden></div>
       <span class="grow"></span>

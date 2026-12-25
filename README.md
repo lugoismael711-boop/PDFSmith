@@ -106,6 +106,7 @@ the program its version.
 | **Layers** | Like Bluebeam's Layers panel (**Layers**, on the left): show or hide the drawing's own layers (CAD layers in the PDF) and markup layers, make layers and put markups on them. Saved in the PDF, where Bluebeam and Acrobat show them; see [Layers](#layers) |
 | **Schedules and keynotes** | **Schedules › Schedules…**: a sheet's lighting fixture schedule, keynotes, doors, equipment… — filed in a folder for each discipline, a line each with its details (items, sheet, marked, layer), a click for its page. **Read a schedule** reads one from the drawing (drag a box around its table, every part of it shown as on the drawing; a discipline's tables can be one schedule) — or pick its kind and type it in, its headings filled in. Then **hover a tag** on the plans (*A*, *3E*, *D101*) to see its row by it; on iPad, tap it. **Show tags** outlines them. **How many** of each type on each sheet, and **count markups** from them for the takeoff — one for each fixture, its row in Properties heading by heading, a Tool Chest set of its types. Edited in a grid, in Excel, kept in the PDF; see [Schedules and keynotes](#schedules-and-keynotes-what-the-tags-on-the-plans-mean) |
 | **Auto Sheets** | One click (**Document › Auto Sheets…**) reads every sheet's number and name from its title block and every reference to another sheet. A **review** shows the index and the hyperlinks, with a picture of what was read, to check and fix. **Apply** then makes the **page labels** (*A-200.00 - North Elevation*), a **bookmark per sheet** named the same, and **links** from the details, sections, callouts, notes and the drawing index to their sheets. Tap a link to go there, **← Back** to come back. The links are the PDF's own, so Bluebeam follows them too. A record of each run is kept in the PDF: **Document › Index Report…** shows it, with Excel and PDF exports. Each sheet's **discipline** and **floor** are read too: the **Sheets** panel lists them by discipline, and **floor tabs** on a plan go to the other disciplines' sheets of the same floor at the same spot; see [Auto Sheets](#auto-sheets-labels-bookmarks-and-links-in-one-click) |
+| **Tabs** | Several drawings open at once, a tab for each, as you left them. Copy markups from one to another. See [Several drawings open](#several-drawings-open) |
 | **Pages** | The strip on the left has a button for each panel, one open at a time: **Files**, **Pages** (thumbnails), **Bookmarks**, **Sheets**, **Layers**, **Spaces**, **Properties**, **Tool Chest**, **Schedules**, **Punch**, **Photos** and **Search**; see [The layout](#the-layout). Rotate, delete, insert a blank page, append another PDF. **Page labels** (sheet numbers such as A-101 instead of 1, 2, 3) and **bookmarks**, like Bluebeam's, saved in the PDF; see [Page labels and bookmarks](#page-labels-and-bookmarks) |
 | **Find** | **Ctrl+F** (or **Edit › Find…**): words on the drawings, your notes and spaces, on every sheet, lit up as you type. See [Find](#find) |
 | **Saving** | **Ctrl+S** saves back into the PDF you opened, as Bluebeam does (Chrome and Edge; other browsers download a copy). **Ctrl+Shift+S** saves a copy elsewhere. Markups stay editable in Bluebeam Revu and Acrobat, with author, subject, comments, status and measurement scale. A dot next to the file name shows unsaved changes. Recent projects open with one tap from the start screen. **File › Share PDF…** sends the file through the system share menu, and **Save flattened copy** saves a copy with every markup burned into the page (to burn some of them into the drawing you're working on, use [Flatten](#flatten)). Work also auto-saves in the browser |
@@ -1116,6 +1117,21 @@ the oldest first.
 - If PDFSmith moves to another web address, the copy on your device still opens at the old one, with
   a bar that offers **Back up everything**: restore that file in PDFSmith at its new address.
 
+## Several drawings open
+
+Open another PDF and it gets a tab of its own, beside the one you have. Tap a tab to go to that drawing.
+
+- **Each one as you left it:** its page and zoom, its markups, Undo, and changes not saved yet (the dot).
+- **Open them** with **＋**, from **Projects** or OneDrive, or by dropping PDFs on the window. On a computer you can
+  pick several at once. A PDF that's open already isn't opened twice: you go to its tab.
+- **Copy from one to another:** select markups, **Copy**, go to the other tab, **Paste**. Their photos come along.
+- **✕** closes a tab. Its markups are kept on this device; with changes not saved into the file, it asks first.
+- **Autosave:** each drawing is saved into its own file, also when you've gone on to another.
+- **Next time:** the tabs are still there when PDFSmith opens again. Each is read when you tap it.
+- **Ctrl+Tab** goes to the next one, **Ctrl+Shift+Tab** to the one before (in the Windows app and in PDFSmith
+  installed from the browser: in a browser tab, those keys are the browser's).
+- An iPad has less memory than a PC, so a drawing you left a while ago may take a moment to come back.
+
 ## The layout
 
 PDFSmith is laid out like the drawing programs you know, dark to start:
@@ -1123,8 +1139,9 @@ PDFSmith is laid out like the drawing programs you know, dark to start:
 - **Menus along the top:** PDFSmith, File, Edit, View, Document, Tools, Schedules, Spaces, Completion and Help have
   everything the app does, each with its name (✓: it's on). Undo, Redo, Save and dark or light are beside them. On a
   phone, swipe the menus sideways for the rest.
-- **The drawing's tab** under them: its name (a dot: changes not saved yet), **✕** to close it, **＋** to open another.
-  Closing it brings the start screen back; its markups are kept on this device.
+- **A tab for each drawing** under them: its name (a dot: changes not saved yet), **✕** to close it, **＋** to open another;
+  see [Several drawings open](#several-drawings-open). Beside them, on a floor plan, the other disciplines' sheets of
+  the same floor.
 - **Panels on the left:** Files, Pages, Bookmarks, Sheets, Layers, Spaces, Properties, Tool Chest, Schedules, Punch,
   Photos and Search. Tap one to open it, tap it again (or **✕**) to give the room back to the drawing. **[** closes and
   opens the last one, **]** Properties. The app remembers the one you left open. On a phone, the first button at the

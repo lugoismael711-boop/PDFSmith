@@ -13,7 +13,8 @@
 
 - Its own window and icon; works offline from the start.
 - **A new layout, dark to start:** menus along the top, a strip of panels on the left (one open at a time), the tools on the right, and page, zoom and scale along the bottom, so the drawing gets the room. The moon at the top changes to light; **View › Tool names** puts a name under every button.
-- **New revisions:** the architect sends an addendum? **Document › New revisions…** swaps its sheets in by their numbers and keeps your markups. It clouds what changed, takes you through just the markups to check, and keeps the old sheets: **New · Old · Changes** at the top of the sheet.
+- **Several drawings open:** each PDF in a tab of its own, as you left it. Copy markups from one to another; **Ctrl+Tab** goes to the next.
+- **New revisions:** the architect sends an addendum? **Document › New revisions…** swaps its sheets in by their numbers and keeps your markups. It clouds what changed, takes you through just the markups to check, and keeps the old sheets: **New · Old · Changes** over the sheet.
 - PDFs open by double-click (Open with › PDFSmith), by dragging them in, or with **Open**; **Save** (Ctrl+S) writes your markups straight back into the PDF; **Save As** asks where.
 - **Say it instead of typing it:** tap the microphone in a photo's description, or a new punch item's, and talk. It downloads its speech model once (50 MB); after that it works offline, and what you say stays on your PC.
 - **One sheet at a time:** two fingers left or right on the trackpad change the sheet; up and down, they zoom.
