@@ -638,10 +638,8 @@ phone or computer, in whatever they open PDFs with, save it and send it back. Dr
 
 #### Before and after photos
 
-- **Check an item off** and a message offers **📷 After photo**. One tap opens the camera, and the photo goes on that item as
-  the finished work. Closing a punch item offers it too.
-- **On an item's photo:** the **📷 After photo** button adds one at any time. If the item is still open, **✓ Mark it done**
-  checks it off. **Before | After** at the top of a photo says which it is, and changes it.
+- **On an item's photo:** the **📷 After photo** button adds one of the finished work, at any time. If the item is still
+  open, **✓ Mark it done** checks it off. Checking an item off doesn't ask for a photo. **Before | After** at the top of a photo says which it is, and changes it.
 - **Completion › Before and after photos…** makes the report: each finished item with its two photos side by side, their
   days, and the day it was completed. Put it in order by space, trade, contractor, date or sheet, for everyone or for one
   trade or contractor. A finished item with no after photo is left out, and the bar says how many there are.

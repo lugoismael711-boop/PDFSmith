@@ -241,7 +241,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.99.51';
+  const APP_VERSION = '1.99.52';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -4895,11 +4895,6 @@
     const recs = await takePhotos({ title: 'After: the finished work', where: [spaceOf(a), `page ${pageLabel(a.page)}`].filter(Boolean).join(' · '), target: { kind: 'markup', id, after } });
     if (recs.length && state.annots.some((x) => x.id === id)) await addRecs(recs, { kind: 'markup', id, after });
   }
-  /** Just checked off, with a photo from before and none after: one tap takes it. */
-  function offerAfter(a, tid) {
-    if (!a || a.locked || afterShots(a, tid).length || !obsHolders(a).some((h) => !h.x.after && isPicture(h.media) && (!tid || obsOf(h.x, h.key).some((o) => o.track && o.track.id === tid)))) return;
-    toastAction(a.punch && !tid ? `✓ Punch #${a.punch.no} closed` : '✓ Completed', '📷 After photo', () => takeAfter(a.id, tid || '1'), 7000);
-  }
   /** On the photo: whether it's from before or after, and the button for one after. */
   function showViewerAfter(it) {
     const a = it && it.markupId && !it.empty ? state.annots.find((x) => x.id === it.markupId) : null, on = !!a && getsDone(a) && isPicture(it.media), n = on ? obsHolders(a).filter((h) => isPicture(h.media)).length : 0;
@@ -8197,9 +8192,8 @@
       if (ok && own.length) setDone(own, true, true);
     }
     changed([...pages]);
-    const n = rows.length, one = n === 1 && ok && rows[0].items.length && rows[0].items[0];
+    const n = rows.length;
     toastAction(ok ? (n > 1 ? `✓ ${n} items completed` : '✓ Completed') : 'Still open: it’s on their next list', 'Undo', undo, 5000);
-    if (one && !one.fin && (one.k < 0 || one.a.status === 'Completed')) offerAfter(one.a, one.ob ? one.ob.track.id : '');
   }
   const onItem = (it) => ({ ...(it.todo ? { todo: it.todo.id } : {}), ...(it.ob ? { ob: it.ob.track.id } : {}), ...(it.k >= 0 && it.a.points.length > 1 ? { k: it.k } : {}) });
   async function notDoneYet(x) {
@@ -10304,7 +10298,6 @@
     }
     if (part) return list.length;
     changed([...pages]);
-    if (on && list.length === 1 && !list[0].fin && !list[0].todo && (list[0].k < 0 || list[0].a.status === 'Completed')) offerAfter(list[0].a, list[0].ob ? list[0].ob.track.id : '');
     return list.length;
   }
 
@@ -12557,7 +12550,7 @@
     pvApply();
   }
   pvStage.addEventListener('pointerdown', (e) => {
-    if (pvImg.hidden) return;
+    if (pvImg.hidden || e.target.closest('.pv-ba')) return; // (its buttons: a mouse's click stays theirs)
     try { pvStage.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
     pvz.pts.set(e.pointerId, [e.clientX, e.clientY]);
     const pts = [...pvz.pts.values()];
@@ -14508,7 +14501,7 @@
     }
     if ((kind === 'complete' || kind === 'pics') && !trackItems().length && !logRows().length && !state.annots.some((a) => a.photos || a.media || a.signs)) return toast('Nothing on the completion list yet. Mark things up in your spaces (cabinets, windows, lights…): each is an item to check off, and the report comes from that', 7000);
     if (kind === 'week' && !weekItems().length) return toast('Nothing in the Completion matrix yet: that’s where the progress comes from', 5000);
-    if (kind === 'done' && !openItems(true).closed.some((e) => e.after.length)) return toast('No after photos yet. Check an item off and tap 📷 After photo, or open its photo and tap it there', 7000);
+    if (kind === 'done' && !openItems(true).closed.some((e) => e.after.length)) return toast('No after photos yet. Open an item’s photo and tap 📷 After photo', 7000);
     pp.kind = kind;
     $('#print-preview').hidden = false;
     $('#pp-title').textContent = kind === 'complete' ? 'Completion report' : kind === 'pics' ? 'Picture report' : kind === 'sign' ? 'Signed page' : kind === 'open' ? 'Open items report' : kind === 'done' ? 'Before and after photos' : kind === 'week' ? 'Weekly progress' : kind === 'punch' ? 'Punch list — print preview' : kind === 'index' ? 'Sheet index — print preview' : 'Drawing with markups — print preview';
@@ -17397,8 +17390,6 @@
   }
   $('#p-punch-status').addEventListener('change', (e) => {
     applyProp((s2, a) => a && a.punch && setPunchStatus(a.punch, e.target.value));
-    const a = selected();
-    if (a && a.punch && a.punch.status === 'Closed') offerAfter(a, '');
   });
   $('#p-punch-trade').addEventListener('focus', refreshTradeList);
   $('#p-punch-trade').addEventListener('input', (e) => applyProp((s2, a) => a && a.punch && (a.punch.trade = e.target.value)));

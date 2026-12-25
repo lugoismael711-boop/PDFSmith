@@ -19,7 +19,7 @@
 - **Room page:** tap a room's name in the matrix (or **Open its page** on a space): what's to do, where it is, its photos, notes and products on one screen. An apartment or a floor has everything in it, room by room.
 - **Completion report and picture report:** **Completion › Completion report…** has every item, done or open, space by space, with its notes, its contractor and where it stands; **Pictures** has the same items, with the same numbers, and their photos.
 - **Sign-off:** the owner or the super signs for a room, an apartment or a floor (**✍ Sign off…** on its page). The signed page goes at the end of the Completion Report.
-- **Before and after photos:** check an item off and tap **After photo**. **Completion › Before and after photos…** prints them side by side.
+- **Before and after photos:** open an item's photo and tap **After photo**. **Completion › Before and after photos…** prints them side by side.
 - **Weekly progress:** **Completion › Weekly progress…** is a page with how far along each floor and trade is, what got done this week, and what hasn't moved.
 - **New revisions:** the architect sends an addendum? **Document › New revisions…** swaps its sheets in by their numbers and keeps your markups. It clouds what changed, takes you through just the markups to check, and keeps the old sheets: **New · Old · Changes** over the sheet.
 - PDFs open by double-click (Open with › PDFSmith), by dragging them in, or with **Open**; **Save** (Ctrl+S) writes your markups straight back into the PDF; **Save As** asks where.
