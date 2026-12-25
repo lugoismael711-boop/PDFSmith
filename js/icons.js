@@ -96,6 +96,7 @@
     eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
     matrix: '<rect x="3" y="4" width="18" height="16" rx="1.5"/><path d="M3 9h18M3 14.5h18M9 4v16M15 4v16"/><path d="M16.4 17.4l1.4 1.3 2.2-2.6"/>',
     layers: '<path d="M12 3 2 8l10 5 10-5-10-5z"/><path d="M2 12.5l10 5 10-5"/><path d="M2 17l10 5 10-5"/>',
+    sendlists: '<path d="M4 3h9l3 3v5"/><path d="M4 3v17h7"/><path d="M7.5 9h5M7.5 13h3"/><circle cx="17.5" cy="15" r="2.4"/><path d="M12.8 21.5c.3-2.6 2.2-4 4.7-4s4.4 1.4 4.7 4"/>',
     printer: '<path d="M7 9V3h10v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M7 14h10v7H7z"/>',
     pin: '<path d="M12 21s-6.5-6.2-6.5-11a6.5 6.5 0 0113 0c0 4.8-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.5"/>',
     tag: '<path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="8.5" r="1.5"/>',

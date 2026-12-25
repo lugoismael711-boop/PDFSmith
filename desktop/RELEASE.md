@@ -26,6 +26,7 @@
 - **By trade:** the Completion matrix has a tab for each trade (windows, light fixtures, appliances…), each with its own list, Excel and report. What you count from a schedule sorts itself.
 - **Notes and action items:** on any item, room or product, stamped with the date, time and your name. Action items have who and a due date, and one list shows everything still to do.
 - **Open items report:** what's still open on the completion list, with its photos and descriptions, to print or save as a PDF: a photo log with a section for each apartment (*3rd Floor › 3F*), or a sheet for each trade to check off and sign, in your own order of spaces. Pick what's printed, and send a contractor only their items.
+- **One list per contractor:** a PDF for each, with only what's still open that's theirs, photos and due dates; all of them saved in a folder at once.
 - **Contractors:** beside the trade on every photo description and punch item; the names are kept in the PDF to pick from.
 - **Autosave:** turned on once, your markups go into the PDF a few seconds after you stop. Keep it in your OneDrive folder and open it with the OneDrive button on the iPad: both work on the same file, and each opens the other's changes by itself.
 - Everything in the web app: markups, measurements and takeoff, stamps and the Stamp Studio, numbered markups, Auto Sheets, spaces, punch lists, layers… Bluebeam-compatible PDFs.

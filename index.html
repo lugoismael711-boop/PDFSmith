@@ -709,6 +709,16 @@
     <div class="pe-stage" id="pe-stage"><canvas id="pe-canvas"></canvas></div>
   </div>
 
+  <div id="con-lists" class="stp-wrap" role="dialog" aria-modal="true" aria-label="One list per contractor" hidden>
+    <div class="stp cl">
+      <div class="stp-bar"><b>One list per contractor</b><span class="grow"></span><button type="button" class="pv-x" data-cl="close" title="Close (Esc)" aria-label="Close">✕</button></div>
+      <p class="muted small stp-hint">Everything still open that's theirs, in a PDF each. Tap a name to see its list.</p>
+      <label class="cl-by">Complete by <input type="date" id="cl-by" /> <span class="muted small">Optional. Printed on each list.</span></label>
+      <div class="stp-body" id="cl-body"></div>
+      <div class="cl-foot"><p class="muted small" id="cl-note" hidden></p><button type="button" class="btn primary" id="cl-all" data-cl="all" hidden></button></div>
+    </div>
+  </div>
+
   <div id="print-preview" class="pp" role="dialog" aria-modal="true" aria-label="Print preview" hidden>
     <div class="pp-bar">
       <b id="pp-title">Print preview</b>
@@ -724,6 +734,7 @@
         <label>Order <select id="pp-sort" class="cm-sel"></select></label>
         <button type="button" class="btn small" id="pp-floors" title="The order of the floors, apartments and rooms: from the lowest, from the highest, as on the sheets, or your own">⇅ Spaces…</button>
         <label>For <select id="pp-trade" class="cm-sel" aria-label="For"><option value="">All trades</option></select></label>
+        <button type="button" class="btn small" id="pp-each" title="A list for each contractor: only what's theirs, a PDF each, ready to send" hidden>One per contractor…</button>
         <button type="button" class="btn small" id="pp-show" title="Pick what's printed: number, trade, contractor, location, description, spot on the plan, sheet, dates…">☑ What to show…</button>
         <button type="button" class="btn small" id="pp-names" title="Your logo at the top, the project's name and who it's from">Logo and names…</button>
       </div>

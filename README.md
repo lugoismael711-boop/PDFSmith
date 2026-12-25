@@ -224,8 +224,8 @@ then.
 - **Contractors:** under the trade, a **Contractor** box: who does the work. Type a name once and it's kept in the PDF
   itself, so every photo and punch item in that file offers it as a button, on any device that opens it (names from your other files
   come up as you type). Pick a trade and the contractor you gave it before comes with it; pick another one to change it.
-  **Document › Contractors in this file…** shows the list to add to or tidy, and fills in a contractor for everything of a trade
-  that doesn't have one yet. The contractor shows in the matrix, the open items and punch reports, Excel (a **Contractor**
+  **Document › Contractors in this file…** shows the list to add to or tidy, and says who does each trade: everything of it
+  that doesn't have a contractor yet is theirs, new items too. The contractor shows in the matrix, the open items and punch reports, Excel (a **Contractor**
   column) and Bluebeam (*[Electrical · A&R Elec.] GFI has a broken cover plate*).
 - **If PDFSmith closes with the camera open** (a call, iPad clearing memory), the photos already taken
   aren't lost: open the drawing again and it offers to put them where you were taking them. It also
@@ -522,6 +522,19 @@ Finished items are left out.
   open isn't in the report (it has no photo, it's hidden in the matrix, or its description isn't in the matrix yet), the
   preview says so. The matrix's search and phase apply here too: search for *4th* and it prints that floor.
 - **Save PDF**, or **Print…** (on iPad and iPhone: **Share / Print…**).
+
+#### One list per contractor
+
+**Completion › One list per contractor…** (or **One per contractor…** on the report) makes a PDF for each contractor, with
+everything still open that's theirs: the items with photos, the ones without (by room, with a box to tick), their open
+punch items, and their action items with the days they're due.
+
+- **Share** (iPad, iPhone) sends one straight to Mail or Messages; **Save PDF** on a computer. **Share all** sends them
+  together. In the Windows app, **Save all…** asks for a folder once and puts them all in it; in a browser it's one zip.
+- Tap a name to see its list first. The lists look the way the Open items report is set: its layout, logo and what shows.
+- **Complete by:** a day you pick, printed at the top of every list. Leave it empty for none.
+- **No contractor yet** is what nobody has. **Fill in…** asks who does each trade, once: everything of that trade that
+  doesn't say goes on their list, new items too. A contractor written on an item itself always comes first.
 
 ### Item details: specification, submittal, approval, RFI, delivery
 

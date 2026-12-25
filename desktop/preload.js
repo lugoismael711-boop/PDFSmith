@@ -19,6 +19,10 @@ if (location.origin === 'app://pdfsmith') {
       return r ? { ...file(r), more: (r.more || []).map(file) } : null; // (.more: the others, when several are picked)
     },
     saveDialog: (suggestedName) => ipcRenderer.invoke('desk:save-dialog', suggestedName),
+    /** Several PDFs, all in one folder you pick: { folder, names }, or null (cancelled). None there is written over. */
+    saveAll: (files) => ipcRenderer.invoke('desk:save-all', files.map((f) => ({ name: String(f.name), bytes: bytesOf(f.bytes) }))),
+    /** That folder, in Windows' File Explorer. */
+    openSaved: () => ipcRenderer.invoke('desk:open-saved'),
     readFile: async (p) => bytesOf(await ipcRenderer.invoke('desk:read', p)),
     /** When it was last changed, and its size: { mtime, size }, or null when it isn't there. */
     statFile: (p) => ipcRenderer.invoke('desk:stat', p),

@@ -262,5 +262,5 @@
     return zip(files);
   }
 
-  PE.xlsx = { workbook, ST };
+  PE.xlsx = { workbook, ST, zip };
 })();

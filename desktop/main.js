@@ -301,6 +301,32 @@ ipcMain.handle('desk:save-dialog', async (e, suggested) => {
   lastDir = path.dirname(p);
   return { path: p, name: path.basename(p) };
 });
+/** Several PDFs (a list for each contractor) into one folder, picked once. One of that name there already stays: "… (2).pdf". */
+let savedIn = null;
+ipcMain.handle('desk:save-all', async (e, files) => {
+  const list = (Array.isArray(files) ? files : []).filter((f) => f && f.bytes);
+  if (!list.length) return null;
+  const r = await dialog.showOpenDialog(win, { title: `Save the ${list.length} PDFs in…`, buttonLabel: 'Save here', defaultPath: savedIn || lastDir || app.getPath('documents'), properties: ['openDirectory', 'createDirectory'] });
+  if (r.canceled || !r.filePaths[0]) return null;
+  const dir = r.filePaths[0], names = [];
+  for (const f of list) {
+    const base = path.basename(String(f.name).replace(/[\\/:*?"<>|]+/g, '-')).replace(/\.pdf$/i, '') || 'document';
+    for (let k = 1; ; k++) {
+      const name = `${base}${k > 1 ? ` (${k})` : ''}.pdf`;
+      try {
+        await fsp.writeFile(path.join(dir, name), Buffer.from(f.bytes), { flag: 'wx' });
+        names.push(name);
+        break;
+      } catch (err) {
+        if (err.code === 'EEXIST' && k < 100) continue;
+        throw new Error(HELD.has(err.code) ? `PDFSmith isn't allowed to save in that folder${names.length ? ` (${names.length} of ${list.length} saved)` : ''}` : err.message || String(err));
+      }
+    }
+  }
+  savedIn = dir;
+  return { folder: path.basename(dir) || dir, names };
+});
+ipcMain.handle('desk:open-saved', () => (savedIn ? shell.openPath(savedIn) : ''));
 ipcMain.handle('desk:read', async (e, p) => {
   if (!isPdfPath(p)) throw new Error('Not a PDF');
   return fsp.readFile(p);

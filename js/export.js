@@ -2281,13 +2281,53 @@
       y -= 14;
     };
 
+    /** The open items without a photo (a contractor's list): by room, a box to tick for each. more(): on to the next page. */
+    const bareList = (list, title, low, more) => {
+      const head = (t) => {
+        text(t, M, y, 12.75, bold);
+        y -= 20;
+        line(M, W - M, y, 1.1, ink);
+        y -= 9;
+      };
+      const room = (it, on2) => {
+        if (!it.where) return;
+        text(fit(it.where + (on2 ? ', continued' : ''), bold, 11, CW), M, y - 1, 11, bold);
+        y -= 18;
+      };
+      const size = (it) => {
+        const mw = it.meta ? Math.min(CW * 0.42, wide(T(it.meta), font, 9.6)) : 0, what = wrap(it.text, font, 10.8, CW - 22 - (mw ? mw + 14 : 0)).slice(0, 40);
+        return { mw, what, h: Math.max(what.length * 14, 13) + 6 };
+      };
+      if (y - 90 < low) more();
+      head(title);
+      list.forEach((it, i) => {
+        const fresh = !i || list[i - 1].where !== it.where, { mw, what, h } = size(it);
+        if (y - h - (fresh && it.where ? 18 : 0) < low) {
+          more();
+          head(`${title}, continued`);
+          room(it, !fresh);
+        } else if (fresh) {
+          if (i && it.where) y -= 5;
+          room(it);
+        }
+        page.drawRectangle({ x: M, y: y - 11.5, width: 11.5, height: 11.5, borderColor: ink, borderWidth: 1.1 });
+        lines(what, M + 22, y - 0.6, 10.8, 14, font);
+        if (mw) right(fit(it.meta, font, 9.6, mw + 0.5), W - M, y - 1.4, 9.6, font, mid);
+        y -= h;
+        if (list[i + 1] && list[i + 1].where !== it.where) line(M, W - M, y + 1);
+      });
+      y -= 14;
+    };
+    const bareTitle = (items) => (items.length ? 'Also open, without a photo' : 'Open items');
+
     /* ---------- the photo log ---------- */
     const logCover = () => {
       add('');
       letterhead(162);
-      text(T(data.title, bold), M, y, 22.5, bold);
-      y -= 26;
-      text(T('Items still open on the completion list, with photos'), M, y, 12, font, mid);
+      const big = wrap(data.title, bold, 22.5, CW).slice(0, 3);
+      y = lines(big, M, y, 22.5, 26, bold);
+      if (data.by2) text(T(`Please complete by ${data.by2}`, bold), M, y, 13, bold, red);
+      else text(T(data.con ? 'What’s still open on the completion list' : 'Items still open on the completion list, with photos'), M, y, 12, font, mid);
       y -= 28;
       line(M, W - M, y, 1.5, red);
       y -= 12;
@@ -2303,7 +2343,7 @@
       y -= 22;
       if (!data.tables.length && data.actions.length) {
         actionList(data.actions, BOTTOM, () => add(''));
-        if (!data.items.length) lines(wrap(data.note, font, 10.5, CW * 0.88), M, y, 10.5, 14.5, font, mid);
+        if (!data.items.length && !data.bare.length) lines(wrap(data.note, font, 10.5, CW * 0.88), M, y, 10.5, 14.5, font, mid);
       }
       if (!data.tables.length) return; // (no summary: the items start right here)
       const pad = data.tables.length > 1 ? 7 : 13; // (two tables: closer rows, to keep them on one page)
@@ -2444,13 +2484,19 @@
         first = bare = false;
         group = it.group;
       }
+      if (data.bare.length) {
+        // (after the photos, on the same page if there's room for some of it; without any, right where they'd start)
+        if (data.items.length && y - 150 < BOTTOM) add('');
+        else y -= data.items.length || data.tables.length ? 22 : 0;
+        bareList(data.bare, bareTitle(data.items), BOTTOM, () => add(''));
+      }
     };
 
     /* ---------- a sheet for each trade ---------- */
     const SIGN = on('sign') ? 56 : 0, TPW = 180, TPH = 135, WX = M + TPW + 12, DW = on('done') ? 84 : 0, WW = W - M - DW - (DW ? 14 : 0) - WX;
-    const tradeSheet = async (name, items, acts) => {
+    const tradeSheet = async (name, items, acts, bare) => {
       // the same contractor for all of it: at the top, else on each
-      const cons = on('con') ? [...new Set(items.map((it) => it.con))] : [], all = cons.length === 1 ? cons[0] : '';
+      const cons = on('con') ? [...new Set(items.map((it) => it.con))] : [], all = data.con && on('con') ? data.con : cons.length === 1 ? cons[0] : '', n = items.length + bare.reduce((t, b) => t + b.n, 0);
       const head = () => {
         [['Photo', M], ['Work to complete', WX], ...(DW ? [['Done', W - M - DW]] : [])].forEach(([t, x]) => text(t, x, y, 9, bold, mid));
         y -= 14;
@@ -2465,10 +2511,11 @@
       rl.forEach((t, k) => right(t, W - M, y - h + 26 - k * 14, 10.5, font, mid));
       y -= h + 4;
       if (all) y = lines(wrap(`Contractor: ${all}`, bold, 12, CW), M, y + 1, 12, 15, bold) - 5;
+      if (data.by2) y = lines(wrap(`Please complete by ${data.by2}`, bold, 12, CW), M, y + 1, 12, 15, bold, red) - 5;
       line(M, W - M, y, 1.5, red);
       y -= 12;
       const todo = DW ? ' Check off, date and initial each one when the work is done, then return this sheet.' : SIGN ? ' Sign and return this sheet when the work is done.' : '';
-      y = lines(wrap(!items.length ? 'Action items still to do.' : `${items.length} open item${items.length > 1 ? 's' : ''} ${name === data.noTrade ? 'with no trade given yet' : 'for this trade'}.${todo}`, font, 10.5, CW * 0.86), M, y, 10.5, 14.5) - 10;
+      y = lines(wrap(!n ? 'Action items still to do.' : `${n} open item${n > 1 ? 's' : ''} ${name === data.noTrade ? 'with no trade given yet' : 'for this trade'}.${todo}`, font, 10.5, CW * 0.86), M, y, 10.5, 14.5) - 10;
       if (items.length) head();
       const low = BOTTOM + SIGN;
       for (const [i, it] of items.entries()) {
@@ -2510,11 +2557,13 @@
         if (i < items.length - 1 && y - 9 > low) line(M, W - M, y - 9);
         y -= 18;
       }
-      if (acts.length) actionList(acts, low, () => {
+      const on2 = () => {
         add(name);
         text(`${fit(name, bold, 12, CW - 80)}, continued`, M, y, 12, bold);
         y -= 24;
-      });
+      };
+      if (bare.length) bareList(bare, bareTitle(items), low, on2);
+      if (acts.length) actionList(acts, low, on2);
       const sy = BOTTOM + 22;
       if (SIGN) [['Contractor signature', 0, 0.38], ['Print name and company', 0.415, 0.795], ['Date', 0.83, 1]].forEach(([t, a, b]) => {
         line(M + CW * a, M + CW * b, sy, 0.75, ink);
@@ -2522,7 +2571,7 @@
       });
     };
 
-    if (data.layout === 'trade') for (const t of data.trades) await tradeSheet(t, data.items.filter((it) => it.trade === t), data.actions.filter((a) => a.trade === t));
+    if (data.layout === 'trade') for (const t of data.trades) await tradeSheet(t, data.items.filter((it) => it.trade === t), data.actions.filter((a) => a.trade === t), data.bare.filter((b) => b.trade === t));
     else await log();
     for (const p of pages) {
       page = p.page;

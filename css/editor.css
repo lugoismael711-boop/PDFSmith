@@ -1471,6 +1471,27 @@ body.osk-on .toast { bottom: calc(var(--osk-h, 0px) + 12px); z-index: 311; }
 .stp-wrap { position: fixed; inset: 0; z-index: 97; background: rgba(15, 23, 42, 0.38); display: flex; align-items: flex-start; justify-content: center; padding: max(56px, env(safe-area-inset-top)) 12px 16px; }
 .stp-wrap[hidden] { display: none; }
 .stp { width: min(880px, 100%); max-height: calc(100vh - 80px); max-height: calc(100dvh - 80px); display: flex; flex-direction: column; background: var(--panel); color: var(--text); border-radius: 14px; box-shadow: 0 18px 50px rgba(0, 0, 0, 0.35); overflow: hidden; }
+/* one list per contractor */
+.stp.cl { width: min(620px, 100%); }
+#con-lists { z-index: 98; } /* (over the matrix; a list's preview, after it on the page, over this) */
+.cl-by { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; padding: 2px 14px 12px; font-size: 14px; }
+.cl-by input { width: auto; min-height: 38px; }
+.cl-row { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--border); }
+.cl-name { flex: 1; min-width: 0; display: block; padding: 4px 6px; margin-left: -6px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.cl-name:hover, .cl-name:focus-visible { background: var(--panel-2); }
+.cl-name b { display: block; font-size: 15px; overflow-wrap: anywhere; }
+.cl-name span { display: block; margin-top: 2px; }
+.cl-name .late { color: #d33a2c; font-weight: 600; }
+.cl-st { flex: none; font-size: 12.5px; color: var(--muted); }
+.cl-st.sent { color: #2e9e5b; font-weight: 600; }
+.cl-row .btn { flex: none; min-height: 38px; min-width: 84px; padding: 6px 12px; }
+.cl-foot { display: flex; align-items: center; justify-content: flex-end; gap: 12px; padding: 10px 14px 14px; border-top: 1px solid var(--border); }
+.cl-foot p { flex: 1; margin: 0; }
+.cl-foot .btn { min-height: 40px; padding: 8px 16px; }
+@media (max-width: 480px) {
+  .cl-foot { flex-direction: column; align-items: stretch; }
+  .cl-st:not(.sent) { display: none; }
+}
 .stp-bar { display: flex; align-items: center; gap: 10px; padding: 12px 14px 6px; }
 .stp-bar b { font-size: 16px; }
 .stp .pv-x { background: var(--panel-2); color: var(--text); }

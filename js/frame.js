@@ -58,6 +58,7 @@
     'action:obs-matrix': ['matrix', 'Observations to Matrix', "What your photos show, in the Completion matrix: each observation to check off in its room, under its trade"],
     'action:export-completion': ['excel', 'Matrix Excel', "The completion matrix as an Excel workbook: every space, what's in it, how much and what's done"],
     'action:open-report': ['printer', 'Open Items', "Open items report: what's still open on the completion list, with its photos and descriptions — a photo log, or a sheet for each trade"],
+    'action:con-lists': ['sendlists', 'Contractor Lists', "One list per contractor: everything still open that's theirs, with photos and due dates, in a PDF each — ready to send"],
     'action:punch-list': ['checklist', 'Punch List', 'The punch list: every item with its photo, status and trade'],
     'action:export-punch': ['excel', 'Punch Excel', 'Export the punch list with photos to Excel'],
     'action:punch-pdf': ['printer', 'Punch PDF', 'Punch list as a PDF report with photos — print preview first'],
@@ -154,7 +155,7 @@
       ['action:spaces', 'Space list'], ['action:space-levels', 'Levels…'],
     ]],
     ['completion', 'Completion', [
-      ['action:completion', 'Completion matrix…'], ['action:obs-matrix', 'Photo observations to the matrix…'], ['action:open-report', 'Open items report…'], ['action:export-completion', 'Matrix to Excel'], '-',
+      ['action:completion', 'Completion matrix…'], ['action:obs-matrix', 'Photo observations to the matrix…'], ['action:open-report', 'Open items report…'], ['action:con-lists', 'One list per contractor…'], ['action:export-completion', 'Matrix to Excel'], '-',
       ['punch', 'New punch item'], ['action:punch-list', 'Punch list'], ['action:export-punch', 'Punch list to Excel'], ['action:punch-pdf', 'Punch list PDF…'],
     ]],
     ['help', 'Help', [['action:shortcuts', 'Keyboard shortcuts'], ['action:copy-link', 'Copy link to this app'], '@app-version']],

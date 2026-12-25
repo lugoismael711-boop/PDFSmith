@@ -238,7 +238,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.99.43';
+  const APP_VERSION = '1.99.44';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -305,7 +305,7 @@
   /** Clear of a bar at the foot of the drawing (New | Demo under a space…). */
   function clearBar(t) {
     t.style.bottom = '';
-    const bars = [...document.querySelectorAll('.draft-bar:not([hidden]), #rev-card:not([hidden]), #rev-key:not([hidden]), .viewer-wrap > .rev-bar:not([hidden])')].map((b) => b.getBoundingClientRect());
+    const bars = [...document.querySelectorAll('.draft-bar:not([hidden]), .outbox-bar:not([hidden]), #rev-card:not([hidden]), #rev-key:not([hidden]), .viewer-wrap > .rev-bar:not([hidden])')].map((b) => b.getBoundingClientRect());
     for (let k = 0; k < 4; k++) {
       const r = t.getBoundingClientRect(), bar = bars.find((b) => b.height && b.top < r.bottom && b.bottom > r.top);
       if (!bar) return;
@@ -802,10 +802,11 @@
       state.trades = ((useFT ? fileT.list : myT && myT.list) || []).map((t) => String(t || '').trim()).filter(Boolean);
       state.tradesWhen = (useFT ? fileT.when : myT && myT.when) || null;
       // the contractors, the same way
-      const myC = saved && Array.isArray(saved.cons) ? { when: saved.consWhen || '', list: saved.cons } : null;
+      const myC = saved && Array.isArray(saved.cons) ? { when: saved.consWhen || '', list: saved.cons, for: saved.conFor } : null;
       const nowC = fileCons && Array.isArray(fileCons.list) && (!myC || String(fileCons.when || '') > String(myC.when)) ? fileCons : myC;
       state.cons = ((nowC && nowC.list) || []).map((t) => String(t || '').trim()).filter(Boolean);
       state.consWhen = (nowC && nowC.when) || null;
+      state.conFor = Object.fromEntries(Object.entries((nowC && nowC.for) || {}).map(([t, c]) => [tradeKey(t), String(c || '').trim()]).filter(([t, c]) => t && c));
       schedVer++;
       state.spaceTiers = (saved && saved.spaceTiers) || null;
       // the order of the spaces: this device's, or the PDF's — whichever was changed last
@@ -2771,7 +2772,7 @@
     if (!state.docKey || docLoading) return persisting;
     if (state.projectId) projectsDB.patch(state.projectId, (state.cloud || state.fileHandle) && state.dirty ? { markups: nMarkups(), unsynced: true } : { markups: nMarkups() });
     const docFiles = { added: state.docFilesAdded || [], removed: state.docFilesRemoved || [], edits: state.docFilesEdits || {} };
-    const key = state.docKey, data = { annots: state.annots, scales: state.scales, imported: state.importedIds || [], importVersion: IMPORT_VERSION, docFiles, spaceTiers: state.spaceTiers || null, spaceOrder: normSpaceOrder(state.spaceOrder), spaceLocFrom: state.spaceLocFrom != null ? state.spaceLocFrom : null, itemTypes: state.itemTypes || {}, phases: normPhases(state.phases), matVis: state.matVis || {}, showIn: state.showIn || {}, spFold: state.spFold || [], layers: state.layers, layersDropped: state.layersDropped, activeLayer: state.activeLayer, labels: state.labelsEdited ? state.pageLabels || false : null, bookmarks: state.bookmarksEdited ? state.bookmarks || [] : null, sheetIndex: state.sheetIndex || null, sheetRuns: state.sheetRuns || [], schedules: state.schedules || [], schedulesWhen: state.schedulesWhen || null, trades: state.trades || [], tradesWhen: state.tradesWhen || null, cons: state.cons || [], consWhen: state.consWhen || null, name: state.fileName, t: Date.now() };
+    const key = state.docKey, data = { annots: state.annots, scales: state.scales, imported: state.importedIds || [], importVersion: IMPORT_VERSION, docFiles, spaceTiers: state.spaceTiers || null, spaceOrder: normSpaceOrder(state.spaceOrder), spaceLocFrom: state.spaceLocFrom != null ? state.spaceLocFrom : null, itemTypes: state.itemTypes || {}, phases: normPhases(state.phases), matVis: state.matVis || {}, showIn: state.showIn || {}, spFold: state.spFold || [], layers: state.layers, layersDropped: state.layersDropped, activeLayer: state.activeLayer, labels: state.labelsEdited ? state.pageLabels || false : null, bookmarks: state.bookmarksEdited ? state.bookmarks || [] : null, sheetIndex: state.sheetIndex || null, sheetRuns: state.sheetRuns || [], schedules: state.schedules || [], schedulesWhen: state.schedulesWhen || null, trades: state.trades || [], tradesWhen: state.tradesWhen || null, cons: state.cons || [], conFor: state.conFor || {}, consWhen: state.consWhen || null, name: state.fileName, t: Date.now() };
     persisting = persisting.then(() => docStore.set(key, data)).then((where) => {
       if (where) {
         if (persistFailed) toast('Your changes are kept on this device again', 4000);
@@ -2797,7 +2798,7 @@
     doc: null, bytes: null, origBytes: null, prebuilt: null, fileName: '', docKey: '', fileHandle: null, projectId: null, cloud: null, sync: null, savedInPlace: false, saveNote: '', dirty: false, undo: [], redo: [],
     pages: [], current: 0, textCache: {}, pageLabels: null, labelsEdited: false, bookmarks: null, bookmarksEdited: false, bmSel: null, sheetIndex: null, sheetRuns: [], scaleAsked: null,
     annots: [], importedIds: [], colFilter: {}, scales: { all: G.DEFAULT_SCALE, pages: {} }, flattened: [], revs: [], oldPdfs: new Map(), docFilesFromPdf: [], docFilesAdded: [], docFilesRemoved: [], docFilesEdits: {},
-    layers: [], layersDropped: [], activeLayer: '', ocConfig: null, schedules: [], schedulesWhen: null, trades: [], tradesWhen: null, cons: [], consWhen: null,
+    layers: [], layersDropped: [], activeLayer: '', ocConfig: null, schedules: [], schedulesWhen: null, trades: [], tradesWhen: null, cons: [], consWhen: null, conFor: {},
     spaceTiers: null, spaceOrder: null, spaceLocFrom: null, matVis: {}, showIn: {}, spFold: [], itemTypes: {}, phases: { list: [], of: {} },
   });
   const AUTO_KEPT = ['seq', 'since', 'cost', 'last', 'savedAt', 'offered', 'noted'];
@@ -2862,7 +2863,7 @@
         if (HW.edit || padInkMarkup() || padTextMarkup()) placePad(); // what's written goes on the drawing
         closePad();
       }
-      for (const [id, close] of [['#schedules', closeSchedules], ['#sheet-report', closeSheetReport], ['#compare', closeCompare], ['#revisions', closeRevisions], ['#as-review', closeReview], ['#print-preview', closePreview], ['#photo-viewer', closeViewer]]) if (!$(id).hidden) close();
+      for (const [id, close] of [['#schedules', closeSchedules], ['#sheet-report', closeSheetReport], ['#compare', closeCompare], ['#revisions', closeRevisions], ['#as-review', closeReview], ['#con-lists', closeConLists], ['#print-preview', closePreview], ['#photo-viewer', closeViewer]]) if (!$(id).hidden) close();
       closeReview();
       closeSheetReport();
       closeCompletion();
@@ -9311,7 +9312,7 @@
     if (s && s.rangeCount && !editableNode(s.anchorNode)) s.removeAllRanges();
   };
   /** The pad is what's in front: no full-screen view (Completion, a photo, the print preview…) or dialog over it. */
-  const padInFront = () => HW.open && $('#completion').hidden && $('#photo-viewer').hidden && $('#photo-editor').hidden && $('#print-preview').hidden && !$('#dlg').open;
+  const padInFront = () => HW.open && $('#completion').hidden && $('#photo-viewer').hidden && $('#photo-editor').hidden && $('#print-preview').hidden && $('#con-lists').hidden && !$('#dlg').open;
   hwCanvas.addEventListener('pointerdown', padUnselect, true);
   document.addEventListener('selectionchange', () => HW.mode === 'ink' && padInFront() && padUnselect());
   function padUndo() {
@@ -10420,7 +10421,7 @@
           const a = it.a, pin = cmPinOf(it, pins), info = doneInfo(it);
           iRows.push([...spaceColumns(it.path), it.path.length ? spaceLocation(it.path) : '', ...(W ? [it.work] : []), cmItemName(it), it.fin ? FIN_NAME[it.fin] : it.subject,
             ...(withTr ? [it.fin ? '' : it.tr] : []), ...(withPh ? [phaseOf(it.ck)] : []),
-            it.ob ? it.ob.trade : it.fin ? it.value || '' : it.k < 0 ? a.label || '' : '', ...(withCon ? [it.ob ? it.ob.con || '' : (!it.fin && (a.con || (a.punch && a.punch.con))) || ''] : []), it.k >= 0 ? it.k + 1 : null, it.done ? 'Completed' : 'Open', info.when ? new Date(info.when) : null,
+            it.ob ? it.ob.trade : it.fin ? it.value || '' : it.k < 0 ? a.label || '' : '', ...(withCon ? [it.ob ? it.ob.con || '' : (!it.fin && (a.con || (a.punch && a.punch.con) || tradeCon(it.tk))) || ''] : []), it.k >= 0 ? it.k + 1 : null, it.done ? 'Completed' : 'Open', info.when ? new Date(info.when) : null,
             info.by, pageLabel(it.page), it.page + 1, pin ? pin.punch.no : null, it.ob ? `Photo: ${it.ph.name}` : it.fin || it.k >= 0 ? '' : a.comment || '']);
           iRows[iRows.length - 1].push(...detailCells(itemDetails(it)));
           // its quantity from the drawing (a finish: what's drawn for it in that room)
@@ -10790,12 +10791,14 @@
     for (const c of [...(state.cons || []), ...used, ...(here ? [] : store.get('pe:cons', []))]) if (!out.has(c.toLowerCase())) out.set(c.toLowerCase(), c);
     return [...out.values()];
   }
-  const hasCons = () => state.annots.some((a) => (a.punch && a.punch.con) || a.con || (a.photos || []).some((ph) => ph.con));
-  /** A trade's contractors in this file, the one it's given to most first. */
+  const hasCons = () => Object.keys(state.conFor || {}).length > 0 || state.annots.some((a) => (a.punch && a.punch.con) || a.con || (a.photos || []).some((ph) => ph.con));
+  /** Who does a trade, for what doesn't say (Contractors in this file): '' when it isn't set. */
+  const tradeCon = (trade) => (state.conFor || {})[tradeKey(trade)] || '';
+  /** A trade's contractors in this file: the one who does it, then the one it's given to most. */
   function consFor(trade) {
-    const k = String(trade || '').trim().toLowerCase(), n = new Map();
+    const k = String(trade || '').trim().toLowerCase(), n = new Map(), own = tradeCon(trade);
     if (k) eachWho((t, c) => c && t.toLowerCase() === k && n.set(c, (n.get(c) || 0) + 1));
-    return [...n].sort((x, y) => y[1] - x[1]).map((x) => x[0]);
+    return [...new Set([...(own ? [own] : []), ...[...n].sort((x, y) => y[1] - x[1]).map((x) => x[0])])];
   }
   /** Its trade was changed: that trade's contractor comes with it, unless another one was written. */
   function conFollow(el, was, now) {
@@ -10832,36 +10835,41 @@
     refreshTradeList();
   }
   /** Document › Contractors in this file: the list kept in the PDF, and each trade's contractor for what doesn't say one yet. */
-  async function editFileCons() {
+  async function editFileCons(suggest) {
     if (!state.doc) return toast('Open a PDF first');
     refreshTradeList();
-    const gaps = new Map();
-    eachWho((t, c) => {
-      if (!t || c) return;
-      const g = gaps.get(t.toLowerCase()) || { t, n: 0 };
-      g.n++;
-      gaps.set(t.toLowerCase(), g);
-    });
-    const list0 = [...gaps.entries()].sort((x, y) => cmCmp(x[1].t, y[1].t)).slice(0, 40);
+    const gaps = new Map(), gap = (t, n) => {
+      const k = tradeKey(t), g = gaps.get(k) || { t, n: 0 };
+      g.n += n;
+      if (k) gaps.set(k, g);
+    };
+    // the ones set already, to change; then what has a trade and no contractor: descriptions and punch items, and the markups to check off
+    for (const k of Object.keys(state.conFor || {})) gap(tradeWord(k), 0);
+    eachWho((t, c) => t && !c && gap(t, 1));
+    for (const it of trackItems()) if (!it.ob && !it.a.punch && !it.a.con && it.tk && !it.done && !tradeCon(it.tk)) gap(it.tr, 1);
+    const list0 = [...gaps.entries()].sort((x, y) => cmCmp(x[1].t, y[1].t)).slice(0, 40), set0 = list0.map(([k]) => tradeCon(k) || (suggest && consFor(k)[0]) || '');
     const r = await dialog({
       title: 'Contractors in this file',
       html: '<p class="muted small">One per line. They’re kept in this PDF and offered when you describe a photo or a punch item. A contractor you type there is added here by itself.</p>',
       fields: [
         { name: 'c', label: 'Contractors', type: 'textarea', rows: 7, value: (state.cons || []).join('\n'), attrs: { placeholder: 'Ace Electric\nCity Plumbing' } },
-        ...(list0.length ? [{ type: 'heading', label: 'Fill in by trade (optional): for what has no contractor yet' }] : []),
-        ...list0.map(([, g], i) => ({ name: `t${i}`, label: `${g.t} (${g.n} without one)`, value: '', attrs: { list: 'punch-cons', autocomplete: 'off', placeholder: 'Contractor' } })),
+        ...(list0.length ? [{ type: 'heading', label: 'Who does each trade (optional): for what has no contractor yet' }] : []),
+        ...list0.map(([, g], i) => ({ name: `t${i}`, label: g.n ? `${g.t} (${g.n} without one)` : g.t, value: set0[i], attrs: { list: 'punch-cons', autocomplete: 'off', placeholder: 'Contractor' } })),
       ],
       ok: 'Save',
+      focus: !suggest,
     });
     if (!r) return;
     const fill = new Map(list0.map(([k], i) => [k, r[`t${i}`].trim()]).filter((x) => x[1]));
     const list = [...new Map([...r.c.split('\n'), ...fill.values()].map((x) => x.trim()).filter(Boolean).map((x) => [x.toLowerCase(), x])).values()];
-    const same = JSON.stringify(list) === JSON.stringify(state.cons || []);
-    if (same && !fill.size) return;
+    const same = JSON.stringify(list) === JSON.stringify(state.cons || []), names = new Map(list.map((x) => [x.toLowerCase(), x]));
+    const asked = new Set(list0.map(([k]) => k)), who = { ...Object.fromEntries(Object.entries(state.conFor || {}).filter(([k]) => !asked.has(k))), ...Object.fromEntries([...fill].map(([k, c]) => [k, names.get(c.toLowerCase()) || c])) }, sameWho = JSON.stringify(Object.entries(who).sort()) === JSON.stringify(Object.entries(state.conFor || {}).sort());
+    if (same && sameWho && !list0.some(([k, g]) => g.n && fill.has(k))) return;
+    state.conFor = who;
     let n = 0;
-    if (fill.size) {
+    if (list0.some(([k, g]) => g.n && fill.has(k))) {
       pushUndo();
-      const pages = new Set(), get = (t, c) => (c ? '' : fill.get(String(t || '').toLowerCase()) || '');
+      const pages = new Set(), get = (t, c) => (c ? '' : who[tradeKey(t)] || '');
       for (const a of state.annots) {
         const was = n;
         if (a.punch && get(a.punch.trade, a.punch.con)) {
@@ -10879,8 +10887,8 @@
       }
       changed([...pages]);
     }
-    for (const c of fill.values()) addFileCon(c);
-    if (!same) {
+    for (const c of Object.values(who)) addFileCon(c);
+    if (!same || !sameWho) {
       state.cons = list;
       state.consWhen = new Date().toISOString();
       docMetaChanged();
@@ -12340,6 +12348,7 @@
   const OPEN_SHOW = [
     ['On each item', [['no', 'Item number'], ['trade', 'Trade', 'log'], ['con', 'Contractor'], ['tag', '“Open” tag', 'log'], ['loc', 'Location'], ['work', 'Demo or New'], ['desc', 'Description'], ['plan', 'Spot on the plan', 'log'],
       ['sheet', 'Sheet number'], ['added', 'Date added'], ['days', 'Days open'], ['punch', 'Punch list number'], ['log', 'Notes and action items']]],
+    ['On a contractor’s list', [['bare', 'Items without a photo']]],
     ['On the front page', [['file', 'Drawing set', 'log'], ['by', 'Prepared by', 'log'], ['table', 'Summary table', 'log']]],
     ['To sign off', [['done', 'Check box, date and initials', 'trade'], ['sign', 'Signature lines', 'trade']]],
   ];
@@ -12352,40 +12361,76 @@
     toast("There's no room left on this device to keep that — try a smaller logo", 5000);
     return false;
   }
+  /** Complete by (contractors' lists): the date for this drawing set, 'YYYY-MM-DD'; '' once it's past. */
+  const dueBy = () => { const v = (openPref().due || {})[state.docKey] || ''; return v >= todayYMD() ? v : ''; };
   const reportProject = () => openPref().projects[state.docKey] || baseName().replace(/-(markup|flattened)$/i, '');
   const isPicture = (id) => !!id && /^image\//.test((mediaStore.rec(id) || {}).type || 'image/');
-  /** The open items that have a photo, in the order of the matrix; `left`: the open ones not in it, and why. */
-  function openItems() {
-    const M = cmModel(true), out = [], seen = new Map(), pins = cmPins(), left = { photo: 0, hidden: 0, loose: looseObs().length };
-    const holds = (a) => obsHolders(a).filter((h) => isPicture(h.media));
+  /** One name for a contractor, however it was typed: the way it's written in this file. */
+  function conNamer() {
+    const m = new Map();
+    for (const c of [...conChoices(true), ...Object.values(state.conFor || {})]) if (!m.has(c.toLowerCase())) m.set(c.toLowerCase(), c);
+    return (c) => { const t = String(c || '').trim(); return m.get(t.toLowerCase()) || t; };
+  }
+  /** What's open on the completion list, in the order of the matrix: `list` the items with a photo, `bare` the ones without;
+   *  `left`: what isn't in them, and why; `done`: the finished ones. `whole` (a contractor's list): whatever tab, search or
+   *  phase the matrix is on, and `pins`: the open punch items put down on their own. */
+  function openItems(whole) {
+    const was = { filter: cm.filter, phase: cm.phase, trade: cm.trade };
+    let M;
+    if (whole) Object.assign(cm, { filter: '', phase: '', trade: '' });
+    try {
+      M = cmModel(true);
+    } finally {
+      if (whole) Object.assign(cm, was);
+    }
+    const out = [], bare = [], done = [], seen = new Map(), pins = cmPins(), used = new Set(), name = conNamer(), left = { photo: 0, hidden: 0, loose: looseObs().length };
+    const holds = (a) => obsHolders(a).filter((h) => isPicture(h.media)), own = (a) => holds(a).filter((h) => !obsOf(h.x, h.key).some((o) => o.track));
     const photosOf = (it) => (it.ob ? (isPicture(it.ph.media) ? [it.ph] : [])
       // a markup's own photos (one with observations in the matrix: those are items of their own)
-      : it.fin ? [] : holds(it.a).filter((h) => !obsOf(h.x, h.key).some((o) => o.track)));
+      : it.fin ? [] : own(it.a));
+    const who = (it) => {
+      const pin = cmPinOf(it, pins), a = it.a, trade = (it.ob ? it.ob.trade || it.tr : it.tr || a.trade || (a.punch && a.punch.trade) || '').trim();
+      return { trade: trade || NO_TRADE, con: name((it.ob ? it.ob.con : a.con || (a.punch && a.punch.con)) || (pin && pin.punch.con) || tradeCon(trade)) || NO_CON, punch: pin ? pin.punch.no : 0 };
+    };
     const add = (it) => {
-      const ph = photosOf(it);
-      if (!ph.length) return it.fin ? 0 : left.photo++; // (a room's finishes never have one)
-      const pin = cmPinOf(it, pins), a = it.a;
-      if (it.k >= 0 && seen.has(a.id)) return seen.get(a.id).n++; // a count's photos are of all its points: one item
+      const ph = photosOf(it), a = it.a;
+      if (!ph.length && it.fin) return; // (a room's finishes never have one)
+      if (ph.length && it.k >= 0 && seen.has(a.id)) return seen.get(a.id).n++; // a count's photos are of all its points: one item
       const words = it.ob ? it.ob.text : a.comment || ph.map((h) => h.x[h.key]).filter(Boolean).join('\n');
       const e = {
-        it, page: it.page, pt: it.pt, path: it.path, work: it.work, n: 1, trade: (it.ob ? it.ob.trade || it.tr : it.tr || a.trade || (a.punch && a.punch.trade) || '').trim() || NO_TRADE,
-        con: ((it.ob ? it.ob.con : a.con || (a.punch && a.punch.con)) || '').trim() || NO_CON,
-        desc: words || '', name: it.ob ? '' : [it.subject, a.label].filter(Boolean).join(' – '), photos: ph.map((h) => h.media), punch: pin ? pin.punch.no : 0,
+        it, page: it.page, pt: it.pt, path: it.path, work: it.work, n: 1, ...who(it), key: it.key,
+        desc: words || '', name: it.ob ? '' : [it.subject, a.label].filter(Boolean).join(' – '), photos: ph.map((h) => h.media),
         added: (it.ob ? it.ph.added : a.created) || a.created || '',
       };
-      if (it.k >= 0) seen.set(a.id, e);
-      out.push(e);
+      if (ph.length && it.k >= 0) seen.set(a.id, e);
+      (ph.length ? out : bare).push(e);
     };
-    const shown = new Set();
-    let done = 0;
+    const shown = new Set(), prefs = store.get('pe:cmCols', {}), off = (key) => (prefs[key] != null ? prefs[key] : prefs[bareKey(key)]) === false;
     for (const r of M.rows) for (const part of rowParts(r)) for (const c of M.cols) for (const it of (part.cells.get(c.key) || { items: [] }).items) {
       shown.add(it);
       if (!it.done) add(it);
-      else if (!it.fin) done++;
+      else if (!it.fin) done.push(who(it));
     }
     // (finishes have no photos: only the ones on the drawing can be hidden with some)
-    for (const it of M.items) if (!shown.has(it) && !it.done && photosOf(it).length) left.hidden++;
-    return { list: out, left, done };
+    for (const it of M.items) if (!shown.has(it) && !it.done && (photosOf(it).length || (whole && off(it.key)))) left.hidden++;
+    left.photo = bare.length;
+    if (whole) {
+      for (const it of M.items) { const p = cmPinOf(it, pins); if (p) used.add(p); }
+      const same = (x, y) => x.replace(/\s+/g, ' ').trim().toLowerCase() === y.replace(/\s+/g, ' ').trim().toLowerCase();
+      for (const a of punchItems()) {
+        // (one made from the matrix, or a markup that's on the list itself, is there already)
+        if (used.has(a) || isTracked(a) || (a.punch.status || 'Open') !== 'Open' || !a.points || !a.points.length) continue;
+        if (obsHolders(a).some((h) => obsOf(h.x, h.key).some((o) => o.track && (!a.comment || same(o.text, a.comment))))) continue;
+        const ph = own(a), path = spacePath(a), trade = (a.punch.trade || '').trim();
+        left.pins = (left.pins || 0) + 1;
+        const e = {
+          it: { a, k: -1 }, pin: true, page: a.page, pt: anchorOf(a), path, work: path.work || '', n: 1, trade: trade || NO_TRADE, con: name(a.punch.con || tradeCon(trade)) || NO_CON, punch: a.punch.no, key: 'punch',
+          desc: a.comment || ph.map((h) => h.x[h.key]).filter(Boolean).join('\n'), name: '', at: a.punch.loc || '', photos: ph.map((h) => h.media), added: a.created || '',
+        };
+        (ph.length ? out : bare).push(e);
+      }
+    }
+    return { list: out, bare, left, done };
   }
   /** The section of the report an item is in: its floor and apartment, or what's right on the floor (Corridor); `rest`:
    *  the room in it. (The levels are yours: Building, Floor, Apartment… is down to the apartment too.) */
@@ -12394,20 +12439,20 @@
     const to = apt > 0 ? apt : Math.max(0, fl) + 1, n = e.path.findIndex((x) => x.tier >= to) + 1 || names.length;
     return { name: names.length ? names.slice(0, n).join(' › ') : 'Not in a space', rest: names.slice(n).join(' › ') };
   }
-  /** Put in the order chosen, and numbered in it. */
-  function sortOpen(list, sort) {
+  const tradeRank = () => { const tr = (state.trades || []).map((t) => t.toLowerCase()), rank = (t) => (t === NO_TRADE ? 2e6 : tr.includes(t.toLowerCase()) ? tr.indexOf(t.toLowerCase()) : 1e6); return (x, y) => rank(x) - rank(y) || cmCmp(x, y); };
+  const conRank = () => { const cl = conChoices(true).map((c) => c.toLowerCase()), rank = (c) => { const i = cl.indexOf(c.toLowerCase()); return c === NO_CON ? 1e6 : i < 0 ? 9e5 : i; }; return (x, y) => rank(x) - rank(y) || cmCmp(x, y); };
+  /** Put in the order chosen, and numbered in it (`keep`: with the numbers they have). */
+  function sortOpen(list, sort, keep) {
     if (sort === 'floor') {
       // (each section in one piece, where the first of it is)
       const at = new Map();
       for (const e of list) { e.part = openPart(e); if (!at.has(e.part.name)) at.set(e.part.name, at.size); }
       list = list.slice().sort((x, y) => at.get(x.part.name) - at.get(y.part.name));
     }
-    const tr = (state.trades || []).map((t) => t.toLowerCase()), rank = (t) => (t === NO_TRADE ? 2e6 : tr.includes(t.toLowerCase()) ? tr.indexOf(t.toLowerCase()) : 1e6);
-    const byTrade = (x, y) => rank(x.trade) - rank(y.trade) || cmCmp(x.trade, y.trade);
-    const cl = conChoices(true).map((c) => c.toLowerCase()), crank = (c) => (c === NO_CON ? 1e6 : cl.indexOf(c.toLowerCase())), byCon = (x, y) => crank(x.con) - crank(y.con);
+    const tr = tradeRank(), cr = conRank(), byTrade = (x, y) => tr(x.trade, y.trade), byCon = (x, y) => cr(x.con, y.con);
     const cmp = { trade: byTrade, con: byCon, old: (x, y) => String(x.added || '~').localeCompare(String(y.added || '~')), sheet: (x, y) => x.page - y.page }[sort];
     const out = cmp ? list.slice().sort(cmp) : list; // (sorting keeps the matrix's order within each)
-    out.forEach((e, i) => (e.no = i + 1));
+    if (!keep) out.forEach((e, i) => (e.no = i + 1));
     const names = (by, k) => [...new Set(out.slice().sort(by).map((e) => e[k]))];
     return { list: out, trades: names(byTrade, 'trade'), cons: names(byCon, 'con') };
   }
@@ -12456,30 +12501,65 @@
       freeCanvas(c);
     }
   }
-  async function openReportBytes(step) {
-    const o = openPref(), on = (k) => o.show[k] !== false, { list: all, left, done } = openItems(), sort = openSort(o), sel = $('#pp-trade'), was = sel.value;
-    const { list, trades: trades0, cons } = sortOpen(all, sort), named = cons.some((c) => c !== NO_CON);
-    // the action items still to do, in the same trades
-    const todo = !on('log') ? [] : logRows().filter((r) => logHit(r) && openAct(r.e)).sort((x, y) => logOrder(x.e, y.e)).map((r) => ({ ...r, trade: (r.tk === null ? r.e.tr : r.tr) || NO_TRADE }));
-    const more1 = [...new Set(todo.map((r) => r.trade))].filter((t) => !trades0.includes(t)), trades = [...trades0.filter((t) => t !== NO_TRADE), ...more1.filter((t) => t !== NO_TRADE), ...([...trades0, ...more1].includes(NO_TRADE) ? [NO_TRADE] : [])], sig = JSON.stringify([trades, cons]);
-    if (sel.dataset.sig !== sig) {
-      // everyone, one trade, or one contractor (con:…)
-      const opts = (l, p) => l.map((t) => `<option value="${esc(p + t)}">${esc(t)}</option>`).join('');
-      sel.innerHTML = named ? `<option value="">Everyone</option><optgroup label="Trades">${opts(trades, '')}</optgroup><optgroup label="Contractors">${opts(cons, 'con:')}</optgroup>` : `<option value="">All trades</option>${opts(trades, '')}`;
-      sel.dataset.sig = sig;
-      sel.value = was;
-      if (sel.selectedIndex < 0) sel.value = '';
+  /** The action items still to do, the soonest due first, each with its trade and who does it: the one written on it, else
+   *  the contractor of what it's on, else its trade's. */
+  function openActs(whole) {
+    if (openPref().show.log === false) return [];
+    const name = conNamer(), of = (r) => {
+      if (!r.a || r.a.type === 'space') return '';
+      const ob = r.e.ob && obsHolders(r.a).flatMap((h) => obsOf(h.x, h.key)).find((o) => o.track && o.track.id === r.e.ob);
+      return (ob && ob.con) || r.a.con || (r.a.punch && r.a.punch.con) || '';
+    };
+    return logRows().filter((r) => (whole || logHit(r)) && openAct(r.e)).sort((x, y) => logOrder(x.e, y.e)).map((r) => {
+      const trade = (r.tk === null ? r.e.tr : r.tr) || '';
+      return { ...r, trade: trade || NO_TRADE, con: name(r.e.who || of(r) || tradeCon(trade)) || NO_CON };
+    });
+  }
+  /** Everything still open, for a list each: numbered as in the report for everyone, the punch items after them. */
+  function conData() {
+    const sort = openSort(openPref()), d = openItems(true), by = spaceSorter(), space = (l) => l.sort((x, y) => by(x.path, y.path, x.page, y.page));
+    let n = sortOpen(d.list.filter((e) => !e.pin), sort).list.length;
+    for (const e of d.list) if (e.pin) e.no = ++n;
+    return { ...d, list: sortOpen(space(d.list), sort, true).list, bare: space(d.bare), acts: openActs(true) };
+  }
+  const consIn = (d) => [...new Set([...d.list, ...d.bare, ...d.acts].map((e) => e.con))].sort(conRank());
+  /** The report's PDF: for everyone, one trade or one contractor (For). `who` { con, data }: one contractor's list, made
+   *  without the preview. null: nothing to print, or not wanted any more. */
+  async function openReportBytes(step, who) {
+    const o = openPref(), on = (k) => o.show[k] !== false, sort = openSort(o), sel = $('#pp-trade');
+    const whole = who ? who.data : hasCons() ? conData() : null;
+    let only = who ? who.con : '', ofCon = !!who, d = whole;
+    if (!who) {
+      const was = sel.value, view = openItems();
+      view.rows = view.list; // (the matrix's own order: the floors')
+      view.list = sortOpen(view.list, sort).list;
+      view.acts = openActs();
+      const names = [...new Set([...view.list, ...view.acts].map((e) => e.trade))].sort(tradeRank()), cons = whole ? consIn(whole) : [], sig = JSON.stringify([names, cons]);
+      if (sel.dataset.sig !== sig) {
+        // everyone, one trade, or one contractor (con:…)
+        const opts = (l, p) => l.map((t) => `<option value="${esc(p + t)}">${esc(t)}</option>`).join('');
+        sel.innerHTML = cons.some((c) => c !== NO_CON) ? `<option value="">Everyone</option><optgroup label="Trades">${opts(names, '')}</optgroup><optgroup label="Contractors">${opts(cons, 'con:')}</optgroup>` : `<option value="">All trades</option>${opts(names, '')}`;
+        sel.dataset.sig = sig;
+        sel.value = was;
+        if (sel.selectedIndex < 0) sel.value = '';
+      }
+      only = sel.value.replace(/^con:/, '');
+      ofCon = sel.value !== only;
+      if (!ofCon) d = view;
     }
-    const only = sel.value.replace(/^con:/, ''), ofCon = sel.value !== only;
-    const items = list.filter((e) => !only || (ofCon ? e.con : e.trade) === only), acts = todo.filter((r) => !only || (ofCon ? (r.e.who || NO_CON) : r.trade) === only), now = new Date();
-    const more = [
-      left.photo && `${left.photo} open item${left.photo > 1 ? 's have' : ' has'} no photo`,
-      left.hidden && `${left.hidden} open item${left.hidden > 1 ? 's with photos are' : ' with a photo is'} hidden in the matrix (its search, phase or Columns…)`,
-      left.loose && `${left.loose} photo description${left.loose > 1 ? "s aren't" : " isn't"} in the matrix yet (📷 Observations… puts ${left.loose > 1 ? 'them' : 'it'} there)`,
-    ].filter(Boolean);
-    $('#pp-note').textContent = more.length ? `Not in this report: ${more.join(' · ')}.` : '';
-    $('#pp-note').hidden = !more.length;
-    if (!items.length && !acts.length) return null;
+    // (a contractor's own has everything of theirs, the items without a photo at the end)
+    const mine = (e) => !only || (ofCon ? e.con : e.trade) === only, items = d.list.filter(mine), acts = d.acts.filter(mine), none = d.bare.filter(mine), bare = ofCon && on('bare') ? none : [], left = { ...d.left, photo: none.length }, done = d.done.filter(mine).length, now = new Date();
+    const every = [...items, ...bare], trades = [...new Set([...every, ...acts].map((e) => e.trade))].sort(tradeRank()), cons = [...new Set(items.map((e) => e.con))].sort(conRank()), all = d.rows || d.list;
+    if (!who) {
+      const more = [
+        left.photo && !bare.length && `${left.photo} open item${left.photo > 1 ? 's have' : ' has'} no photo`,
+        left.hidden && `${left.hidden} open item${left.hidden > 1 ? `s${ofCon ? '' : ' with photos'} are` : `${ofCon ? '' : ' with a photo'} is`} hidden in the matrix (${ofCon ? '' : 'its search, phase or '}Columns…)`,
+        left.loose && `${left.loose} photo description${left.loose > 1 ? "s aren't" : " isn't"} in the matrix yet (📷 Observations… puts ${left.loose > 1 ? 'them' : 'it'} there)`,
+      ].filter(Boolean);
+      $('#pp-note').textContent = more.length ? `Not in this report: ${more.join(' · ')}.` : '';
+      $('#pp-note').hidden = !more.length;
+    }
+    if (!every.length && !acts.length) return null;
     const day = (iso) => {
       const d = new Date(iso);
       return iso && !isNaN(d) ? d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...(d.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) }) : '';
@@ -12498,27 +12578,42 @@
     if (o.layout === 'log' && on('plan')) await openSpots(items, () => step('The spots on the plans…'));
     if (!step('Putting the pages together…')) return null;
     const floor = (e) => (e.path.length ? e.path[0].name : 'Not in a space'), inParts = o.layout === 'log' && sort === 'floor', groupOf = { floor: (e) => e.part.name, trade: (e) => e.trade, con: (e) => e.con, sheet: (e) => sheetText(e.page), old: () => null }[sort];
-    const floors = [...new Set((sort === 'floor' ? items : all.filter((e) => items.includes(e))).map(floor))], shownTrades = trades.filter((t) => items.some((e) => e.trade === t));
+    const bySpace = spaceSorter(), floors = [...new Set((ofCon ? every.slice().sort((x, y) => bySpace(x.path, y.path, x.page, y.page)) : sort === 'floor' ? items : all.filter((e) => items.includes(e))).map(floor))], shownTrades = trades.filter((t) => every.some((e) => e.trade === t));
     const said = (e) => (on('log') ? itemLog(e.it).sort(logOrder).map(logLine) : []);
-    const works = [...new Set(items.map((e) => e.work))].sort(byWork), oldest = (l) => { const n = l.map((e) => age(e.added)).filter((x) => x != null); return n.length ? Math.max(...n) : '–'; };
+    const works = [...new Set(every.map((e) => e.work))].sort(byWork), oldest = (l) => { const n = l.map((e) => age(e.added)).filter((x) => x != null); return n.length ? Math.max(...n) : '–'; };
     const has = (l, f) => l.filter(f).length || '–', wide = floors.length > 1 && floors.length <= 5;
     const table = (title, head, names, of) => ({
       title, head: [head, ...(wide ? floors : []), 'Open', 'Oldest, days'], boldCol: wide ? floors.length : 0,
-      rows: names.map((n) => { const l = items.filter((e) => of(e) === n); return [n, ...(wide ? floors.map((f) => has(l, (e) => floor(e) === f)) : []), l.length, oldest(l)]; }),
-      total: ['Total', ...(wide ? floors.map((f) => has(items, (e) => floor(e) === f)) : []), items.length, oldest(items)],
+      rows: names.map((n) => { const l = every.filter((e) => of(e) === n); return [n, ...(wide ? floors.map((f) => has(l, (e) => floor(e) === f)) : []), l.length, oldest(l)]; }),
+      total: ['Total', ...(wide ? floors.map((f) => has(every, (e) => floor(e) === f)) : []), every.length, oldest(every)],
     });
-    const one = items.length === 1;
+    const one = items.length === 1, by = ofCon && only !== NO_CON ? ymdDate(dueBy()) : null, plain = (e) => (e.path.length ? e.path.map((x) => x.name).join(' › ') : 'Not in a space');
+    // the ones without a photo: alike in the same room, on one line
+    const rows = new Map();
+    for (const e of bare) {
+      const said1 = said(e).join('\n'), k = JSON.stringify([spKey(e.path), e.work, e.key, e.trade, e.name, e.desc, e.at, e.page, e.pin ? e.punch : 0, said1]), r = rows.get(k);
+      if (!r) rows.set(k, { e, n: 1, said1, added: e.added });
+      else {
+        r.n++;
+        if (e.added && (!r.added || e.added < r.added)) r.added = e.added;
+      }
+    }
     return PE.pdfio.openItemsReport({
-      layout: o.layout, title: 'Open Items Report', project: reportProject(), file: state.fileName, by: o.by || state.author || '',
+      con: ofCon ? only : '', by2: by ? by.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }) : '',
+      bare: [...rows.values()].map(({ e, n, said1, added }) => ({
+        text: on('desc') ? [e.name && `${e.name}${n > 1 ? ` (${n})` : ''}`, e.desc, said1].filter(Boolean).join('\n') || 'No description' : e.name || 'Open item', n, trade: e.trade, where: !on('loc') ? '' : [plain(e), e.at].filter(Boolean).join(' – ') + (on('work') && e.work ? ` (${e.work})` : ''),
+        meta: [on('trade') && o.layout === 'log' && trades.length > 1 && e.trade !== NO_TRADE && e.trade, on('sheet') && sheetText(e.page), on('days') && added && days(age(added)).replace(/^(?=\d)/, 'open '), on('punch') && e.punch && `punch #${e.punch}`].filter(Boolean).join(' · '),
+      })),
+      layout: o.layout, title: ofCon && only !== NO_CON ? `Open items: ${only}` : 'Open Items Report', project: reportProject(), file: state.fileName, by: o.by || state.author || '',
       date: now.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }), logo: o.logo, tagline: o.line,
       show: o.show,
-      actions: acts.map((r) => ({ text: r.e.text, who: r.e.who || '', due: r.e.due ? dueText(r.e) : '', late: lateAct(r.e), where: logWhere(r), item: r.item, trade: r.trade })), only: cm.trade ? shownTrade() : '',
-      tables: !on('table') || !items.length ? [] : [sort === 'con' ? table('What’s still open', 'Contractor', cons.filter((c) => items.some((e) => e.con === c)), (e) => e.con) : table('What’s still open', 'Trade', shownTrades, (e) => e.trade), ...(works.length > 1 && on('work') ? [table('Demo and new', 'Work', works.map((w) => w || NO_WORK), (e) => e.work || NO_WORK)] : []), ...(floors.length > 5 ? [table('By floor', tierName(0), floors, floor)] : [])],
-      note: !items.length ? 'No open item here has a photo: these are the action items still to do.' : `${only ? `${only} only. `.replace('.. ', '. ') : ''}${one ? 'This is the open item that has a photo.' : `These are the ${items.length} open items that have photos.`}${done ? ` The ${done === 1 ? 'one completed item is' : `${done} completed items are`} left out.` : ''}` +
-        `${left.photo ? ` Another ${left.photo} open item${left.photo > 1 ? 's have' : ' has'} no photo and ${left.photo > 1 ? 'are' : 'is'} on the completion list only.` : ''} ${one ? 'It' : 'Each open item'} follows with its photo${[...(on('desc') ? ['what needs to be done'] : []), ...(on('plan') ? ['where it is on the plan'] : [])].map((t, i, l) => (i === l.length - 1 && i ? `, and ${t}` : i || l.length > 1 ? `, ${t}` : ` and ${t}`)).join('')}.`,
+      actions: acts.map((r) => ({ text: r.e.text, who: r.e.who || '', due: r.e.due ? dueText(r.e) : '', late: lateAct(r.e), where: logWhere(r), item: r.item, trade: r.trade })), only: cm.trade && !ofCon ? shownTrade() : '',
+      tables: !on('table') || !every.length ? [] : [sort === 'con' ? table('What’s still open', 'Contractor', cons.filter((c) => items.some((e) => e.con === c)), (e) => e.con) : table('What’s still open', 'Trade', shownTrades, (e) => e.trade), ...(works.length > 1 && on('work') ? [table('Demo and new', 'Work', works.map((w) => w || NO_WORK), (e) => e.work || NO_WORK)] : []), ...(floors.length > 5 ? [table('By floor', tierName(0), floors, floor)] : [])],
+      note: !items.length ? (bare.length ? `${only} only. `.replace('.. ', '. ') + `${bare.length === 1 ? 'The open item has' : `The ${bare.length} open items have`} no photo: ${bare.length === 1 ? 'it' : 'they'} follow${bare.length === 1 ? 's' : ''} by room.` : 'No open item here has a photo: these are the action items still to do.') : `${only ? `${only} only. `.replace('.. ', '. ') : ''}${one ? 'This is the open item that has a photo.' : `These are the ${items.length} open items that have photos.`}${done ? ` The ${done === 1 ? 'one completed item is' : `${done} completed items are`} left out.` : ''}` +
+        `${bare.length ? ` Another ${bare.length} ${bare.length > 1 ? 'have' : 'has'} no photo: ${bare.length > 1 ? 'they come' : 'it comes'} at the end, by room.` : left.photo ? ` Another ${left.photo} open item${left.photo > 1 ? 's have' : ' has'} no photo and ${left.photo > 1 ? 'are' : 'is'} on the completion list only.` : ''} ${one ? 'It' : 'Each open item'} follows with its photo${[...(on('desc') ? ['what needs to be done'] : []), ...(on('plan') ? ['where it is on the plan'] : [])].map((t, i, l) => (i === l.length - 1 && i ? `, and ${t}` : i || l.length > 1 ? `, ${t}` : ` and ${t}`)).join('')}.`,
       trades: trades.filter((t) => shownTrades.includes(t) || acts.some((r) => r.trade === t)), noTrade: NO_TRADE,
       items: items.map((e) => ({
-        no: e.no, trade: e.trade, con: e.con === NO_CON ? '' : e.con, group: groupOf(e), loc: inParts ? e.part.rest : e.path.length ? e.path.map((x) => x.name).join(' › ') : 'Not in a space', work: on('work') ? e.work : '', workColor: workColor(e.work), desc: [e.name && `${e.name}${e.n > 1 ? ` (${e.n} open)` : ''}`, e.desc, ...said(e)].filter(Boolean).join('\n'),
+        no: e.no, trade: e.trade, con: e.con === NO_CON ? '' : e.con, group: groupOf(e), loc: [inParts ? e.part.rest : plain(e), e.at].filter(Boolean).join(' – '), work: on('work') ? e.work : '', workColor: workColor(e.work), desc: [e.name && `${e.name}${e.n > 1 ? ` (${e.n} open)` : ''}`, e.desc, ...said(e)].filter(Boolean).join('\n'),
         sheet: pageLabel(e.page), added: day(e.added), open: days(age(e.added)), punch: e.punch, photos: e.photos.map((id) => got.get(id) || { id }),
         plan: o.layout === 'log' && on('plan') && e.spot && pp.spots.has(e.spot.key) ? { bytes: pp.spots.get(e.spot.key), fx: e.spot.fx, fy: e.spot.fy } : null,
       })),
@@ -12532,11 +12627,12 @@
     $('#pp-sort').innerHTML = Object.entries(OPEN_SORTS).filter(([k]) => (k !== 'trade' || o.layout !== 'trade') && (k !== 'con' || hasCons())).map(([k, t]) => `<option value="${k}">${esc(t)}</option>`).join('');
     $('#pp-sort').value = openSort(o);
     $('#pp-floors').hidden = $('#pp-sort').value !== 'floor';
+    $('#pp-each').hidden = !hasCons();
   }
   /** What shows on it: ticked in a list, for the layout it's in. */
   async function openShow() {
     const o = openPref(), none = !hasCons();
-    const groups = OPEN_SHOW.map(([title, list]) => [title, list.filter((x) => (!x[2] || x[2] === o.layout) && (x[0] !== 'work' || hasWorks() || o.show.work === false))]).filter((g) => g[1].length);
+    const groups = OPEN_SHOW.map(([title, list]) => [title, list.filter((x) => (!x[2] || x[2] === o.layout) && (x[0] !== 'work' || hasWorks() || o.show.work === false) && (x[0] !== 'bare' || !none || o.show.bare === false))]).filter((g) => g[1].length);
     const r = await dialog({
       title: 'What to show on the report',
       html: '<p class="muted small">Untick what you don’t want printed. Your choice is kept for next time.</p>',
@@ -12603,6 +12699,9 @@
       const was = JSON.stringify(state.spaceOrder || null);
       await spaceOrderDialog();
       if (JSON.stringify(state.spaceOrder || null) !== was) buildPreview();
+    } else if (e.target.closest('#pp-each')) {
+      closePreview();
+      if ($('#con-lists').hidden) openConLists();
     } else if (e.target.closest('#pp-show')) openShow();
     else if (e.target.closest('#pp-names')) openNames();
   });
@@ -12611,17 +12710,163 @@
     showOpenPref();
     buildPreview();
   });
+  /* ---------- one list per contractor ----------
+   * Completion › One list per contractor…: each contractor with how much is open, their PDF made while the window is up, so
+   * Share (iPad) or Save has it at once. They look the way the Open items report is set: its layout, logo, what shows. */
+  const cl = { rows: [], seq: 0, look: '', none: null };
+  const inFileName = (t) => t.replace(/[\\/:*?"<>|]+/g, '-').replace(/[.\s]+$/, '').trim();
+  const clShare = () => isIOS && !!navigator.canShare && canShareFiles();
+  function openConLists() {
+    if (!state.doc) return toast('Open a PDF first');
+    const d = conData();
+    if (!d.list.length && !d.bare.length && !d.acts.length) {
+      if (looseObs().length) return obsToMatrix(); // its photos' words may not be on the list yet: that's the way there
+      return toast('Nothing is open: no items on the completion list, no punch items', 5000);
+    }
+    $('#con-lists').hidden = false;
+    $('#cl-by').min = todayYMD();
+    $('#cl-by').value = dueBy();
+    cl.sent = new Map();
+    makeConLists();
+  }
+  function closeConLists() {
+    $('#con-lists').hidden = true;
+    cl.seq++;
+    cl.rows = [];
+    if ($('#print-preview').hidden) {
+      reportImgCache.clear();
+      pp.spots.clear();
+    }
+  }
+  /** Who has something open, counted; then a PDF for each. keep: the ones made already stay, if nothing they show has changed. */
+  async function makeConLists(keep) {
+    const seq = ++cl.seq, d = conData(), look = JSON.stringify([openPref(), state.spaceOrder, d.list.map((e) => [e.no, e.con]), d.bare.length, d.acts.length]), had = keep && look === cl.look ? new Map(cl.rows.map((r) => [r.con, r])) : new Map();
+    cl.look = look;
+    cl.rows = consIn(d).map((con) => {
+      const of = (l) => l.filter((e) => e.con === con), items = [...of(d.list), ...of(d.bare)], acts = of(d.acts), from = items.map((e) => e.added).filter(Boolean).sort()[0], days = from ? Math.round((Date.now() - new Date(from)) / 864e5) : 0;
+      const late = acts.filter((r) => lateAct(r.e)).length, by = new Map();
+      for (const e of [...items, ...acts]) by.set(e.trade, (by.get(e.trade) || 0) + 1);
+      return { con, n: items.length, acts: acts.length, late, days, by, file: null, err: '', ...(had.get(con) ? { file: had.get(con).file } : {}) };
+    });
+    cl.none = cl.rows.find((r) => r.con === NO_CON) || null;
+    cl.rows = cl.rows.filter((r) => r !== cl.none);
+    const l = d.left, more = [
+      l.loose && `${l.loose} photo description${l.loose > 1 ? "s aren't" : " isn't"} in the matrix yet. <button type="button" class="linkish small" data-cl="loose">Put ${l.loose > 1 ? 'them' : 'it'} in…</button>`,
+      l.hidden && `${l.hidden} open item${l.hidden > 1 ? 's are' : ' is'} in a column hidden in the matrix.`,
+    ].filter(Boolean);
+    $('#cl-note').innerHTML = more.length ? `Not on these lists: ${more.join(' ')}` : '';
+    $('#cl-note').hidden = !more.length;
+    showConLists();
+    const wanted = () => seq === cl.seq && !$('#con-lists').hidden && $('#print-preview').hidden, names = new Set();
+    for (const r of cl.rows) {
+      const base = `${baseName().replace(/-(markup|flattened)$/i, '')}-open-items-${inFileName(r.con)}`;
+      let name = base;
+      for (let k = 2; names.has(name.toLowerCase()); k++) name = `${base} (${k})`;
+      names.add(name.toLowerCase());
+      if (r.file) continue;
+      try {
+        const bytes = await openReportBytes(wanted, { con: r.con, data: d });
+        if (!wanted()) return;
+        if (bytes) r.file = new File([bytes], `${name}.pdf`, { type: 'application/pdf' });
+        else r.err = 'Nothing to print';
+      } catch (e) {
+        console.error(e);
+        if (!wanted()) return;
+        r.err = "Couldn't make it";
+      }
+      showConLists();
+      await new Promise((ok) => setTimeout(ok)); // (the taps in between)
+    }
+  }
+  function showConLists() {
+    const n = (k, t) => `${k} ${t}${k === 1 ? '' : 's'}`, share = clShare();
+    const facts = (r) => [r.n ? `${r.n} open` : '', r.acts ? n(r.acts, 'action item') : '', r.late ? `<i class="late">${r.late} overdue</i>` : '', r.n && r.days > 0 ? `oldest ${n(r.days, 'day')}` : ''].filter(Boolean).join(' · ');
+    const row = (r, i) => {
+      const sent = cl.sent.get(r.con) === r.file && r.file;
+      return `<div class="cl-row" data-i="${i}"><button type="button" class="cl-name" data-cl="look" title="See the list"><b>${esc(r.con)}</b><span class="muted small">${facts(r)}</span></button>` +
+        `<span class="cl-st${sent ? ' sent' : ''}" role="status">${sent ? (share ? '✓ Shared' : '✓ Saved') : r.err ? esc(r.err) : r.file ? '' : 'Preparing…'}</span><button type="button" class="btn small" data-cl="send"${r.file ? '' : ' disabled'} aria-label="${share ? 'Share' : 'Save'}: ${esc(r.con)}">${share ? 'Share' : 'Save PDF'}</button></div>`;
+    };
+    const z = cl.none, top = z ? [...z.by].sort((x, y) => y[1] - x[1]).slice(0, 4).map(([t, k]) => `${esc(t)} ${k}`).join(', ') + (z.by.size > 4 ? '…' : '') : '';
+    const body = $('#cl-body'), at = body.scrollTop, was = document.activeElement && body.contains(document.activeElement) ? [document.activeElement.closest('.cl-row').dataset.i, document.activeElement.dataset.cl] : null;
+    body.innerHTML = cl.rows.map(row).join('') + (z ? `<div class="cl-row none" data-i="-1"><button type="button" class="cl-name" data-cl="look" title="See them"><b>No contractor yet</b><span class="muted small">${facts(z)}${top ? ` (${top})` : ''}</span></button>${[...z.by.keys()].some((t) => t !== NO_TRADE) ? '<button type="button" class="btn small" data-cl="fill" title="Say who does each trade: everything of it that doesn\'t say goes on their list">Fill in…</button>' : ''}</div>` : '');
+    body.scrollTop = at;
+    if (was) { const b = body.querySelector(`[data-i="${was[0]}"] [data-cl="${was[1]}"]`); if (b) b.focus({ preventScroll: true }); }
+    const all = $('#cl-all'), left = cl.rows.filter((r) => !r.file && !r.err).length;
+    all.hidden = cl.rows.length < 2;
+    all.disabled = !!left || !cl.rows.some((r) => r.file);
+    all.textContent = left ? `Preparing ${cl.rows.length - left + 1} of ${cl.rows.length}…` : share ? `Share all ${cl.rows.length}` : `Save all ${cl.rows.length}…`;
+  }
+  /** One, or all of them: the share sheet (iPad), the PDFs in a folder (Windows app), else downloaded: one, or a zip of them. */
+  async function sendConLists(rows) {
+    const files = rows.map((r) => r.file), sent = () => {
+      rows.forEach((r) => cl.sent.set(r.con, r.file));
+      if (!$('#con-lists').hidden) showConLists();
+    };
+    if (!files.length) return;
+    if (clShare() && navigator.canShare({ files })) {
+      try {
+        await navigator.share({ files });
+        return sent();
+      } catch (e) {
+        if (e && e.name === 'AbortError') return; // (closed without sending)
+      }
+    }
+    if (files.length === 1) {
+      download(files[0], files[0].name);
+      return sent();
+    }
+    const data = [];
+    for (const f of files) data.push({ name: f.name, data: new Uint8Array(await f.arrayBuffer()) });
+    if (desk && desk.saveAll) {
+      let r;
+      try {
+        r = await desk.saveAll(data.map((f) => ({ name: f.name, bytes: f.data })));
+      } catch (e) {
+        return toast(`Couldn't save them: ${String(e.message || e).replace(/^Error invoking remote method '[^']*': (Error: )?/, '')}`, 7000);
+      }
+      if (!r) return;
+      sent();
+      return toastAction(`${r.names.length} lists saved in ${r.folder}`, 'Open the folder', () => desk.openSaved(), 9000);
+    }
+    download(PE.xlsx.zip(data), `${baseName().replace(/-(markup|flattened)$/i, '')}-open-items-by-contractor.zip`, 'application/zip');
+    sent();
+  }
+  $('#con-lists').addEventListener('click', async (e) => {
+    if (e.target === e.currentTarget) return closeConLists();
+    const b = e.target.closest('[data-cl]'), i = b && b.closest('[data-i]') ? +b.closest('[data-i]').dataset.i : null, r = i == null ? null : i < 0 ? cl.none : cl.rows[i];
+    if (!b) return;
+    const act = b.dataset.cl;
+    if (act === 'close') closeConLists();
+    else if (act === 'send' && r && r.file) sendConLists([r]);
+    else if (act === 'all') sendConLists(cl.rows.filter((x) => x.file));
+    else if (act === 'look' && r) openPreview('open', r.con);
+    else if (act === 'fill') {
+      await editFileCons(true);
+      if (!$('#con-lists').hidden) makeConLists(true);
+    } else if (act === 'loose') {
+      closeConLists();
+      obsToMatrix();
+    }
+  });
+  $('#cl-by').addEventListener('change', (e) => {
+    const due = { ...(openPref().due || {}) }, v = e.target.value;
+    delete due[state.docKey];
+    if (v && v >= todayYMD()) due[state.docKey] = v;
+    else if (v) toast('That day is past: pick today or later');
+    if (setOpenPref({ due: Object.fromEntries(Object.entries(due).slice(-200)) })) makeConLists(true);
+  });
+
   async function drawingPrintBytes() {
     if (state.draft) await finishDraft();
     const o = await saveOpts();
     // print what's shown on the drawing
     return PE.pdfio.flatten(state.bytes, state.annots.filter((a) => markupShown(a, true)), state.pages.map((x) => x.vp), scaleFor, { media: o.media, docFiles: o.docFiles, layers: layersForSave(), labelOf: pageLabel });
   }
-  async function openPreview(kind) {
+  async function openPreview(kind, forCon) {
     if (!state.doc) return toast('Open a PDF first');
     if (kind === 'punch' && !punchItems().length) return toast('No punch items yet — use the Punch tool, or select a markup and tap Add to punch list', 5000);
     const todo = () => openPref().show.log !== false && logRows().some((r) => logHit(r) && openAct(r.e)); // (action items: a report without photos too)
-    if (kind === 'open' && !openItems().list.length && !todo()) {
+    if (kind === 'open' && !forCon && !openItems().list.length && !todo()) {
       // its photos' words may not be on the list yet: that's the way there
       const loose = looseObs().length;
       if (loose) return obsToMatrix();
@@ -12634,7 +12879,12 @@
     $('#pp-ropts').hidden = kind !== 'open';
     $('#pp-note').hidden = true;
     if (kind === 'open') {
-      $('#pp-trade').value = '';
+      const sel = $('#pp-trade');
+      if (forCon) {
+        // (one contractor's: picked before the list of them is made)
+        sel.innerHTML = `<option value="con:${esc(forCon)}">${esc(forCon)}</option>`;
+        sel.dataset.sig = '';
+      } else sel.value = '';
       showOpenPref();
     }
     $('#pp-print').textContent = isIOS ? 'Share / Print…' : 'Print…';
@@ -12664,7 +12914,7 @@
     }
     if (seq !== pp.seq || $('#print-preview').hidden) return;
     if (!bytes) return void ($('#pp-pages').innerHTML = '<div class="pp-wait">Nothing open to print here</div>');
-    const base2 = baseName().replace(/-(markup|flattened)$/i, ''), tr = $('#pp-trade').value.replace(/^con:/, '').replace(/[\\/:*?"<>|]+/g, '-').replace(/[.\s]+$/, '').trim();
+    const base2 = baseName().replace(/-(markup|flattened)$/i, ''), tr = inFileName($('#pp-trade').value.replace(/^con:/, ''));
     pp.file = new File([bytes], pp.kind === 'open' ? `${base2}-open-items${tr ? `-${tr}` : openPref().layout === 'trade' ? '-by-trade' : ''}.pdf` : pp.kind === 'punch' ? `${base2}-punch-list.pdf` : pp.kind === 'index' ? `${base2}-sheet-index.pdf` : `${base2}-print.pdf`, { type: 'application/pdf' });
     $('#pp-save').disabled = $('#pp-print').disabled = false;
     if (pp.doc) pp.doc.destroy();
@@ -12720,6 +12970,7 @@
     $('#pp-pages').innerHTML = '';
     reportImgCache.clear();
     pp.spots.clear();
+    if (!$('#con-lists').hidden) makeConLists(true); // (back on them: what changed on the report is on them too)
   }
   $('#pp-close').addEventListener('click', closePreview);
   $('#pp-opts').addEventListener('change', () => {
@@ -23013,7 +23264,7 @@
     // the schedules (none: taken out of the file, should it have had some)
     const schedulesJson = state.schedules && state.schedules.length ? JSON.stringify({ v: 1, when: state.schedulesWhen || new Date().toISOString(), list: state.schedules }) : null;
     const tradesJson = state.trades && state.trades.length ? JSON.stringify({ v: 1, when: state.tradesWhen || new Date().toISOString(), list: state.trades }) : null;
-    const consJson = state.cons && state.cons.length ? JSON.stringify({ v: 1, when: state.consWhen || new Date().toISOString(), list: state.cons }) : null;
+    const consJson = state.cons && state.cons.length ? JSON.stringify({ v: 1, when: state.consWhen || new Date().toISOString(), list: state.cons, ...(Object.keys(state.conFor || {}).length ? { for: state.conFor } : {}) }) : null;
     return { ...pre, sheetIndexJson, schedulesJson, tradesJson, consJson, media, docFiles: docFilesForSave(media), report: {}, layers: layersForSave(), spacesJson, spaceOf, punchWhere, detailsLineOf: markupDetailsLine, itemsJson, pageLabels, bookmarks, scaleViewports: viewportsForSave(), labelOf: pageLabel };
   }
   /** The layers for the file: names (renamed from what), shown or hidden, and the ones deleted here. */
@@ -23781,7 +24032,7 @@
   });
   const fromFile = (h, n) => ({ where: 'its folder', get: async () => ({ bytes: n.bytes, handle: h }), copy: (out) => saveAs(out) });
   /** Something open on top, or being typed: the drawing isn't changed under it. (The Completion matrix is drawn again.) */
-  const inFront = () => $('#dlg').open || ['#cam', '#photo-viewer', '#photo-editor', '#print-preview', '#stamps', '#stamp-studio', '#as-review', '#sheet-report', '#schedules', '#compare', '#revisions', '#hw'].some((q) => !$(q).hidden) ||
+  const inFront = () => $('#dlg').open || ['#cam', '#photo-viewer', '#photo-editor', '#print-preview', '#con-lists', '#stamps', '#stamp-studio', '#as-review', '#sheet-report', '#schedules', '#compare', '#revisions', '#hw'].some((q) => !$(q).hidden) ||
     !!$('.cloud-modal:not([hidden])') || (document.activeElement && document.activeElement.matches('textarea, input[type="text"], input:not([type]), [contenteditable="true"]'));
   /** Whether another device changed the file since: the newer one is opened by itself (autosave on) or offered. */
   function lookForNewer() {
@@ -25877,6 +26128,7 @@
     'export-punch': () => exportPunchExcel(),
     'punch-pdf': () => openPreview('punch'),
     'open-report': () => openPreview('open'),
+    'con-lists': () => openConLists(),
     'print-preview': () => openPreview('drawing'),
     'photo-smaller': () => resizePhoto(1 / 1.25),
     'photo-larger': () => resizePhoto(1.25),
@@ -26341,6 +26593,13 @@
       if (e.key === 'Escape') return closePreview();
       if (!mod) return;
     }
+    if (!$('#con-lists').hidden && !$('#dlg').open) {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        closeConLists();
+      }
+      return;
+    }
     if (!$('#completion').hidden && !$('#dlg').open && $('#photo-viewer').hidden) {
       if (e.key === 'Escape') {
         const ae = document.activeElement;
@@ -26587,5 +26846,5 @@
   };
 
   // expose for debugging / automation
-  PE.app = { tabs: { list: () => tabs.map((t) => ({ name: t === tabOn ? state.fileName : t.name, on: t === tabOn, later: t.later, dirty: t === tabOn ? state.dirty : !!(t.kept && t.kept.dirty), asleep: !!(t.kept && !t.kept.doc) })), show: (i) => inTurn(() => showTab(tabs[i])), close: (i) => closeTab(tabs[i]), keep: () => keepTabs(), live: (n) => (TABS_LIVE = n), room: (n) => ((tabsRoom = n), inTurn(makeRoom)) }, revisions: { open: openRevisions, close: closeRevisions, rows: () => rv.rows, put: putRevisions, look: lookAt, of: revOf, toCheck, putBack: putOldBack }, joinSpaces, looseSpaces, pasteAt, nextName, spacePath, openItems, workFromTitle, planTitles, state, auto, autosave, lookForNewer, setAuto, photoList, openMarkupPhotos, closeViewer, undo, tradeChoices, obsToMatrix, cmModel, setDone, exportCompletionExcel, editFileTrades, editFileCons, conChoices, changed, docSaved: () => docStore.get(state.docKey), keepNow: () => persistNow(), deskUpdateCheck, flushOutbox, showOutbox, openFromCloud, openBytes, openFile, save, saveAs, savePdf, buildPdf, sampleDrawing, setTool, setZoom, goToPage, exportCSV, exportExcel, activatePreset, select, selectMany, multiSel, flattenMarkups, unflattenOps, mediaStore, openCompletion, trackItems, activateTab, autoSheets, findSheets, pageWords, linkAt, followLink, goBack, titleCase, sheetNoOf, openSheetReport, sheetReportData, sheetGroups, floorOf, disciplineOf, schedules: { list: () => state.schedules, read: readScheduleIn, readTable: readTableAt, tagAt, open: openSchedules, startRead: startReadSchedule, kinds: SCHED_KINDS, tables: (id) => tablesOf(schedById(id)).map((t) => t.id) }, stamps: { list: allStamps, mine: () => myStamps, use: useStamp, current: currentStamp, standard: STD_STAMPS } };
+  PE.app = { tabs: { list: () => tabs.map((t) => ({ name: t === tabOn ? state.fileName : t.name, on: t === tabOn, later: t.later, dirty: t === tabOn ? state.dirty : !!(t.kept && t.kept.dirty), asleep: !!(t.kept && !t.kept.doc) })), show: (i) => inTurn(() => showTab(tabs[i])), close: (i) => closeTab(tabs[i]), keep: () => keepTabs(), live: (n) => (TABS_LIVE = n), room: (n) => ((tabsRoom = n), inTurn(makeRoom)) }, revisions: { open: openRevisions, close: closeRevisions, rows: () => rv.rows, put: putRevisions, look: lookAt, of: revOf, toCheck, putBack: putOldBack }, joinSpaces, looseSpaces, pasteAt, nextName, spacePath, openItems, workFromTitle, planTitles, state, auto, autosave, lookForNewer, setAuto, photoList, openMarkupPhotos, closeViewer, undo, tradeChoices, obsToMatrix, cmModel, setDone, exportCompletionExcel, editFileTrades, editFileCons, conChoices, conLists: { open: openConLists, rows: () => cl.rows.map((r) => ({ con: r.con, n: r.n, acts: r.acts, late: r.late, name: r.file ? r.file.name : '' })), none: () => cl.none && { n: cl.none.n, acts: cl.none.acts }, data: conData }, changed, docSaved: () => docStore.get(state.docKey), keepNow: () => persistNow(), deskUpdateCheck, flushOutbox, showOutbox, openFromCloud, openBytes, openFile, save, saveAs, savePdf, buildPdf, sampleDrawing, setTool, setZoom, goToPage, exportCSV, exportExcel, activatePreset, select, selectMany, multiSel, flattenMarkups, unflattenOps, mediaStore, openCompletion, trackItems, activateTab, autoSheets, findSheets, pageWords, linkAt, followLink, goBack, titleCase, sheetNoOf, openSheetReport, sheetReportData, sheetGroups, floorOf, disciplineOf, schedules: { list: () => state.schedules, read: readScheduleIn, readTable: readTableAt, tagAt, open: openSchedules, startRead: startReadSchedule, kinds: SCHED_KINDS, tables: (id) => tablesOf(schedById(id)).map((t) => t.id) }, stamps: { list: allStamps, mine: () => myStamps, use: useStamp, current: currentStamp, standard: STD_STAMPS } };
 })();
