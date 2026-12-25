@@ -732,6 +732,14 @@ body.cam-on .toast { bottom: auto; top: calc(66px + env(safe-area-inset-top)); z
 .pv-seg { display: inline-flex; border-radius: 8px; overflow: hidden; border: 1px solid rgba(255, 255, 255, 0.25); }
 .pv-seg button { border: 0; background: transparent; color: #dfe5ec; padding: 7px 12px; font-size: 13px; cursor: pointer; }
 .pv-seg button + button { border-left: 1px solid rgba(255, 255, 255, 0.25); }
+.pv-ba { position: absolute; left: 10px; top: 10px; z-index: 2; display: flex; align-items: center; gap: 8px; }
+.pv-ba .pv-seg { background: rgba(11, 14, 19, 0.72); }
+.pv-ba .pv-seg button { min-height: 36px; font-weight: 600; }
+.pv-ba .btn { min-height: 38px; background: rgba(11, 14, 19, 0.72); color: #fff; border-color: rgba(255, 255, 255, 0.35); }
+.pv-seg button.active[data-ba='before'] { background: #55606b; color: #fff; }
+.pv-seg button.active[data-ba='after'] { background: #2e7d32; color: #fff; }
+.pp-ropts.done .only-open { display: none; }
+.pp-ropts:not(.week) .only-week, .pp-ropts.week > :not(.only-week):not(.in-week) { display: none; }
 .pv-seg button.active[data-st='Open'] { background: #d32f2f; color: #fff; }
 .pv-seg button.active[data-st='Ready for review'] { background: #ef6c00; color: #fff; }
 .pv-seg button.active[data-st='Closed'] { background: #2e7d32; color: #fff; }

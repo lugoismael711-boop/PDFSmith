@@ -238,7 +238,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.99.44';
+  const APP_VERSION = '1.99.45';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -1289,6 +1289,7 @@
             : j.desc || j.trade || j.con ? [cleanOb({ trade: j.trade, con: j.con, text: j.desc })] : [];
         const ph = { id, name: j.name || (it.file && it.file.name) || 'Photo.jpg', added: j.added || pdfDate(it.created) };
         putObs(ph, 'desc', list);
+        if (j.after) ph.after = String(j.after);
         if (j.orig && Array.isArray(j.marks)) Object.assign(ph, { orig: j.orig, marks: j.marks }); // re-editable where the original is
         byMarkup.get(parent).push({ n: j.n || 0, ph });
       } else {
@@ -1351,8 +1352,8 @@
   /** A photo's description from its comment, without the "— Photo 1 of 2, Cloud" PDFSmith adds. */
   function photoDescFrom(contents) {
     const c = String(contents || '').replace(/\r\n?/g, '\n').trim();
-    if (/^Photo \d+ of \d+ — [^\n]*$/.test(c)) return '';
-    return c.replace(/\n+— Photo \d+ of \d+, [^\n]*$/, '').trim();
+    if (/^Photo \d+ of \d+(?: \(after the work\))? — [^\n]*$/.test(c)) return '';
+    return c.replace(/\n+— Photo \d+ of \d+(?: \(after the work\))?, [^\n]*$/, '').trim();
   }
 
   function guessMime(name) {
@@ -2784,6 +2785,14 @@
     }).catch(() => {});
     return persisting;
   }
+  /** Everything up to now kept on this device: before it goes into its file. (The file is known as this device's own when
+   *  it's opened again, and the copy here is the one shown: it can't be a step behind.) */
+  const keptHere = async () => {
+    if (saveTimer) persistNow();
+    await persisting;
+  };
+  /** The file as this device last saved it, noted with the project. ('': its copy here couldn't be kept, so the file is read.) */
+  const syncNote = () => (state.sync ? { hash: persistFailed ? '' : state.sync.hash } : null);
 
   /* ---------------- several drawings open: a tab for each ----------------
    * The one on screen is `state`, as ever. The others are kept as they were left (tab.kept: their markups, undo, unsaved
@@ -4439,8 +4448,8 @@
     let items = []; // the new photos (or files) as the viewer shows them, to describe right away
     if (target.kind === 'place') items = (placePhotos(target.page, target.p, recs) || []).flatMap((a) => photoList(a));
     else if (target.kind === 'markup') {
-      const a = attachPhotos(target.id, recs);
-      if (a) items = photoList(a);
+      const a = attachPhotos(target.id, recs, target.after);
+      if (a && !target.after) items = photoList(a);
     } else if (target.kind === 'doc') {
       if (addDocFiles(recs)) items = docFileItems();
     }
@@ -4794,15 +4803,74 @@
     changed([a.page]);
   }
 
-  function attachPhotos(id, recs) {
+  function attachPhotos(id, recs, after) {
     const a = state.annots.find((x) => x.id === id);
     if (!a) return toast('That markup is gone');
     pushUndo();
-    a.photos = [...(a.photos || []), ...recs.map((r) => ({ id: r.id, name: r.name, added: r.added }))];
+    a.photos = [...(a.photos || []), ...recs.map((r) => ({ id: r.id, name: r.name, added: r.added, ...(after ? { after } : {}) }))];
     changed([a.page]);
-    toast(`${recs.length > 1 ? recs.length + ' photos' : 'Photo'} attached to ${a.subject || G.TYPE_NAMES[a.type]} — saved with the PDF for Bluebeam`, 4000);
+    if (after) {
+      const open = stillOpen(a, after), t = `After photo${recs.length > 1 ? 's' : ''} added: Completion › Before and after photos prints ${recs.length > 1 ? 'them' : 'it'} beside the first`;
+      if (open.length) toastAction(`After photo${recs.length > 1 ? 's' : ''} added`, '✓ Mark it done', () => finishItems(a.id, after), 8000);
+      else toast(t, 4500);
+    } else toast(`${recs.length > 1 ? recs.length + ' photos' : 'Photo'} attached to ${a.subject || G.TYPE_NAMES[a.type]} — saved with the PDF for Bluebeam`, 4000);
     refreshViewerFor(a.id, 'last');
     return a;
+  }
+
+  /* ---------- after photos: the finished work ----------
+   * A photo with `after` shows an item once it's done: the ids of what it's for in the matrix (its observations' tracks), or
+   * '1' for the markup itself (a punch item, a fixture). It's printed beside the one from before. */
+  const isAfter = (ph, tid) => !!ph.after && (ph.after === '1' || !tid || ph.after.split(' ').includes(tid));
+  const afterShots = (a, tid) => (a.photos || []).filter((ph) => isAfter(ph, tid) && isPicture(ph.id));
+  /** Is there something on it that gets done: a punch item, an item in the matrix, or a photo's observation there. */
+  const getsDone = (a) => !!a && (!!a.punch || isTracked(a) || obsHolders(a).some((h) => obsOf(h.x, h.key).some((o) => o.track)));
+  /** What the photo shown is for: its own observations in the matrix, else the markup. */
+  function afterOf(a, media) {
+    const h = obsHolders(a).find((x) => x.media === media), ids = h ? obsOf(h.x, h.key).filter((o) => o.track).map((o) => o.track.id) : [];
+    return ids.length ? ids.join(' ') : '1';
+  }
+  /** What an after photo is of that isn't checked off yet: 'punch', 'item', or an observation's id. */
+  function stillOpen(a, after) {
+    const ids = obsHolders(a).flatMap((h) => obsOf(h.x, h.key)).filter((o) => o.track && !obsDone(a, o)).map((o) => o.track.id);
+    if (after !== '1') return ids.filter((id) => after.split(' ').includes(id));
+    if (a.punch) return (a.punch.status || 'Open') === 'Closed' ? [] : ['punch'];
+    return isTracked(a) ? (a.status === 'Completed' ? [] : ['item']) : ids;
+  }
+  function finishItems(id, after) {
+    const a = state.annots.find((x) => x.id === id), list = a ? stillOpen(a, after) : [];
+    if (!list.length) return;
+    pushUndo();
+    const at = new Date().toISOString(), by = state.author || '', col = new Map(obsHolders(a).flatMap((h) => obsOf(h.x, h.key)).filter((o) => o.track).map((o) => [o.track.id, o.track.col]));
+    for (const x of list) {
+      if (x === 'punch') setPunchStatus(a.punch, 'Closed');
+      else if (x === 'item') setStatus(a, 'Completed');
+      else obsRetrack(a, x, { id: x, col: col.get(x), at, ...(by ? { by } : {}) });
+    }
+    changed([a.page]);
+    refreshViewerFor(a.id);
+    toast(a.punch && list.includes('punch') ? `Punch #${a.punch.no} closed` : '✓ Completed', 2600);
+  }
+  async function takeAfter(id, after) {
+    const a = state.annots.find((x) => x.id === id);
+    if (!a) return;
+    if (a.locked) return lockedNote();
+    const recs = await takePhotos({ title: 'After: the finished work', where: [spaceOf(a), `page ${pageLabel(a.page)}`].filter(Boolean).join(' · '), target: { kind: 'markup', id, after } });
+    if (recs.length && state.annots.some((x) => x.id === id)) await addRecs(recs, { kind: 'markup', id, after });
+  }
+  /** Just checked off, with a photo from before and none after: one tap takes it. */
+  function offerAfter(a, tid) {
+    if (!a || a.locked || afterShots(a, tid).length || !obsHolders(a).some((h) => !h.x.after && isPicture(h.media) && (!tid || obsOf(h.x, h.key).some((o) => o.track && o.track.id === tid)))) return;
+    toastAction(a.punch && !tid ? `✓ Punch #${a.punch.no} closed` : '✓ Completed', '📷 After photo', () => takeAfter(a.id, tid || '1'), 7000);
+  }
+  /** On the photo: whether it's from before or after, and the button for one after. */
+  function showViewerAfter(it) {
+    const a = it && it.markupId && !it.empty ? state.annots.find((x) => x.id === it.markupId) : null, on = !!a && getsDone(a) && isPicture(it.media), n = on ? obsHolders(a).filter((h) => isPicture(h.media)).length : 0;
+    const after = on && it.after, tids = on && !after ? afterOf(a, it.media).split(' ') : [];
+    $('#pv-baseg').hidden = !on || it.own || (n < 2 && !after);
+    $$('#pv-baseg [data-ba]').forEach((b) => { const x = (b.dataset.ba === 'after') === !!after; b.classList.toggle('active', x); b.setAttribute('aria-pressed', x); });
+    $('#pv-after').hidden = !on || !!after || !!a.locked || tids.every((t) => afterShots(a, t === '1' ? '' : t).length);
+    $('#pv-ba').hidden = $('#pv-baseg').hidden && $('#pv-after').hidden;
   }
 
   /** A photo on the drawing (or a file pinned there) deleted from the viewer: the markup goes (one undo step). */
@@ -4851,7 +4919,7 @@
       });
     }
     (a.photos || []).forEach((ph, k) => items.push({
-      media: ph.id, name: ph.name || `Photo ${k + 1}`, caption: `On ${what}${a.label ? ' – ' + a.label : ''} · ${where}`,
+      media: ph.id, after: ph.after || '', name: ph.name || `Photo ${k + 1}`, caption: `${ph.after ? 'After the work · ' : ''}On ${what}${a.label ? ' – ' + a.label : ''} · ${where}`,
       desc: ph.desc || '', setDesc: (v) => setPhotoDesc(a.id, ph.id, v), remove: () => removePhoto(a.id, ph.id), markupId: a.id,
       obs: obsFilled(a, obsOf(ph)), setObs: (l, more) => setPhotoObs(a.id, ph.id, l, more),
       orig: ph.orig, marks: ph.marks, setMarkup: (m) => setPhotoMarkup(a.id, ph.id, m),
@@ -9873,6 +9941,7 @@
       it.done = on;
     }
     changed([...pages]);
+    if (on && list.length === 1 && !list[0].fin && (list[0].k < 0 || list[0].a.status === 'Completed')) offerAfter(list[0].a, list[0].ob ? list[0].ob.track.id : '');
     return list.length;
   }
 
@@ -11224,6 +11293,7 @@
     $('#pv-markup').hidden = true;
     showViewerDesc(it);
     showViewerPunch(it);
+    showViewerAfter(it);
     const img = $('#pv-img'), card = $('#pv-file');
     // the same photo shown again (something about it changed): it stays as it is, zoomed in or not
     const same = !!it.media && img.dataset.media === it.media && !img.hidden;
@@ -11656,6 +11726,25 @@
     $('#pv-pdesc').textContent = a.comment || 'What needs fixing? Tap to describe it…';
     $('#pv-pdesc').classList.toggle('none', !a.comment);
   }
+  $('#pv-after').addEventListener('click', () => {
+    const it = pv.items[pv.i], a = viewerMarkup();
+    writeCommit(true);
+    if (a) takeAfter(a.id, afterOf(a, it.media));
+  });
+  $('#pv-baseg').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-ba]'), it = pv.items[pv.i], a = viewerMarkup(), k = a ? (a.photos || []).findIndex((x) => x.id === it.media) : -1;
+    if (!b || k < 0 || (b.dataset.ba === 'after') === !!a.photos[k].after) return;
+    if (a.locked) return lockedNote();
+    pushUndo();
+    if (b.dataset.ba === 'before') delete a.photos[k].after;
+    else {
+      // (it goes with the photo before it)
+      const own = obsOf(a.photos[k]).some((o) => o.track), all = obsHolders(a), i = all.findIndex((h) => h.media === it.media), prev = all.slice(0, i).reverse().find((h) => !h.x.after) || all.find((h) => h.media !== it.media && !h.x.after);
+      a.photos[k].after = prev && !own ? afterOf(a, prev.media) : '1';
+    }
+    changed([a.page]);
+    refreshViewerFor(a.id);
+  });
   function viewerPunchEdit(fn) {
     const a = viewerMarkup();
     if (!a || !a.punch) return;
@@ -11663,6 +11752,7 @@
     fn(a.punch);
     changed([a.page]);
     showViewerPunch(pv.items[pv.i]);
+    showViewerAfter(pv.items[pv.i]);
     renderViewerDrawer();
   }
   $('#pv-pstatus').addEventListener('click', (e) => {
@@ -12383,8 +12473,8 @@
     } finally {
       if (whole) Object.assign(cm, was);
     }
-    const out = [], bare = [], done = [], seen = new Map(), pins = cmPins(), used = new Set(), name = conNamer(), left = { photo: 0, hidden: 0, loose: looseObs().length };
-    const holds = (a) => obsHolders(a).filter((h) => isPicture(h.media)), own = (a) => holds(a).filter((h) => !obsOf(h.x, h.key).some((o) => o.track));
+    const out = [], bare = [], done = [], closed = [], seen = new Map(), pins = cmPins(), used = new Set(), name = conNamer(), left = { photo: 0, hidden: 0, loose: looseObs().length };
+    const holds = (a) => obsHolders(a).filter((h) => isPicture(h.media)), own = (a) => holds(a).filter((h) => !h.x.after && !obsOf(h.x, h.key).some((o) => o.track));
     const photosOf = (it) => (it.ob ? (isPicture(it.ph.media) ? [it.ph] : [])
       // a markup's own photos (one with observations in the matrix: those are items of their own)
       : it.fin ? [] : own(it.a));
@@ -12405,11 +12495,27 @@
       if (ph.length && it.k >= 0) seen.set(a.id, e);
       (ph.length ? out : bare).push(e);
     };
+    // finished: with its photos from before and after (its own, or its punch pin's); a count, once all of it is
+    const close = (it, pin) => {
+      const a = it.a, tid = it.ob ? it.ob.track.id : '', of = it.ob ? [it.ph].filter((h) => !h.x.after && isPicture(h.media)) : own(a), after = [...afterShots(a, tid), ...(pin && pin !== a ? afterShots(pin, '') : [])];
+      if (it.k >= 0 && (a.status !== 'Completed' || seen.has('done:' + a.id))) return;
+      if (it.k >= 0) seen.set('done:' + a.id, 1);
+      const before = of.length || !pin ? of : own(pin), words = it.ob ? it.ob.text : a.comment || of.map((h) => h.x[h.key]).filter(Boolean).join('\n');
+      if (!before.length && !after.length) return;
+      const info = it.pin ? { when: a.punch.closed || '' } : doneInfo(it);
+      closed.push({
+        it, page: it.page, pt: it.pt, path: it.path, work: it.work, n: 1, ...(it.pin ? it.who : who(it)), key: it.key, desc: words || '', name: it.ob || it.pin ? '' : [it.subject, a.label].filter(Boolean).join(' – '), at: it.pin ? a.punch.loc || '' : '',
+        photos: before.map((h) => h.media), before: before.map((h) => ({ id: h.media, at: h.added })), after: after.map((p) => ({ id: p.id, at: p.added || '' })), added: (it.ob ? it.ph.added : a.created) || a.created || '', when: info.when,
+      });
+    };
     const shown = new Set(), prefs = store.get('pe:cmCols', {}), off = (key) => (prefs[key] != null ? prefs[key] : prefs[bareKey(key)]) === false;
     for (const r of M.rows) for (const part of rowParts(r)) for (const c of M.cols) for (const it of (part.cells.get(c.key) || { items: [] }).items) {
       shown.add(it);
       if (!it.done) add(it);
-      else if (!it.fin) done.push(who(it));
+      else if (!it.fin) {
+        done.push(who(it));
+        if (whole) close(it, cmPinOf(it, pins));
+      }
     }
     // (finishes have no photos: only the ones on the drawing can be hidden with some)
     for (const it of M.items) if (!shown.has(it) && !it.done && (photosOf(it).length || (whole && off(it.key)))) left.hidden++;
@@ -12419,7 +12525,14 @@
       const same = (x, y) => x.replace(/\s+/g, ' ').trim().toLowerCase() === y.replace(/\s+/g, ' ').trim().toLowerCase();
       for (const a of punchItems()) {
         // (one made from the matrix, or a markup that's on the list itself, is there already)
-        if (used.has(a) || isTracked(a) || (a.punch.status || 'Open') !== 'Open' || !a.points || !a.points.length) continue;
+        if (used.has(a) || isTracked(a) || !a.points || !a.points.length) continue;
+        if (a.punch.status === 'Closed') {
+          if (obsHolders(a).some((h) => obsOf(h.x, h.key).some((o) => o.track))) continue; // (its photos' own items are)
+          const path = spacePath(a), trade = (a.punch.trade || '').trim();
+          close({ a, k: -1, pin: true, page: a.page, pt: anchorOf(a), path, work: path.work || '', key: 'punch', who: { trade: trade || NO_TRADE, con: name(a.punch.con || tradeCon(trade)) || NO_CON, punch: a.punch.no } });
+          continue;
+        }
+        if ((a.punch.status || 'Open') !== 'Open') continue;
         if (obsHolders(a).some((h) => obsOf(h.x, h.key).some((o) => o.track && (!a.comment || same(o.text, a.comment))))) continue;
         const ph = own(a), path = spacePath(a), trade = (a.punch.trade || '').trim();
         left.pins = (left.pins || 0) + 1;
@@ -12430,7 +12543,7 @@
         (ph.length ? out : bare).push(e);
       }
     }
-    return { list: out, bare, left, done };
+    return { list: out, bare, left, done, closed };
   }
   /** The section of the report an item is in: its floor and apartment, or what's right on the floor (Corridor); `rest`:
    *  the room in it. (The levels are yours: Building, Floor, Apartment… is down to the apartment too.) */
@@ -12530,19 +12643,12 @@
     const whole = who ? who.data : hasCons() ? conData() : null;
     let only = who ? who.con : '', ofCon = !!who, d = whole;
     if (!who) {
-      const was = sel.value, view = openItems();
+      const view = openItems();
       view.rows = view.list; // (the matrix's own order: the floors')
       view.list = sortOpen(view.list, sort).list;
       view.acts = openActs();
-      const names = [...new Set([...view.list, ...view.acts].map((e) => e.trade))].sort(tradeRank()), cons = whole ? consIn(whole) : [], sig = JSON.stringify([names, cons]);
-      if (sel.dataset.sig !== sig) {
-        // everyone, one trade, or one contractor (con:…)
-        const opts = (l, p) => l.map((t) => `<option value="${esc(p + t)}">${esc(t)}</option>`).join('');
-        sel.innerHTML = cons.some((c) => c !== NO_CON) ? `<option value="">Everyone</option><optgroup label="Trades">${opts(names, '')}</optgroup><optgroup label="Contractors">${opts(cons, 'con:')}</optgroup>` : `<option value="">All trades</option>${opts(names, '')}`;
-        sel.dataset.sig = sig;
-        sel.value = was;
-        if (sel.selectedIndex < 0) sel.value = '';
-      }
+      const names = [...new Set([...view.list, ...view.acts].map((e) => e.trade))].sort(tradeRank()), cons = whole ? consIn(whole) : [];
+      fillFor(sel, names, cons);
       only = sel.value.replace(/^con:/, '');
       ofCon = sel.value !== only;
       if (!ofCon) d = view;
@@ -12619,10 +12725,120 @@
       })),
     });
   }
+  /** Finished work: each completed item with its photos from before and after, side by side. */
+  async function doneReportBytes(step) {
+    const o = openPref(), sort = openSort({ ...o, layout: 'log' }), sel = $('#pp-trade'), bySpace = spaceSorter(), all = openItems(true).closed.sort((x, y) => bySpace(x.path, y.path, x.page, y.page)), list = sortOpen(all.filter((e) => e.after.length), sort).list;
+    const names = [...new Set(list.map((e) => e.trade))].sort(tradeRank()), cons = [...new Set(list.map((e) => e.con))].sort(conRank());
+    fillFor(sel, names, cons.some((c) => c !== NO_CON) ? cons : []);
+    const only = sel.value.replace(/^con:/, ''), ofCon = sel.value !== only, mine = (e) => !only || (ofCon ? e.con : e.trade) === only, items = list.filter(mine), without = all.filter((e) => mine(e) && !e.after.length).length;
+    $('#pp-note').textContent = without ? `Not in this report: ${without} completed item${without > 1 ? 's have' : ' has'} no after photo yet. Open ${without > 1 ? "an item's" : 'its'} photo and tap 📷 After photo.` : '';
+    $('#pp-note').hidden = !without;
+    if (!items.length) return null;
+    const now = new Date(), day = (iso) => { const d = new Date(iso); return iso && !isNaN(d) ? d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...(d.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) }) : ''; };
+    const shots = (e, k) => e[k].slice(0, 6), pics = [...new Set(items.flatMap((e) => [...shots(e, 'before'), ...shots(e, 'after')].map((p) => p.id)))], got = new Map();
+    for (const [i, id] of pics.entries()) {
+      if (!step(`Photo ${i + 1} of ${pics.length}…`)) return null;
+      got.set(id, { id, ...((await reportJpeg(id)) || {}) });
+    }
+    if (!step('Putting the pages together…')) return null;
+    const plain = (e) => (e.path.length ? e.path.map((x) => x.name).join(' › ') : 'Not in a space'), floor = (e) => (e.path.length ? e.path[0].name : 'Not in a space'), byCon = sort === 'con', of = byCon ? (e) => e.con : (e) => e.trade;
+    const floors = [...new Set(items.slice().sort((x, y) => bySpace(x.path, y.path, x.page, y.page)).map(floor))], wide = floors.length > 1 && floors.length <= 6, has = (l, f) => l.filter(f).length || '–';
+    const groupOf = { floor: (e) => e.part.name, trade: (e) => e.trade, con: (e) => e.con, sheet: (e) => sheetText(e.page), old: () => null }[sort], n = items.length;
+    return PE.pdfio.openItemsReport({
+      layout: 'done', con: '', by2: '', bare: [], actions: [], show: {}, title: only && only !== NO_CON && only !== NO_TRADE ? `Completed work: ${only}` : 'Completed Work', project: reportProject(), file: state.fileName, by: o.by || state.author || '',
+      date: now.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }), logo: o.logo, tagline: o.line, only: '', trades: [], noTrade: NO_TRADE,
+      tables: n < 2 ? [] : [{
+        title: 'What’s done', head: [byCon ? 'Contractor' : 'Trade', ...(wide ? floors : []), 'Completed'], boldCol: wide ? floors.length + 1 : 1,
+        rows: (byCon ? cons : names).filter((x) => items.some((e) => of(e) === x)).map((x) => { const l = items.filter((e) => of(e) === x); return [x, ...(wide ? floors.map((f) => has(l, (e) => floor(e) === f)) : []), l.length]; }),
+        total: ['Total', ...(wide ? floors.map((f) => has(items, (e) => floor(e) === f)) : []), n],
+      }],
+      note: `${n === 1 ? 'The completed item follows with its photos' : `The ${n} completed items follow, each with its photos`} from before the work and after it.`,
+      items: items.map((e) => ({
+        no: e.no, trade: e.trade === NO_TRADE ? '' : e.trade, con: e.con === NO_CON ? '' : e.con, group: groupOf(e), loc: [[sort === 'floor' ? e.part.rest : plain(e), e.at].filter(Boolean).join(' – '), e.punch ? `Punch #${e.punch}` : ''].filter(Boolean).join(' · '),
+        desc: [e.name, e.desc].filter(Boolean).join('\n'), done: day(e.when), before: shots(e, 'before').map((p) => ({ ...got.get(p.id), day: day(p.at) })), after: shots(e, 'after').map((p) => ({ ...got.get(p.id), day: day(p.at) })),
+      })),
+    });
+  }
+  /* ---------- weekly progress ----------
+   * Every item in the matrix says when it was put on the list and when it was checked off, so how far along things were at the
+   * end of any week can be worked out, the weeks before this was here too. Nothing is kept for it. Weeks are Monday to Sunday. */
+  /** What the matrix has (all of it, whatever it's showing; not its hidden columns): [{ floor, trade, path, page, from, to }], as times. */
+  function weekItems() {
+    const was = { filter: cm.filter, phase: cm.phase, trade: cm.trade };
+    let M;
+    Object.assign(cm, { filter: '', phase: '', trade: '' });
+    try {
+      M = cmModel(true);
+    } finally {
+      Object.assign(cm, was);
+    }
+    const tiers = spaceTiers(), fl = Math.max(0, tiers.findIndex((t) => /floor|level|stor(e?)y/i.test(t))), out = [], ms = (iso) => { const t = Date.parse(iso || ''); return isNaN(t) ? 0 : t; };
+    for (const r of M.rows) for (const part of rowParts(r)) for (const c of M.cols) for (const it of (part.cells.get(c.key) || { items: [] }).items) {
+      const up = (it.path || []).filter((x) => x.tier <= fl), path = up.length ? up : (it.path || []).slice(0, 1), from = it.fin ? 0 : ms((it.ob ? it.ph.added : it.a.created) || it.a.created), to = it.done ? ms(doneInfo(it).when) || from || 1 : Infinity;
+      out.push({ floor: path.length ? path.map((x) => x.name).join(' › ') : 'Not in a space', path, page: it.page || 0, trade: it.fin ? 'Finishes' : (it.ob ? it.ob.trade || it.tr : it.tr || it.a.trade || '').trim() || NO_TRADE, from: Math.min(from, to), to });
+    }
+    return out;
+  }
+  const monday = (t) => { const d = new Date(t); return new Date(d.getFullYear(), d.getMonth(), d.getDate() - ((d.getDay() + 6) % 7)); };
+  const daysOn = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+  const ymdDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  async function weekReportBytes() {
+    const items = weekItems();
+    if (!items.length) return null;
+    const now = new Date(), first = monday(Math.min(now, ...items.map((e) => (e.from > 1 ? e.from : e.to > 1 ? e.to : +now)).filter(isFinite))), weeks = [], sel = $('#pp-week'), MD = { month: 'short', day: 'numeric' };
+    for (let w = monday(now); w >= first && weeks.length < 260; w = daysOn(w, -7)) weeks.push(w);
+    const range = (w, long) => { const z = daysOn(w, 6), m = long ? 'long' : 'short'; return `${w.toLocaleDateString('en-US', { month: m, day: 'numeric' })} – ${z.toLocaleDateString('en-US', { ...(z.getMonth() === w.getMonth() ? {} : { month: m }), day: 'numeric' })}`; };
+    if (sel.options.length !== weeks.length) sel.innerHTML = weeks.map((w, i) => `<option value="${ymdDay(w)}">${i ? '' : 'This week: '}${range(w)}${w.getFullYear() === now.getFullYear() ? '' : `, ${w.getFullYear()}`}</option>`).join('');
+    const at = Math.max(0, sel.selectedIndex), start = weeks[at], end = daysOn(start, 7), T0 = +start, T1 = +end;
+    const pct = (d, n) => (n ? (d === n ? 100 : Math.min(99, Math.round((d / n) * 100))) : null); // (100% only once all of it is)
+    const row = (name, l) => {
+      const n = l.filter((e) => e.from < T1).length, done = l.filter((e) => e.to < T1).length, n0 = l.filter((e) => e.from < T0).length, before = l.filter((e) => e.to < T0).length, a = pct(before, n0), b = pct(done, n);
+      return { name, n, done, before, week: done - before, added: n - n0, last: a, pct: b, change: a == null || b == null ? null : b - a };
+    };
+    const bySpace = spaceSorter(), group = (k, names) => names.map((x) => row(x, items.filter((e) => e[k] === x))).filter((r) => r.n);
+    const floors = [...new Set(items.slice().sort((x, y) => bySpace(x.path, y.path, x.page, y.page)).map((e) => e.floor))], trades = [...new Set(items.map((e) => e.trade))].sort(tradeRank());
+    const all = row('Total', items), byFloor = group('floor', floors), byTrade = group('trade', trades), s = (n, t) => `${n} ${t}${n === 1 ? '' : 's'}`;
+    // what hasn't moved: a trade on a floor with things open, and nothing finished (or put on the list) for two weeks
+    const T2 = +daysOn(end, -14), stuck = [];
+    for (const f of floors) for (const t of trades) {
+      const l = items.filter((e) => e.floor === f && e.trade === t && e.from < T1), open = l.filter((e) => !(e.to < T1)).length, last = Math.max(0, ...l.filter((e) => e.to < T1).map((e) => e.to)), since = Math.min(...l.filter((e) => !(e.to < T1)).map((e) => e.from));
+      if (open && last < T2 && since < T2) stuck.push({ name: [f, t === NO_TRADE ? '' : t].filter(Boolean).join(' · '), open, said: `${open} open · ${last > 1 ? `last finished ${new Date(last).toLocaleDateString('en-US', MD)}` : 'none finished yet'}` });
+    }
+    stuck.sort((x, y) => y.open - x.open);
+    const o = openPref(), chart = [];
+    for (let i = Math.min(weeks.length - 1, at + 11); i >= at; i--) {
+      const z = +daysOn(weeks[i], 7), n = items.filter((e) => e.from < z).length;
+      if (n) chart.push({ label: weeks[i].toLocaleDateString('en-US', MD), pct: pct(items.filter((e) => e.to < z).length, n) });
+    }
+    return PE.pdfio.openItemsReport({
+      layout: 'week', title: 'Weekly Progress', past: at > 0, show: {}, items: [], actions: [], bare: [], trades: [], project: reportProject(), file: state.fileName, by: o.by || state.author || '', logo: o.logo, tagline: o.line,
+      date: now.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }), week: `Week of ${range(start, true)}, ${daysOn(start, 6).getFullYear()}${at || +now >= T1 ? '' : ', so far'}`, now: all, weeks: chart,
+      said: [
+        `${all.done} of ${s(all.n, 'item')} complete${all.last == null ? '' : all.change > 0 ? `, up from ${all.last}% a week before` : all.change < 0 ? `, from ${all.last}% a week before (more was added)` : `, the same as a week before`}.`,
+        `${all.week ? `${all.week} finished` : 'Nothing finished'} ${at ? 'that' : 'this'} week${all.added && all.last != null ? `, ${all.added} added to the list` : ''}. ${all.n - all.done ? `${all.n - all.done} still open.` : ''}`.trim(),
+      ],
+      tables: [
+        { title: 'By floor', rows: byFloor, total: byFloor.length > 1 ? all : null },
+        ...(byTrade.length > 1 || (byTrade[0] && byTrade[0].name !== NO_TRADE) ? [{ title: 'By trade', rows: byTrade, total: byTrade.length > 1 ? all : null }] : []),
+      ].filter((t) => t.rows.length),
+      stuck: [...stuck.slice(0, 24), ...(stuck.length > 24 ? [{ name: `And ${stuck.length - 24} more`, said: `${stuck.slice(24).reduce((t, x) => t + x.open, 0)} open` }] : [])],
+      note: 'Counted from the Completion matrix: each item from the day it was put on the list, and complete from the day it was checked off. A week runs Monday to Sunday.',
+    });
+  }
+  /** For: everyone, one trade, or one contractor (con:…); what was picked stays. */
+  function fillFor(sel, names, cons) {
+    const sig = JSON.stringify([names, cons]), was = sel.value;
+    if (sel.dataset.sig === sig) return;
+    const opts = (l, p) => l.map((t) => `<option value="${esc(p + t)}">${esc(t)}</option>`).join('');
+    sel.innerHTML = cons.some((c) => c !== NO_CON) ? `<option value="">Everyone</option><optgroup label="Trades">${opts(names, '')}</optgroup><optgroup label="Contractors">${opts(cons, 'con:')}</optgroup>` : `<option value="">All trades</option>${opts(names, '')}`;
+    sel.dataset.sig = sig;
+    sel.value = was;
+    if (sel.selectedIndex < 0) sel.value = '';
+  }
   /** The order it's in: a sheet for each trade is by trade already. (By contractor: once there's one.) */
   const openSort = (o) => ((o.layout === 'trade' && o.sort === 'trade') || (o.sort === 'con' && !hasCons()) ? 'floor' : o.sort);
   function showOpenPref() {
-    const o = openPref();
+    const o = { ...openPref(), ...(pp.kind === 'done' ? { layout: 'log' } : {}) };
     $$('#pp-ropts [data-pp-layout]').forEach((b) => { b.classList.toggle('active', b.dataset.ppLayout === o.layout); b.setAttribute('aria-pressed', b.dataset.ppLayout === o.layout); });
     $('#pp-sort').innerHTML = Object.entries(OPEN_SORTS).filter(([k]) => (k !== 'trade' || o.layout !== 'trade') && (k !== 'con' || hasCons())).map(([k, t]) => `<option value="${k}">${esc(t)}</option>`).join('');
     $('#pp-sort').value = openSort(o);
@@ -12706,6 +12922,7 @@
     else if (e.target.closest('#pp-names')) openNames();
   });
   $('#pp-ropts').addEventListener('change', (e) => {
+    if (e.target.id === 'pp-week') return buildPreview();
     if (e.target.id === 'pp-sort') setOpenPref({ sort: e.target.value });
     showOpenPref();
     buildPreview();
@@ -12872,12 +13089,22 @@
       if (loose) return obsToMatrix();
       return toast(trackItems().some((it) => !it.done && tradeHit(it.tk)) ? 'None of the open items has a photo yet — attach one, or use the Photo Pin' : 'Nothing is open on the completion list — describe your photos, then put them in the matrix with 📷 Observations…', 6000);
     }
+    if (kind === 'week' && !weekItems().length) return toast('Nothing in the Completion matrix yet: that’s where the progress comes from', 5000);
+    if (kind === 'done' && !openItems(true).closed.some((e) => e.after.length)) return toast('No after photos yet. Check an item off and tap 📷 After photo, or open its photo and tap it there', 7000);
     pp.kind = kind;
     $('#print-preview').hidden = false;
-    $('#pp-title').textContent = kind === 'open' ? 'Open items report' : kind === 'punch' ? 'Punch list — print preview' : kind === 'index' ? 'Sheet index — print preview' : 'Drawing with markups — print preview';
+    $('#pp-title').textContent = kind === 'open' ? 'Open items report' : kind === 'done' ? 'Before and after photos' : kind === 'week' ? 'Weekly progress' : kind === 'punch' ? 'Punch list — print preview' : kind === 'index' ? 'Sheet index — print preview' : 'Drawing with markups — print preview';
     $('#pp-opts').hidden = kind !== 'punch';
-    $('#pp-ropts').hidden = kind !== 'open';
+    $('#pp-ropts').hidden = kind !== 'open' && kind !== 'done' && kind !== 'week';
+    $('#pp-ropts').classList.toggle('week', kind === 'week');
+    if (kind === 'week') $('#pp-week').innerHTML = '';
+    $('#pp-ropts').classList.toggle('done', kind === 'done');
     $('#pp-note').hidden = true;
+    if (kind === 'done') {
+      $('#pp-trade').value = '';
+      $('#pp-trade').dataset.sig = '';
+      showOpenPref();
+    }
     if (kind === 'open') {
       const sel = $('#pp-trade');
       if (forCon) {
@@ -12906,16 +13133,16 @@
     };
     let bytes;
     try {
-      bytes = pp.kind === 'open' ? await openReportBytes(step) : pp.kind === 'punch' ? await punchReportBytes(previewOpts()) : pp.kind === 'index' ? await PE.pdfio.indexReport(sheetIndexPdfData()) : await drawingPrintBytes();
+      bytes = pp.kind === 'open' ? await openReportBytes(step) : pp.kind === 'done' ? await doneReportBytes(step) : pp.kind === 'week' ? await weekReportBytes() : pp.kind === 'punch' ? await punchReportBytes(previewOpts()) : pp.kind === 'index' ? await PE.pdfio.indexReport(sheetIndexPdfData()) : await drawingPrintBytes();
     } catch (e) {
       console.error(e);
       if (seq === pp.seq) $('#pp-pages').innerHTML = `<div class="pp-wait">Couldn't make the PDF: ${esc(e.message || e)}</div>`;
       return;
     }
     if (seq !== pp.seq || $('#print-preview').hidden) return;
-    if (!bytes) return void ($('#pp-pages').innerHTML = '<div class="pp-wait">Nothing open to print here</div>');
+    if (!bytes) return void ($('#pp-pages').innerHTML = `<div class="pp-wait">${pp.kind === 'done' ? 'No finished items with an after photo here' : 'Nothing open to print here'}</div>`);
     const base2 = baseName().replace(/-(markup|flattened)$/i, ''), tr = inFileName($('#pp-trade').value.replace(/^con:/, ''));
-    pp.file = new File([bytes], pp.kind === 'open' ? `${base2}-open-items${tr ? `-${tr}` : openPref().layout === 'trade' ? '-by-trade' : ''}.pdf` : pp.kind === 'punch' ? `${base2}-punch-list.pdf` : pp.kind === 'index' ? `${base2}-sheet-index.pdf` : `${base2}-print.pdf`, { type: 'application/pdf' });
+    pp.file = new File([bytes], pp.kind === 'week' ? `${base2}-progress-${$('#pp-week').value}.pdf` : pp.kind === 'done' ? `${base2}-before-after${tr ? `-${tr}` : ''}.pdf` : pp.kind === 'open' ? `${base2}-open-items${tr ? `-${tr}` : openPref().layout === 'trade' ? '-by-trade' : ''}.pdf` : pp.kind === 'punch' ? `${base2}-punch-list.pdf` : pp.kind === 'index' ? `${base2}-sheet-index.pdf` : `${base2}-print.pdf`, { type: 'application/pdf' });
     $('#pp-save').disabled = $('#pp-print').disabled = false;
     if (pp.doc) pp.doc.destroy();
     pp.doc = null;
@@ -15737,7 +15964,11 @@
     $('#p-punch-closed').textContent = p.closed ? `Closed ${new Date(p.closed).toLocaleDateString()}` : '';
     $('[data-action="punch-remove"]').hidden = a.type === 'punch';
   }
-  $('#p-punch-status').addEventListener('change', (e) => applyProp((s2, a) => a && a.punch && setPunchStatus(a.punch, e.target.value)));
+  $('#p-punch-status').addEventListener('change', (e) => {
+    applyProp((s2, a) => a && a.punch && setPunchStatus(a.punch, e.target.value));
+    const a = selected();
+    if (a && a.punch && a.punch.status === 'Closed') offerAfter(a, '');
+  });
   $('#p-punch-trade').addEventListener('focus', refreshTradeList);
   $('#p-punch-trade').addEventListener('input', (e) => applyProp((s2, a) => a && a.punch && (a.punch.trade = e.target.value)));
   $('#p-punch-trade').addEventListener('change', (e) => rememberTrade(e.target.value.trim()));
@@ -22946,7 +23177,7 @@
     const prev = old.find((p) => p.id === id);
     const meta = {
       id, name: state.fileName, size: bytes.length, pages: state.pages.length, markups: nMarkups(),
-      opened: Date.now(), thumb: (prev && prev.thumb) || null, handle: handle || null, cloud: state.cloud || null, sync: state.sync ? { hash: state.sync.hash } : null,
+      opened: Date.now(), thumb: (prev && prev.thumb) || null, handle: handle || null, cloud: state.cloud || null, sync: syncNote(),
     };
     if (prev && prev.unsynced) meta.unsynced = true;
     const blob = new Blob([bytes], { type: 'application/pdf' });
@@ -23299,6 +23530,7 @@
     }
     if (state.draft) await finishDraft();
     toast('Saving…', 10000);
+    if (!flat) await keptHere();
     try {
       const vps = state.pages.map((p) => p.vp);
       const o = await saveOpts();
@@ -23598,7 +23830,7 @@
         await w.close();
         state.savedInPlace = true;
         await knowFile(h, out);
-        projectsDB.patch(state.projectId, { handle: h, sync: state.sync ? { hash: state.sync.hash } : null });
+        projectsDB.patch(state.projectId, { handle: h, sync: syncNote() });
         return markSaved(h.name);
       } catch (e) {
         console.warn(e);
@@ -23663,7 +23895,7 @@
       state.savedInPlace = true;
       state.fileName = to.name;
       await knowFile(h, out);
-      projectsDB.patch(state.projectId, { handle: h, name: to.name, sync: state.sync ? { hash: state.sync.hash } : null }).then(renderProjects);
+      projectsDB.patch(state.projectId, { handle: h, name: to.name, sync: syncNote() }).then(renderProjects);
       return markSaved(to.name);
     }
     if (window.showSaveFilePicker) {
@@ -23677,7 +23909,7 @@
         state.savedInPlace = true;
         state.fileName = h.name;
         await knowFile(h, out);
-        projectsDB.patch(state.projectId, { handle: h, name: h.name, sync: state.sync ? { hash: state.sync.hash } : null }).then(renderProjects);
+        projectsDB.patch(state.projectId, { handle: h, name: h.name, sync: syncNote() }).then(renderProjects);
         return markSaved(h.name);
       } catch (e) {
         if (e && e.name === 'AbortError') return toast('Save cancelled');
@@ -23883,6 +24115,8 @@
       if (n && n.gone) return void (auto.stuck = 'gone');
       if (n) return void bothChanged(fromFile(h, n));
     }
+    await keptHere();
+    if (!same()) return;
     auto.made = seq;
     const o = await saveOpts();
     const out = await PE.pdfio.annotate(state.bytes, state.annots, state.pages.map((p) => p.vp), scaleFor, o);
@@ -23910,7 +24144,7 @@
       await w.close();
       if (!same()) return;
       await knowFile(h, out);
-      if (pid) await projectsDB.patch(pid, { handle: h, sync: state.sync ? { hash: state.sync.hash } : null });
+      if (pid) await projectsDB.patch(pid, { handle: h, sync: syncNote() });
       state.savedInPlace = true;
     }
     auto.stuck = auto.why = '';
@@ -24211,6 +24445,7 @@
       toast(`Saving ${state.fileName}…`, 20000);
       if (auto.job) await auto.job;
       if (state.dirty) await autosave(true);
+      await keptHere();
       $('#toast').hidden = true;
     });
   }
@@ -26129,6 +26364,8 @@
     'punch-pdf': () => openPreview('punch'),
     'open-report': () => openPreview('open'),
     'con-lists': () => openConLists(),
+    'before-after': () => openPreview('done'),
+    week: () => openPreview('week'),
     'print-preview': () => openPreview('drawing'),
     'photo-smaller': () => resizePhoto(1 / 1.25),
     'photo-larger': () => resizePhoto(1.25),
@@ -26463,6 +26700,7 @@
     clearDrawing();
   }, { capture: true });
   window.addEventListener('beforeunload', (e) => {
+    if (saveTimer) persistNow(); // (kept here while it's asked)
     if ((state.dirty && (state.annots.length || (autoOn() && canAuto()))) || tabs.some((t) => t.kept && t.kept.dirty && t.kept.annots.length)) {
       e.preventDefault();
       e.returnValue = '';
@@ -26846,5 +27084,5 @@
   };
 
   // expose for debugging / automation
-  PE.app = { tabs: { list: () => tabs.map((t) => ({ name: t === tabOn ? state.fileName : t.name, on: t === tabOn, later: t.later, dirty: t === tabOn ? state.dirty : !!(t.kept && t.kept.dirty), asleep: !!(t.kept && !t.kept.doc) })), show: (i) => inTurn(() => showTab(tabs[i])), close: (i) => closeTab(tabs[i]), keep: () => keepTabs(), live: (n) => (TABS_LIVE = n), room: (n) => ((tabsRoom = n), inTurn(makeRoom)) }, revisions: { open: openRevisions, close: closeRevisions, rows: () => rv.rows, put: putRevisions, look: lookAt, of: revOf, toCheck, putBack: putOldBack }, joinSpaces, looseSpaces, pasteAt, nextName, spacePath, openItems, workFromTitle, planTitles, state, auto, autosave, lookForNewer, setAuto, photoList, openMarkupPhotos, closeViewer, undo, tradeChoices, obsToMatrix, cmModel, setDone, exportCompletionExcel, editFileTrades, editFileCons, conChoices, conLists: { open: openConLists, rows: () => cl.rows.map((r) => ({ con: r.con, n: r.n, acts: r.acts, late: r.late, name: r.file ? r.file.name : '' })), none: () => cl.none && { n: cl.none.n, acts: cl.none.acts }, data: conData }, changed, docSaved: () => docStore.get(state.docKey), keepNow: () => persistNow(), deskUpdateCheck, flushOutbox, showOutbox, openFromCloud, openBytes, openFile, save, saveAs, savePdf, buildPdf, sampleDrawing, setTool, setZoom, goToPage, exportCSV, exportExcel, activatePreset, select, selectMany, multiSel, flattenMarkups, unflattenOps, mediaStore, openCompletion, trackItems, activateTab, autoSheets, findSheets, pageWords, linkAt, followLink, goBack, titleCase, sheetNoOf, openSheetReport, sheetReportData, sheetGroups, floorOf, disciplineOf, schedules: { list: () => state.schedules, read: readScheduleIn, readTable: readTableAt, tagAt, open: openSchedules, startRead: startReadSchedule, kinds: SCHED_KINDS, tables: (id) => tablesOf(schedById(id)).map((t) => t.id) }, stamps: { list: allStamps, mine: () => myStamps, use: useStamp, current: currentStamp, standard: STD_STAMPS } };
+  PE.app = { tabs: { list: () => tabs.map((t) => ({ name: t === tabOn ? state.fileName : t.name, on: t === tabOn, later: t.later, dirty: t === tabOn ? state.dirty : !!(t.kept && t.kept.dirty), asleep: !!(t.kept && !t.kept.doc) })), show: (i) => inTurn(() => showTab(tabs[i])), close: (i) => closeTab(tabs[i]), keep: () => keepTabs(), live: (n) => (TABS_LIVE = n), room: (n) => ((tabsRoom = n), inTurn(makeRoom)) }, revisions: { open: openRevisions, close: closeRevisions, rows: () => rv.rows, put: putRevisions, look: lookAt, of: revOf, toCheck, putBack: putOldBack }, joinSpaces, looseSpaces, pasteAt, nextName, spacePath, openItems, workFromTitle, planTitles, state, auto, autosave, lookForNewer, setAuto, photoList, openPreview, openMarkupPhotos, closeViewer, undo, tradeChoices, obsToMatrix, cmModel, setDone, exportCompletionExcel, editFileTrades, editFileCons, conChoices, conLists: { open: openConLists, rows: () => cl.rows.map((r) => ({ con: r.con, n: r.n, acts: r.acts, late: r.late, name: r.file ? r.file.name : '' })), none: () => cl.none && { n: cl.none.n, acts: cl.none.acts }, data: conData }, changed, docSaved: () => docStore.get(state.docKey), keepNow: () => persistNow(), deskUpdateCheck, flushOutbox, showOutbox, openFromCloud, openBytes, openFile, save, saveAs, savePdf, buildPdf, sampleDrawing, setTool, setZoom, goToPage, exportCSV, exportExcel, activatePreset, select, selectMany, multiSel, flattenMarkups, unflattenOps, mediaStore, openCompletion, trackItems, activateTab, autoSheets, findSheets, pageWords, linkAt, followLink, goBack, titleCase, sheetNoOf, openSheetReport, sheetReportData, sheetGroups, floorOf, disciplineOf, schedules: { list: () => state.schedules, read: readScheduleIn, readTable: readTableAt, tagAt, open: openSchedules, startRead: startReadSchedule, kinds: SCHED_KINDS, tables: (id) => tablesOf(schedById(id)).map((t) => t.id) }, stamps: { list: allStamps, mine: () => myStamps, use: useStamp, current: currentStamp, standard: STD_STAMPS } };
 })();

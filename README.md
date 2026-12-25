@@ -536,6 +536,28 @@ punch items, and their action items with the days they're due.
 - **No contractor yet** is what nobody has. **Fill in…** asks who does each trade, once: everything of that trade that
   doesn't say goes on their list, new items too. A contractor written on an item itself always comes first.
 
+#### Before and after photos
+
+- **Check an item off** and a message offers **📷 After photo**. One tap opens the camera, and the photo goes on that item as
+  the finished work. Closing a punch item offers it too.
+- **On an item's photo:** the **📷 After photo** button adds one at any time. If the item is still open, **✓ Mark it done**
+  checks it off. **Before | After** at the top of a photo says which it is, and changes it.
+- **Completion › Before and after photos…** makes the report: each finished item with its two photos side by side, their
+  days, and the day it was completed. Put it in order by space, trade, contractor, date or sheet, for everyone or for one
+  trade or contractor. A finished item with no after photo is left out, and the bar says how many there are.
+- After photos aren't printed in the Open items report. They're saved in the PDF with the others: in Bluebeam, the photo's
+  note says *after the work*.
+
+#### Weekly progress
+
+**Completion › Weekly progress…** is a page to print or send: how much is complete, what got done this week, and a line of the
+weeks before it. Then a bar for each floor and each trade (finished before, finished this week, still open), and a list of
+what **hasn't had anything finished in two weeks or more**.
+
+- Every item says when it was put on the list and when it was checked off, so the weeks before you had this are there too:
+  pick one under **Week**. A week is Monday to Sunday.
+- It counts everything in the Completion matrix, whatever the matrix is showing at the time, except its hidden columns.
+
 ### Item details: specification, submittal, approval, RFI, delivery
 
 Every item you track can hold what you'd keep in a procurement log:

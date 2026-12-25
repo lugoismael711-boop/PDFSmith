@@ -530,7 +530,7 @@
     return a.photos.map((ph, i) => {
       const y = Math.max(0, Math.min(vp.height - H, b.y + i * (H + gap)));
       const m = media.get(ph.id);
-      const label = `Photo ${i + 1} of ${a.photos.length}`;
+      const label = `Photo ${i + 1} of ${a.photos.length}${ph.after ? ' (after the work)' : ''}`;
       const several = Array.isArray(ph.obs) && ph.obs.length > 1;      // several observations: the description has them all, a line each with its trade
       const desc = String(ph.desc || '').trim(), trade = String(ph.trade || '').trim(), con = String(ph.con || '').trim(), say = several ? desc : [obsTag(trade, con), desc].filter(Boolean).join(' ');
       return {
@@ -539,7 +539,7 @@
         fileName: ph.name || `Photo ${i + 1}.jpg`, subject: 'Photo', author: a.author || '', created: ph.added || a.created,
         // Bluebeam shows this as the comment (markups list) and the file's description (File Attachments)
         comment: say ? `${say}\n— ${label}, ${what}` : `${label} — ${what}`, fileDesc: say || `${label} — ${what}`,
-        photo: { of: a, n: i + 1, desc, trade, con, ...(Array.isArray(ph.obs) && ph.obs.length ? { obs: ph.obs } : {}), orig: ph.orig, marks: ph.marks },
+        photo: { of: a, n: i + 1, desc, trade, con, ...(ph.after ? { after: String(ph.after) } : {}), ...(Array.isArray(ph.obs) && ph.obs.length ? { obs: ph.obs } : {}), orig: ph.orig, marks: ph.marks },
       };
     });
   }
@@ -916,7 +916,7 @@
         if (a.photo) {
           // a photo on a markup: which markup it belongs to, so PDFSmith puts it back there
           const par = a.photo.of;
-          Object.assign(data, { photoOf: par.id, mediaId: a.media, name: a.fileName, n: a.photo.n, added: a.created, desc: a.photo.desc, ...(a.photo.trade ? { trade: a.photo.trade } : {}), ...(a.photo.con ? { con: a.photo.con } : {}), ...(a.photo.obs ? { obs: a.photo.obs } : {}) });
+          Object.assign(data, { photoOf: par.id, mediaId: a.media, name: a.fileName, n: a.photo.n, added: a.created, desc: a.photo.desc, ...(a.photo.trade ? { trade: a.photo.trade } : {}), ...(a.photo.con ? { con: a.photo.con } : {}), ...(a.photo.obs ? { obs: a.photo.obs } : {}), ...(a.photo.after ? { after: a.photo.after } : {}) });
           if (a.photo.orig) Object.assign(data, { orig: a.photo.orig, marks: a.photo.marks });
           if (par.origin) Object.assign(data, { ofRef: par.origin.ref, ofPart: par.origin.part || 0 });
           delete data.scale;
@@ -2327,6 +2327,7 @@
       const big = wrap(data.title, bold, 22.5, CW).slice(0, 3);
       y = lines(big, M, y, 22.5, 26, bold);
       if (data.by2) text(T(`Please complete by ${data.by2}`, bold), M, y, 13, bold, red);
+      else if (data.layout === 'done') text(T('Before and after photos of the finished work'), M, y, 12, font, mid);
       else text(T(data.con ? 'What’s still open on the completion list' : 'Items still open on the completion list, with photos'), M, y, 12, font, mid);
       y -= 28;
       line(M, W - M, y, 1.5, red);
@@ -2439,7 +2440,33 @@
         y = lines(rest.splice(0, Math.floor((y - BOTTOM) / 15)), M, y, 11.25, 15);
       }
     };
-    const log = async () => {
+    /* ---------- finished work: before and after, side by side ---------- */
+    const GREEN = hexToRgb('#2e7d32'), BW = (CW - 12) / 2, BH = 160;
+    const doneItem = async (it, more) => {
+      const name = [it.trade, it.con && `Contractor: ${it.con}`].filter(Boolean).join(' · '), when = it.done ? T(`Completed ${it.done}`, bold) : 'Completed', tag = wide(when, bold, 9) + 12;
+      const loc = it.loc ? wrap(it.loc, bold, 11.25, CW) : [], desc = it.desc ? wrap(it.desc, font, 11, CW).slice(0, 12) : [], h = 25 + loc.length * 14 + desc.length * 14 + 21 + BH;
+      if (more.need(h)) more.start();
+      else more.gap();
+      const pw = pill(it.no, M, y) + 7;
+      text(fit(name, bold, 11, CW - pw - tag - 10), M + pw, y - 5.4, 11, bold);
+      page.drawRectangle({ x: W - M - tag, y: y - 17, width: tag, height: 14.5, color: GREEN });
+      text(when, W - M - tag + 6, y - 6.4, 9, bold, white);
+      y = lines(desc, M, lines(loc, M, y - 25, 11.25, 14, bold), 11, 14) - 5;
+      for (const [k, list] of [it.before, it.after].entries()) {
+        const x = M + k * (BW + 12), t = k ? 'After' : 'Before';
+        text(t, x, y, 9.6, bold, k ? GREEN : ink);
+        const d = [...new Set(list.map((p) => p.day).filter(Boolean))].slice(-1)[0];
+        if (d) text(T(`· ${d}`), x + wide(`${t} `, bold, 9.6), y, 9.6, font, mid);
+        await photos(list, x, y - 14, BW, BH);
+        if (!list.length) {
+          const no = 'No photo from before';
+          text(no, x + (BW - wide(no, font, 9.6)) / 2, y - 14 - BH / 2 + 4, 9.6, font, mid);
+        }
+        if (k) page.drawRectangle({ x, y: y - 14 - BH, width: BW, height: BH, borderColor: GREEN, borderWidth: 1.1 });
+      }
+      y -= 14 + BH;
+    };
+    const log = async (drawItem = logItem, noun = 'open') => {
       logCover();
       // (bare: right under the names at the top, when there's no summary)
       let first = !!data.tables.length, bare = !first, group = null;
@@ -2448,7 +2475,7 @@
         // its own bar: dark where a section starts, an outline where it goes on, on the next page
         const heading = (extra) => {
           if (it.group == null) return;
-          const n = data.items.filter((x) => x.group === it.group).length, count = `${n} open item${n > 1 ? 's' : ''}`, on2 = fresh && !extra, color = on2 ? white : ink;
+          const n = data.items.filter((x) => x.group === it.group).length, count = `${n} ${noun} item${n > 1 ? 's' : ''}`, on2 = fresh && !extra, color = on2 ? white : ink;
           const said = on2 ? '' : T(`continued${extra || ''}`), room = CW - 18 - 14 - wide(count, font, 10.5) - (said ? wide(said, font, 10.5) + 8 : 0) - 11;
           page.drawRectangle({ x: M, y: y - 28, width: CW, height: 28, ...(on2 ? { color: ink } : { borderColor: ink, borderWidth: 0.8 }) });
           page.drawRectangle({ x: M, y: y - 28 - (on2 ? 0 : 0.4), width: 7, height: on2 ? 28 : 28.8, color: red });
@@ -2466,7 +2493,7 @@
           y -= 38;
         };
         const hh = it.group == null ? 0 : 38, apart = !parts ? 24 : fresh ? 20 : 18; // (a new section stands well clear of the one before)
-        await logItem(it, {
+        await drawItem(it, {
           need: (h) => first || y - (bare ? 0 : apart) - (fresh ? hh : 0) - h < BOTTOM,
           start: (extra) => {
             add('');
@@ -2571,14 +2598,134 @@
       });
     };
 
-    if (data.layout === 'trade') for (const t of data.trades) await tradeSheet(t, data.items.filter((it) => it.trade === t), data.actions.filter((a) => a.trade === t), data.bare.filter((b) => b.trade === t));
+    /* ---------- weekly progress: a page or two ---------- */
+    const week = () => {
+      const BEFORE = hexToRgb('#9ec5f4'), NOW = hexToRgb('#1c5cab'), pc = (v) => (v == null ? '–' : `${v}%`);
+      add('');
+      letterhead(150);
+      text('Weekly Progress', M, y, 22.5, bold);
+      y -= 26;
+      text(T(data.week), M, y, 12, font, mid);
+      y -= 24;
+      line(M, W - M, y, 1.5, red);
+      y -= 12;
+      const cells = [['Project', data.project], ['Drawing set', data.file], ['Date', data.date], ['Prepared by', data.by]].filter((c) => c[1]), cw = (CW - 12 * (cells.length - 1)) / cells.length;
+      let low = y;
+      cells.forEach(([k, v], i) => {
+        text(k, M + i * (cw + 12), y, 8.6, font, mid);
+        low = Math.min(low, lines(wrap(v, bold, 10.5, cw), M + i * (cw + 12), y - 13, 10.5, 13, bold));
+      });
+      y = low - 8;
+      line(M, W - M, y);
+      y -= 20;
+      // the number, and what it's made of
+      const big = pc(data.now.pct), bw = wide(big, bold, 44);
+      text(big, M, y, 44, bold);
+      const say = data.said.map((s) => wrap(s, font, 12, CW - bw - 18)).flat();
+      lines(say, M + bw + 18, y - Math.max(0, (34 - say.length * 16) / 2), 12, 16, font);
+      y -= Math.max(38, say.length * 16) + 18;
+      // week by week: one line
+      if (data.weeks.length > 1) {
+        text('Complete at the end of each week', M, y, 12.75, bold);
+        y -= 26;
+        const ph = 92, x0 = M + 30, x1 = W - M - 34, y0 = y - ph, n = data.weeks.length, X = (i) => x0 + 8 + (i * (x1 - x0 - 16)) / (n - 1), Y = (v) => y0 + (v / 100) * ph;
+        for (const v of [0, 50, 100]) {
+          line(x0, x1, Y(v), 0.6);
+          right(`${v}%`, x0 - 6, Y(v) + 3.2, 8.6, font, mid);
+        }
+        data.weeks.forEach((w, i) => i && page.drawLine({ start: { x: X(i - 1), y: Y(data.weeks[i - 1].pct) }, end: { x: X(i), y: Y(w.pct) }, thickness: 2, color: NOW }));
+        data.weeks.forEach((w, i) => {
+          const last = i === n - 1;
+          page.drawCircle({ x: X(i), y: Y(w.pct), size: last ? 5.6 : 4.4, color: white });
+          page.drawCircle({ x: X(i), y: Y(w.pct), size: last ? 4.2 : 3, color: NOW });
+          text(w.label, X(i) - wide(w.label, last ? bold : font, 8.6) / 2, y0 - 7, 8.6, last ? bold : font, last ? ink : mid);
+        });
+        const a = data.weeks[0], z = data.weeks[n - 1];
+        text(pc(z.pct), X(n - 1) + 9, Y(z.pct) + 4, 11, bold);
+        if (a.pct !== z.pct && n > 2) text(pc(a.pct), X(0) - wide(pc(a.pct), font, 9) / 2, Y(a.pct) + 15, 9, font, mid);
+        y = y0 - 38;
+      }
+      const cols = [data.past ? 'Before' : 'Last week', data.past ? 'After' : 'Now', 'Change', 'Finished', 'Open'], colW = 46, x2 = W - M - colW * cols.length, nameW = 148, bx = M + nameW + 10, bw2 = x2 - bx - 12;
+      const head = (title, on2) => {
+        text(T(title + (on2 ? ', continued' : ''), bold), M, y, 12.75, bold);
+        // (what the bars' two blues are)
+        let kx = W - M;
+        for (const [c, t] of [[NOW, data.past ? 'Finished that week' : 'Finished this week'], [BEFORE, 'Finished before']]) {
+          kx -= wide(t, font, 8.6);
+          text(t, kx, y - 2, 8.6, font, mid);
+          kx -= 12;
+          page.drawRectangle({ x: kx, y: y - 9.5, width: 8, height: 8, color: c });
+          kx -= 12;
+        }
+        y -= 24;
+        cols.forEach((c, i) => right(c, x2 + (i + 1) * colW, y, 8.6, bold, mid));
+        y -= 14;
+        line(M, W - M, y);
+      };
+      const bar = (r, h) => {
+        const top = y - 6.5, w = (k) => (r.n ? (bw2 * k) / r.n : 0), a = w(r.before), b = w(r.done);
+        page.drawRectangle({ x: bx, y: top - h, width: bw2, height: h, color: hexToRgb('#e9ecef') });
+        if (a > 0) page.drawRectangle({ x: bx, y: top - h, width: a, height: h, color: BEFORE });
+        if (b > a) page.drawRectangle({ x: bx + a + (a > 0 && b - a > 3 ? 1.2 : 0), y: top - h, width: b - a - (a > 0 && b - a > 3 ? 1.2 : 0), height: h, color: NOW });
+      };
+      for (const t of data.tables) {
+        if (y - 96 < BOTTOM) add('');
+        head(t.title);
+        const row = (r, f) => {
+          const name = wrap(r.name, f, 10.5, nameW).slice(0, 3), h = 8 + Math.max(1, name.length) * 13;
+          if (y - h < BOTTOM) {
+            add('');
+            head(t.title, true);
+          }
+          lines(name, M, y - 5.5, 10.5, 13, f);
+          bar(r, 9);
+          [pc(r.last), pc(r.pct), r.change == null ? '–' : r.change > 0 ? `+${r.change}` : r.change < 0 ? `-${-r.change}` : '0', r.week ? String(r.week) : '–', r.n - r.done ? String(r.n - r.done) : '–'].forEach((v, i) => right(v, x2 + (i + 1) * colW, y - 5.5, 10.5, f === bold || i === 1 ? bold : font, i === 0 || v === '–' || v === '0' ? mid : ink));
+          y -= h;
+        };
+        t.rows.forEach((r) => { row(r, font); line(M, W - M, y); });
+        if (t.total) {
+          line(M, W - M, y, 1.5, ink);
+          row(t.total, bold);
+        }
+        y -= 22;
+      }
+      if (data.stuck.length) {
+        const sh = (on2) => {
+          text(T(`Nothing finished in two weeks or more${on2 ? ', continued' : ''}`), M, y, 12.75, bold);
+          y -= 20;
+          line(M, W - M, y, 1.1, ink);
+          y -= 2;
+        };
+        if (y - 64 < BOTTOM) add('');
+        sh();
+        for (const r of data.stuck) {
+          const t = T(r.said), name = wrap(r.name, font, 10.5, CW - wide(t, font, 10) - 16), h = 7 + name.length * 13;
+          if (y - h < BOTTOM) {
+            add('');
+            sh(true);
+          }
+          lines(name, M, y - 5, 10.5, 13);
+          right(t, W - M, y - 5, 10, font, mid);
+          y -= h;
+          line(M, W - M, y);
+        }
+        y -= 16;
+      }
+      // how it's counted: when there's room (never a page of its own)
+      const note = wrap(data.note, font, 9.4, CW * 0.92);
+      if (y - note.length * 12.5 >= BOTTOM - 6) lines(note, M, y, 9.4, 12.5, font, mid);
+    };
+
+    if (data.layout === 'week') week();
+    else if (data.layout === 'trade') for (const t of data.trades) await tradeSheet(t, data.items.filter((it) => it.trade === t), data.actions.filter((a) => a.trade === t), data.bare.filter((b) => b.trade === t));
+    else if (data.layout === 'done') await log(doneItem, 'completed');
     else await log();
     for (const p of pages) {
       page = p.page;
       const run = pages.filter((x) => x.run === p.run), a = fit([p.run || data.title, data.project].filter(Boolean).join(' · '), font, 8.3, CW * 0.36);
       line(M, W - M, 38);
       text(a, M, 31.5, 8.3, font, mid);
-      const c = T(`Open items only, as of ${data.date}`), n = `Page ${run.indexOf(p) + 1} of ${run.length}`;
+      const c = T(`${data.layout === 'week' ? 'From the completion list' : data.layout === 'done' ? 'Completed items' : 'Open items only'}, as of ${data.date}`), n = `Page ${run.indexOf(p) + 1} of ${run.length}`;
       text(c, (W - wide(c, font, 8.3)) / 2, 31.5, 8.3, font, mid);
       right(n, W - M, 31.5, 8.3, font, mid);
     }

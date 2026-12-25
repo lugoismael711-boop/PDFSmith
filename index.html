@@ -634,6 +634,10 @@
     <div class="pv-stage" id="pv-stage">
       <img id="pv-img" alt="" hidden />
       <div id="pv-file" class="pv-file" hidden></div>
+      <div class="pv-ba" id="pv-ba" hidden>
+        <div class="pv-seg" id="pv-baseg" role="group" aria-label="Before or after the work"><button type="button" data-ba="before">Before</button><button type="button" data-ba="after">After</button></div>
+        <button type="button" class="btn small" id="pv-after" title="Take or choose a photo of the finished work: it's beside this one in the Before and after report">📷 After photo</button>
+      </div>
     </div>
     <div class="pv-punch" id="pv-punch" hidden>
       <div id="pv-punch-on">
@@ -730,13 +734,14 @@
         <label><input type="checkbox" id="pp-plan" checked /> Location on drawing</label>
       </div>
       <div class="pp-opts pp-ropts" id="pp-ropts" hidden>
-        <div class="so-by" role="group" aria-label="Layout"><button type="button" class="btn small" data-pp-layout="log" title="A summary, then three items to a page with large photos">Photo log</button><button type="button" class="btn small" data-pp-layout="trade" title="A sheet for each trade, to check off and sign">By trade</button></div>
-        <label>Order <select id="pp-sort" class="cm-sel"></select></label>
+        <div class="so-by only-open" role="group" aria-label="Layout"><button type="button" class="btn small" data-pp-layout="log" title="A summary, then three items to a page with large photos">Photo log</button><button type="button" class="btn small" data-pp-layout="trade" title="A sheet for each trade, to check off and sign">By trade</button></div>
+        <label class="only-week">Week <select id="pp-week" class="cm-sel" aria-label="Week"></select></label>
+        <label class="pp-sort">Order <select id="pp-sort" class="cm-sel"></select></label>
         <button type="button" class="btn small" id="pp-floors" title="The order of the floors, apartments and rooms: from the lowest, from the highest, as on the sheets, or your own">⇅ Spaces…</button>
         <label>For <select id="pp-trade" class="cm-sel" aria-label="For"><option value="">All trades</option></select></label>
-        <button type="button" class="btn small" id="pp-each" title="A list for each contractor: only what's theirs, a PDF each, ready to send" hidden>One per contractor…</button>
-        <button type="button" class="btn small" id="pp-show" title="Pick what's printed: number, trade, contractor, location, description, spot on the plan, sheet, dates…">☑ What to show…</button>
-        <button type="button" class="btn small" id="pp-names" title="Your logo at the top, the project's name and who it's from">Logo and names…</button>
+        <button type="button" class="btn small only-open" id="pp-each" title="A list for each contractor: only what's theirs, a PDF each, ready to send" hidden>One per contractor…</button>
+        <button type="button" class="btn small only-open" id="pp-show" title="Pick what's printed: number, trade, contractor, location, description, spot on the plan, sheet, dates…">☑ What to show…</button>
+        <button type="button" class="btn small in-week" id="pp-names" title="Your logo at the top, the project's name and who it's from">Logo and names…</button>
       </div>
       <span class="grow"></span>
       <span class="pp-info" id="pp-info"></span>
