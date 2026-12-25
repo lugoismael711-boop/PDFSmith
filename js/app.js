@@ -241,7 +241,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.99.49';
+  const APP_VERSION = '1.99.50';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -2909,6 +2909,7 @@
       closeReview();
       closeSheetReport();
       closeCompletion();
+      endRun();
       if (state.pickRoom) cancelPickRoom();
       if (state.pickSchedule) cancelReadSchedule();
       if (tagReview) endTagReview();
@@ -3254,6 +3255,7 @@
     updateRevBar();
     persist();
     if (placing && !placing.draw && placing.ids.length && !placedNow().length) endPlacing(); // (undone, or deleted)
+    if (spaceRun) updateRunBar();
   }
 
   function refreshAll() {
@@ -3325,11 +3327,11 @@
     }
     if (t !== 'viewport') state.afterViewport = null;
     if (t !== 'region') state.afterRegion = null;
+    if (spaceRun) (isSpaceTool(t) || t === 'pan' || t === 'select' || t === 'selectbox' ? updateRunBar : endRun)();
     if (SCALE_TOOLS.has(t) && t !== wasTool && state.pages.length) Promise.resolve().then(() => state.tool === t && needsScaleAt(state.current, null) && askMeasureScale(state.current, t));
     Promise.resolve().then(updateItemBar); // leaving an item's mark-up ends its bar
-    const spaceTool = (x) => x === 'space' || x === 'spacerect';
     // the Link tool shows the links even while they're hidden
-    if (wasItem || spaceTool(wasTool) !== spaceTool(t) || (state.showLinks === false && (wasTool === 'link') !== (t === 'link'))) renderAllAnnots();
+    if (wasItem || isSpaceTool(wasTool) !== isSpaceTool(t) || (state.showLinks === false && (wasTool === 'link') !== (t === 'link'))) renderAllAnnots();
   }
 
   function keepAspect(o, p, ar) {
@@ -3653,6 +3655,7 @@
   function afterPlace(a) {
     if (state.repeatTool !== false || !a) return;
     if (state.preset && state.preset.item) return; // marking up an item from the matrix: until ✓ Done
+    if (spaceRun && a.type === 'space') return; // (a space too)
     if (state.inlineEditor && state.inlineEditor.a === a) {
       state.revertAfterEdit = a.id; // wait until the dimension value is typed
       return;
@@ -5923,7 +5926,8 @@
   async function createSpace(d) {
     const pts = d.points;
     if (placing && placing.draw && d.page === placing.page) return placedDrawn(pts);
-    const tmp = { type: 'space', page: d.page, points: pts, space: { tier: 99, name: '' } };
+    const tmp = { type: 'space', page: d.page, points: pts, space: { tier: 99, name: '' } }, more = isSpaceTool(state.tool);
+    if (more && drawAgain(tmp)) return;
     const parents = spacePathAt(d.page, anchorOf(tmp));
     const tier = parents.length ? parents[parents.length - 1].tier + 1 : 0;
     const r = await spaceDialog('New space', { tier, at: tmp, html: parents.length ? `<p class="muted small">Inside: <b>${esc(spaceText([...parents]))}</b></p>` : '' });
@@ -5931,6 +5935,7 @@
     const a = newSpace(d.page, pts, r.name, r.tier);
     if (r.own) a.space.own = r.own; // (offered as one there is, and it isn't: not asked again)
     putWork(a, r.work);
+    if (more) spaceRun = { ids: [a.id] };
     place(a, () => {
       spaceReindex();
       if (r.same && state.annots.includes(r.same)) joinSpaces(r.same, [a]);
@@ -5942,6 +5947,58 @@
     if (floorMates(a.page)) toastAction(said, 'Add it to other disciplines…', () => spaceToSheets(a), 7000);
     else toast(said, 4500);
   }
+  /* ---------- the same space, drawn again ----------
+   * A space just drawn stays the one being drawn: each outline after it, on that sheet or another, is the same space, until
+   * ✓ Done (or Esc, or marking something else up; Select and Pan leave it be). The next one drawn after that is a new space. */
+  let spaceRun = null, runAt = 0; // { ids: [the outlines drawn] }; when its bar came up
+  const isSpaceTool = (t) => t === 'space' || t === 'spacerect';
+  const runList = () => (spaceRun ? spaceRun.ids.map((id) => state.annots.find((a) => a.id === id && a.space)).filter(Boolean) : []);
+  /** One more outline of it. false: it's something else (nothing being drawn, or one's in the other: a room of it, or what it's in). */
+  function drawAgain(tmp) {
+    const l = runList(), s = l[0], page = tmp.page, pts = tmp.points, c = anchorOf(tmp), size = (x) => Math.abs(G.polyArea(x.points));
+    const within = (x, y) => G.pointInPoly(anchorOf(x), y.points) && size(x) < size(y) * 0.9;
+    if (!s || tieAll(s).some((y) => y.page === page && (within(tmp, y) || within(y, tmp)))) return false;
+    const up = spacePathAt(page, c), to = l.find((x) => !atOdds(up, spacePath(x).slice(0, -1))) || s;
+    const a = newSpace(page, pts, s.space.name, s.space.tier);
+    a.style = clone(s.style);
+    if (s.layer) a.layer = s.layer;
+    spaceRun.ids.push(a.id);
+    runAt = performance.now();
+    place(a, () => {
+      spaceReindex();
+      putWork(a, workAt(page, c, a) || workIs(to));
+      joinSpaces(to, [a]);
+      newFloor(a);
+      if (hasWorks()) tieTwins(page);
+    });
+    // Demo or New, by the title of the plan it's on (read by now, or in a moment)
+    workFromTitle(page, pts).catch(() => '').then((w) => {
+      if (!w || !state.annots.includes(a) || workIs(a) === w) return;
+      putWork(a, w);
+      spaceReindex();
+      changed([page]);
+    });
+    saidSame(a);
+    return true;
+  }
+  function updateRunBar() {
+    const bar = $('#run-bar'), l = runList(), was = bar.hidden;
+    bar.hidden = !l.length || !isSpaceTool(state.tool);
+    if (bar.hidden) return;
+    $('#run-info').innerHTML = `<b>${esc(l[0].space.name || 'Space')}:</b> <span>${l.length > 1 ? `${l.length} drawn. Draw` : 'draw'} it again, on any sheet</span>`;
+    if (was) runAt = performance.now();
+    if (was && !$('#toast').hidden) clearBar($('#toast'));
+  }
+  function endRun(said) {
+    const l = runList(), a = l[0];
+    spaceRun = null;
+    updateRunBar();
+    if (said && a) toast(`${a.space.name} is done${l.length > 1 ? `: ${l.length} outlines` : ''}. The next one you draw is a new space`, 4500);
+  }
+  $('#run-bar').addEventListener('click', (e) => {
+    // (✓ Done for the outline was just where this one is: a second tap of it isn't for this)
+    if (e.target.closest('[data-run]') && performance.now() - runAt > 450) endRun(true);
+  });
   function parsePages(text) {
     const out = new Set();
     for (const tok of String(text || '').split(',').map((x) => x.trim()).filter(Boolean)) {
@@ -6818,6 +6875,7 @@
   /** One outline of a space made a space of its own. */
   function splitSpace(b) {
     if (!state.annots.includes(b)) return;
+    if (spaceRun) spaceRun.ids = spaceRun.ids.filter((id) => id !== b.id);
     pushUndo();
     ownSpace(b);
     b.space.own = 2;
@@ -6904,6 +6962,7 @@
     if (!a || a.type !== 'space' || !a.space) return toast('Select the space first: tap its outline or its name on the drawing, or tap it in the Space List', 4500);
     if (state.pages.length < 2) return toast('This PDF has only this sheet');
     if (placing) endPlacing();
+    endRun();
     const on = [...new Set(tieAll(a).map((x) => x.page))], m = floorMates(a.page), name = a.space.name || 'Space', hid = tieHead(a).id;
     const mates = (m ? m.list.map((x) => x.page) : []).filter((i) => !on.includes(i)), rest = state.pages.map((_, i) => i).filter((i) => !on.includes(i) && !mates.includes(i));
     if (!mates.length && !rest.length) return toast(`${name} is on every sheet already`);
@@ -15014,7 +15073,7 @@
     if (!on) return;
     const n = d.type === 'count' ? d.points.length : d.points.length - 1;
     const need = MIN_POINTS[d.type] || 2;
-    const name = d.type === 'space' ? 'Space' : TOOL_LABELS[d.type] || d.type;
+    const name = d.type === 'space' ? (runList()[0] || { space: { name: 'Space' } }).space.name : TOOL_LABELS[d.type] || d.type;
     $('#draft-info').textContent = n < need
       ? `${name}: tap ${need - n} more point${need - n > 1 ? 's' : ''}`
       : `${name}: ${n} point${n > 1 ? 's' : ''}${CLOSED_TOOLS.has(d.type) ? ' — tap the first point or Done' : ' — Done to finish'}`;
@@ -28411,10 +28470,12 @@
       if (state.pickRoom) return cancelPickRoom();
       if (state.draft) return cancelDraft();
       if (!$('#find-bar').hidden) return closeFind();
+      if (runList().length && isSpaceTool(state.tool)) return endRun(true);
       if (state.sel || hasMulti()) return select(null);
       return setTool('select');
     }
     if (e.key === 'Enter' && state.draft) { e.preventDefault(); return finishDraft(); }
+    if (e.key === 'Enter' && runList().length && isSpaceTool(state.tool) && !document.activeElement.closest('button, a, summary')) { e.preventDefault(); return !e.repeat && performance.now() - runAt > 450 && endRun(true); }
     if (e.key === 'Enter' && !$('#find-bar').hidden && !document.activeElement.closest('button, a, summary')) { e.preventDefault(); return findStep(e.shiftKey ? -1 : 1); }
     if (e.key === 'Backspace' && state.draft && MULTI_TOOLS.has(state.draft.type)) {
       e.preventDefault();

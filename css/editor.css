@@ -1447,6 +1447,11 @@ body.osk-on .toast { bottom: calc(var(--osk-h, 0px) + 12px); z-index: 311; }
 .sp-name .wk { overflow: visible; }
 .sp-name .wks { white-space: normal; line-height: 1.7; }
 /* a space being put in place on another sheet (drawn afresh there: the drawing bar has its place) */
+.run-bar { flex-wrap: nowrap; font-size: 13.5px; }
+.run-bar #run-info { min-width: 0; }
+.run-bar b { display: inline-block; max-width: min(260px, 45vw); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+.run-bar .btn { flex: none; min-height: 40px; padding: 0 16px; }
+.draft-bar:not([hidden]) ~ .run-bar { display: none; }
 .place-bar { flex-wrap: wrap; justify-content: center; }
 .place-bar #place-info { font-size: 13px; }
 .draft-bar:not([hidden]) ~ .place-bar { display: none; }

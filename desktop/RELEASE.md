@@ -24,6 +24,7 @@
 - **Say it instead of typing it:** tap the microphone in a photo's description, or a new punch item's, and talk. It downloads its speech model once (50 MB); after that it works offline, and what you say stays on your PC.
 - **One sheet at a time:** two fingers left or right on the trackpad change the sheet; up and down, they zoom.
 - **The same space on every discipline's sheet:** draw the room once, add it to the plumbing, mechanical and electrical sheets, and the matrix, Excel and the reports count it as one.
+- **Draw a space as often as you need:** name *34 Oak* once, and each outline you draw after it, on any sheet, is 34 Oak too, until you tap **✓ Done**. The next one is a new space.
 - **A building is one space:** draw *34 Oak* on the plot plan and on each floor, and the Spaces list has it once, with all its sheets and its rooms by floor.
 - **Levels your way:** add a level (a Project Building above a Building) and every space stays on its own; hide the spaces inside a floor or a building in the Spaces list.
 - **New or Demo:** a room that's on a sheet's demolition plan and its new work plan stays one space. Copy the outline and paste it as New or Demo onto the other plan, or tap New or Demo on each outline, and the matrix, Excel, the punch list and the reports keep the two clear.

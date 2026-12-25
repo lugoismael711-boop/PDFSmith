@@ -291,6 +291,13 @@ from markups as attachments of the PDF.
   - **▭ Rectangle:** drag one.
   - Or select a polyline (or a rectangle, polygon, area, cloud or pen outline) you already drew
     and tap **⬠ Make a space from this shape**.
+- **The same space, again and again, until ✓ Done:** name *34 Oak* once and you stay in it. The bar at the bottom says
+  *34 Oak: draw it again, on any sheet*, and each outline you draw next, on that sheet or another, is the same space: one
+  name, one row in the list and the matrix, nothing asked.
+  - Tap **✓ Done** on the bar (or press Enter or Esc) when that's all of it. The next one you draw is a new space, not
+    connected to it: *60 Elm*.
+  - An outline inside it is one of its rooms, so it asks for a name, and then that room is the one you're drawing.
+  - Drew one that isn't it? **Make it a separate space** on the note, or Undo.
 - **The same space on other disciplines' sheets:** draw it once, on the architectural plan, then add it to
   the plumbing, mechanical and electrical sheets.
   - Select the space and tap **＋ Add to other disciplines' sheets…** in Properties (or **Spaces › Add
