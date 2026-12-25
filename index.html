@@ -144,7 +144,7 @@
         </div>
         <div class="tab-body" data-body="search" hidden>
           <form id="search-form" class="search-form">
-            <input id="search-input" type="search" placeholder="Find text in document…" />
+            <input id="search-input" type="search" placeholder="Find on every sheet…" aria-label="Find on every sheet" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search" />
             <button class="mini" type="submit" title="Search"><i data-icon="search"></i></button>
           </form>
           <div id="search-status" class="muted small"></div>
@@ -225,6 +225,15 @@
         <div id="viewer" tabindex="0">
           <div id="pages"></div>
         </div>
+        <form id="find-bar" class="find-bar" role="search" hidden>
+          <i data-icon="search"></i>
+          <input id="find-input" type="text" placeholder="Find on every sheet…" aria-label="Find on every sheet" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search" />
+          <span id="find-n" role="status"></span>
+          <button type="button" data-find="prev" title="The one before (Shift+Enter)" aria-label="The one before">‹</button>
+          <button type="button" data-find="next" title="The next one (Enter)" aria-label="The next one">›</button>
+          <button type="button" data-find="list" title="List every one, by sheet" aria-label="List every one"><i data-icon="list"></i></button>
+          <button type="button" data-find="close" title="Close (Esc)" aria-label="Close">✕</button>
+        </form>
         <div id="srp-back" class="cm-back asr-back" hidden>
           <button class="btn small primary" data-srp="back">↩ Back to the Index Report</button>
         </div>

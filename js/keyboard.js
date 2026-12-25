@@ -318,7 +318,7 @@
       if (next) { next.focus(); if (next.select && next.tagName === 'INPUT') next.select(); return; }
       if (!appKey('Enter') && el) {
         if (el.tagName === 'TEXTAREA') edit('insertText', '\n');
-        else return el.blur(); // done with it, as Enter does
+        else { pressed = 0; return el.blur(); } // done with it, as Enter does (and not given back)
       }
     } else if (k === 'bksp') {
       if (!appKey('Backspace')) edit('delete');

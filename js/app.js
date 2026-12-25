@@ -238,7 +238,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.99.38';
+  const APP_VERSION = '1.99.39';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -609,6 +609,7 @@
     if (!opts.keepAnnots) state.origBytes = work !== bytes ? bytes : null;
     state.fileName = name || state.fileName;
     state.textCache = {};
+    if (!opts.keepAnnots) closeFind(true);
     contentIndex.clear();
     state.draft = null;
     state.drag = null;
@@ -1447,6 +1448,7 @@
       pageObserver.observe(el);
       renderAnnots(i);
     });
+    if (fnd.q) setTimeout(() => findNow(fnd.q, false)); // (its sheets changed: found on them again)
   }
 
   function onPageIntersect(entries) {
@@ -21278,72 +21280,277 @@
     toast(added ? `Added ${added} default tool set${added > 1 ? 's' : ''}` : 'All default tool sets are already in the Tool Chest');
   }
 
-  /* ---------------- search ---------------- */
+  /* ---------------- find ---------------- */
   async function pageText(i) {
     if (!state.textCache[i]) state.textCache[i] = await state.pages[i].pdfPage.getTextContent();
     return state.textCache[i];
   }
 
-  async function runSearch(q) {
-    const out = $('#search-results');
-    out.innerHTML = '';
-    for (const pg of state.pages) if (pg.layers) pg.layers.search.innerHTML = '';
-    q = q.trim();
-    if (!q || !state.pages.length) return;
-    const ql = q.toLowerCase();
-    const hits = [];
-    $('#search-status').textContent = 'Searching…';
-    for (let i = 0; i < state.pages.length && hits.length < 500; i++) {
-      const tc = await pageText(i);
-      tc.items.forEach((it, k) => {
-        const s = it.str || '';
-        let from = 0, at;
-        while ((at = s.toLowerCase().indexOf(ql, from)) !== -1 && hits.length < 500) {
-          hits.push({ page: i, item: it, start: at, len: q.length });
-          from = at + q.length;
+  /* ---- Find (Ctrl+F): a bar over the drawing, and the Search tab with every result ----
+   * The drawings' words (a name on two lines too, and sideways ones), and what you've written: text boxes, notes, labels,
+   * photo descriptions, spaces' names. The sheet you're on first, then the ones after it. */
+  const fnd = { q: '', re: null, stacks: null, words: new Map(), marks: null, cur: '', run: 0, busy: false, seen: 0, timer: 0, list: [] };
+  const findIns = () => [$('#find-input'), $('#search-input')];
+  /** What to look for: any spaces between its words, either kind of quote or dash, capitals or not. */
+  function findFor(q) {
+    const words = q.trim().split(/\s+/).map((w) => [...w].map((c) => ("'’‘′`".includes(c) ? "['’‘′`]" : '"”“″'.includes(c) ? '["”“″]' : '-–—‐'.includes(c) ? '[-–—‐]' : c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))).join(''));
+    fnd.re = new RegExp(words.join('\\s+'), 'gi');
+    // its words on lines one under another (BOILER / ROOM): how a line can end with the first of them, and the next begin
+    fnd.stacks = words.length < 2 ? null : { n: words.length, end: (k) => new RegExp(words.slice(0, k).join('\\s+') + '\\s*$', 'i'), next: (k, j) => new RegExp('^\\s*' + words.slice(k, j).join('\\s+') + (j === words.length ? '' : '\\s*$'), 'i') };
+  }
+  /** A sheet's words as lines to look in: a line drawn in pieces (CAD writes them so) is one, a word drawn twice over itself once. */
+  const linesOf = new WeakMap();
+  function linesIn(pw) {
+    if (linesOf.has(pw)) return linesOf.get(pw);
+    const out = [], ways = new Map();
+    for (const ph of pw.phrases) {
+      const w = ph.dir.map((v) => Math.round(v * 20)).join();
+      if (!ways.has(w)) ways.set(w, []);
+      ways.get(w).push(ph);
+    }
+    const join = (row) => {
+      let on = null, last = null;
+      for (const ph of row.sort((x, y) => x.a0 - y.a0)) {
+        const h = on ? Math.max(on.h, ph.h) : 0, gap = on ? ph.a0 - on.a1 : 0;
+        if (last && last.text === ph.text && Math.abs(last.a0 - ph.a0) < h * 0.2) continue;
+        last = ph;
+        if (on && gap <= h * 1.1 && gap >= -h * 0.5 && Math.min(on.h, ph.h) > h * 0.5) {
+          if (gap > h * 0.12 && !/\s$/.test(on.text) && !/^\s/.test(ph.text)) on.text += ' ';
+          const k = on.text.length;
+          on.segs.push(...ph.segs.map((s) => ({ ...s, k: s.k + k })));
+          on.text += ph.text;
+          on.h = h;
+          on.a1 = Math.max(on.a1, ph.a1);
+        } else out.push((on = { text: ph.text, segs: ph.segs.slice(), base: ph.base, h: ph.h, dir: ph.dir, n: ph.n, a0: ph.a0, a1: ph.a1 }));
+      }
+    };
+    for (const list of ways.values()) {
+      let row = [];
+      for (const ph of list.sort((x, y) => x.base - y.base || x.a0 - y.a0)) {
+        if (row.length && Math.abs(ph.base - row[0].base) >= Math.max(ph.h, row[0].h) * 0.3) { join(row); row = []; }
+        row.push(ph);
+      }
+      join(row);
+    }
+    linesOf.set(pw, out);
+    return out;
+  }
+  /** The line right under a line of words, as they read. */
+  function lineUnder(ph, all) {
+    let best = null;
+    for (const c of all) {
+      const d = c.base - ph.base;
+      if (c === ph || d < ph.h * 0.5 || d > ph.h * 2.3 || (best && d >= best.base - ph.base)) continue;
+      if (c.dir[0] * ph.dir[0] + c.dir[1] * ph.dir[1] < 0.99 || c.h < ph.h * 0.6 || c.h > ph.h * 1.7 || Math.min(c.a1, ph.a1) <= Math.max(c.a0, ph.a0)) continue;
+      best = c;
+    }
+    return best;
+  }
+  const spanOf = (ph, from, to) => { const x = charAlong(ph, from); return spanBox(ph, x, Math.max(charAlong(ph, to), x + ph.h * 0.3)); };
+  function findWords(phrases) {
+    const out = [], st = fnd.stacks;
+    phrases.forEach((ph, n) => {
+      let m;
+      fnd.re.lastIndex = 0;
+      while ((m = fnd.re.exec(ph.text))) out.push({ id: `w${n}.${m.index}`, boxes: [spanOf(ph, m.index, m.index + m[0].length)], h: ph.h, text: ph.text, at: m.index, len: m[0].length });
+      for (let k = 1; st && k < st.n; k++) {
+        const e = st.end(k).exec(ph.text);
+        if (!e) continue;
+        const boxes = [spanOf(ph, e.index, ph.text.length)];
+        let line = ph, text = ph.text, from = k, len = ph.text.length - e.index;
+        while (from < st.n && (line = lineUnder(line, phrases))) {
+          let j = st.n, x = null;
+          for (; j > from && !(x = st.next(from, j).exec(line.text)); j--);
+          if (!x) break;
+          boxes.push(spanOf(line, x[0].length - x[0].trimStart().length, x[0].length));
+          text += ' ' + line.text;
+          len += 1 + x[0].length;
+          from = j;
         }
-      });
+        if (from === st.n) out.push({ id: `s${n}.${k}`, boxes, h: ph.h, text, at: e.index, len });
+      }
+    });
+    return out;
+  }
+  /** What's written on a markup: its text, its label, its note, its photos' descriptions — a space's name. */
+  function writtenOn(a) {
+    if (a.type === 'space') return [a.space && a.space.name];
+    if (a.type === 'link') return [];
+    const say = (x) => [x.desc, ...(x.obs || []).map((o) => o && o.text)];
+    return [a.text, a.subtext, a.vp && a.vp.name, a.label, a.comment, ...say(a), ...(a.photos || []).flatMap(say)];
+  }
+  function findMarks() {
+    const is = fnd.marks, ann = state.annots, v = state.editVersion || 0;
+    if (is && is.re === fnd.re && is.ann === ann && is.n === ann.length && is.v === v) return is.on;
+    const on = new Map();
+    for (const a of ann) {
+      if (!a.points || !a.points.length) continue;
+      for (const t of writtenOn(a)) {
+        fnd.re.lastIndex = 0;
+        const m = t && fnd.re.exec(String(t));
+        if (!m) continue;
+        const b = G.bbox(a.points), few = a.points.length < 2 ? 9 : 2;
+        if (!on.has(a.page)) on.set(a.page, []);
+        on.get(a.page).push({ id: `m${a.id}`, boxes: [{ x: b.x - few, y: b.y - few, w: b.w + few * 2, h: b.h + few * 2 }], mark: a.type === 'space' ? 'Space' : a.subject || G.TYPE_NAMES[a.type] || 'Markup', text: String(t).replace(/\s/g, ' '), at: m.index, len: m[0].length });
+        break; // (once for each markup)
+      }
     }
-    $('#search-status').textContent = hits.length ? `${hits.length}${hits.length >= 500 ? '+' : ''} result${hits.length > 1 ? 's' : ''}` : 'No matches (scanned drawings need OCR first)';
-    const byPage = {};
-    for (const h of hits) {
-      const rect = hitRect(h);
-      (byPage[h.page] = byPage[h.page] || []).push(rect);
-      const s = h.item.str;
-      const div = document.createElement('div');
-      div.className = 'search-hit';
-      div.innerHTML = `<span class="muted small">Page ${h.page + 1}</span><br>${esc(s.slice(Math.max(0, h.start - 30), h.start))}<b>${esc(s.substr(h.start, h.len))}</b>${esc(s.slice(h.start + h.len, h.start + h.len + 30))}`;
-      div.addEventListener('click', () => {
-        const pg = state.pages[h.page];
-        if (state.viewMode === 'single' && h.page !== state.current) goToPage(h.page, true);
-        viewer.scrollTo({ left: pg.el.offsetLeft + rect.x * state.scale - viewer.clientWidth / 2, top: pg.el.offsetTop + rect.y * state.scale - viewer.clientHeight / 2, behavior: 'smooth' });
-        const g = pg.layers.search;
-        g.querySelectorAll('.cur').forEach((n) => n.classList.remove('cur'));
-        g.insertAdjacentHTML('beforeend', `<rect class="cur" x="${rect.x - 2}" y="${rect.y - 2}" width="${rect.w + 4}" height="${rect.h + 4}" fill="none" stroke="#ff6d00" stroke-width="${2 / state.scale}"/>`);
-      });
-      out.append(div);
+    fnd.marks = { re: fnd.re, ann, n: ann.length, v, on };
+    return on;
+  }
+  const findOn = (i) => [...(fnd.words.get(state.pages[i]) || []), ...(findMarks().get(i) || [])]
+    .sort((x, y) => Math.round((x.boxes[0].y - y.boxes[0].y) / 6) || x.boxes[0].x - y.boxes[0].x).map((h) => Object.assign(h, { page: i, key: `${i}|${h.id}` }));
+  function lightFound(i) {
+    const pg = state.pages[i];
+    if (!pg || !pg.layers) return;
+    pg.layers.search.innerHTML = !fnd.q ? '' : findOn(i).map((h) => h.boxes.map((r) => `<rect class="fh${h.mark ? ' fh-mark' : ''}${h.key === fnd.cur ? ' cur' : ''}" x="${r2(r.x)}" y="${r2(r.y)}" width="${r2(r.w)}" height="${r2(r.h)}" vector-effect="non-scaling-stroke"/>`).join('')).join('');
+  }
+  /** How many, which one it's on, and (while it's open) the Search tab's list. */
+  function showFound() {
+    fnd.list = fnd.q ? state.pages.flatMap((_, i) => findOn(i)) : [];
+    const n = fnd.list.length, k = fnd.list.findIndex((h) => h.key === fnd.cur) + 1, none = !!fnd.q && !fnd.busy && !n;
+    const says = !fnd.q ? '' : n ? `${k ? `${k} of ` : ''}${n}${fnd.busy ? '…' : ''}` : fnd.busy ? 'Finding…' : fnd.seen ? 'None found' : 'No text';
+    const tip = none && !fnd.seen ? 'This PDF has no text to find: it’s a scan, or its lettering is drawn as lines' : '';
+    $('#find-n').textContent = says;
+    $('#find-n').title = tip;
+    $('#find-bar').classList.toggle('none', none);
+    for (const b of $$('#find-bar [data-find="prev"], #find-bar [data-find="next"]')) b.disabled = !n;
+    $('#search-status').textContent = tip || says;
+    if ($('[data-body="search"]').hidden) return;
+    let page = -1;
+    $('#search-results').innerHTML = fnd.list.slice(0, 500).map((h, x) => {
+      const head = h.page !== page ? `<div class="search-page">${esc(pageLabel(h.page) === String(h.page + 1) ? `Page ${h.page + 1}` : pageLabel(h.page))}</div>` : '';
+      page = h.page;
+      return `${head}<button type="button" class="search-hit${h.key === fnd.cur ? ' cur' : ''}" data-hit="${x}">${h.mark ? `<small>${esc(h.mark)}</small>` : ''}${h.at > 30 ? '…' : ''}${esc(h.text.slice(Math.max(0, h.at - 30), h.at))}<b>${esc(h.text.substr(h.at, h.len))}</b>${esc(h.text.slice(h.at + h.len, h.at + h.len + 40))}</button>`;
+    }).join('') + (n > 500 ? `<p class="muted small">The first 500 of ${n}</p>` : '');
+  }
+  /** One of them on the screen, lit up — zoomed in on when it's too small to read; the drawing stays put when it's in view. */
+  function goFound(h) {
+    const was = fnd.list.find((x) => x.key === fnd.cur), b = h.boxes.reduce((x, y) => unionBox(x, y)), pg = state.pages[h.page];
+    fnd.cur = h.key;
+    const z = h.h && h.h * state.scale < 9 ? Math.min(6, 13 / h.h) : state.scale;
+    if (z === state.scale && !inView(h.page, b) || z !== state.scale) {
+      viewer.scrollTo({ left: viewer.scrollLeft, top: viewer.scrollTop }); // (a smooth scroll on its way stops)
+      if (state.viewMode === 'single') { if (h.page !== state.current) goToPage(h.page, true); } else setCurrent(h.page);
+      if (z !== state.scale) setZoom(z, null, true);
+      viewer.scrollLeft = pg.el.offsetLeft + (b.x + b.w / 2) * state.scale - viewer.clientWidth / 2;
+      viewer.scrollTop = pg.el.offsetTop + (b.y + b.h / 2) * state.scale - viewer.clientHeight / 2;
+      setCurrent(h.page);
     }
-    for (const [i, rects] of Object.entries(byPage)) {
-      state.pages[i].layers.search.innerHTML = rects.map((r) => `<rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" fill="#ffeb3b" fill-opacity="0.45"/>`).join('');
+    if (was && was.page !== h.page) lightFound(was.page);
+    lightFound(h.page);
+    showFound();
+    const row = $('#search-results .cur');
+    if (row) row.scrollIntoView({ block: 'nearest' });
+  }
+  function inView(i, b) {
+    if (state.viewMode === 'single' && i !== state.current) return false;
+    const s = state.scale, r = state.pages[i].el.getBoundingClientRect(), v = viewer.getBoundingClientRect(), x = r.left + b.x * s, y = r.top + b.y * s;
+    return x >= v.left + 8 && x + b.w * s <= v.right - 8 && y >= v.top + 64 && y + b.h * s <= v.bottom - 8;
+  }
+  /** Look for it, sheet by sheet from the one you're on; go: to the first one found. */
+  async function findNow(q, go) {
+    const run = ++fnd.run, pages = state.pages;
+    clearTimeout(fnd.timer);
+    q = q.trim();
+    Object.assign(fnd, { q, cur: '', words: new Map(), marks: null, busy: !!q && pages.length > 0, seen: 0 });
+    if (q) findFor(q);
+    pages.forEach((_, i) => lightFound(i));
+    showFound();
+    if (!fnd.busy) return;
+    const first = Math.max(0, state.current), keep = pages.length <= 300;
+    let told = performance.now(), rest = told;
+    for (let k = 0; k < pages.length; k++) {
+      const i = (first + k) % pages.length, pg = pages[i], had = pg.words, pw = await pageWords(i);
+      if (run !== fnd.run || pages !== state.pages) return;
+      if (!keep && !had) delete pg.words; // (a very long set: not all its words kept at once)
+      fnd.words.set(pg, findWords(linesIn(pw)));
+      const here = findOn(i);
+      fnd.seen += pw.phrases.length + here.length;
+      if (here.length) {
+        // (zoomed in on part of the sheet: the first one there, if there is one)
+        const part = k === 0 && (pg.el.offsetHeight > viewer.clientHeight * 1.1 || pg.el.offsetWidth > viewer.clientWidth * 1.1);
+        if (go && !fnd.cur) goFound((part && here.find((h) => inView(i, h.boxes[0]))) || here[0]);
+        else lightFound(i);
+      }
+      const t = performance.now();
+      if (t - told > 250) { showFound(); told = t; }
+      if (t - rest > 24) { await new Promise((r) => setTimeout(r)); rest = performance.now(); if (run !== fnd.run) return; }
+    }
+    fnd.busy = false;
+    showFound();
+  }
+  function findStep(d) {
+    const q = ($('#find-bar').hidden ? $('#search-input') : $('#find-input')).value.trim();
+    if (q !== fnd.q) return findNow(q, true);
+    if (!q) return undefined;
+    if (!fnd.busy && state.pages.some((pg) => !fnd.words.has(pg))) return findNow(q, true); // (its sheets changed)
+    showFound(); // (as the markups are now)
+    const l = fnd.list, k = l.findIndex((h) => h.key === fnd.cur);
+    if (!l.length) return undefined;
+    const from = d > 0 ? l.findIndex((h) => h.page >= state.current) : l.findLastIndex ? l.findLastIndex((h) => h.page <= state.current) : l.length - 1;
+    return goFound(l[k < 0 ? (from < 0 ? (d > 0 ? 0 : l.length - 1) : from) : (k + d + l.length) % l.length]);
+  }
+  /** Typed in either box: found as you type (from two letters; one, with Enter). */
+  function findTyped(e) {
+    const v = e.target.value;
+    findIns().forEach((x) => x !== e.target && (x.value = v));
+    clearTimeout(fnd.timer);
+    fnd.timer = setTimeout(() => v.trim() !== fnd.q && (v.trim().length > 1 || !v.trim()) && findNow(v, true), 220);
+  }
+  function openFind() {
+    if (!state.pages.length) return toast('Open a PDF first');
+    const bar = $('#find-bar'), box = $('#find-input');
+    if (bar.hidden) {
+      bar.hidden = false;
+      if (box.value.trim() && box.value.trim() !== fnd.q) findNow(box.value, false);
+      else showFound();
+    }
+    box.focus();
+    box.select();
+  }
+  /** Put away: nothing lit. (forget: another drawing) */
+  function closeFind(forget) {
+    $('#find-bar').hidden = true;
+    if ($('#find-input') === document.activeElement) $('#find-input').blur();
+    if (forget === true) findIns().forEach((x) => (x.value = ''));
+    findNow('', false);
+  }
+  function findKeys(e) {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      e.stopPropagation(); // (one Enter, one step)
+      findStep(e.shiftKey ? -1 : 1);
+      if (matchMedia('(pointer: coarse)').matches) { PE.keyboard.hide(); e.target.blur(); } // the screen's keyboard away: the drawing in view (Enter goes on)
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      closeFind();
     }
   }
-
-  function hitRect(h) {
-    const vp = state.pages[h.page].vp;
-    const tx = pdfjsLib.Util.transform(vp.transform, h.item.transform);
-    const fh = Math.hypot(tx[2], tx[3]) || 10;
-    const s = h.item.str;
-    const w = h.item.width * vp.scale;
-    // apportion the item's width using proportional font metrics
-    const full = G.textWidth(s, 10) || 1;
-    const x0 = (G.textWidth(s.slice(0, h.start), 10) / full) * w;
-    const x1 = (G.textWidth(s.slice(0, h.start + h.len), 10) / full) * w;
-    return { x: tx[4] + x0, y: tx[5] - fh, w: Math.max(2, x1 - x0), h: fh * 1.2 };
+  for (const x of findIns()) {
+    x.addEventListener('input', findTyped);
+    x.addEventListener('keydown', findKeys);
   }
-
+  $('#find-bar').addEventListener('submit', (e) => e.preventDefault());
+  $('#find-bar').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-find]'), act = b && b.dataset.find;
+    if (act === 'prev' || act === 'next') findStep(act === 'next' ? 1 : -1);
+    if (act === 'close') closeFind();
+    if (act === 'list') {
+      activateTab('search', true);
+      showFound();
+    }
+  });
   $('#search-form').addEventListener('submit', (e) => {
     e.preventDefault();
-    runSearch($('#search-input').value);
+    findStep(1);
+  });
+  $('#search-results').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-hit]'), h = b && fnd.list[+b.dataset.hit];
+    if (!h) return;
+    if (narrow()) setPanel('left', false);
+    goFound(h);
   });
 
   /* ---------------- file actions ---------------- */
@@ -24056,7 +24263,7 @@
     if (!panelOpen('right') || !tab.classList.contains('active')) activateTab('props');
   }
 
-  function activateTab(name) {
+  function activateTab(name, quiet) {
     const btn = $(`.tab[data-tab="${name}"]`);
     const panel = btn.closest('.panel');
     const side = panel.classList.contains('left') ? 'left' : 'right';
@@ -24067,7 +24274,10 @@
     $$('.tab-body', panel).forEach((b) => (b.hidden = b.dataset.body !== name));
     if (name === 'bookmarks') renderBookmarks();
     if (name === 'sheets') renderSheetsPanel();
-    if (name === 'search') setTimeout(() => $('#search-input').focus(), 0);
+    if (name === 'search') {
+      showFound();
+      if (!quiet) setTimeout(() => $('#search-input').focus(), 0);
+    }
     if (name === 'attach') renderAttachments();
     if (name === 'punch') renderPunch();
     if (name === 'spaces') renderSpaces();
@@ -24082,6 +24292,7 @@
       ['T', 'Text box'], ['Q', 'Callout'], ['S', 'Stamp'], ['Shift+P', 'Photo (take or choose one for the drawing)'], ['Shift+O', 'Punch item'], ['Shift+S', 'Space'], ['K', 'Calibrate'], ['Shift+K', 'Viewport (a detail at its own scale)'], ['Shift+L', 'Legend (a table of the markups)'], ['M / Shift+M', 'Length / Polylength'],
       ['Shift+A', 'Perimeter'], ['Shift+R / Shift+E', 'Area (polygon / rectangle)'], ['Shift+V', 'Volume'], ['D', 'Diameter'], ['U', 'Angle'], ['O', 'Count'], ['Enter / double-click', 'Finish polyline, area, count'],
       ['Shift+D', 'Dimension (type your own value)'], ['X', 'Eraser (or flip the pen to its eraser end)'], ['Two fingers', 'Pinch to zoom, drag to scroll'], ['Esc', 'Cancel / deselect'], ['Delete', 'Delete selected'], ['Arrows (+Shift)', 'Nudge selected'],
+      ['Ctrl+F', 'Find words on the drawings, your notes and spaces'], ['Enter / Shift+Enter (or F3 / Shift+F3)', 'Find: the next one / the one before'],
       ['Shift-click / Ctrl-click', 'Add a markup to the selection (or take it out)'], ['Shift + drag on empty paper', 'Select the markups inside a box'], ['Ctrl+A', 'Select every markup on the page (in the markups list: every markup it shows)'],
       ['Ctrl+Z / Ctrl+Y', 'Undo / Redo'], ['Two-finger tap / three-finger tap', 'Undo / Redo (iPad)'], ['Ctrl+C / Ctrl+X / Ctrl+V / Ctrl+D', 'Copy / Cut / Paste at the pointer / Duplicate'], ['Ctrl+Shift+V', 'Paste in the same place'], ['Right-click, or press and hold', 'Cut, Copy, Paste here, Delete'], ['Ctrl+S', 'Save'], ['Ctrl+Shift+S', 'Save As'],
       ['Ctrl+O', 'Open'], ['[ / ]', 'Hide or show the left / right panel'], ['Ctrl+← / Ctrl+→', 'Previous / next page'], ['← / → (single page view)', 'Previous / next page'], ['Home / End', 'First / last page'], ['PgUp / PgDn', 'Previous / next page'],
@@ -24192,6 +24403,7 @@
     'read-schedule-cancel': () => cancelReadSchedule(),
     'show-tags': () => toggleShowTags(),
     'sheets-view': () => activateTab('sheets'),
+    find: () => openFind(),
     'floor-tabs': () => setFloorTabs(state.floorTabs === false),
     'auto-sheets-review': () => reviewSheets(),
     'show-links': () => setShowLinks(state.showLinks === false),
@@ -24673,6 +24885,14 @@
       }
       if (!mod) return; // the drawing behind doesn't get keys while a photo is open
     }
+    // Find: Ctrl+F (⌘F), F3 / Ctrl+G the next one (Shift: the one before) — in the Completion matrix, its Find a space
+    const again = e.key === 'F3' || (mod && key === 'g');
+    if (((mod && key === 'f' && !e.altKey) || again) && !$('#dlg').open && state.pages.length && $('#drop-hint').hidden) {
+      e.preventDefault();
+      if (!$('#photo-viewer').hidden || !$('#print-preview').hidden) return;
+      if (!$('#completion').hidden) { $('#cm-filter').focus(); return $('#cm-filter').select(); }
+      return again && fnd.q ? findStep(e.shiftKey ? -1 : 1) : openFind();
+    }
     if (mod && key === 'o') { e.preventDefault(); return pickAndOpen(); }
     if (mod && key === 's') { e.preventDefault(); return e.shiftKey ? saveAs() : save(); }
     if (mod && (key === 'z' || key === 'y') && inField && !$('#dlg').open && state.pages.length) {
@@ -24723,10 +24943,12 @@
     if (e.key === 'Escape') {
       if (state.pickRoom) return cancelPickRoom();
       if (state.draft) return cancelDraft();
+      if (!$('#find-bar').hidden) return closeFind();
       if (state.sel || hasMulti()) return select(null);
       return setTool('select');
     }
     if (e.key === 'Enter' && state.draft) { e.preventDefault(); return finishDraft(); }
+    if (e.key === 'Enter' && !$('#find-bar').hidden && !document.activeElement.closest('button, a, summary')) { e.preventDefault(); return findStep(e.shiftKey ? -1 : 1); }
     if (e.key === 'Backspace' && state.draft && MULTI_TOOLS.has(state.draft.type)) {
       e.preventDefault();
       return undoDraftPoint();

@@ -51,6 +51,7 @@
     'action:show-links': ['showlinks', 'Show Links', 'Show or hide the links on the drawing (a faint blue box) — hidden, a tap on a callout still goes to its sheet'],
     'action:schedules': ['schedules', 'Schedules', 'Schedules and keynotes: a sheet\'s lighting fixture schedule, its keynotes, doors, equipment… — read from the drawing or typed in. Then hover a tag on the plans (tap it on iPad) to see its row'],
     'action:read-schedule': ['readschedule', 'Read Schedule', 'Read a schedule from the drawing: drag a box around its table — its headings and rows are read for you, to check'],
+    'action:find': ['search', 'Find', 'Find (Ctrl+F): words on the drawings, your notes and spaces, on every sheet — Enter goes to the next one'],
     'action:build-toolbox': ['toolbox', 'Build Toolbox', 'Build Toolbox: a tool in the Tool Chest for each item on a schedule (each fixture, door or finish) — pick one, then count it or measure it on the drawing'],
     'action:show-tags': ['showtags', 'Show Tags', 'Outline the tags a schedule has (A, B, 3E…) on the sheets — hover one (tap it on iPad) to see its row'],
     'action:completion': ['matrix', 'Completion', "Completion matrix: every space and what's in it (grab bars, cabinets…) — check things off as they're done"],
@@ -117,6 +118,7 @@
       G('Select', ['select', 'selectbox', 'pan', 'action:copy', 'action:paste', 'action:flatten']),
       G('Markup', ['pen', 'write', 'highlight', 'eraser', 'text', 'callout', 'cloud', 'stamp']),
       G('Snap', ['action:snap-markup', 'action:snap-drawing', 'action:repeat-tool']),
+      G('Find', ['action:find']),
     ],
     markup: [
       G('Select', ['select', 'selectbox', 'pan', 'action:copy', 'action:paste', 'action:flatten', 'action:unflatten']),

@@ -500,6 +500,8 @@ function menu() {
       { type: 'separator' },
       { label: 'Copy', ...key('Ctrl+C'), click: act('copy') },
       { label: 'Paste', ...key('Ctrl+V'), click: act('paste') },
+      { type: 'separator' },
+      { label: 'Find…', ...key('Ctrl+F'), click: act('find') },
     ] },
     { label: '&View', submenu: [
       { label: 'Zoom in', ...key('Ctrl+='), click: act('zoom-in') },

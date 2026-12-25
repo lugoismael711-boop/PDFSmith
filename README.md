@@ -107,7 +107,7 @@ the program its version.
 | **Schedules and keynotes** | **View › Schedules**: a sheet's lighting fixture schedule, keynotes, doors, equipment… — filed in a folder for each discipline, a line each with its details (items, sheet, marked, layer), a click for its page. **Read Schedule** reads one from the drawing (drag a box around its table, every part of it shown as on the drawing; a discipline's tables can be one schedule) — or pick its kind and type it in, its headings filled in. Then **hover a tag** on the plans (*A*, *3E*, *D101*) to see its row by it; on iPad, tap it. **Show Tags** outlines them. **How many** of each type on each sheet, and **count markups** from them for the takeoff — one for each fixture, its row in Properties heading by heading, a Tool Chest set of its types. Edited in a grid, in Excel, kept in the PDF; see [Schedules and keynotes](#schedules-and-keynotes-what-the-tags-on-the-plans-mean) |
 | **Auto Sheets** | One click (**View › Sheets › Auto Sheets**) reads every sheet's number and name from its title block and every reference to another sheet. A **review** shows the index and the hyperlinks, with a picture of what was read, to check and fix. **Apply** then makes the **page labels** (*A-200.00 - North Elevation*), a **bookmark per sheet** named the same, and **links** from the details, sections, callouts, notes and the drawing index to their sheets. Tap a link to go there, **← Back** to come back. The links are the PDF's own, so Bluebeam follows them too. A record of each run is kept in the PDF: **View › Sheets › Index Report** shows it, with Excel and PDF exports. Each sheet's **discipline** and **floor** are read too: the **Sheets** view lists them by discipline, and **floor tabs** on a plan go to the other disciplines' sheets of the same floor at the same spot; see [Auto Sheets](#auto-sheets-labels-bookmarks-and-links-in-one-click) |
 | **Pages** | The left panel has three tabs: **Pages** (thumbnails), **Search** and **Bookmarks**. The files, the punch list and the space list open there from the ribbon (**Attachments**, **Punch List**, **Space List**), with a tab while they're open. Rotate, delete, insert a blank page, append another PDF. **Page labels** (sheet numbers such as A-101 instead of 1, 2, 3) and **bookmarks**, like Bluebeam's, saved in the PDF; see [Page labels and bookmarks](#page-labels-and-bookmarks) |
-| **Search** | Find text across the document with highlighted hits |
+| **Find** | **Ctrl+F** (or **Find** in the Home tab): words on the drawings, your notes and spaces, on every sheet, lit up as you type. See [Find](#find) |
 | **Saving** | **Ctrl+S** saves back into the PDF you opened, as Bluebeam does (Chrome and Edge; other browsers download a copy). **Ctrl+Shift+S** saves a copy elsewhere. Markups stay editable in Bluebeam Revu and Acrobat, with author, subject, comments, status and measurement scale. A dot next to the file name shows unsaved changes. Recent projects open with one tap from the start screen. **⋯ → Share PDF** sends the file through the system share menu, and **Save flattened copy** saves a copy with every markup burned into the page (to burn some of them into the drawing you're working on, use [Flatten](#flatten)). Work also auto-saves in the browser |
 | **Bluebeam round trip** | Opening a PDF turns the markups already in it into editable markups, whether they came from this app, Bluebeam Revu or Acrobat. That covers clouds, shapes, lines and arrows, pen strokes, text boxes, callouts, and length, polylength, area and perimeter measurements. Replies become part of the comment, review status (Accepted, Rejected…) carries over, and the measurement scale is picked up. Markups saved from this app come back exactly as they were unless someone changed them elsewhere, in which case the changes are kept. Other programs' links (they work here too: tap one), form fields and markup types the app doesn't have stay in the PDF untouched |
 
@@ -1764,12 +1764,25 @@ like Bluebeam's.
   viewports, and one covering the whole page sets that page's scale. Each measurement also carries
   its own scale. **Delete all markups** leaves viewports and spaces alone.
 
+## Find
+
+**Ctrl+F** (⌘F on a Mac or an iPad keyboard), or **Find** in the **Home** tab, opens a bar over the drawing. Type, and
+everything that matches lights up, starting with the sheet you're on.
+
+- **Enter** goes to the next one and **Shift+Enter** to the one before (**F3** / **Shift+F3** too, or **‹ ›**). The drawing goes there,
+  and zooms in when the lettering is too small to read.
+- It finds words on the drawings, sideways ones too, and a name on two or three lines (BOILER over ROOM). It also finds what you've
+  written: text boxes, notes, labels, photo descriptions and spaces' names. Capitals don't matter.
+- **The list button** opens the **Search** tab on the left with every one, sheet by sheet. Tap one to go to it.
+- **Esc** or **✕** closes it and clears the highlights. In the Completion matrix, Ctrl+F goes to its own **Find a space**.
+- A scanned drawing, or one whose lettering is drawn as lines, has no text to find: the bar says **No text**.
+
 ## Keyboard shortcuts
 
 On iPad, **tap with two fingers to undo** and with three fingers to redo, on the drawing and when
 marking up a photo. Open the **⋯ menu → Keyboard shortcuts** for the full list. The common ones are V select,
 P pen, W write (the handwriting pad), C cloud, T text, Q callout, S stamp, M length, Shift+R area,
-O count, Ctrl+Z undo and Ctrl+S save. With a shape half drawn (a space, an area, a polyline…), **Ctrl+Z**
+O count, Ctrl+F find, Ctrl+Z undo and Ctrl+S save. With a shape half drawn (a space, an area, a polyline…), **Ctrl+Z**
 takes back its last point and **Ctrl+Y** puts it back. Shift-click adds a markup to the selection, and Ctrl+A selects
 every markup on the page. Shift+L places a legend. **Ctrl+← / Ctrl+→** go to the previous / next page,
 in either view. **Alt+←** goes back after following a link to another sheet.
