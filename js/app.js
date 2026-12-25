@@ -241,7 +241,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.99.48';
+  const APP_VERSION = '1.99.49';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -954,7 +954,7 @@
           if (!sp || !sp.id || !Array.isArray(sp.points) || have.has(sp.id) || seen.has(sp.id) || sp.page >= pages.length) continue;
           state.annots.push({
             id: sp.id, type: 'space', page: sp.page, points: sp.points, style: { ...DEFAULT_STYLES.space, ...(sp.style || {}) },
-            space: { name: sp.name || 'Space', tier: +sp.tier || 0, ...(typeof sp.tie === 'string' && sp.tie ? { tie: sp.tie } : {}), ...(cleanWork(sp.work) ? { work: cleanWork(sp.work) } : {}), ...(sp.own ? { own: 1 } : {}), ...(sp.fin && typeof sp.fin === 'object' ? { fin: sp.fin } : {}), ...(sp.chk && typeof sp.chk === 'object' ? { chk: sp.chk } : {}) },
+            space: { name: sp.name || 'Space', tier: +sp.tier || 0, ...(typeof sp.tie === 'string' && sp.tie ? { tie: sp.tie } : {}), ...(cleanWork(sp.work) ? { work: cleanWork(sp.work) } : {}), ...(sp.own ? { own: sp.own === 2 ? 2 : 1 } : {}), ...(sp.fin && typeof sp.fin === 'object' ? { fin: sp.fin } : {}), ...(sp.chk && typeof sp.chk === 'object' ? { chk: sp.chk } : {}) },
             subject: 'Space', label: '', author: sp.author || '', created: sp.created || new Date().toISOString(), comment: '', status: '', ...(Array.isArray(sp.log) && sp.log.length ? { log: sp.log } : {}),
           });
           (state.importedIds = state.importedIds || []).push(sp.id);
@@ -983,6 +983,8 @@
       state.cloud = null;
       state.sync = null;
       autoReset();
+      spaceReindex();
+      oneBuilding();
       if (first) keepBase(state.docKey, state.docKey, JSON.stringify(allWork()));
     }
     showDrawing(keepPage);
@@ -3234,6 +3236,7 @@
     // legends keep up: the pages of any whose list changed are drawn again too
     const lp = refreshLegends();
     if (pages && lp.size) pages = [...new Set([...pages, ...lp])];
+    oneBuilding();
     const tp = syncTies(); // a space on several sheets: its name, level and finishes on all of them
     if (pages && tp.length) pages = [...new Set([...pages, ...tp])];
     state.dirty = true;
@@ -5327,18 +5330,56 @@
     if (!parts.has(a.space.tie)) parts.set(a.space.tie, floorParts(l));
     return parts.get(a.space.tie).find((x) => x.includes(a)) || [a];
   }
+  const isFloor = (t) => levelKind(tierName(t || 0)) === 'floor';
+  const isBldg = (a) => (levelKind(tierName(a.space.tier || 0)) || spaceKind(a.space.name || '')) === 'bldg';
+  /** The one a building was first drawn as, of all its outlines (tieHead: of its floor's). */
+  const tieFirst = (a) => { const l = tieAll(a); return l.find((x) => x.id === a.space.tie) || l[0]; };
+  /** On several floors: its outlines are in more than one part. */
+  const inParts = (a) => tieAll(a).length > tieMembers(a).length;
+  /** …and it's shown as one: not when the floors are at the top, with no space over them (each floor then has what's on it, the
+   *  building too). */
+  const asOne = (a) => inParts(a) && !floorsOnTop();
+  function floorsOnTop() {
+    const idx = spaceIdx();
+    if (idx.top == null) idx.top = isFloor(Math.min(...[...idx.map.values()].flat().map((x) => x.a.space.tier || 0)));
+    return idx.top;
+  }
+  /** Outlines of buildings with the same name are one building, whichever sheets they're on: tied by themselves. Not one said to be
+   *  another (space.own: 2), nor ones in different spaces above (two projects, each with a Building A). */
+  function oneBuilding() {
+    const by = new Map();
+    for (const a of state.annots) {
+      if (a.type !== 'space' || !a.space || !a.points || a.points.length < 3 || !String(a.space.name || '').trim() || a.space.own === 2 || !isBldg(a)) continue;
+      const k = nameKey(a);
+      (by.get(k) || by.set(k, []).get(k)).push(a);
+    }
+    for (const l of by.values()) {
+      if (l.length < 2 || (l[0].space.tie && l.every((x) => x.space.tie === l[0].space.tie))) continue;
+      const up = new Map(l.map((x) => [x, spacePathAt(x.page, anchorOf(x), x, x.space.tier || 0).filter((y) => !isFloor(y.tier))])), sets = [];
+      for (const x of l.filter((y) => up.get(y).length)) {
+        const s = sets.find((q) => q.every((y) => !atOdds(up.get(x), up.get(y))));
+        if (s) s.push(x);
+        else sets.push([x]);
+      }
+      const bare = l.filter((y) => !up.get(y).length); // (nothing drawn round it: a site plan)
+      if (bare.length && sets.length < 2) sets[0] = [...(sets[0] || []), ...bare];
+      for (const s of sets) if (new Set(s.map((x) => x.space.tie || x.id)).size > 1) tieTogether(s.sort((x, y) => String(x.created || '').localeCompare(String(y.created || '')) || (x.id < y.id ? -1 : 1)));
+    }
+  }
   /** Tied outlines, the ones of one floor together. */
   function floorParts(l) {
     const tier = Math.min(...l.map((x) => x.space.tier || 0)), fl = spaceTiers().findIndex((n) => levelKind(n) === 'floor');
-    if (fl < 0 || fl >= tier || (levelKind(tierName(tier)) || spaceKind(l[0].space.name || '')) !== 'bldg') return [l];
+    if (fl < 0 || fl >= tier || !isBldg({ space: { tier, name: l[0].space.name } })) return [l];
     const floor = new Map(l.map((x) => [x, (spacePathAt(x.page, anchorOf(x), x, tier).find((y) => y.tier === fl) || { name: '' }).name]));
     // (no floor drawn round it: what its sheet's title says)
     const apart = (x, y) => { const m = floor.get(x), n = floor.get(y); return m && n ? !sameWord(m, n) : !!(m || n) && floorsApart(x.page, y.page); };
     const parts = [], first = l.find((x) => x.id === x.space.tie), rank = (x) => (floor.get(x) ? 0 : 2) + (x === first ? 0 : 1);
+    // (a site plan, that could be any of its floors': the building's as a whole)
+    let whole = null;
     for (const x of [...l].sort((y, z) => rank(y) - rank(z))) {
-      const p = parts.find((q) => q.every((y) => !apart(x, y)));
+      const fit = parts.filter((q) => q !== whole && q.every((y) => !apart(x, y))), p = floor.get(x) || fit.length === 1 ? fit[0] : whole;
       if (p) p.push(x);
-      else parts.push([x]);
+      else parts.push(floor.get(x) ? [x] : (whole = [x]));
     }
     return parts;
   }
@@ -5369,7 +5410,7 @@
     const list = [...best.entries()].sort((x, y) => x[0] - y[0]).map(([, v]) => v.a);
     // in a space tied to other sheets: its floor and apartment are the space's own, though they aren't drawn on this one
     let k = list.length - 1;
-    while (k >= 0 && tieMembers(list[k]).length < 2) k--;
+    while (k >= 0 && tieAll(list[k]).length < 2) k--;
     return pathWork([...(k < 0 ? [] : tiedPath(list[k])), ...list.slice(k + 1).flatMap((a) => [...roomsIn(a), { tier: a.space.tier || 0, name: a.space.name, id: a.id }])], workAt(page, pt, exclude, below) || (list.length && spaceIdx().works ? 'New' : ''));
   }
   /** A tied space's path, the same on each of its sheets: from the sheet with the most drawn around it (the first one's,
@@ -5391,11 +5432,16 @@
       // (put on another floor's sheet, or in another apartment, it's still where it was)
       if (p.length > up.length && !floorsApart(head.page, x.page) && !atOdds(p, up)) up = p;
     }
+    // a building on a sheet with less drawn round it (a site plan): still in what it's in on the others, its floor aside
+    if (isBldg(head)) for (const x of tieAll(a)) {
+      const p = spacePathAt(x.page, anchorOf(x), x, tier).filter((y) => !isFloor(y.tier) && !up.some((z) => z.tier === y.tier));
+      if (p.length) up = [...up, ...p].sort((y, z) => y.tier - z.tier);
+    }
     idx.ups.set(head.id, up);
     return up;
   }
   /** The levels above a space. */
-  const upPath = (a) => (tieMembers(a).length > 1 ? tiedUp(a) : spacePathAt(a.page, anchorOf(a), a, a.space.tier || 0));
+  const upPath = (a) => (tieAll(a).length > 1 ? tiedUp(a) : spacePathAt(a.page, anchorOf(a), a, a.space.tier || 0));
   /** The spaces of its own level that an outline is drawn inside of, the outermost first: Bedroom 1, for a closet that's on the
    *  Room level too. (Nearly all of it is in there: not a hall that goes round a room. A floor isn't in a floor.) */
   function roomsRound(a) {
@@ -5437,7 +5483,7 @@
     if (!a || !a.points || !a.points.length) return [];
     if (a.type === 'space') {
       if (!a.space) return [];
-      if (tieMembers(a).length > 1) return pathWork([...tiedPath(a)], workOf(a));
+      if (tieAll(a).length > 1) return pathWork([...tiedPath(a)], workOf(a));
       return pathWork([...spacePathAt(a.page, anchorOf(a), a, a.space.tier), ...roomsIn(a), { tier: a.space.tier, name: a.space.name, id: a.id }], workOf(a));
     }
     return spacePathAt(a.page, anchorOf(a));
@@ -5549,6 +5595,12 @@
     const rank = (x) => (x.odds ? 100 : 0) + (!nm ? 0 : (x.exact ? 0 : x.copy ? 1 : 2) * 4 + (x.level ? 0 : 2) + (x.here ? 0 : 1)); // (no name yet: as they're listed)
     return out.sort((x, y) => rank(x) - rank(y) || by(x.path, y.path, x.spaces[0].page, y.spaces[0].page));
   }
+  /** For picking: a building on several floors once, without its floors. */
+  function eachOnce(list) {
+    const seen = new Set();
+    return list.filter((x) => { const a = x.spaces[0], tie = inParts(a) && a.space.tie; return !tie || (!seen.has(tie) && seen.add(tie)); });
+  }
+  const choiceText = (x) => spaceText(inParts(x.spaces[0]) ? pathWork(x.path.filter((y) => !isFloor(y.tier)), x.path.work) : [...x.path]);
   /** The one it plainly is, among those: the only one in a floor or apartment with its name (on its own sheet, if there
    *  are more). */
   function plainlySame(list, copies) {
@@ -5613,7 +5665,7 @@
       const works = hasWorks() ? [...new Set(e.spaces.map(workOf))].sort(byWork) : [], pages = [...new Set(e.spaces.map((x) => sheetShort(x.page)))];
       const up = e.path.slice(0, -1).map((x) => x.name).join(' › '), name = e.path[e.path.length - 1].name;
       return `<label class="jl-row"><span>${up ? `<span class="muted small">${esc(up)} ›</span> ` : ''}<b>${esc(name)}</b> ${works.map((w) => workPill(w)).join(' ')} <span class="muted small">${esc(pages.join(', '))}</span></span>` +
-        `<select data-jl="${k}" aria-label="${esc(name)}: part of"><option value="">${to ? 'Leave it on its own' : 'Pick the room…'}</option>${sameChoices(e.spaces[0], null, null, true).map((c) => `<option value="${esc(c.key)}"${to && c.key === to.key ? ' selected' : ''}>${esc(spaceText([...c.path]))}</option>`).join('')}</select></label>`;
+        `<select data-jl="${k}" aria-label="${esc(name)}: part of"><option value="">${to ? 'Leave it on its own' : 'Pick the room…'}</option>${eachOnce(sameChoices(e.spaces[0], null, null, true)).map((c) => `<option value="${esc(c.key)}"${to && c.key === to.key ? ' selected' : ''}>${esc(choiceText(c))}</option>`).join('')}</select></label>`;
     };
     const r = await dialog({ title: 'Part of a space you have already', ok: 'Join', focus: false, html: `<p class="muted small">Each becomes one more outline of the space you pick: one row in the matrix, and everything marked up in it counts there. Demo and New stay as they are.</p><div class="jl">${l.map(row).join('')}</div>` });
     if (!r || state.doc !== doc) return;
@@ -5644,13 +5696,13 @@
   /** Same space as…: the one selected made part of another (or, one of several outlines, a space of its own again). */
   async function askSame(a) {
     if (!a || a.type !== 'space' || !a.space) return toast('Select a space first: tap its outline, or its row in the Space List');
-    const list = sameChoices(a, null, null, true), many = tieAll(a).length > 1, doc = state.doc;
+    const list = eachOnce(sameChoices(a, null, null, true)), many = tieAll(a).length > 1, doc = state.doc, on = [...new Set(tieAll(a).map((x) => x.page))].sort((x, y) => x - y).map(sheetShort);
     if (!list.length && !many) return toast('There’s no other space yet to make it one with', 3500);
     const best = plainlySame(list, true) || list.find((x) => x.exact && !x.odds) || list.find((x) => x.copy && !x.odds);
-    const options = [...(best ? [] : [{ value: '', label: 'Pick a space…' }]), ...list.map((x) => ({ value: x.key, label: spaceText([...x.path]) })), ...(many ? [{ value: '~own', label: '— None: make this outline a space of its own' }] : [])];
+    const options = [...(best ? [] : [{ value: '', label: 'Pick a space…' }]), ...list.map((x) => ({ value: x.key, label: choiceText(x) })), ...(many ? [{ value: '~own', label: '— None: make this outline a space of its own' }] : [])];
     const r = await dialog({
       title: `${a.space.name || 'This space'} is the same space as…`, ok: 'Save', focus: false,
-      html: `<p class="muted small">For a detail, a diagram or another plan of a room you have already. It takes that room’s name, floor and row in the matrix, and everything marked up in it counts there.${many ? ` Its ${tieAll(a).length} outlines go along.` : ''}</p>`,
+      html: many ? `<p class="sp-already">✓ It’s one space already, ${on.length > 1 ? `on ${esc(andList(on))}` : `${tieAll(a).length} outlines on ${esc(on[0])}`}.</p><p class="muted small">Pick another space only if they’re the same one: its ${tieAll(a).length} outlines go along.</p>` : '<p class="muted small">For a detail, a diagram or another plan of a room you have already. It takes that room’s name, floor and row in the matrix, and everything marked up in it counts there.</p>',
       fields: [{ name: 'to', label: 'Space', type: 'select', value: best ? best.key : '', options }],
     });
     if (!r || !r.to || state.doc !== doc || !state.annots.includes(a)) return;
@@ -5803,8 +5855,8 @@
     const fill = () => {
       const was = sel.value;
       out.space.tier = +level.value;
-      list = sameChoices(out, name.value, null, true).filter((x) => loose || (x.exact && !x.odds));
-      sel.innerHTML = `<option value="">${loose ? 'No, a new space' : 'A space of its own'}</option>${list.map((x) => `<option value="${esc(x.key)}">${esc(spaceText([...x.path]))}</option>`).join('')}`;
+      list = eachOnce(sameChoices(out, name.value, null, true)).filter((x) => loose || (x.exact && !x.odds));
+      sel.innerHTML = `<option value="">${loose ? 'No, a new space' : 'A space of its own'}</option>${list.map((x) => `<option value="${esc(x.key)}">${esc(choiceText(x))}</option>`).join('')}`;
       box.hidden = !list.length;
       // (on a sheet with only the floor drawn: the one room of that name in it)
       const deep = list.filter((x) => x.path.length > depth), plain = loose ? plainlySame(list) : deep.length === 1 && !deep[0].here ? deep[0] : null;
@@ -5840,7 +5892,7 @@
     });
     level.addEventListener('change', fill);
     fill();
-    return () => { const e = sel.value && spaceGroups().byKey.get(sel.value); return { same: e ? e.spaces[0] : null, own: !e && list.some((x) => x.exact) }; };
+    return () => { const e = sel.value && spaceGroups().byKey.get(sel.value); return { same: e ? e.spaces[0] : null, own: e || !list.some((x) => x.exact) ? 0 : mine ? 2 : 1 }; };
   }
   /** A level's color: the one its spaces have (of the levels' colors: not one picked by hand), else one no other level has. */
   function levelColor(t, not) {
@@ -5877,7 +5929,7 @@
     const r = await spaceDialog('New space', { tier, at: tmp, html: parents.length ? `<p class="muted small">Inside: <b>${esc(spaceText([...parents]))}</b></p>` : '' });
     if (!r) return;
     const a = newSpace(d.page, pts, r.name, r.tier);
-    if (r.own) a.space.own = 1; // (offered as one there is, and it isn't: not asked again)
+    if (r.own) a.space.own = r.own; // (offered as one there is, and it isn't: not asked again)
     putWork(a, r.work);
     place(a, () => {
       spaceReindex();
@@ -5964,7 +6016,7 @@
   function onLevel(t) {
     const by = new Map();
     for (const a of state.annots) {
-      if (a.type !== 'space' || !a.space || (+a.space.tier || 0) !== t || tieHead(a) !== a) continue;
+      if (a.type !== 'space' || !a.space || (+a.space.tier || 0) !== t || (asOne(a) ? tieFirst : tieHead)(a) !== a) continue;
       const k = String(a.space.name || '').trim().toLowerCase();
       (by.get(k) || by.set(k, { name: a.space.name || 'Space', spaces: [] }).get(k)).spaces.push(a);
     }
@@ -6201,6 +6253,7 @@
 
   /* Spaces panel: the tree (floor › apartment › room…), how many markups are in each */
   let spacesStale = true;
+  let spRows = new Map(); // the outlines a building's row stands for, as listed last
   function renderSpaces() {
     const body = $('[data-body="spaces"]');
     if (!body || body.hidden) {
@@ -6224,37 +6277,61 @@
         if (a.punch) punches.set(x.id, (punches.get(x.id) || 0) + 1);
       }
     }
-    const kids = new Map();
-    const roots = [];
+    const kids = new Map(), roots = [], put = (parent, sp) => (parent ? (kids.get(parent) || kids.set(parent, []).get(parent)).push(sp) : roots.push(sp));
+    // a building on several floors is listed once, in what it's in, its rooms under the floor they're on (with Floor as the top
+    // level the list goes by floor: it's in each); its outline on a site plan isn't another one
+    const ties = new Map(), rows = new Map(), listedAs = new Map(), floorOf = (sp) => (spacePath(sp).slice(0, -1).find((y) => isFloor(y.tier)) || { name: '' }).name;
     for (const sp of spaces) {
-      const parents = spacePath(sp).slice(0, -1);
-      const parent = parents.length ? parents[parents.length - 1].id : null;
-      if (parent) {
-        if (!kids.has(parent)) kids.set(parent, []);
-        kids.get(parent).push(sp);
-      } else roots.push(sp);
+      if (inParts(sp)) (ties.get(sp.space.tie) || ties.set(sp.space.tie, []).get(sp.space.tie)).push(sp);
+      else put((spacePath(sp).slice(0, -1).pop() || {}).id, sp);
     }
-    const bySpace = spaceSorter(), pathOf = new Map(spaces.map((sp) => [sp, spacePath(sp)])), pages = state.spaceOrder && state.spaceOrder.by === 'page';
-    const inOrder = (x, y) => (pages ? x.page - y.page : 0) || bySpace(pathOf.get(x), pathOf.get(y), x.page, y.page) || x.page - y.page;
+    const inside = new Set([...ties.values()].flat().flatMap((sp) => spacePath(sp).slice(0, -1).map((y) => y.id)));
+    for (const l of ties.values()) {
+      const on = l.filter((sp) => kids.has(sp.id) || inside.has(sp.id) || floorOf(sp)), first = on[0] || l.find((sp) => sp.id === sp.space.tie) || l[0], each = asOne(first) || !on.length ? [first] : on;
+      for (const sp of each) rows.set(sp.id, { sp, parts: each.length > 1 && sp !== first ? [sp] : l.filter((x) => x === sp || !each.includes(x)), floors: each.length < 2 && on.length > 1 ? on : null });
+      for (const r of rows.values()) for (const x of r.parts) listedAs.set(x.id, r.sp.id);
+    }
+    for (const r of rows.values()) {
+      const up = spacePath(r.sp).slice(0, -1).filter((y) => !r.floors || !isFloor(y.tier)).pop(), as = up && listedAs.get(up.id);
+      put(!up ? null : as && rows.get(as).floors ? `+${as}` : as || up.id, r.sp); // (a building in a building: not on one floor of it)
+    }
+    // what's in a row: [the floor it's on, or null; the spaces there]
+    const kidsOf = (sp) => {
+      const f = (rows.get(sp.id) || {}).floors;
+      return f ? [[null, kids.get(`+${sp.id}`) || []], ...f.map((x) => [x, kids.get(x.id) || []])] : [[null, kids.get(sp.id) || []]];
+    };
+    spRows = new Map([...rows].map(([id, r]) => [id, r.parts.flatMap(tieMembers)]));
+    const bySpace = spaceSorter(), by = (state.spaceOrder || {}).by, once = (sp) => !!(rows.get(sp.id) || {}).floors;
+    const pathOf = new Map(spaces.map((sp) => [sp, spacePath(sp).filter((y) => by === 'mine' || !once(sp) || !isFloor(y.tier))]));
+    const inOrder = (x, y) => (by === 'page' ? x.page - y.page : 0) || bySpace(pathOf.get(x), pathOf.get(y), x.page, y.page) || x.page - y.page;
+    // (floors before the buildings on them, in your own order too)
+    const sorted = (l) => (by === 'mine' && l.some(once) ? l.sort((x, y) => (x.space.tier || 0) - (y.space.tier || 0) || inOrder(x, y)) : l.sort(inOrder));
     const pagesUsed = new Set(spaces.map((x) => x.page));
     let html = levelsNote() + looseNote('sp-note');
     // the spaces in a space can be hidden (▾): it says how many, and is lit when the one selected is among them
-    const shut = new Set(state.spFold || []), cur = selected(), inSel = new Set(cur && cur.type === 'space' && cur.space ? spacePath(cur).slice(0, -1).map((x) => x.id) : []);
-    const under = (sp) => (kids.get(sp.id) || []).reduce((n, c) => n + 1 + under(c), 0);
-    spParents = [...kids.keys()];
-    $('#sp-fold-all').hidden = !kids.size;
-    $('#sp-fold-all').textContent = spaces.some((sp) => kids.has(sp.id) && !shut.has(sp.id)) ? 'Hide child spaces' : 'Show child spaces';
+    const shut = new Set(state.spFold || []), cur = selected(), inSel = new Set(cur && cur.type === 'space' && cur.space ? spacePath(cur).slice(0, -1).map((x) => listedAs.get(x.id) || x.id) : []);
+    const under = (sp) => kidsOf(sp).reduce((n, [, l]) => n + l.reduce((m, c) => m + 1 + under(c), 0), 0);
+    spParents = spaces.filter((sp) => !listedAs.has(sp.id) || listedAs.get(sp.id) === sp.id).filter((sp) => under(sp)).map((sp) => sp.id);
+    $('#sp-fold-all').hidden = !spParents.length;
+    $('#sp-fold-all').textContent = spParents.some((id) => !shut.has(id)) ? 'Hide child spaces' : 'Show child spaces';
     const row = (sp, depth) => {
       const inside = under(sp), folded = inside > 0 && shut.has(sp.id);
-      const n = counts.get(sp.id) || 0, pn = punches.get(sp.id) || 0, on = tieMembers(sp), sheets = [...new Set(on.map((x) => sheetShort(x.page)))], works = hasWorks() ? [...new Set(on.map(workOf))].filter((w, i, l) => l.length > 1 || w === 'Demo').sort(byWork) : [];
+      const f = rows.get(sp.id), sum = (m) => (f ? f.parts : [sp]).reduce((k, x) => k + (m.get(x.id) || 0), 0), n = sum(counts), pn = sum(punches), on = (spRows.get(sp.id) || tieMembers(sp)).slice().sort((x, y) => x.page - y.page), sheets = [...new Set(on.map((x) => sheetShort(x.page)))], works = hasWorks() ? [...new Set(on.map(workOf))].filter((w, i, l) => l.length > 1 || w === 'Demo').sort(byWork) : [];
       html += `<div class="sp-row${on.some((x) => x.id === state.sel) ? ' sel' : folded && inSel.has(sp.id) ? ' has-sel' : ''}" data-sp="${esc(sp.id)}" style="--d:${depth}">` +
         `<button type="button" class="sp-del" data-sp-del="${esc(sp.id)}" tabindex="-1" title="Delete this space (the markups inside stay)">Delete</button><div class="sp-slide">` +
         (inside ? `<button type="button" class="sp-fold" data-sp-fold="${esc(sp.id)}" aria-expanded="${!folded}" aria-label="${folded ? 'Show' : 'Hide'} the spaces in ${esc(sp.space.name)}" title="${folded ? 'Show' : 'Hide'} the spaces in it"><i style="border-top-color:${esc(sp.style.stroke)}"></i></button>` : `<span class="sp-dot" style="background:${esc(sp.style.stroke)}"></span>`) +
         `<span class="sp-name"><b>${esc(sp.space.name)}</b><span class="muted small${works.length ? ' wks' : ''}">${esc(tierName(sp.space.tier))}${folded ? ` · ${inside} space${inside > 1 ? 's' : ''} in it` : ''}${works.length ? ` ${works.map((w) => workPill(w)).join(' ')}` : ''}${sheets.length > 1 ? ` · <b class="sp-on" title="The same space on these sheets">${esc(sheets.join(', '))}</b>` : pagesUsed.size > 1 && !depth ? ' · ' + esc(pageLabel(sp.page)) : ''}</span></span>` +
         `<span class="sp-n muted small">${n ? n + ' markup' + (n > 1 ? 's' : '') : ''}${pn ? ` · 📍${pn}` : ''}</span><button type="button" class="sp-room" data-sp-room="${esc(sp.id)}" title="What’s in ${esc(sp.space.name)}: to do, photos, notes" aria-label="What’s in ${esc(sp.space.name)}">›</button></div></div>`;
-      if (!folded) for (const c of (kids.get(sp.id) || []).sort(inOrder)) row(c, depth + 1);
+      if (!folded) for (const [at, l] of kidsOf(sp).sort(([x], [y]) => (!x || !y ? !!x - !!y : bySpace(spacePath(x), spacePath(y), x.page, y.page) || x.page - y.page))) {
+        if (at && l.length) {
+          // (no floor drawn round it: the one its rooms' sheets are of)
+          const on = tieMembers(at).find((x) => x.page === l[0].page) || at, fl = [...new Set(l.map((x) => (sheetGroups()[x.page] || {}).floor || ''))], name = floorOf(at) || (fl.length === 1 && fl[0]) || sheetShort(on.page);
+          html += `<button type="button" class="sp-floor${tieMembers(at).some((x) => x.id === state.sel) ? ' on' : ''}" data-sp-on="${esc(on.id)}" style="--d:${depth + 1}" title="${esc(sp.space.name)} on ${esc(name)}: go to it">${esc(name)}</button>`;
+        }
+        for (const c of sorted(l)) row(c, depth + 1);
+      }
     };
-    roots.sort(inOrder).forEach((sp) => row(sp, 0));
+    sorted(roots).forEach((sp) => row(sp, 0));
     $('#sp-tree').innerHTML = html;
   }
 
@@ -6336,7 +6413,7 @@
   function deleteSpace(id) {
     const a = state.annots.find((x) => x.id === id && x.type === 'space');
     if (!a) return;
-    const all = new Set(tieMembers(a)); // in the list it's one space: gone from each of its sheets
+    const all = new Set((asOne(a) ? tieAll : tieMembers)(a)); // in the list it's one space: gone from each of its sheets
     pushUndo();
     keepRoomLog([...all]);
     state.annots = state.annots.filter((x) => !all.has(x));
@@ -6357,8 +6434,8 @@
     if (rm) return openRoom(state.annots.find((x) => x.id === rm.dataset.spRoom));
     const f = e.target.closest('[data-sp-fold]');
     if (f) return foldSpaces([f.dataset.spFold], f.getAttribute('aria-expanded') === 'true');
-    const r = e.target.closest('[data-sp]');
-    const first = r && state.annots.find((x) => x.id === r.dataset.sp), here = first ? tieMembers(first).filter((x) => x.page === state.current) : [];
+    const r = e.target.closest('[data-sp], [data-sp-on]'), fl = r && r.dataset.spOn; // (a building's row, or one of its floors)
+    const first = r && state.annots.find((x) => x.id === (fl || r.dataset.sp)), here = first ? (fl ? tieMembers(first) : spRows.get(first.id) || tieMembers(first)).filter((x) => x.page === state.current) : [];
     const a = here[(here.findIndex((x) => x.id === state.sel) + 1) % (here.length || 1)] || first; // (on two plans of the sheet: tapped again, the other one)
     if (!a) return;
     if (state.tool !== 'select') setTool('select');
@@ -6696,7 +6773,7 @@
       if (src[i].page !== page && a) b.space.name = floorName(b.space.name || '', src[i].page, page);
       const want = b.space.name;
       ownSpace(b, fresh ? nameMixed : nameTaken);
-      if (fresh || other) b.space.own = 1;
+      if (fresh || other) b.space.own = 2;
       if (b.space.name !== want) clash = true;
     });
     changed([...new Set([...(a ? [a.page] : []), page])]);
@@ -6743,7 +6820,7 @@
     if (!state.annots.includes(b)) return;
     pushUndo();
     ownSpace(b);
-    b.space.own = 1;
+    b.space.own = 2;
     changed([b.page]);
     toastAction(`${b.space.name} is a space of its own`, 'Rename…', () => renameSpace(b), 7000);
   }
@@ -7780,15 +7857,15 @@
   function logCardHTML(row, col) {
     const to = col && !(row && row.spaces.length) ? 'type' : row && row.spaces.length ? (col ? 'cell' : 'room') : '';
     if (!to || (col && col.fin)) return '';
-    const ids = row ? new Set(row.spaces.map((s) => s.id)) : null, list = [], n = row ? row.path.length : 0;
+    const ids = row ? new Set(row.spaces.map((s) => s.id)) : null, list = [];
     for (const r of logRows()) {
       if (r.a && r.a.type !== 'space') continue;
       if (r.e.fin || taskOf(r.e) || !logHit(r)) continue; // (with what it's on)
-      const own = r.a && ids && (row.kids ? inPath(r.path, row.key, n) : ids.has(r.a.id));
+      const own = r.a && ids && (row.kids ? rowHas(row, r.path) : ids.has(r.a.id));
       if (to === 'room' ? own : r.key === col.key && (to === 'type' || own || !r.a)) list.push(r);
     }
     list.sort((x, y) => logOrder(x.e, y.e));
-    const over = (r) => (to === 'room' ? [row.kids && pathText(r.path.slice(n)), r.item || (!cm.trade && r.e.tr)].filter(Boolean).join(' · ') : to === 'cell' ? (r.a ? '' : `Every ${col.name}`) : r.a ? logWhere(r) : '');
+    const over = (r) => (to === 'room' ? [row.kids && pathText(restOf(row, r.path)), r.item || (!cm.trade && r.e.tr)].filter(Boolean).join(' · ') : to === 'cell' ? (r.a ? '' : `Every ${col.name}`) : r.a ? logWhere(r) : '');
     return `<div class="lg-card"><div class="lg-head"><b>Notes and action items</b></div>${list.map((r) => logEntryHTML(r.e, esc(over(r)))).join('')}` +
       `<div class="row gap"><button type="button" class="btn small" data-log-to="${to}" data-log-kind="note">＋ Note</button><button type="button" class="btn small" data-log-to="${to}" data-log-kind="act">＋ Action item</button></div></div>`;
   }
@@ -7957,17 +8034,20 @@
     if (Object.keys(c).length) sp.space.chk = c;
     else delete sp.space.chk;
   }
+  /** A building on several floors has its list once: with the floor it was first drawn on. */
+  const oncePer = (e) => !asOne(e.spaces[0]) || e.spaces.includes(tieFirst(e.spaces[0]));
+  const tieAllOf = (e) => (asOne(e.spaces[0]) ? [...new Set([...e.spaces, ...tieAll(e.spaces[0])])] : e.spaces);
   /** Every room's tasks, as items to check off. (Not a room that's only on demolition plans.) */
   function taskItems() {
     const by = new Map(), out = [];
     for (const t of state.tasks || []) by.set(t.kind, [...(by.get(t.kind) || []), t]);
     if (by.size) for (const e of spaceGroups().byKey.values()) {
       const l = kindKeys(e.path).flatMap((k) => by.get(k) || []);
-      if (!l.length || onlyDemo(e.spaces)) continue;
-      const a = finSpace(e.spaces), path = spacePath(a), pt = anchorOf(a);
+      if (!l.length || onlyDemo(e.spaces) || !oncePer(e)) continue;
+      const a = finSpace(e.spaces), path = spacePath(a), pt = anchorOf(a), spaces = tieAllOf(e);
       for (const t of l) {
-        const c = chkOf(e.spaces, t.id);
-        if (!c || !c.na) out.push({ a, spaces: e.spaces, todo: t, k: -1, subject: t.trade || CHECK_COL, page: a.page, pt, path, done: !!c, at: (c && c.at) || '', by: (c && c.by) || '' });
+        const c = chkOf(spaces, t.id);
+        if (!c || !c.na) out.push({ a, spaces, todo: t, k: -1, subject: t.trade || CHECK_COL, page: a.page, pt, path, done: !!c, at: (c && c.at) || '', by: (c && c.by) || '' });
       }
     }
     return out;
@@ -8325,7 +8405,8 @@
       r.page = Math.min(r.page, it.page);
       add(r, it, ck);
     }
-    const allRows = [...rows.values()].filter((r) => (r.spaces.length && r.leaf) || r.items.length);
+    const noFloor = (path) => !path.some((x) => isFloor(x.tier)), site = (r) => inParts(r.spaces[0]) && noFloor(r.path) && tieAll(r.spaces[0]).some((x) => !noFloor(spacePath(x))); // (a building's outline on a sheet of no floor: nothing to list till there's something in it)
+    const allRows = [...rows.values()].filter((r) => (r.spaces.length && r.leaf && !site(r)) || r.items.length);
     // a room on two plans of a sheet: one row, and under it a line for its Demo and one for its New
     const works = [], marked = hasWorks();
     if (marked) for (const r of allRows) {
@@ -10527,11 +10608,27 @@
    * has everything in it. It's a row's list (cm.drawer with no column) as a page of its own, opened from its name in the
    * matrix, the Spaces list or its outline on the drawing. */
   const inPath = (path, key, n) => path.length >= n && spKey(path.slice(0, n)) === key;
+  /** A building on several floors, whole: { key, path (without a floor), spaces, parts: its key on each floor }, by key; its floors' keys too (of). */
+  function wholeBldgs(sg) {
+    const by = new Map(), out = new Map(), of = new Map();
+    for (const e of sg.byKey.values()) if (asOne(e.spaces[0])) (by.get(e.spaces[0].space.tie) || by.set(e.spaces[0].space.tie, []).get(e.spaces[0].space.tie)).push(e);
+    for (const l of by.values()) {
+      l.sort((x, y) => sg.parents.has(y.key) - sg.parents.has(x.key) || y.path.length - x.path.length);
+      const path = l[0].path.filter((y) => !isFloor(y.tier)), key = spKey(path);
+      out.set(key, { key, path, spaces: l.flatMap((e) => e.spaces), parts: l.map((e) => [e.key, e.path.length]) });
+      for (const e of l) of.set(e.key, key);
+    }
+    out.of = of;
+    return out;
+  }
+  /** Is it in the row, or in a space inside it; what's to say of its path there. */
+  const rowHas = (row, path) => (row.parts ? row.parts.some(([k, n]) => inPath(path, k, n)) : inPath(path, row.key, row.path.length));
+  const restOf = (row, path) => (row.parts ? path.filter((x) => !row.path.some((y) => y.tier === x.tier && sameWord(y.name, x.name))) : path.slice(row.path.length));
   /** A space's row; one with spaces in it: all of theirs together (kids). */
   function scopeRow(M, key) {
-    const own = M.allRows.find((r) => r.key === key) || null, sg = spaceGroups(), e = sg.byKey.get(key);
+    const sg = spaceGroups(), whole = wholeBldgs(sg).get(key), own = (!whole && M.allRows.find((r) => r.key === key)) || null, e = whole || sg.byKey.get(key);
     if (!e || (own && !sg.parents.has(key))) return own;
-    const bySpace = spaceSorter(), kids = M.allRows.filter((r) => inPath(r.path, key, e.path.length)).sort((x, y) => bySpace(x.path, y.path, x.page, y.page)), cells = new Map(), items = kids.flatMap((r) => r.items);
+    const bySpace = spaceSorter(), kids = M.allRows.filter((r) => rowHas(e, r.path)).sort((x, y) => bySpace(x.path, y.path, x.page, y.page)), cells = new Map(), items = kids.flatMap((r) => r.items);
     for (const it of items) {
       const c = cells.get(it.ck) || cells.set(it.ck, { n: 0, done: 0, items: [] }).get(it.ck);
       c.n++;
@@ -10539,20 +10636,21 @@
       c.items.push(it);
     }
     const fin = own ? own.fin : Object.fromEntries(FINISHES.map(([f]) => { const { v, from } = finValue(sg, e.path, f); return [f, { v, from, na: isNA(v), qty: null }]; }));
-    return { key, path: e.path, spaces: e.spaces, items, cells, fin, n: items.length, done: items.filter((it) => it.done).length, leaf: false, works: [], subs: [], kids, page: Math.min(...e.spaces.map((s) => s.page)) };
+    return { key, path: e.path, spaces: e.spaces, items, cells, fin, n: items.length, done: items.filter((it) => it.done).length, leaf: false, works: [], subs: [], kids, page: Math.min(...e.spaces.map((s) => s.page)), ...(whole ? { parts: whole.parts } : {}) };
   }
   /** The one before it, or after: the rooms one after another; an apartment's, the apartments. */
   function roomBeside(row, step) {
-    const M = cm.model, bySpace = spaceSorter(), n = row.path.length;
+    const M = cm.model, bySpace = spaceSorter(), n = row.path.length, as = row.parts ? wholeBldgs(spaceGroups()).of : new Map();
     if (!n) return '';
     const rows = M.allRows.filter((r) => r.path.length && r.spaces.length).sort((x, y) => bySpace(x.path, y.path, x.page, y.page)), tier = row.path[n - 1].tier;
-    const keys = [...new Set((row.kids ? rows.map((r) => { const i = r.path.findIndex((x) => x.tier === tier); return i < 0 ? null : r.path.slice(0, i + 1); }).filter(Boolean) : rows.filter((r) => r.leaf || r === row).map((r) => r.path)).map(spKey))], i = keys.indexOf(row.key);
+    const keys = [...new Set((row.kids ? rows.map((r) => { const i = r.path.findIndex((x) => x.tier === tier); return i < 0 ? null : r.path.slice(0, i + 1); }).filter(Boolean) : rows.filter((r) => r.leaf || r === row).map((r) => r.path)).map((p) => as.get(spKey(p)) || spKey(p)))], i = keys.indexOf(row.key);
     return (i >= 0 && keys[i + step]) || '';
   }
   /** A room's page, from its outline: its own way back is the drawing. */
   function openRoom(a) {
     if (!a || a.type !== 'space') return toast('Select a space first, or tap a room’s name in the Completion matrix', 4000);
-    cm.drawer = { row: spKey(spacePath(a)), col: null };
+    const key = spKey(spacePath(a));
+    cm.drawer = { row: (asOne(a) && wholeBldgs(spaceGroups()).of.get(key)) || key, col: null };
     cm.from = 'sheet';
     openCompletion(true);
     $('#cm-items').scrollTop = 0;
@@ -10574,7 +10672,7 @@
     for (const a of state.annots) {
       if (a.type === 'space' || !a.points || !a.points.length || !(a.media || (a.photos && a.photos.length))) continue;
       const path = spacePath(a);
-      if (n ? !(row.kids ? inPath(path, row.key, n) : spKey(path) === row.key) : path.length) continue;
+      if (n ? !(row.kids ? rowHas(row, path) : spKey(path) === row.key) : path.length) continue;
       photoList(a).forEach((p, i) => { if (p.media && isPicture(p.media)) out.push({ a, i, media: p.media, desc: p.desc || (p.obs || []).map((o) => o.text).join('. '), after: p.after, path, added: p.own ? a.created : ((a.photos || []).find((x) => x.id === p.media) || {}).added || a.created || '' }); });
     }
     return out.sort((x, y) => String(y.added).localeCompare(String(x.added)));
@@ -10678,9 +10776,9 @@
     }).join('');
     if (kids) {
       // each room in it: how far along it is (a tap: its page), and what's open there
-      const many = open > 200, rooms = kids.filter((k) => k.leaf || k.n), n = row.path.length;
+      const many = open > 200, rooms = kids.filter((k) => k.leaf || k.n);
       for (const k of rooms) {
-        const own = put(list).filter(([it]) => it.row === k), left = k.items.filter((it) => !it.done && !it.fin).length, name = k.key === row.key ? `In ${rowTitle(row)} itself` : pathText(k.path.slice(n)), full = k.n && k.done === k.n;
+        const own = put(list).filter(([it]) => it.row === k), left = k.items.filter((it) => !it.done && !it.fin).length, name = k.key === row.key ? `In ${rowTitle(row)} itself` : pathText(restOf(row, k.path)), full = k.n && k.done === k.n;
         h += `<button type="button" class="rp-room${full ? ' full' : ''}" ${k.key === row.key ? 'disabled' : `data-rp-go="${esc(k.key)}"`}><b>${esc(name)}</b><span class="muted small">${k.n ? (full ? `✓ All ${k.n} done` : `${k.done} of ${k.n} done`) : 'nothing on its list'}</span>${k.key === row.key ? '' : '<em>›</em>'}</button>`;
         if (left || own.length) h += many ? '' : own.map(([it, i]) => cmItemHTML(it, i, pins, true)).join('');
       }
@@ -10705,7 +10803,7 @@
       right += '<section class="rp-card rp-where"><button type="button" class="rp-plan" data-room-go title="Show it on the drawing" aria-label="Show it on the drawing"></button><div class="cm-room-acts"><button type="button" class="btn small" data-room-go title="This room on the drawing">🗺 Show on plan</button>' +
         `<button type="button" class="btn small cm-showin${on ? ' on' : ''}" data-showin="${esc(row.key)}" aria-pressed="${on}" title="Every markup in this room on the drawing — even what's hidden elsewhere">👁 ${on ? "Showing what's marked up here" : "Show what's marked up here"}</button></div></section>`;
     }
-    const cap = (s) => [s.after ? 'After' : '', kids ? pathText(s.path.slice(row.path.length)) : '', s.desc.split('\n')[0]].filter(Boolean).join(' · ') || cmDay(s.added);
+    const cap = (s) => [s.after ? 'After' : '', kids ? pathText(restOf(row, s.path)) : '', s.desc.split('\n')[0]].filter(Boolean).join(' · ') || cmDay(s.added);
     right += card('rp-photos', 'Photos', shots.length, row.spaces.length ? '<button type="button" class="btn small" data-rp-photo title="Take photos, or choose some: they’re pinned in this room">＋ Photo</button>' : '',
       shots.length ? `<div class="rp-phs">${few.map((s) => `<button type="button" class="rp-ph" data-rp-shot="${esc(s.a.id)}" data-i="${s.i}" title="${esc(s.desc || 'Full screen')}"><span data-ob-thumb="${esc(s.media)}"></span><small>${esc(cap(s))}</small></button>`).join('')}</div>${few.length < shots.length ? `<button type="button" class="linkish small rp-morep" data-rp-shots>Show all ${shots.length}</button>` : ''}` : '<p class="muted small">None yet.</p>');
     right += logCardHTML(row, null);
@@ -13456,7 +13554,7 @@
   function roomKinds() {
     const m = new Map(), tasks = state.tasks || [], names = new Map();
     const at = (key, name, level) => m.get(key) || m.set(key, { key, name, level, rooms: [], tasks: tasks.filter((t) => t.kind === key) }).get(key);
-    const some = [...spaceGroups().byKey.values()].filter((e) => !onlyDemo(e.spaces)), bySpace = spaceSorter();
+    const some = [...spaceGroups().byKey.values()].filter((e) => !onlyDemo(e.spaces) && oncePer(e)).map((e) => (asOne(e.spaces[0]) ? { ...e, path: e.path.filter((y) => !isFloor(y.tier)), spaces: tieAllOf(e) } : e)), bySpace = spaceSorter();
     some.sort((x, y) => bySpace(x.path, y.path, x.spaces[0].page, y.spaces[0].page));
     for (const e of some) {
       const k = kindsOf(e.path);

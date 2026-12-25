@@ -339,6 +339,13 @@ from markups as attachments of the PDF.
   - **A building on several floors** is one building, and each floor's work stays under its own floor: a light in *Building A*
     on the 1st floor's sheets is in *1st Floor › Building A*, one on the cellar's in *Cellar › Building A*. The floor is the one
     drawn around it (**Whole sheet** draws one). An apartment or a room stays on the floor it was first drawn on.
+    - **Listed once.** Outlines of a building with the same name are one building by themselves, whichever sheets they're on: the
+      Spaces list has one row for it, with its sheets, and its rooms under the floor they're on. An outline on a site or plot
+      plan is that building too; what's marked up there counts for the building, on no floor. (With floors at the top of your
+      levels and nothing over them, the list goes by floor, and each floor shows the buildings on it.)
+    - **Its page** (› on its row) has what's to do on all of its floors, floor by floor.
+    - Two buildings of one name in different buildings or projects stay two. If one on a site plan could be either's, it's left
+      for you: **Same space as…**. **None: make this outline a space of its own** keeps one apart for good.
   - **Drawing one round a detail:** the box that asks its name lists the spaces you have, when it's drawn outside every
     floor and apartment. Pick the room, or type its name. **No, a new space** keeps it apart.
   - **One you've drawn already:** select it and tap **Same space as…** (in the bar at the bottom, or in Properties), and

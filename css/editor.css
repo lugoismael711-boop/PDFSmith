@@ -1441,6 +1441,9 @@ body.osk-on .toast { bottom: calc(var(--osk-h, 0px) + 12px); z-index: 311; }
 .cm-wh .wk { font-size: 12px; margin-right: 4px; }
 .cm-wsum { margin-left: 8px; }
 .cm-title .wk { color: #fff; font-size: 10.5px; }
+.sp-floor { display: block; width: 100%; min-height: 28px; margin: 0; padding: 7px 8px 3px calc(8px + var(--d, 0) * 14px); border: 0; background: none; color: var(--muted); font: inherit; font-size: 11.5px; font-weight: 600; text-align: left; cursor: pointer; border-radius: 6px; }
+.sp-floor.on, .sp-floor:hover { color: var(--text); background: var(--tool-hover); }
+.sp-already { margin: 0 0 8px; font-weight: 600; }
 .sp-name .wk { overflow: visible; }
 .sp-name .wks { white-space: normal; line-height: 1.7; }
 /* a space being put in place on another sheet (drawn afresh there: the drawing bar has its place) */
