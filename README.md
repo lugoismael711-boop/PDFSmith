@@ -98,7 +98,7 @@ the program its version.
 | **Excel export** | **Export to Excel** builds a `.xlsx` workbook like Bluebeam's Markups Summary: a *Summary* sheet with quantities grouped by subject and label plus totals, a *By Page* sheet, and a *Markups* sheet with every markup's length, perimeter, area, depth, volume, count, scale, author, date, status, comments and trade. A *Photos* sheet has a row for each photo (its floor, apartment, trade and description), and a *By Trade* sheet a row for each space and trade, with its status and notes (each photo's description), every trade in the file listed for each apartment, like a trade status form. Each time, you tick the **sheets and columns** to export; your choice is ticked the next time. CSV is also available, with its columns chosen the same way |
 | **Tool Chest** | Tool sets ready for takeoff and review: Markup, Review Stamps, Areas & Volumes (flooring, ceilings, concrete), Linear and Counts. Each tool remembers its color, settings, subject and label, so quantities group correctly in the summary. Save your own tools, then **Export** a set to a tool set file (`.json`) that teammates can **Import** |
 | **Spaces** | Like Bluebeam's Spaces: name your levels (Floor › Apartment › Room › Closet…), draw the spaces, and every markup inside one shows where it is, e.g. *4th floor › 401 › Bedroom 2 › Closet right*. The path appears in Properties, the markups list, Excel (a column per level plus a **By Space** sheet), the punch list and its PDF. Every space tool is in the **Spaces** menu; see [Spaces](#spaces) |
-| **Completion matrix** | Before the punch list (like a Studio Session for completion): every room down the side with each level in its own column (*Floor 1 \| Room 303 \| Kitchen*), the things you track across the top (windows, light fixtures, appliances…), and how many of each are done. A tab for each **trade** shows only its list. Every item, room and product takes time-stamped **notes** and **action items**. Each item holds its specification, submittal and approval, RFI, and order and delivery dates, goes in a phase (sort and filter by phase), and takes its quantity (EA, SF, LF) from what you draw for it, room by room. Tap a cell to check items off. It uses Bluebeam's own **Completed** status, so the office sees the same check-offs. **Excel** and **📍 Punch open items** are one tap away; see [Completion matrix](#completion-matrix-before-the-punch-list) |
+| **Completion matrix** | Before the punch list (like a Studio Session for completion): every room down the side with each level in its own column (*Floor 1 \| Room 303 \| Kitchen*), the things you track across the top (windows, light fixtures, appliances…), and how many of each are done. A tab for each **trade** shows only its list. Every item, room and product takes time-stamped **notes** and **action items**. Each item holds its specification, submittal and approval, RFI, and order and delivery dates, goes in a phase (sort and filter by phase), and takes its quantity (EA, SF, LF) from what you draw for it, room by room. **Room checklists** put a kitchen's tasks on every kitchen at once, and a **room page** has everything about one room on one screen. Tap a cell to check items off. It uses Bluebeam's own **Completed** status, so the office sees the same check-offs. **Excel** and **📍 Punch open items** are one tap away; see [Completion matrix](#completion-matrix-before-the-punch-list) |
 | **Punch list** | Tap the spot with the **Punch** tool, add a photo, description and trade, and a numbered pin goes on the drawing. Any markup can join the list too. The **Punch** panel tracks Open, Ready for review and Closed items, and **Export Excel** writes the list with a photo in every row; see [Punch list](#punch-list) |
 | **Photos & attachments** | Put photos on the drawing with the **Photo** tool, attach photos to any markup, and attach photos or files (PDFs, spreadsheets…) to the whole PDF. All of it is saved inside the PDF where Bluebeam can open it; see [Photos and attachments](#photos-and-attachments) |
 | **Legends** | Like Bluebeam's Legend (**Tools › Legend**, Shift+L): a table of the markups on the sheet (or every sheet), each kind with its symbol, how many and how much, that keeps up as you mark up; see [Legends](#legends) |
@@ -454,7 +454,7 @@ the kitchens. When the work is nearly done, what's left becomes the punch list.
   checked off, and *—* means nothing has been typed yet.
 - **Checking off:** tap a cell. A list of its items opens with a big check box each (a count's
   points show as *Grab Bars 1, 2…*, matching the numbers on the drawing), with its location. Tap a
-  box to check it off, or use **✓ Check all** / **Clear**. Tap a room's name for everything in it,
+  box to check it off, or use **✓ Check all** / **Clear**. Tap a room's name for [its page](#the-room-page-a-room-on-one-screen),
   or a column heading for that item in every room. **Undo** (or Ctrl+Z)
   takes back the last change. Each check-off records when it was made and who made it. On an iPad
   held upright, the list slides up from the bottom.
@@ -476,6 +476,41 @@ the kitchens. When the work is nearly done, what's left becomes the punch list.
   *Not installed*) and a trade. A point of a count gets its own numbered pin, and a room's floor,
   wall, base or ceiling gets a pin in the middle of the room; any other markup joins the list itself. Items already on the punch list are skipped, so you can run it again
   later. The cell list has **📍 Punch open** for just those items.
+
+### Room checklists: written once, on every room
+
+**☑ Room checklists…** in the matrix (also **Completion › Room checklists…**) has what's to be done in each *kind* of
+room. Pick **Kitchen**, write its tasks, and they're on the list of every kitchen, and of the ones drawn later.
+
+- **The kinds** come from your spaces: **Every Apartment** (what's done once in each), then the rooms by their names
+  (*Kitchen*, *Bathroom*, *Bedroom* with Bedroom 1 and 2 in it), then the floors and other levels.
+- **Adding tasks:** type one and tap Return, or paste a list: a task for each line. **Common ones** to tap (or **Add
+  all**) are under it. Each gets a **trade**, guessed from its words and changed beside it.
+- **A room that doesn't have it:** the button with **All 24** lists the rooms to untick (then **23 of 24**), or tap
+  **N/A** beside the task on the room's page. **Put back** there undoes it.
+- **In the matrix** a task counts under its trade (marked ☑), beside what's marked up and what the photos show. Check it
+  off in one room and only that room's is done, with the date and your name. It takes notes and action items, and it's in
+  the punch list, the open items report, the contractor lists, weekly progress and Excel (*Checklist*) like the rest.
+- **On the next job:** the window offers the checklists you wrote last (**Use them**).
+- They're kept in the PDF. Changed on the iPad and the PC at once, the two are put together.
+
+### The room page: a room on one screen
+
+Tap a **room's name** in the matrix. Its page has everything about it:
+
+- **To do:** its checklist, what's marked up in it, what its photos show and its finishes, with a big box to check off
+  each. One you check off stays in place while you're there, in case it was a slip; after that it's folded into **✓ Done**.
+- **Where it is:** the room on its sheet, with a dot on each item (orange: open, green: done). Tap it to go there.
+- **Photos:** all of them, the latest first. **＋ Photo** takes some and pins them in the room.
+- **Notes and action items**, and the **products** in it: how many or how much, approved or not, on site when, and
+  **Details…**. **＋ Mark up something else here** has the other things you track, with their tools.
+- **‹ ›** go to the room before it and the next one; **Esc** or **‹ Completion** goes back to the matrix.
+- **A whole apartment, or a floor:** tap its name at the top of the page, in a room's row or over the floor's rows. It has
+  everything in it, room by room, with how far along each is. Tap a room for its own page.
+- **From the drawing:** select a space and tap **Open its page** in Properties, use **Spaces › Room page**, or tap **›**
+  beside it in the Spaces list. **‹ Drawing** takes you back.
+
+Tapping a cell or a column heading still opens its list beside the matrix.
 
 ### Notes and action items
 
@@ -678,13 +713,13 @@ Each item can take its quantity from what you draw for it: a **count** (EA), an 
   room. The room gets an orange outline and fills the screen, and the bar shows its name and how
   much of the item is in it (*📍 401 Kitchen · 120 SF*). Tap the room's name in the bar to pick
   another one. A tap outside the rooms picks the floor (the space there); **Esc** stops picking.
-- **Or pick it in the matrix:** a room's list (tap the room's name) has **Mark up in this room**:
-  each item you track, how much of it is drawn there, and its tools (⬠ Area, ▭ Rectangle,
-  ✚ Count…). An empty cell shows **＋**; tap it to open that item in that room and mark it up
+- **Or pick it in the matrix:** a room's page (tap the room's name) has its **Products**:
+  each item you track that's in it, how much of it is drawn there, and its tools (⬠ Area, ▭ Rectangle,
+  ✚ Count…). **＋ Mark up something else here** has the ones that aren't in it yet. An empty cell shows **＋**; tap it to open that item in that room and mark it up
   from there. Either way the plan opens on that room. **🗺 Show on plan** shows the room itself.
 - **What's here:** **👁 What's here** in the bar shows everything already marked up in the room,
   including materials that are hidden elsewhere, so you can see what you've done. The same switch
-  is in the room's list in the matrix (**👁 Show what's marked up here**) and in Properties when a
+  is on the room's page (**👁 Show what's marked up here**) and in Properties when a
   space is selected. It includes the spaces inside the room (a closet in a bedroom) and stays on
   until you turn it off; the **Materials** switch turns it off for every room at once.
 - **View › What's Here** works any time, not only while marking up an item:

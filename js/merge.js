@@ -28,7 +28,7 @@
 
   /* ---- what tells the things in a list apart; other lists are taken whole ---- */
   const KEYS = {
-    photos: (x) => x.id, log: (x) => x.id, schedules: (x) => x.id, files: (x) => x.id,
+    photos: (x) => x.id, log: (x) => x.id, schedules: (x) => x.id, tasks: (x) => x.id, files: (x) => x.id,
     obs: (x) => (x.track && x.track.id) || `${x.trade || ''}|${x.con || ''}|${x.text || ''}`,
   };
   const QUIET = new Set(['doneAt', 'doneBy', 'closed', 'created', 'author', 'at', 'by', 'when', 'added', 'ed', 'locFrom']); // (both changed them: not worth asking about)
@@ -168,9 +168,14 @@
     const both = []; // (the ones made of the two)
     const ctx = (id, path) => ({ path, clash: (q, m, t, fields) => clashes.push({ id, path: id ? q.slice(1) : q, mine: clone(m), theirs: clone(t), ...(fields ? { fields } : {}) }) });
     // another program can save the PDF without what PDFSmith keeps in it besides its markups: that isn't you deleting it all
-    const spaces = (w) => w.annots.filter((a) => a.type === 'space'), OURS = ['itemTypes', 'trades', 'cons', 'schedules'];
+    const spaces = (w) => w.annots.filter((a) => a.type === 'space'), OURS = ['itemTypes', 'trades', 'cons', 'schedules', 'tasks'];
     if (spaces(base).length && !spaces(theirs).length && OURS.every((k) => empty(theirs[k]))) {
       theirs = { ...theirs, ...Object.fromEntries([...OURS, 'conFor', 'phases', 'tiers', 'locFrom', 'spaceOrder', 'sheetIndex', 'sheetRuns'].map((k) => [k, base[k]])), annots: [...theirs.annots, ...spaces(base)] };
+    }
+    // (a PDFSmith from before the room checklists saved it: they weren't taken off either)
+    if (!empty(base.tasks) && empty(theirs.tasks)) {
+      const had = new Map(spaces(base).map((a) => [idOf(a), a]));
+      theirs = { ...theirs, tasks: base.tasks, annots: theirs.annots.map((a) => { const b = a.type === 'space' && had.get(idOf(a)); return b && b.space.chk && !a.space.chk ? { ...a, space: { ...a.space, chk: b.space.chk } } : a; }) };
     }
     const map = (w) => new Map(w.annots.map((a) => [idOf(a), a])), B = map(base), M = map(mine), T = map(theirs), annots = [];
     const from = (a, who) => { const x = { ...a }; if (who !== host) delete x.origin; return x; };
@@ -222,6 +227,8 @@
     }
     seen('schedules');
     out.schedules = threeList(base.schedules || [], mine.schedules || [], there('schedules') || [], KEYS.schedules, ctx(null, ['schedules']));
+    seen('tasks');
+    out.tasks = threeList(base.tasks || [], mine.tasks || [], there('tasks') || [], KEYS.tasks, ctx(null, ['tasks']));
     out.tiers = !same(base.tiers, mine.tiers) ? names(base.tiers, theirs.tiers, mine.tiers) : theirs.tiers || mine.tiers;
     out.locFrom = !same(base.locFrom, mine.locFrom) ? mine.locFrom : theirs.locFrom;
     const last = (k, when) => (when(mine[k]) >= when(theirs[k]) ? mine : theirs);
@@ -276,7 +283,7 @@
     const list = (w) => new Map(w.annots.map((x) => [idOf(x), x])), A = list(a), B = list(b);
     if (A.size !== B.size) return false;
     for (const [id, x] of A) if (!B.has(id) || !sameMark(x, B.get(id))) return false;
-    return ['trades', 'cons', 'conFor', 'itemTypes', 'phases', 'schedules', 'tiers', 'locFrom', 'spaceOrder', 'sheetIndex', 'scales', 'labels', 'bookmarks', 'files'].every((k) => same(a[k], b[k]));
+    return ['trades', 'cons', 'conFor', 'itemTypes', 'phases', 'schedules', 'tasks', 'tiers', 'locFrom', 'spaceOrder', 'sheetIndex', 'scales', 'labels', 'bookmarks', 'files'].every((k) => same(a[k], b[k]));
   }
 
   PE.merge = { run, choose, same, sameMark, sameWork };

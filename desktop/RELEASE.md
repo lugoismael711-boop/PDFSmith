@@ -15,6 +15,8 @@
 - **A new layout, dark to start:** menus along the top, a strip of panels on the left (one open at a time), the tools on the right, and page, zoom and scale along the bottom, so the drawing gets the room. The moon at the top changes to light; **View › Tool names** puts a name under every button.
 - **Several drawings open:** each PDF in a tab of its own, as you left it. Copy markups from one to another; **Ctrl+Tab** goes to the next.
 - **Scanned sheets:** **Document › Read scanned sheets…** reads the words on a scan, on your PC, so Find, Auto Sheets and schedules work on it. It downloads its reader once (4 MB).
+- **Room checklists:** **Completion › Room checklists…**: write a kitchen's tasks once and they're on the list of every kitchen, to check off room by room. Rooms that don't have one are unticked. Your last job's lists are offered on the next.
+- **Room page:** tap a room's name in the matrix (or **Open its page** on a space): what's to do, where it is, its photos, notes and products on one screen. An apartment or a floor has everything in it, room by room.
 - **Before and after photos:** check an item off and tap **After photo**. **Completion › Before and after photos…** prints them side by side.
 - **Weekly progress:** **Completion › Weekly progress…** is a page with how far along each floor and trade is, what got done this week, and what hasn't moved.
 - **New revisions:** the architect sends an addendum? **Document › New revisions…** swaps its sheets in by their numbers and keeps your markups. It clouds what changed, takes you through just the markups to check, and keeps the old sheets: **New · Old · Changes** over the sheet.

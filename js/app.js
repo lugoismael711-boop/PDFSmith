@@ -241,7 +241,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.99.47';
+  const APP_VERSION = '1.99.48';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -827,6 +827,11 @@
       state.consWhen = (nowC && nowC.when) || null;
       state.conFor = Object.fromEntries(Object.entries((nowC && nowC.for) || {}).map(([t, c]) => [tradeKey(t), String(c || '').trim()]).filter(([t, c]) => t && c));
       schedVer++;
+      // the room checklists, the same way
+      const myR = saved && Array.isArray(saved.tasks) ? { tasksWhen: saved.tasksWhen || '', tasks: saved.tasks } : null;
+      const nowR = fileItems && Array.isArray(fileItems.tasks) && (!myR || String(fileItems.tasksWhen || '') > String(myR.tasksWhen)) ? fileItems : myR;
+      state.tasks = ((nowR && nowR.tasks) || []).map(normTask).filter(Boolean);
+      state.tasksWhen = (nowR && nowR.tasksWhen) || null;
       state.spaceTiers = (saved && saved.spaceTiers) || null;
       // the order of the spaces: this device's, or the PDF's — whichever was changed last
       const myO = normSpaceOrder(saved && saved.spaceOrder), fileO = normSpaceOrder(fileSpaces && fileSpaces.order);
@@ -949,7 +954,7 @@
           if (!sp || !sp.id || !Array.isArray(sp.points) || have.has(sp.id) || seen.has(sp.id) || sp.page >= pages.length) continue;
           state.annots.push({
             id: sp.id, type: 'space', page: sp.page, points: sp.points, style: { ...DEFAULT_STYLES.space, ...(sp.style || {}) },
-            space: { name: sp.name || 'Space', tier: +sp.tier || 0, ...(typeof sp.tie === 'string' && sp.tie ? { tie: sp.tie } : {}), ...(cleanWork(sp.work) ? { work: cleanWork(sp.work) } : {}), ...(sp.own ? { own: 1 } : {}), ...(sp.fin && typeof sp.fin === 'object' ? { fin: sp.fin } : {}) },
+            space: { name: sp.name || 'Space', tier: +sp.tier || 0, ...(typeof sp.tie === 'string' && sp.tie ? { tie: sp.tie } : {}), ...(cleanWork(sp.work) ? { work: cleanWork(sp.work) } : {}), ...(sp.own ? { own: 1 } : {}), ...(sp.fin && typeof sp.fin === 'object' ? { fin: sp.fin } : {}), ...(sp.chk && typeof sp.chk === 'object' ? { chk: sp.chk } : {}) },
             subject: 'Space', label: '', author: sp.author || '', created: sp.created || new Date().toISOString(), comment: '', status: '', ...(Array.isArray(sp.log) && sp.log.length ? { log: sp.log } : {}),
           });
           (state.importedIds = state.importedIds || []).push(sp.id);
@@ -2085,7 +2090,7 @@
     return a.status === 'Completed' || (a.type === 'count' && !!a.donePts && Object.keys(a.donePts).length > 0);
   }
   /** Something on it is said to be done, and not checked yet (a punch pin's color says so by itself). */
-  const hasSaid = (a) => !!a.log && a.type !== 'punch' && a.status !== 'Completed' && a.log.some(saysOpen) && (!a.log.every((e) => !saysOpen(e) || e.ob) || obsHolders(a).some((h) => obsOf(h.x, h.key).some((o) => o.track && !o.track.at && a.log.some((e) => saysOpen(e) && e.ob === o.track.id))));
+  const hasSaid = (a) => !!a.log && a.type !== 'punch' && a.type !== 'space' && a.status !== 'Completed' && a.log.some(saysOpen) && (!a.log.every((e) => !saysOpen(e) || e.ob) || obsHolders(a).some((h) => obsOf(h.x, h.key).some((o) => o.track && !o.track.at && a.log.some((e) => saysOpen(e) && e.ob === o.track.id))));
   function doneMarkSVG(cx, cy, r, k, ask) {
     if (ask) return `<g class="said-badge"><circle cx="${cx}" cy="${cy}" r="${r}" fill="${G.PUNCH_COLORS['Ready for review']}" stroke="#fff" stroke-width="${Math.min(1.4 * k, r * 0.25)}"/><text x="${cx}" y="${cy + r * 0.5}" font-size="${r * 1.4}" text-anchor="middle" fill="#fff" font-weight="bold" font-family="Helvetica, Arial, sans-serif">?</text></g>`;
     return `<g class="done-badge"><circle cx="${cx}" cy="${cy}" r="${r}" fill="#2e7d32" stroke="#fff" stroke-width="${Math.min(1.4 * k, r * 0.25)}"/>` +
@@ -2581,7 +2586,7 @@
 
   /* ---------------- history & persistence ---------------- */
   function snapshot() {
-    return JSON.stringify({ annots: state.annots, scales: state.scales, itemTypes: state.itemTypes || {}, phases: state.phases || null, spaceOrder: state.spaceOrder || null, spaceTiers: state.spaceTiers || null, spaceLocFrom: state.spaceLocFrom != null ? state.spaceLocFrom : null, labels: state.pageLabels || null, labelsEdited: !!state.labelsEdited, bookmarks: state.bookmarks || null, bookmarksEdited: !!state.bookmarksEdited, sheetIndex: state.sheetIndex || null, sheetRuns: state.sheetRuns || [], schedules: state.schedules || [] });
+    return JSON.stringify({ annots: state.annots, scales: state.scales, itemTypes: state.itemTypes || {}, phases: state.phases || null, spaceOrder: state.spaceOrder || null, spaceTiers: state.spaceTiers || null, spaceLocFrom: state.spaceLocFrom != null ? state.spaceLocFrom : null, labels: state.pageLabels || null, labelsEdited: !!state.labelsEdited, bookmarks: state.bookmarks || null, bookmarksEdited: !!state.bookmarksEdited, sheetIndex: state.sheetIndex || null, sheetRuns: state.sheetRuns || [], schedules: state.schedules || [], tasks: state.tasks || [] });
   }
   function pushUndo() {
     state.undo.push(snapshot());
@@ -2599,6 +2604,7 @@
       refreshPhaseNames();
     }
     if ('spaceOrder' in o) state.spaceOrder = o.spaceOrder;
+    if ('tasks' in o && JSON.stringify(o.tasks) !== JSON.stringify(state.tasks || [])) [state.tasks, state.tasksWhen] = [o.tasks, new Date().toISOString()];
     if ('spaceTiers' in o && o.spaceTiers) [state.spaceTiers, state.spaceLocFrom] = [o.spaceTiers, o.spaceLocFrom];
     if ('labels' in o) {
       const was = JSON.stringify(state.pageLabels || null);
@@ -2633,6 +2639,7 @@
       if (state.multi.length < 2) state.multi = null;
     }
     if (!quiet) changed();
+    showRoomLists();
     if (!$('#photo-viewer').hidden && pv.ids.length) {
       writeDrop();
       refreshViewerFor(pv.ids[0]);
@@ -2797,7 +2804,7 @@
     if (!state.docKey || docLoading) return persisting;
     if (state.projectId) projectsDB.patch(state.projectId, (state.cloud || state.fileHandle) && state.dirty ? { markups: nMarkups(), unsynced: true } : { markups: nMarkups() });
     const docFiles = { added: state.docFilesAdded || [], removed: state.docFilesRemoved || [], edits: state.docFilesEdits || {} };
-    const key = state.docKey, data = { annots: state.annots, scales: state.scales, imported: state.importedIds || [], importVersion: IMPORT_VERSION, docFiles, spaceTiers: state.spaceTiers || null, spaceOrder: normSpaceOrder(state.spaceOrder), spaceLocFrom: state.spaceLocFrom != null ? state.spaceLocFrom : null, itemTypes: state.itemTypes || {}, phases: normPhases(state.phases), matVis: state.matVis || {}, showIn: state.showIn || {}, spFold: state.spFold || [], layers: state.layers, layersDropped: state.layersDropped, activeLayer: state.activeLayer, labels: state.labelsEdited ? state.pageLabels || false : null, bookmarks: state.bookmarksEdited ? state.bookmarks || [] : null, sheetIndex: state.sheetIndex || null, sheetRuns: state.sheetRuns || [], schedules: state.schedules || [], schedulesWhen: state.schedulesWhen || null, trades: state.trades || [], tradesWhen: state.tradesWhen || null, cons: state.cons || [], conFor: state.conFor || {}, consWhen: state.consWhen || null, name: state.fileName, t: Date.now() };
+    const key = state.docKey, data = { annots: state.annots, scales: state.scales, imported: state.importedIds || [], importVersion: IMPORT_VERSION, docFiles, spaceTiers: state.spaceTiers || null, spaceOrder: normSpaceOrder(state.spaceOrder), spaceLocFrom: state.spaceLocFrom != null ? state.spaceLocFrom : null, itemTypes: state.itemTypes || {}, phases: normPhases(state.phases), matVis: state.matVis || {}, showIn: state.showIn || {}, spFold: state.spFold || [], layers: state.layers, layersDropped: state.layersDropped, activeLayer: state.activeLayer, labels: state.labelsEdited ? state.pageLabels || false : null, bookmarks: state.bookmarksEdited ? state.bookmarks || [] : null, sheetIndex: state.sheetIndex || null, sheetRuns: state.sheetRuns || [], schedules: state.schedules || [], schedulesWhen: state.schedulesWhen || null, trades: state.trades || [], tradesWhen: state.tradesWhen || null, cons: state.cons || [], conFor: state.conFor || {}, consWhen: state.consWhen || null, tasks: state.tasks || [], tasksWhen: state.tasksWhen || null, name: state.fileName, t: Date.now() };
     persisting = persisting.then(() => docStore.set(key, data)).then((where) => {
       if (where) {
         if (persistFailed) toast('Your changes are kept on this device again', 4000);
@@ -2831,7 +2838,7 @@
     doc: null, bytes: null, origBytes: null, prebuilt: null, fileName: '', docKey: '', fileHandle: null, projectId: null, cloud: null, sync: null, savedInPlace: false, saveNote: '', dirty: false, undo: [], redo: [],
     pages: [], current: 0, textCache: {}, pageLabels: null, labelsEdited: false, bookmarks: null, bookmarksEdited: false, bmSel: null, sheetIndex: null, sheetRuns: [], scaleAsked: null,
     annots: [], importedIds: [], colFilter: {}, scales: { all: G.DEFAULT_SCALE, pages: {} }, flattened: [], revs: [], oldPdfs: new Map(), docFilesFromPdf: [], docFilesAdded: [], docFilesRemoved: [], docFilesEdits: {},
-    layers: [], layersDropped: [], activeLayer: '', ocConfig: null, schedules: [], schedulesWhen: null, trades: [], tradesWhen: null, cons: [], consWhen: null, conFor: {},
+    layers: [], layersDropped: [], activeLayer: '', ocConfig: null, schedules: [], schedulesWhen: null, trades: [], tradesWhen: null, cons: [], consWhen: null, conFor: {}, tasks: [], tasksWhen: null,
     spaceTiers: null, spaceOrder: null, spaceLocFrom: null, matVis: {}, showIn: {}, spFold: [], itemTypes: {}, phases: { list: [], of: {} },
   });
   const AUTO_KEPT = ['seq', 'since', 'cost', 'last', 'savedAt', 'offered', 'noted'];
@@ -2896,7 +2903,7 @@
         if (HW.edit || padInkMarkup() || padTextMarkup()) placePad(); // what's written goes on the drawing
         closePad();
       }
-      for (const [id, close] of [['#schedules', closeSchedules], ['#sheet-report', closeSheetReport], ['#compare', closeCompare], ['#revisions', closeRevisions], ['#as-review', closeReview], ['#con-lists', closeConLists], ['#print-preview', closePreview], ['#photo-viewer', closeViewer]]) if (!$(id).hidden) close();
+      for (const [id, close] of [['#schedules', closeSchedules], ['#sheet-report', closeSheetReport], ['#compare', closeCompare], ['#revisions', closeRevisions], ['#as-review', closeReview], ['#con-lists', closeConLists], ['#room-lists', closeRoomLists], ['#print-preview', closePreview], ['#photo-viewer', closeViewer]]) if (!$(id).hidden) close();
       closeReview();
       closeSheetReport();
       closeCompletion();
@@ -5500,6 +5507,9 @@
       const fin = {};
       for (const a of l) for (const [k, v] of Object.entries(a.space.fin || {})) fin[k] = { ...v, ...(fin[k] || {}) };
       if (Object.keys(fin).length) for (const a of l) a.space.fin = clone(fin);
+      const chk = {};
+      for (const a of l) for (const [k, v] of Object.entries(a.space.chk || {})) if (!chk[k] || (v.at && !chk[k].at)) chk[k] = v;
+      if (Object.keys(chk).length) for (const a of l) a.space.chk = clone(chk);
     }
   }
   /** Outlines made part of a space (and the ones each was one with): its name and level, its place in the building. Each
@@ -6241,7 +6251,7 @@
         `<button type="button" class="sp-del" data-sp-del="${esc(sp.id)}" tabindex="-1" title="Delete this space (the markups inside stay)">Delete</button><div class="sp-slide">` +
         (inside ? `<button type="button" class="sp-fold" data-sp-fold="${esc(sp.id)}" aria-expanded="${!folded}" aria-label="${folded ? 'Show' : 'Hide'} the spaces in ${esc(sp.space.name)}" title="${folded ? 'Show' : 'Hide'} the spaces in it"><i style="border-top-color:${esc(sp.style.stroke)}"></i></button>` : `<span class="sp-dot" style="background:${esc(sp.style.stroke)}"></span>`) +
         `<span class="sp-name"><b>${esc(sp.space.name)}</b><span class="muted small${works.length ? ' wks' : ''}">${esc(tierName(sp.space.tier))}${folded ? ` · ${inside} space${inside > 1 ? 's' : ''} in it` : ''}${works.length ? ` ${works.map((w) => workPill(w)).join(' ')}` : ''}${sheets.length > 1 ? ` · <b class="sp-on" title="The same space on these sheets">${esc(sheets.join(', '))}</b>` : pagesUsed.size > 1 && !depth ? ' · ' + esc(pageLabel(sp.page)) : ''}</span></span>` +
-        `<span class="sp-n muted small">${n ? n + ' markup' + (n > 1 ? 's' : '') : ''}${pn ? ` · 📍${pn}` : ''}</span></div></div>`;
+        `<span class="sp-n muted small">${n ? n + ' markup' + (n > 1 ? 's' : '') : ''}${pn ? ` · 📍${pn}` : ''}</span><button type="button" class="sp-room" data-sp-room="${esc(sp.id)}" title="What’s in ${esc(sp.space.name)}: to do, photos, notes" aria-label="What’s in ${esc(sp.space.name)}">›</button></div></div>`;
       if (!folded) for (const c of (kids.get(sp.id) || []).sort(inOrder)) row(c, depth + 1);
     };
     roots.sort(inOrder).forEach((sp) => row(sp, 0));
@@ -6343,6 +6353,8 @@
     // right after a swipe, or with a row open: just close it
     if (performance.now() < spSwipe.until) return;
     if (spSwipe.open && spCloseOpen()) return;
+    const rm = e.target.closest('[data-sp-room]');
+    if (rm) return openRoom(state.annots.find((x) => x.id === rm.dataset.spRoom));
     const f = e.target.closest('[data-sp-fold]');
     if (f) return foldSpaces([f.dataset.spFold], f.getAttribute('aria-expanded') === 'true');
     const r = e.target.closest('[data-sp]');
@@ -6373,10 +6385,12 @@
       spaceReindex();
     },
   }, {
-    was: new Map(), groups: (l) => [...new Set(l.map(tieMembers))], sig: (a) => JSON.stringify(a.space.fin || null),
+    was: new Map(), groups: (l) => [...new Set(l.map(tieMembers))], sig: (a) => JSON.stringify([a.space.fin || null, a.space.chk || null]),
     copy(a, src) {
-      if (src.space.fin) a.space.fin = clone(src.space.fin);
-      else delete a.space.fin;
+      for (const k of ['fin', 'chk']) {
+        if (src.space[k]) a.space[k] = clone(src.space[k]);
+        else delete a.space[k];
+      }
     },
   }, {
     // (Demo can have a color of its own, and New another)
@@ -6634,6 +6648,7 @@
     if (b.status === 'Completed') b.status = '';
     for (const k of ['doneAt', 'doneBy', 'donePts', 'donePtsBy']) delete b[k];
     if (b.space && b.space.fin) for (const f of Object.values(b.space.fin)) { delete f.at; delete f.by; }
+    if (b.space && b.space.chk) for (const [id, c] of Object.entries(b.space.chk)) if (!c.na) setChk(b, id, null); // (what this kind of room doesn't have, its copy doesn't)
   }
   /** Copied, and put in another space on its own sheet (Building A's boiler room, into Building B)? That's another room of the
    *  same name. A building put on another floor's plan there is still that building. */
@@ -7363,6 +7378,7 @@
     const m = new Map(), add = (t) => { const k = tradeKey(t); if (k && !m.has(k)) m.set(k, cleanTrade(t)); };
     for (const a of state.annots) if (a.forTrade) add(a.forTrade);
     for (const [k, t] of Object.entries(state.itemTypes || {})) if (t && keyTrade(k)) add(t.trade || keyTrade(k));
+    for (const t of state.tasks || []) if (t.trade) add(t.trade);
     return m;
   }
   /** A trade's name as it's written, from its key. */
@@ -7594,7 +7610,7 @@
 
   /* ---------------- notes and action items ----------------
    * A list (log) on what it's about: a markup (k: one point of a count; ob: one observation of its photos), a space (the
-   * room itself; fin: its floor, wall…; key: one item in that room) or a kind of item (state.itemTypes[key].log: every
+   * room itself; fin: its floor, wall…; todo: a task on its checklist; key: one item in that room) or a kind of item (state.itemTypes[key].log: every
    * Type B). Each is { id, kind: 'note' | 'act', text, at, by }: when it was written, and by whom. An action item also has
    * { who, due, done, doneBy }. Saved with what it's on: the session, undo, the PDF. */
   const LOG_NAME = { note: 'Note', act: 'Action item' };
@@ -7621,6 +7637,7 @@
   /** What's written on one thing to check off. */
   function itemLog(it) {
     if (it.fin) return it.spaces.flatMap((s) => (s.log || []).filter((e) => e.fin === it.fin));
+    if (it.todo) return it.spaces.flatMap((s) => (s.log || []).filter((e) => e.todo === it.todo.id));
     const l = it.a.log;
     return !l ? [] : it.ob ? l.filter((e) => e.ob === it.ob.track.id) : l.filter((e) => !e.ob && (it.k < 0 || (e.k || 0) === it.k));
   }
@@ -7631,7 +7648,10 @@
     eachLog((e, { a, key }) => {
       const row = (o) => out.push({ e, a, key, path: [], item: '', page: a ? a.page : null, tr: tradeWord(o.tk && o.tk[0] !== '~' ? o.tk : ''), ...o });
       if (!a) row({ item: itemTypeName(key), tk: keyTrade(key) });
-      else if (a.type === 'space') row({ path: spacePath(a), item: e.fin ? FIN_NAME[e.fin] : e.key ? itemTypeName(e.key) : '', key: e.key || '', tk: e.fin ? FIN_TR : e.key ? keyTrade(e.key) : tradeKey(e.tr) || null });
+      else if (a.type === 'space') {
+        const task = e.todo && (state.tasks || []).find((t) => t.id === e.todo);
+        row({ path: spacePath(a), item: e.fin ? FIN_NAME[e.fin] : task ? task.text : e.key ? itemTypeName(e.key) : '', key: e.key || '', tk: e.fin ? FIN_TR : task ? tradeKey(task.trade) : e.key ? keyTrade(e.key) : tradeKey(e.tr) || null });
+      }
       else {
         const ob = e.ob ? obsHolders(a).flatMap((h) => obsOf(h.x, h.key)).find((o) => o.track && o.track.id === e.ob) : null;
         const pt = e.k != null && a.type === 'count' && a.points[e.k];
@@ -7750,7 +7770,7 @@
       if (!it) return null;
       const where = it.path.length ? pathText(it.path) : 'Not in a space';
       if (it.fin) return { name: [FIN_NAME[it.fin], it.value].filter(Boolean).join(' – '), where, put: onMarkup(it.a, { fin: it.fin }) };
-      return { name: cmItemName(it), where, put: onMarkup(it.a, { ...(it.ob ? { ob: it.ob.track.id } : {}), ...(it.k >= 0 && it.a.points.length > 1 ? { k: it.k } : {}) }) };
+      return { name: cmItemName(it), where, put: onMarkup(it.a, onItem(it)) };
     }
     if (to === 'room') return { name: rowTitle(row), where: pathText(row.path.slice(0, -1)), put: onMarkup(finSpace(row.spaces), cm.trade && cm.trade[0] !== '~' ? { tr: tradeWord(cm.trade) } : {}) };
     if (to === 'cell') return { name: col.name, where: room, put: onMarkup(finSpace(row.spaces), { key: col.key }) };
@@ -7760,15 +7780,15 @@
   function logCardHTML(row, col) {
     const to = col && !(row && row.spaces.length) ? 'type' : row && row.spaces.length ? (col ? 'cell' : 'room') : '';
     if (!to || (col && col.fin)) return '';
-    const ids = row ? new Set(row.spaces.map((s) => s.id)) : null, list = [];
+    const ids = row ? new Set(row.spaces.map((s) => s.id)) : null, list = [], n = row ? row.path.length : 0;
     for (const r of logRows()) {
       if (r.a && r.a.type !== 'space') continue;
-      if (r.e.fin || !logHit(r)) continue;
-      const own = r.a && ids && ids.has(r.a.id);
+      if (r.e.fin || taskOf(r.e) || !logHit(r)) continue; // (with what it's on)
+      const own = r.a && ids && (row.kids ? inPath(r.path, row.key, n) : ids.has(r.a.id));
       if (to === 'room' ? own : r.key === col.key && (to === 'type' || own || !r.a)) list.push(r);
     }
     list.sort((x, y) => logOrder(x.e, y.e));
-    const over = (r) => (to === 'room' ? [r.item, !r.item && !cm.trade && r.e.tr].filter(Boolean).join('') : to === 'cell' ? (r.a ? '' : `Every ${col.name}`) : r.a ? logWhere(r) : '');
+    const over = (r) => (to === 'room' ? [row.kids && pathText(r.path.slice(n)), r.item || (!cm.trade && r.e.tr)].filter(Boolean).join(' · ') : to === 'cell' ? (r.a ? '' : `Every ${col.name}`) : r.a ? logWhere(r) : '');
     return `<div class="lg-card"><div class="lg-head"><b>Notes and action items</b></div>${list.map((r) => logEntryHTML(r.e, esc(over(r)))).join('')}` +
       `<div class="row gap"><button type="button" class="btn small" data-log-to="${to}" data-log-kind="note">＋ Note</button><button type="button" class="btn small" data-log-to="${to}" data-log-kind="act">＋ Action item</button></div></div>`;
   }
@@ -7799,7 +7819,7 @@
     for (const r of M.allRows) {
       for (const it of r.items) for (const e of itemLog(it)) { const says = !it.done && saysOpen(e); markLog(r.marks, it.ck, e, says); markLog(r.marks, '', e, says); }
       for (const s of r.spaces) for (const e of s.log || []) {
-        if (e.fin || (e.key ? !cols.has(e.key) : !logHit({ tk: tradeKey(e.tr) || null }))) continue;
+        if (e.fin || taskOf(e) || (e.key ? !cols.has(e.key) : !logHit({ tk: tradeKey(e.tr) || null }))) continue;
         if (e.key) markLog(r.marks, e.key, e);
         markLog(r.marks, '', e);
       }
@@ -7910,7 +7930,49 @@
   /** "Phase: Finishes" on an item's line where Bluebeam shows it (typed there, it fills in a missing phase). */
   const linePhases = new Map();
 
-  /** Everything that can be checked off: each markup, each point of a count, each observation put in the matrix. */
+  /* ---------------- room checklists ----------------
+   * What's to be done in every kitchen, or every apartment: written once (state.tasks: { id, kind, text, trade, at }) and on
+   * the list of each space of that kind, the ones drawn later too. kind: 'n:kitchen', the rooms of that name (Bedroom 1 and
+   * Bedroom 2 are bedrooms); 't:apartment', every space on that level. It's checked off on the room itself, each outline of
+   * it: space.chk[id] = { at, by }, or { na: 1 } where a room doesn't have it. In the matrix it's in its trade's column. */
+  const CHECK_COL = 'Checklist';
+  const normTask = (t) => (t && t.id && t.kind && String(t.text || '').trim() ? { id: String(t.id), kind: String(t.kind), text: String(t.text).trim(), ...(cleanTrade(t.trade) ? { trade: cleanTrade(t.trade) } : {}), at: t.at || '' } : null);
+  const taskOf = (e) => (e.todo && (state.tasks || []).find((t) => t.id === e.todo)) || null;
+  /** What kind of room a name is: "Bedroom 2", "301 Bedroom" and "Bed Room" are all Bedroom. */
+  function roomKind(name) {
+    const t = String(name || '').replace(/\b\d+(st|nd|rd|th)\s+(floor|fl|story)\b\.?/gi, ' ').replace(/#?\b\d+[a-z]?\b/gi, ' ').replace(/\brm\b\.?/gi, 'Room').replace(/[()#]/g, ' ').replace(/^[\s\-–:.,/]+|[\s\-–:.,/]+$/g, '').replace(/\s+[a-z]$/i, '').replace(/\s+/g, ' ').trim();
+    return !/[a-z]{2}/i.test(t) ? '' : /^bath(\s?room)?s?$/i.test(t) ? 'Bathroom' : /^bed\s?rooms?$/i.test(t) ? 'Bedroom' : t;
+  }
+  /** The kinds a space is: { n: a room by its name, t: its level } ('' when it's not that). */
+  function kindsOf(path) {
+    const s = path[path.length - 1], lv = levelKind(tierName(s.tier)), nk = spaceKind(s.name), room = nk === 'room' || lv === 'room' || !lv;
+    return { n: room && nk !== 'apt' && nk !== 'bldg' ? roomKind(s.name) : '', t: nk === 'room' && lv && lv !== 'room' ? '' : tierName(s.tier) };
+  }
+  const kindKeys = (path) => { const k = kindsOf(path); return [k.t && `t:${k.t.trim().toLowerCase()}`, k.n && `n:${k.n.toLowerCase()}`].filter(Boolean); };
+  const chkOf = (spaces, id) => { let na = null; for (const s of spaces) { const c = s.space.chk && s.space.chk[id]; if (c && c.at) return c; if (c && c.na) na = c; } return na; };
+  function setChk(sp, id, v) {
+    const c = { ...(sp.space.chk || {}) };
+    if (v) c[id] = v;
+    else delete c[id];
+    if (Object.keys(c).length) sp.space.chk = c;
+    else delete sp.space.chk;
+  }
+  /** Every room's tasks, as items to check off. (Not a room that's only on demolition plans.) */
+  function taskItems() {
+    const by = new Map(), out = [];
+    for (const t of state.tasks || []) by.set(t.kind, [...(by.get(t.kind) || []), t]);
+    if (by.size) for (const e of spaceGroups().byKey.values()) {
+      const l = kindKeys(e.path).flatMap((k) => by.get(k) || []);
+      if (!l.length || onlyDemo(e.spaces)) continue;
+      const a = finSpace(e.spaces), path = spacePath(a), pt = anchorOf(a);
+      for (const t of l) {
+        const c = chkOf(e.spaces, t.id);
+        if (!c || !c.na) out.push({ a, spaces: e.spaces, todo: t, k: -1, subject: t.trade || CHECK_COL, page: a.page, pt, path, done: !!c, at: (c && c.at) || '', by: (c && c.by) || '' });
+      }
+    }
+    return out;
+  }
+  /** Everything that can be checked off: each markup, each point of a count, each observation put in the matrix, each room's tasks. */
   function trackItems() {
     const out = [];
     for (const a of state.annots) {
@@ -7923,10 +7985,16 @@
       if (a.type === 'count') a.points.forEach((pt, k) => out.push({ a, k, subject, page: a.page, pt, path: spacePathAt(a.page, pt), done: pointDone(a, k) }));
       else out.push({ a, k: -1, subject, page: a.page, pt: anchorOf(a), path: spacePath(a), done: a.status === 'Completed' });
     }
-    const keys = [...new Set(out.filter((it) => !it.ob).map((it) => (it.key = markupTypeKey(it.a)))), ...Object.entries(state.itemTypes || {}).filter(([, t]) => t && t.added).map(([k]) => k)];
+    out.push(...taskItems());
+    const keys = [...new Set(out.filter((it) => !it.ob && !it.todo).map((it) => (it.key = markupTypeKey(it.a)))), ...Object.entries(state.itemTypes || {}).filter(([, t]) => t && t.added).map(([k]) => k)];
     for (const it of out) {
       it.work = it.path.work || ''; // Demo, New…
-      it.tr = cleanTrade(it.a.forTrade);
+      it.tr = cleanTrade(it.todo ? it.todo.trade : it.a.forTrade);
+      if (it.todo) {
+        // a task: in its trade's column, with what that trade's photos show
+        const own = itemKeyOf(it.tr, it.subject);
+        it.key = keys.includes(own) ? own : it.subject.toLowerCase();
+      }
       if (it.ob) {
         // an observation: in its trade; put in an item's column (Cabinets), it's with that item, whatever trade that's in
         const bare = it.subject.toLowerCase(), own = itemKeyOf(it.ob.trade, it.subject), mates = it.ob.track.col && !keys.includes(bare) ? keys.filter((k) => keyTrade(k) && bareKey(k) === bare) : [];
@@ -7944,7 +8012,7 @@
   const saysOpen = (e) => !!e.says && !e.ans;
   const saysOf = (it) => (it.done || (it.pin && (it.a.punch.status || 'Open') !== 'Ready for review') ? null : itemLog(it).find(saysOpen)) || null;
   /** An item, in few letters: a markup, one point of a count, one observation; act: an action item. */
-  const itRef = (it) => (it.ob ? `${it.a.id}~${it.ob.track.id}` : it.k >= 0 ? `${it.a.id}.${it.k}` : it.a.id);
+  const itRef = (it) => (it.todo ? `${it.a.id}~${it.todo.id}` : it.ob ? `${it.a.id}~${it.ob.track.id}` : it.k >= 0 ? `${it.a.id}.${it.k}` : it.a.id);
   /** The punch items put down on their own, as items to check off. */
   const loosePins = () => punchItems().filter((a) => !isTracked(a) && a.points && a.points.length).map((a) => ({ a, k: -1, pin: true, page: a.page, pt: anchorOf(a), path: spacePath(a), subject: `Punch #${a.punch.no}`, tk: tradeKey(a.punch.trade), done: a.punch.status === 'Closed' }));
   /** Everything to check, a line for each as it was on their list: { key, by, at, text, items, act, name, path, page, tk } */
@@ -7967,7 +8035,7 @@
     const e = it.fin ? null : itemLog(it).find(saysOpen);
     if (!e) return;
     const own = new Set(itemLog(it).filter(saysOpen).map((x) => x.id)), pin = it.pin ? it.a : cmPinOf(it, pins || cmPins());
-    it.a.log = it.a.log.map((x) => (own.has(x.id) ? { ...x, ans } : x));
+    for (const a of it.todo ? it.spaces : [it.a]) if (a.log) a.log = a.log.map((x) => (own.has(x.id) ? { ...x, ans } : x));
     if (pin && pin.punch.status === 'Ready for review') setPunchStatus(pin.punch, ans === 'ok' ? 'Closed' : 'Open');
   }
   /** Checked: done, or not (with what's left, for their next list). One undo step. */
@@ -7994,7 +8062,7 @@
     toastAction(ok ? (n > 1 ? `✓ ${n} items completed` : '✓ Completed') : 'Still open: it’s on their next list', 'Undo', undo, 5000);
     if (one && !one.fin && (one.k < 0 || one.a.status === 'Completed')) offerAfter(one.a, one.ob ? one.ob.track.id : '');
   }
-  const onItem = (it) => ({ ...(it.ob ? { ob: it.ob.track.id } : {}), ...(it.k >= 0 && it.a.points.length > 1 ? { k: it.k } : {}) });
+  const onItem = (it) => ({ ...(it.todo ? { todo: it.todo.id } : {}), ...(it.ob ? { ob: it.ob.track.id } : {}), ...(it.k >= 0 && it.a.points.length > 1 ? { k: it.k } : {}) });
   async function notDoneYet(x) {
     const p = dialog({ title: 'Not done yet', html: `<p class="muted small lg-where">${esc(x.name)}</p>`, fields: [{ name: 't', label: 'What’s left (optional)', type: 'textarea', rows: 3, value: '', attrs: { placeholder: 'It goes on their next list' } }], ok: 'Not done' });
     PE.speech.mic($('#dlg-body [name="t"]'));
@@ -8007,7 +8075,7 @@
   /** When and by whom an item was checked off. */
   function doneInfo(it) {
     if (!it.done) return { when: '', by: '' };
-    if (it.fin) return { when: it.at || '', by: it.by || '' };
+    if (it.fin || it.todo) return { when: it.at || '', by: it.by || '' };
     const a = it.a;
     if (it.ob && it.ob.track.at) return { when: it.ob.track.at, by: it.ob.track.by || '' };
     if (it.k >= 0 && a.donePts && a.donePts[it.k]) return { when: a.donePts[it.k], by: (a.donePtsBy && a.donePtsBy[it.k]) || '' };
@@ -8018,7 +8086,7 @@
     const l = pageLabel(i);
     return /^\d+$/.test(l) ? `Page ${l}` : l;
   };
-  const cmItemName = (it) => (it.ob ? it.ob.text.replace(/\s+/g, ' ') || it.ph.name : it.fin ? [FIN_NAME[it.fin], it.value].filter(Boolean).join(' – ') : it.k >= 0 ? `${it.subject} ${it.k + 1}` : [it.subject, it.a.label].filter(Boolean).join(' – '));
+  const cmItemName = (it) => (it.todo ? it.todo.text : it.ob ? it.ob.text.replace(/\s+/g, ' ') || it.ph.name : it.fin ? [FIN_NAME[it.fin], it.value].filter(Boolean).join(' – ') : it.k >= 0 ? `${it.subject} ${it.k + 1}` : [it.subject, it.a.label].filter(Boolean).join(' – '));
   function cmColumns(items) {
     const cols = new Map();
     for (const it of items) {
@@ -8026,7 +8094,9 @@
       if (!cols.has(key)) cols.set(key, { key, name: it.subject, trade: it.tr, n: 0, done: 0, obs: true });
       const c = cols.get(key);
       if (c.trade && c.trade !== it.tr) c.trade = '';
-      if (!it.ob) {
+      if (it.todo) c.todo = true;
+      else if (it.ob) c.shows = true;
+      else {
         if (c.obs) c.name = it.subject;
         c.obs = false;
       }
@@ -8130,14 +8200,14 @@
     const m = new Map();
     for (const x of state.annots) {
       if (x.type !== 'punch' || !x.punchOf || !x.punch) continue;
-      m.set(x.punchOf.ob ? 'ob:' + x.punchOf.ob : x.punchOf.fin ? `fin:${x.punchOf.space}:${x.punchOf.fin}` : x.punchOf.id + ':' + x.punchOf.k, x);
+      m.set(x.punchOf.ob ? 'ob:' + x.punchOf.ob : x.punchOf.todo ? `todo:${x.punchOf.space}:${x.punchOf.todo}` : x.punchOf.fin ? `fin:${x.punchOf.space}:${x.punchOf.fin}` : x.punchOf.id + ':' + x.punchOf.k, x);
     }
     return m;
   }
   function cmPinOf(it, pins) {
-    if (it.fin) {
+    if (it.fin || it.todo) {
       for (const sp of it.spaces) {
-        const pin = pins.get(`fin:${sp.id}:${it.fin}`);
+        const pin = pins.get(it.todo ? `todo:${sp.id}:${it.todo.id}` : `fin:${sp.id}:${it.fin}`);
         if (pin) return pin;
       }
       return null;
@@ -8181,7 +8251,7 @@
     // quantities from the drawing, per room and per product (everything drawn, shown or not)
     const roomQty = new Map(), subjQty = new Map(), votes = new Map();
     for (const it of everything) {
-      const q = markupQty(it.a, it.k);
+      const q = it.todo ? null : markupQty(it.a, it.k);
       it.qty = q;
       if (!q) continue;
       const rk = spKey(it.path), fk = bareKey(it.key);
@@ -8365,7 +8435,7 @@
     if (a.item) for (const [f] of DETAIL_FIELDS) if (a.item[f]) d[f] = a.item[f];
     return d;
   }
-  const itemDetails = (it) => (it.fin || it.ob ? typeDetails(typeKeyOf(it)) : detailsOf(it.a));
+  const itemDetails = (it) => (it.fin || it.ob || it.todo ? typeDetails(typeKeyOf(it)) : detailsOf(it.a));
   const hasDetails = (d) => !!d && DETAIL_FIELDS.some(([f]) => d[f]);
   const ymdDate = (ymd) => {
     const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd || '');
@@ -8774,7 +8844,7 @@
       if (!r) return;
       tool = MEASURES[r.m].tools[0][0];
     }
-    const row = roomKey && cm.model ? cm.model.allRows.find((r) => r.key === roomKey) : null;
+    const row = roomKey && cm.model ? scopeRow(cm.model, roomKey) : null;
     const sp = row && ((work && row.spaces.find((x) => workOf(x) === work)) || row.spaces[0]);
     const page = sp ? sp.page : state.current;
     if (tool !== 'count' && !scaleSet(page) && !(sp && viewportAt(page, G.centroid(sp.points)))) {
@@ -10013,7 +10083,7 @@
     const list = items.filter((it) => !!it.done !== on);
     if (!list.length) return 0;
     if (!part) pushUndo();
-    if (on && !part && list.some((it) => !it.fin && it.a.log)) { const pins = cmPins(); list.forEach((it) => answerSays(it, 'ok', pins)); }
+    if (on && !part && list.some((it) => !it.fin && (it.todo || it.a.log))) { const pins = cmPins(); list.forEach((it) => answerSays(it, 'ok', pins)); }
     const now = new Date().toISOString(), pages = new Set(), who = state.author || '';
     for (const it of list) {
       if (it.fin) {
@@ -10030,6 +10100,14 @@
           else delete f[it.fin];
           if (Object.keys(f).length) sp.space.fin = f;
           else delete sp.space.fin;
+          pages.add(sp.page);
+        }
+        it.done = on;
+        continue;
+      }
+      if (it.todo) {
+        for (const sp of it.spaces) {
+          setChk(sp, it.todo.id, on ? { at: now, by: who } : null);
           pages.add(sp.page);
         }
         it.done = on;
@@ -10086,17 +10164,20 @@
     }
     if (part) return list.length;
     changed([...pages]);
-    if (on && list.length === 1 && !list[0].fin && (list[0].k < 0 || list[0].a.status === 'Completed')) offerAfter(list[0].a, list[0].ob ? list[0].ob.track.id : '');
+    if (on && list.length === 1 && !list[0].fin && !list[0].todo && (list[0].k < 0 || list[0].a.status === 'Completed')) offerAfter(list[0].a, list[0].ob ? list[0].ob.track.id : '');
     return list.length;
   }
 
   /* the full-screen matrix */
-  function openCompletion() {
+  function openCompletion(page) {
     if (!state.doc) return toast('Open a PDF first');
+    // (a room's page left for the drawing is there to go back to from its Back bar; with that closed, the matrix)
+    if (page !== true && cm.drawer && cm.drawer.row != null && cm.drawer.col == null && $('#cm-back').hidden) cm.drawer = null;
     // a writing pad left open with nothing on it would only sit hidden behind the matrix
     if (HW.open && !HW.strokes.length && !$('#hw-text').value.trim()) closePad();
     $('#cm-back').hidden = true;
     $('#completion').hidden = false;
+    if (!cm.drawer) cm.from = '';
     renderCompletion();
   }
   function closeCompletion(keepBack) {
@@ -10125,19 +10206,8 @@
   const cmBar = (d, n) => `<i class="cm-prog"><i style="width:${cmPct(d, n)}%"></i></i>`;
   const rowTitle = (r) => (r.path.length ? r.path[r.path.length - 1].name : 'Not in a space');
   const pathText = (path) => path.map((x) => x.name).join(' › ');
-  function renderCompletion() {
-    if ($('#completion').hidden) return;
-    const M = (cm.model = cmModel());
-    if (document.activeElement !== $('#cm-filter')) $('#cm-filter').value = cm.filter;
-    $$('#cm-show [data-cms]').forEach((b) => b.classList.toggle('active', b.dataset.cms === cm.show));
-    $('#cm-sum').innerHTML = M.total ? `${M.done} of ${M.total} done · ${cmPct(M.done, M.total)}%${M.works.length > 1 ? `<span class="cm-wsum">${M.works.map((w) => `${workPill(w.work, NO_WORK)} ${w.done}/${w.n}`).join(' ')}</span>` : ''}` : '';
-    $('#cm-undo').disabled = !state.undo.length;
-    $('#cm-vis-mat').classList.toggle('active', !!state.showMaterials);
-    $('#cm-vis-sp').classList.toggle('active', state.showSpaces !== false);
-    renderPhaseControls();
-    renderTradeBar(M);
-    const nLoose = looseObs().length;
-    $('#cm-obs').textContent = nLoose ? `📷 Observations (${nLoose})…` : '📷 Observations…';
+  /** The table itself: the spaces down, what's tracked across. */
+  function drawMatrix(M) {
     const wrap = $('#cm-wrap');
     const st = wrap.scrollTop, sl = wrap.scrollLeft;
     const T = M.tierCols, nT = T.length;
@@ -10173,7 +10243,7 @@
       h += '<tr>';
       T.forEach((t, k) => (h += `<th class="cm-tc cm-corner${k === nT - 1 ? ' last' : ''}" style="${pin(k)}"${M.hasSpaces ? ' data-cm-order title="The order of the spaces…"' : ''}>${esc(tierName(t))}</th>`));
       M.cols.forEach((c, j) => {
-        h += `<th class="cm-col${c.fin ? ' fin' : ''}${cur.col === c.key && cur.row == null ? ' cur' : ''}${pc(j)}" data-c="${j}" title="${esc(c.obs ? `What the photos show for ${c.name}, in every space` : `${c.name} in every space`)}${c.phase ? ` · ${esc(c.phase)}` : ''}">${logMark(M.marks.get(c.key))}${!byTrade && !cm.trade && c.trade && !c.obs ? `<span class="cm-cph tr">${esc(c.trade)}</span>` : ''}${(byTrade || !phased) && c.phase ? `<span class="cm-cph">${esc(c.phase)}</span>` : ''}<span class="cm-cn">${c.fin ? '' : styleSwatch(c.key)}${c.obs ? '<i class="cm-cam" aria-hidden="true">📷</i>' : ''}${esc(c.name)}</span><span class="cm-cc">${c.done}/${c.n}</span>${(c.kind === 'area' || c.kind === 'length') && c.qTot.size ? `<span class="cm-cq">${esc(fmtQ(c.qTot))}</span>` : ''}${cmBar(c.done, c.n)}${c.fin ? '' : typeChips(typeDetails(c.key))}` +
+        h += `<th class="cm-col${c.fin ? ' fin' : ''}${cur.col === c.key && cur.row == null ? ' cur' : ''}${pc(j)}" data-c="${j}" title="${esc(c.obs ? `${c.todo ? `What’s to do${c.shows ? ', and what the photos show' : ''},` : 'What the photos show'} for ${c.name}, in every space` : `${c.name} in every space`)}${c.phase ? ` · ${esc(c.phase)}` : ''}">${logMark(M.marks.get(c.key))}${!byTrade && !cm.trade && c.trade && !c.obs ? `<span class="cm-cph tr">${esc(c.trade)}</span>` : ''}${(byTrade || !phased) && c.phase ? `<span class="cm-cph">${esc(c.phase)}</span>` : ''}<span class="cm-cn">${c.fin ? '' : styleSwatch(c.key)}${c.obs ? `<i class="cm-cam" aria-hidden="true">${c.todo ? '☑' : ''}${c.shows || !c.todo ? '📷' : ''}</i>` : ''}${esc(c.name)}</span><span class="cm-cc">${c.done}/${c.n}</span>${(c.kind === 'area' || c.kind === 'length') && c.qTot.size ? `<span class="cm-cq">${esc(fmtQ(c.qTot))}</span>` : ''}${cmBar(c.done, c.n)}${c.fin ? '' : typeChips(typeDetails(c.key))}` +
           (!c.fin && c.kind ? `<button type="button" class="cm-eye${materialShown(c.key) ? ' on' : ''}" data-vis="${esc(c.key)}" title="${materialShown(c.key) ? 'Shown on the drawing — tap to hide' : 'Hidden on the drawing — tap to show'}">${materialShown(c.key) ? '👁' : '🚫'}</button>` : '') + '</th>';
       });
       h += '<th class="cm-pcol">Done</th></tr></thead><tbody>';
@@ -10204,7 +10274,7 @@
       };
       const pctCell = (x, r, w) => `<td class="cm-p" data-r="${r.i}"${w}>${x.n ? `<span>${cmPct(x.done, x.n)}%</span>${cmBar(x.done, x.n)}<em>${x.done}/${x.n}</em>` : ''}</td></tr>`;
       for (const g of M.groups) {
-        if (g.key) h += `<tr class="cm-grp"><th colspan="${nT + M.cols.length + 1}"><span class="cm-gname"><b>${esc(g.name)}</b>${g.n ? `<span class="cm-gsum">${g.done}/${g.n} done · ${cmPct(g.done, g.n)}%</span>` : ''}</span></th></tr>`;
+        if (g.key) h += `<tr class="cm-grp"><th colspan="${nT + M.cols.length + 1}"><span class="cm-gname"><button type="button" class="cm-gb" data-gr="${esc(g.key)}" title="Everything in ${esc(g.name)}">${esc(g.name)}</button>${g.n ? `<span class="cm-gsum">${g.done}/${g.n} done · ${cmPct(g.done, g.n)}%</span>` : ''}</span></th></tr>`;
         for (const r of g.rows) {
           const isCur = cur.row === r.key && cur.col == null && cur.work == null, lone = !r.subs.length && r.works[0] === 'Demo' ? 'Demo' : '', deep = r.path.length ? r.path[r.path.length - 1].tier : -1;
           h += `<tr${isCur ? ' class="cur-row"' : ''}>`;
@@ -10215,7 +10285,7 @@
             T.forEach((t, k) => {
               const name = M.nameAt(r, t);
               same = same && M.nameAt(prev, t) === name;
-              h += `<th class="cm-tc${same && name ? ' rep' : ''}${k === nT - 1 ? ' last' : ''}" data-r="${r.i}" style="${pin(k)}" title="${esc(pathText(r.path))}">${k === nT - 1 ? logMark(r.marks.get('')) : ''}${esc(name)}${lone && t === deep ? `<small>${workPill(lone)}</small>` : ''}</th>`;
+              h += `<th class="cm-tc${same && name ? ' rep' : ''}${k === nT - 1 ? ' last' : ''}" data-r="${r.i}"${name && t < deep ? ` data-up="${r.path.filter((x) => x.tier <= t).length}"` : ''} style="${pin(k)}" title="${esc(name && t < deep ? `Everything in ${name}` : pathText(r.path))}">${k === nT - 1 ? logMark(r.marks.get('')) : ''}${esc(name)}${lone && t === deep ? `<small>${workPill(lone)}</small>` : ''}</th>`;
             });
           }
           prev = r;
@@ -10236,6 +10306,23 @@
     if (phr) wrap.querySelector('.cm-table').style.setProperty('--phh', `${phr.getBoundingClientRect().height}px`);
     wrap.scrollTop = st;
     wrap.scrollLeft = sl;
+  }
+  function renderCompletion() {
+    if ($('#completion').hidden) return;
+    const M = (cm.model = cmModel());
+    if (document.activeElement !== $('#cm-filter')) $('#cm-filter').value = cm.filter;
+    $$('#cm-show [data-cms]').forEach((b) => b.classList.toggle('active', b.dataset.cms === cm.show));
+    $('#cm-sum').innerHTML = M.total ? `${M.done} of ${M.total} done · ${cmPct(M.done, M.total)}%${M.works.length > 1 ? `<span class="cm-wsum">${M.works.map((w) => `${workPill(w.work, NO_WORK)} ${w.done}/${w.n}`).join(' ')}</span>` : ''}` : '';
+    $('#cm-undo').disabled = $('#rp-undo').disabled = !state.undo.length;
+    $('#cm-vis-mat').classList.toggle('active', !!state.showMaterials);
+    $('#cm-vis-sp').classList.toggle('active', state.showSpaces !== false);
+    renderPhaseControls();
+    renderTradeBar(M);
+    const nLoose = looseObs().length;
+    $('#cm-obs').textContent = nLoose ? `📷 Observations (${nLoose})…` : '📷 Observations…';
+    const wrap = $('#cm-wrap'), d = cm.drawer;
+    // (a big building, with a room's page over all of it: drawn when the page is closed, so each tap there is quick)
+    if (!(d && d.row != null && d.col == null && M.rows.length * M.cols.length > 3000 && cmDrawerItems())) drawMatrix(M);
     renderCmDrawer();
     if (cm.reveal) {
       cm.reveal = false;
@@ -10253,7 +10340,7 @@
   function cmDrawerItems() {
     const d = cm.drawer, M = cm.model;
     if (!d || !M || d.acts) return null;
-    const row = d.row != null ? M.allRows.find((r) => r.key === d.row) : null;
+    const row = d.row != null ? (d.col == null ? scopeRow(M, d.row) : M.allRows.find((r) => r.key === d.row)) : null;
     const col = d.col != null ? M.cols.find((c) => c.key === d.col) : null;
     if ((d.row != null && !row) || (d.col != null && !col)) return null;
     const pick = (r) => (r.cells.get(col.key) || { items: [] }).items;
@@ -10264,15 +10351,23 @@
     // its Demo's line tapped, or its New's: only those
     const work = row && row.subs.some((x) => x.work === d.work) ? d.work : null;
     if (work != null) items = items.filter((it) => it.work === work);
-    const order = new Map(M.cols.map((c, j) => [c.key, j]));
+    const order = new Map(M.cols.map((c, j) => [c.key, j])), kid = new Map((row && row.kids ? row.kids : []).map((r, i) => [r, i]));
     const ck = (it) => it.ck;
-    items.sort((x, y) => (row ? 0 : (x.row.i || 0) - (y.row.i || 0)) || byWork(x.work, y.work) || (col ? 0 : (order.get(ck(x)) || 0) - (order.get(ck(y)) || 0)) ||
-      (x.a.id === y.a.id ? x.k - y.k : cmCmp(cmItemName(x), cmItemName(y))));
+    items.sort((x, y) => (row ? (kid.get(x.row) || 0) - (kid.get(y.row) || 0) : (x.row.i || 0) - (y.row.i || 0)) || byWork(x.work, y.work) || (col ? 0 : (order.get(ck(x)) || 0) - (order.get(ck(y)) || 0)) ||
+      !!y.todo - !!x.todo || (x.todo && x.a === y.a ? 0 : x.a.id === y.a.id ? x.k - y.k : cmCmp(cmItemName(x), cmItemName(y)))); // (a checklist's in its own order)
     return { row, col, items, work };
   }
   const saysLine = (it) => { const e = it.fin ? null : saysOf(it); return e ? `<span class="cm-it-says">${esc(e.by || 'The contractor')} says it’s done</span>` : ''; };
-  function cmItemHTML(it, i, pins) {
+  function cmItemHTML(it, i, pins, mixed) { // mixed: not under its trade's name
     const a = it.a, pin = cmPinOf(it, pins), info = doneInfo(it);
+    if (it.todo) {
+      return `<div class="cm-it td${it.done ? ' done' : ''}">` +
+        `<button type="button" class="cm-chk" data-chk="${i}" aria-pressed="${it.done ? 'true' : 'false'}" aria-label="${it.done ? 'Done — tap to undo' : 'Check off'}"></button>` +
+        `<div class="cm-it-main" data-chk="${i}"><b>${esc(it.todo.text)}</b>${mixed && it.tr ? `<span class="muted small">${esc(it.tr)}</span>` : ''}` +
+        (it.done ? `<span class="cm-it-when">✓ Completed${info.when ? ' ' + esc(cmDay(info.when)) : ''}${info.by ? ' · ' + esc(info.by) : ''}</span>` : saysLine(it)) + '</div>' +
+        (pin ? `<button type="button" class="cm-pin" data-pin="${esc(pin.id)}" style="--st:${G.PUNCH_COLORS[pin.punch.status || 'Open'] || '#777'}" title="Show punch item #${pin.punch.no}">#${pin.punch.no}</button>` : '') +
+        `${it.done ? '' : `<button type="button" class="linkish small td-off" data-td-off="${i}" title="This room doesn’t have it: off its list">N/A</button>`}${itemLogBtn(i)}</div>${itemLogHTML(it)}`;
+    }
     if (it.ob) {
       return `<div class="cm-it ob${it.done ? ' done' : ''}">` +
         `<button type="button" class="cm-chk" data-chk="${i}" aria-pressed="${it.done ? 'true' : 'false'}" aria-label="${it.done ? 'Done — tap to undo' : 'Check off'}"></button>` +
@@ -10325,12 +10420,21 @@
     }
     return h;
   }
-  /** A room's list: each item you track, how much is here, and its tools to mark it up in this room. */
+  /** What's marked up of a product in a room: its cell without what's on the checklist for that trade. */
+  function markedUp(cells, key) {
+    const items = ((cells.get(key) || {}).items || []).filter((it) => !it.todo && !it.ob);
+    return items.length ? { items, n: items.length, done: items.filter((it) => it.done).length } : null;
+  }
+  /** An item's tools, to mark it up in this room. */
+  const roomTools = (row, c, work) => `<span class="cm-mkb">${(c.kind ? MEASURES[c.kind].tools : [['?', '📐 Mark up…']]).map(([tool, label]) => `<button type="button" class="btn small mk" data-mk="${tool}" data-mk-key="${esc(c.key)}" data-mk-name="${esc(c.name)}" data-mk-room="${esc(row.key)}"${work ? ` data-mk-work="${esc(work)}"` : ''} title="Mark up ${esc(c.name)} in ${esc(rowTitle(row))}">${label}</button>`).join('')}</span>`;
+  /** What else you track, that isn't in this room yet, with the tools to mark it up here. */
   function cmMarkupHereHTML(row, work) {
-    const cols = cm.model.cols.filter((c) => !c.fin && !c.obs);
+    const cells = work == null ? row.cells : row.subs.find((x) => x.work === work).cells, tracked = cm.model.cols.filter((c) => !c.fin && !c.obs), cols = tracked.filter((c) => !markedUp(cells, c.key));
     if (!row.spaces.length || !cols.length) return '';
-    const cells = work == null ? row.cells : row.subs.find((x) => x.work === work).cells, wk = work ? ` data-mk-work="${esc(work)}"` : '';
-    let h = `<div class="cm-ih">Mark up in this room${work ? ` ${workPill(work)}` : ''}</div><div class="cm-mkhere">`;
+    const some = cols.length < tracked.length, open = !some || cm.page.more;
+    let h = some ? `<button type="button" class="rp-more add" data-rp-more aria-expanded="${open}">＋ Mark up something else here (${cols.length}) <span>${open ? 'Hide' : 'Show'}</span></button>` : `<div class="cm-ih">Mark up in this room${work ? ` ${workPill(work)}` : ''}</div>`;
+    if (!open) return h;
+    h += '<div class="cm-mkhere">';
     const byPh = cmSortMode() === 'phase' && cols.some((c) => c.phase);
     let lastPh = null;
     for (const c of cols) {
@@ -10338,21 +10442,19 @@
         lastPh = c.phase || '';
         h += `<div class="cm-mkph">${esc(lastPh || 'No phase')}</div>`;
       }
-      const cell = cells.get(c.key);
-      const have = cell ? cellText(c, cell, cell.done === cell.n ? 'all' : cell.done ? 'part' : 'none') : '';
-      const tools = c.kind ? MEASURES[c.kind].tools : [['?', '📐 Mark up…']];
-      h += `<div class="cm-mkrow"><span class="cm-mkn">${styleSwatch(c.key)}<b>${esc(c.name)}</b><span class="muted small">${have ? esc(have) + ' here' : 'nothing here yet'}</span></span><span class="cm-mkb">` +
-        tools.map(([tool, label]) => `<button type="button" class="btn small mk" data-mk="${tool}" data-mk-key="${esc(c.key)}" data-mk-name="${esc(c.name)}" data-mk-room="${esc(row.key)}"${wk} title="Mark up ${esc(c.name)} in ${esc(rowTitle(row))}">${label}</button>`).join('') + '</span></div>';
+      h += `<div class="cm-mkrow"><span class="cm-mkn">${styleSwatch(c.key)}<b>${esc(c.name)}</b><span class="muted small">nothing here yet</span></span>${roomTools(row, c, work)}</div>`;
     }
     return h + '</div>';
   }
   function renderCmDrawer() {
-    const box = $('#cm-drawer'), acts = !!(cm.drawer && cm.drawer.acts);
+    const box = $('#cm-drawer'), acts = !!(cm.drawer && cm.drawer.acts), page = (on) => { $('#completion').classList.toggle('room', on); $('#cm-wrap').inert = on; };
     box.querySelector('.cm-dacts').hidden = acts;
     if (acts) {
       $('#completion').classList.add('with-drawer');
       box.hidden = false;
       cm.list = [];
+      page(false);
+      roomPageTop({});
       return renderLogDrawer();
     }
     const r = cmDrawerItems();
@@ -10361,15 +10463,17 @@
       cm.drawer = null;
       cm.list = [];
       box.hidden = true;
-      return;
+      return page(false);
     }
     box.hidden = false;
     const { row, col, items, work } = r, wn = work == null ? '' : ` (${work || NO_WORK})`;
+    page(!!(row && !col));
+    roomPageTop(r);
     cm.list = items;
     const pins = cmPins();
     const nDone = items.filter((it) => it.done).length;
     $('#cm-dtitle').textContent = row && col ? `${rowTitle(row)}${wn} · ${col.name}` : row ? rowTitle(row) + wn : `${col.name} — all spaces`;
-    $('#cm-dsub').textContent = [row && row.path.length > 1 ? pathText(row.path.slice(0, -1)) : '', row && row.path.length ? `Location: ${spaceLocation(row.path)}` : '',
+    $('#cm-dsub').textContent = [!row || !col ? '' : row.path.length > 1 ? pathText(row.path.slice(0, -1)) : '', row && col && row.path.length ? `Location: ${spaceLocation(row.path)}` : '',
       items.length ? `${nDone} of ${items.length} done` : ''].filter(Boolean).join(' · ');
     $('#cm-all').disabled = nDone === items.length;
     $('#cm-none').disabled = !nDone;
@@ -10390,21 +10494,14 @@
       }
       for (const [k, v] of codes) h += detailsCard(k, v, typeDetails(k));
     }
-    if (row && !col && row.spaces.length) {
-      const on = !!(state.showIn && state.showIn[row.key]);
-      h += '<div class="cm-room-acts"><button type="button" class="btn small" data-room-go title="This room on the drawing">🗺 Show on plan</button>' +
-        `<button type="button" class="btn small cm-showin${on ? ' on' : ''}" data-showin="${esc(row.key)}" aria-pressed="${on}" title="Every markup in this room on the drawing — even what's hidden elsewhere">👁 ${on ? "Showing what's marked up here" : "Show what's marked up here"}</button></div>`;
-    }
-    h += logCardHTML(row, col);
-    if (row && !col && (work == null || (row.spaces.length && workOf(finSpace(row.spaces)) === work))) h += cmFinHTML(row, items, pins);
-    if (row && !col) h += cmMarkupHereHTML(row, work);
+    if (col) h += logCardHTML(row, col);
     if (row && col && !col.fin && !items.length) h += `<p class="muted small cm-nothing">No ${esc(col.name)} in ${esc(rowTitle(row))} yet — tap a tool above to mark it up here.</p>`;
     let last = null, lastWork = null;
     const split = row && row.subs.length && work == null; // (its Demo first, then its New, each with how far along it is)
-    items.forEach((it, i) => {
-      if (it.fin && row && !col) return; // listed with the finishes above
+    if (row && !col) h = roomPageHTML(r, pins);
+    else items.forEach((it, i) => {
       if (split && it.work !== lastWork) {
-        const mine = items.filter((x) => x.work === it.work && !(x.fin && !col));
+        const mine = items.filter((x) => x.work === it.work);
         h += `<div class="cm-wh">${workPill(it.work, NO_WORK)} <span class="muted small">${mine.filter((x) => x.done).length} of ${mine.length} done</span></div>`;
         lastWork = it.work;
         last = null;
@@ -10422,7 +10519,229 @@
     setKeepingField(list, h || '<p class="muted small">Nothing here.</p>', keep);
     fillObThumbs(list);
     list.dataset.room = roomKey;
+    const plan = list.querySelector('.rp-plan');
+    if (plan) drawRoomPlan(plan, row);
   }
+  /* ---------- the room page ----------
+   * A room on one screen: what's to do in it, its photos, notes and products, and where it is. An apartment's, or a floor's,
+   * has everything in it. It's a row's list (cm.drawer with no column) as a page of its own, opened from its name in the
+   * matrix, the Spaces list or its outline on the drawing. */
+  const inPath = (path, key, n) => path.length >= n && spKey(path.slice(0, n)) === key;
+  /** A space's row; one with spaces in it: all of theirs together (kids). */
+  function scopeRow(M, key) {
+    const own = M.allRows.find((r) => r.key === key) || null, sg = spaceGroups(), e = sg.byKey.get(key);
+    if (!e || (own && !sg.parents.has(key))) return own;
+    const bySpace = spaceSorter(), kids = M.allRows.filter((r) => inPath(r.path, key, e.path.length)).sort((x, y) => bySpace(x.path, y.path, x.page, y.page)), cells = new Map(), items = kids.flatMap((r) => r.items);
+    for (const it of items) {
+      const c = cells.get(it.ck) || cells.set(it.ck, { n: 0, done: 0, items: [] }).get(it.ck);
+      c.n++;
+      if (it.done) c.done++;
+      c.items.push(it);
+    }
+    const fin = own ? own.fin : Object.fromEntries(FINISHES.map(([f]) => { const { v, from } = finValue(sg, e.path, f); return [f, { v, from, na: isNA(v), qty: null }]; }));
+    return { key, path: e.path, spaces: e.spaces, items, cells, fin, n: items.length, done: items.filter((it) => it.done).length, leaf: false, works: [], subs: [], kids, page: Math.min(...e.spaces.map((s) => s.page)) };
+  }
+  /** The one before it, or after: the rooms one after another; an apartment's, the apartments. */
+  function roomBeside(row, step) {
+    const M = cm.model, bySpace = spaceSorter(), n = row.path.length;
+    if (!n) return '';
+    const rows = M.allRows.filter((r) => r.path.length && r.spaces.length).sort((x, y) => bySpace(x.path, y.path, x.page, y.page)), tier = row.path[n - 1].tier;
+    const keys = [...new Set((row.kids ? rows.map((r) => { const i = r.path.findIndex((x) => x.tier === tier); return i < 0 ? null : r.path.slice(0, i + 1); }).filter(Boolean) : rows.filter((r) => r.leaf || r === row).map((r) => r.path)).map(spKey))], i = keys.indexOf(row.key);
+    return (i >= 0 && keys[i + step]) || '';
+  }
+  /** A room's page, from its outline: its own way back is the drawing. */
+  function openRoom(a) {
+    if (!a || a.type !== 'space') return toast('Select a space first, or tap a room’s name in the Completion matrix', 4000);
+    cm.drawer = { row: spKey(spacePath(a)), col: null };
+    cm.from = 'sheet';
+    openCompletion(true);
+    $('#cm-items').scrollTop = 0;
+  }
+  function closeRoomPage() {
+    cm.drawer = null;
+    if (cm.from === 'sheet') return closeCompletion(false);
+    renderCompletion();
+  }
+  function goRoom(key) {
+    if (!key) return;
+    cm.drawer = { row: key, col: null };
+    renderCompletion();
+    $('#cm-items').scrollTop = 0;
+  }
+  /** The photos in it: [{ a, media, name, desc, added, i }], the latest first. */
+  function roomShots(row) {
+    const n = row.path.length, out = [];
+    for (const a of state.annots) {
+      if (a.type === 'space' || !a.points || !a.points.length || !(a.media || (a.photos && a.photos.length))) continue;
+      const path = spacePath(a);
+      if (n ? !(row.kids ? inPath(path, row.key, n) : spKey(path) === row.key) : path.length) continue;
+      photoList(a).forEach((p, i) => { if (p.media && isPicture(p.media)) out.push({ a, i, media: p.media, desc: p.desc || (p.obs || []).map((o) => o.text).join('. '), after: p.after, path, added: p.own ? a.created : ((a.photos || []).find((x) => x.id === p.media) || {}).added || a.created || '' }); });
+    }
+    return out.sort((x, y) => String(y.added).localeCompare(String(x.added)));
+  }
+  /** Where a room's own photos are pinned: in it, and not in a room inside it. */
+  function roomPoint(sp) {
+    const key = spKey(spacePath(sp)), ok = (p) => spKey(spacePathAt(sp.page, p)) === key, c = anchorOf(sp), b = geo(sp).bbox, near = [];
+    if (ok(c)) return c;
+    for (let i = 1; i < 16; i++) for (let j = 1; j < 16; j++) { const p = [b.x + (b.w * i) / 16, b.y + (b.h * j) / 16]; if (G.pointInPoly(p, sp.points)) near.push(p); }
+    return near.sort((p, q) => G.dist(p, c) - G.dist(q, c)).find(ok) || c;
+  }
+  async function roomPhotos(row) {
+    const sp = row.spaces.find((x) => x.page === state.current && !/^demo/i.test(workOf(x))) || finSpace(row.spaces);
+    if (!sp) return;
+    const p = roomPoint(sp), pin = state.annots.find((a) => a.type === 'photopin' && a.page === sp.page && !a.locked && G.dist(a.points[0], p) < 4);
+    if (pin) return addPinPhotos(pin); // (the room's pin: more on it)
+    const recs = await takePhotos({ title: `Photos of ${rowTitle(row)}`, where: pathText(row.path), target: { kind: 'pin', page: sp.page, p } });
+    if (recs.length) pinPhotos(sp.page, p, recs);
+  }
+  /** Where it is on its sheet, drawn into the box: its outline, and a dot for what's marked up in it. */
+  const rpPlans = new Map();
+  async function drawRoomPlan(box, row) {
+    const sp = finSpace(row.spaces), pg = sp && state.pages[sp.page];
+    if (!pg) return void (box.hidden = true);
+    const b = geo(sp).bbox, v = pg.vp, pad = Math.max(b.w, b.h) * 0.12 + 12, W = 520, H = 320, k0 = Math.min(W / (b.w + pad * 2), H / (b.h + pad * 2)), dpr = 2, k = k0 * dpr, x = b.x + b.w / 2 - W / k0 / 2, y = b.y + b.h / 2 - H / k0 / 2;
+    const dots = row.items.filter((it) => !it.todo && !it.fin && it.page === sp.page && it.pt).map((it) => [it.pt, it.done ? '#2e7d32' : '#e65100']);
+    const key = JSON.stringify([state.docKey, sp.page, sp.points, sp.style.stroke]), had = rpPlans.get(key), c = document.createElement('canvas');
+    let img = had;
+    if (!img) {
+      img = document.createElement('canvas');
+      Object.assign(img, { width: W * dpr, height: H * dpr });
+      const g = img.getContext('2d');
+      g.fillStyle = '#ffffff';
+      g.fillRect(0, 0, img.width, img.height);
+      try {
+        await pg.pdfPage.render(renderParams(g, pg.pdfPage.getViewport({ scale: k, offsetX: -x * k, offsetY: -y * k }))).promise;
+      } catch (e) { return void (box.hidden = true); }
+      for (const [q, one] of rpPlans) if (rpPlans.size > 11) { rpPlans.delete(q); freeCanvas(one); }
+      rpPlans.set(key, img);
+    }
+    if (!box.isConnected) return;
+    Object.assign(c, { width: W * dpr, height: H * dpr });
+    const g = c.getContext('2d');
+    g.drawImage(img, 0, 0);
+    g.beginPath();
+    sp.points.forEach((p, i) => g[i ? 'lineTo' : 'moveTo']((p[0] - x) * k, (p[1] - y) * k));
+    g.closePath();
+    g.fillStyle = sp.style.stroke;
+    g.globalAlpha = 0.1;
+    g.fill();
+    g.globalAlpha = 1;
+    g.lineWidth = 5;
+    g.strokeStyle = sp.style.stroke;
+    g.stroke();
+    for (const [p, color] of dots) {
+      g.beginPath();
+      g.arc((p[0] - x) * k, (p[1] - y) * k, 9, 0, 7);
+      g.fillStyle = color;
+      g.fill();
+      g.lineWidth = 3;
+      g.strokeStyle = '#ffffff';
+      g.stroke();
+    }
+    box.replaceChildren(c);
+  }
+  /** The products in it: how many, or how much, and their details. */
+  function roomProductsHTML(row, work) {
+    const M = cm.model, l = [], cells = work == null ? row.cells : row.subs.find((x) => x.work === work).cells;
+    const byPh = cmSortMode() === 'phase' && M.cols.some((c) => c.phase);
+    for (const c of M.cols) {
+      const cell = !c.fin && !c.obs && markedUp(cells, c.key);
+      if (cell) l.push([c.key, c.name, cell.items.some((it) => it.qty && it.qty.kind !== 'count') ? `${cellText(c, cell, cell.done === cell.n ? 'all' : cell.done ? 'part' : 'none')} here` : `${cell.n} here${cell.done ? ` · ${cell.done === cell.n ? 'all' : cell.done} done` : ''}`, row.kids || !row.spaces.length ? '' : roomTools(row, c, work), byPh ? c.phase || 'No phase' : '']);
+    }
+    const fins = new Map();
+    for (const r of row.kids || [row]) for (const [fin] of FINISHES) {
+      const f = r.fin[fin], k = f && !f.na && finTypeKey(f.v);
+      if (k && !l.some((x) => x[0] === k)) fins.set(k, [k, f.v, [...new Set([...((fins.get(k) || [])[2] || '').split(', ').filter(Boolean), FIN_NAME[fin]])].join(', ')]);
+    }
+    let ph = '';
+    return [...l, ...fins.values()].map(([key, name, much, tools, phase]) => {
+      const d = typeDetails(key), head = phase && phase !== ph ? `<div class="cm-mkph">${esc((ph = phase))}</div>` : '';
+      return `${head}<div class="rp-pr"><div class="rp-prt"><span class="rp-prn">${styleSwatch(key)}<b>${esc(name)}</b>${typeChips(d)}</span><span class="muted small">${esc(much)}</span>${detailsBody(d)}</div><button type="button" class="btn small" data-det-edit="${esc(key)}" data-det-name="${esc(name)}">${hasDetails(d) ? 'Details…' : 'Add details…'}</button>${tools || ''}</div>`;
+    }).join('');
+  }
+  function roomPageHTML(r, pins) {
+    const { row, items, work } = r, kids = row.kids, card = (cls, name, n, more, body) => `<section class="rp-card ${cls}"><h3><span>${name}${n ? ` <i>${n}</i>` : ''}</span>${more || ''}</h3>${body}</section>`;
+    if (!cm.page || cm.page.key !== row.key + (work || '')) cm.page = { key: row.key + (work || ''), done: new Set(items.filter((it) => it.done).map(itRef)), open: false, all: false, more: false };
+    const was = cm.page.done, list = items.map((it, i) => [it, i]).filter(([it]) => !it.fin), put = (l) => l.filter(([it]) => !(it.done && was.has(itRef(it)))), done = list.filter(([it]) => it.done && was.has(itRef(it))), open = list.filter(([it]) => !it.done).length;
+    let h = '', last = null, lastWork = null;
+    const heads = (l) => l.map(([it, i]) => {
+      let t = '';
+      const head = it.subject;
+      if (row.subs.length && work == null && it.work !== lastWork) {
+        const mine = items.filter((x) => x.work === it.work && !x.fin);
+        t += `<div class="cm-wh">${workPill(it.work, NO_WORK)} <span class="muted small">${mine.filter((x) => x.done).length} of ${mine.length} done</span></div>`;
+        lastWork = it.work;
+        last = null;
+      }
+      if (head !== last) { t += `<div class="cm-ih">${esc(head)}${typeChips(typeDetails(it.key))}</div>`; last = head; }
+      return t + cmItemHTML(it, i, pins);
+    }).join('');
+    if (kids) {
+      // each room in it: how far along it is (a tap: its page), and what's open there
+      const many = open > 200, rooms = kids.filter((k) => k.leaf || k.n), n = row.path.length;
+      for (const k of rooms) {
+        const own = put(list).filter(([it]) => it.row === k), left = k.items.filter((it) => !it.done && !it.fin).length, name = k.key === row.key ? `In ${rowTitle(row)} itself` : pathText(k.path.slice(n)), full = k.n && k.done === k.n;
+        h += `<button type="button" class="rp-room${full ? ' full' : ''}" ${k.key === row.key ? 'disabled' : `data-rp-go="${esc(k.key)}"`}><b>${esc(name)}</b><span class="muted small">${k.n ? (full ? `✓ All ${k.n} done` : `${k.done} of ${k.n} done`) : 'nothing on its list'}</span>${k.key === row.key ? '' : '<em>›</em>'}</button>`;
+        if (left || own.length) h += many ? '' : own.map(([it, i]) => cmItemHTML(it, i, pins, true)).join('');
+      }
+    } else h += heads(put(list));
+    if (!list.length) h += `<p class="muted small cm-nothing">Nothing on ${esc(rowTitle(row))}’s list yet.</p>`;
+    else if (!open && !put(list).length) h += '<p class="rp-ok">✓ Everything is done</p>';
+    if (done.length) {
+      last = lastWork = null;
+      h += `<button type="button" class="rp-more" data-rp-done aria-expanded="${cm.page.open}">✓ Done (${done.length}) <span>${cm.page.open ? 'Hide' : 'Show'}</span></button>${cm.page.open ? (kids ? done.map(([it, i]) => cmItemHTML(it, i, pins, true)).join('') : heads(done)) : ''}`;
+    }
+    const off = kids || !row.spaces.length ? [] : (state.tasks || []).filter((t) => kindKeys(row.path).includes(t.kind) && tradeHit(tradeKey(t.trade)) && (chkOf(row.spaces, t.id) || {}).na);
+    if (off.length) h += `<p class="muted small rp-off">Not in this room: ${off.map((t) => `${esc(t.text)} <button type="button" class="linkish small" data-rp-on="${esc(t.id)}">Put back</button>`).join(', ')}</p>`;
+    if (cm.trade || cm.phase) h = `<p class="rp-only">Only ${esc([shownTrade(), cm.phase === NO_PHASE ? 'no phase' : cm.phase].filter(Boolean).join(', '))} <button type="button" class="linkish" data-rp-all>Show everything</button></p>${h}`;
+    const kind = row.spaces.length ? kindsOf(row.path) : null;
+    let left = card('rp-todo', 'To do', open, kind && (kind.n || kind.t) ? `<button type="button" class="linkish small" data-rp-list="${esc(kind.n ? `n:${kind.n.toLowerCase()}` : `t:${kind.t.trim().toLowerCase()}`)}" title="What's to do in every ${esc(kind.n || kind.t)}">Edit the checklist…</button>` : '', h);
+    const fins = work == null || (row.spaces.length && workOf(finSpace(row.spaces)) === work) ? cmFinHTML(row, items, pins) : '';
+    if (fins) left += `<section class="rp-card rp-fins">${fins}</section>`;
+    // the other side: where it is, its photos, notes and products
+    const shots = roomShots(row), few = cm.page.all ? shots : shots.slice(0, 12), on = !!(state.showIn && state.showIn[row.key]);
+    let right = '';
+    if (row.spaces.length) {
+      right += '<section class="rp-card rp-where"><button type="button" class="rp-plan" data-room-go title="Show it on the drawing" aria-label="Show it on the drawing"></button><div class="cm-room-acts"><button type="button" class="btn small" data-room-go title="This room on the drawing">🗺 Show on plan</button>' +
+        `<button type="button" class="btn small cm-showin${on ? ' on' : ''}" data-showin="${esc(row.key)}" aria-pressed="${on}" title="Every markup in this room on the drawing — even what's hidden elsewhere">👁 ${on ? "Showing what's marked up here" : "Show what's marked up here"}</button></div></section>`;
+    }
+    const cap = (s) => [s.after ? 'After' : '', kids ? pathText(s.path.slice(row.path.length)) : '', s.desc.split('\n')[0]].filter(Boolean).join(' · ') || cmDay(s.added);
+    right += card('rp-photos', 'Photos', shots.length, row.spaces.length ? '<button type="button" class="btn small" data-rp-photo title="Take photos, or choose some: they’re pinned in this room">＋ Photo</button>' : '',
+      shots.length ? `<div class="rp-phs">${few.map((s) => `<button type="button" class="rp-ph" data-rp-shot="${esc(s.a.id)}" data-i="${s.i}" title="${esc(s.desc || 'Full screen')}"><span data-ob-thumb="${esc(s.media)}"></span><small>${esc(cap(s))}</small></button>`).join('')}</div>${few.length < shots.length ? `<button type="button" class="linkish small rp-morep" data-rp-shots>Show all ${shots.length}</button>` : ''}` : '<p class="muted small">None yet.</p>');
+    right += logCardHTML(row, null);
+    const prods = roomProductsHTML(row, work);
+    right += card('rp-prods', 'Products', 0, '', (prods || (!kids && cm.model.cols.some((c) => !c.fin && !c.obs) ? '' : '<p class="muted small">Nothing marked up here yet.</p>')) + (kids ? '' : cmMarkupHereHTML(row, work)));
+    return `<div class="rp"><div class="rp-a">${left}</div><div class="rp-b">${right}</div></div>`;
+  }
+  /** The top of the page: the way back, what it's in, how far along it is, the rooms beside it. */
+  function roomPageTop(r) {
+    const { row, items } = r, on = !!r && !!row && !r.col, n = on ? items.length : 0, d = on ? items.filter((it) => it.done).length : 0;
+    $('#cm-dclose').textContent = on ? `‹ ${cm.from === 'sheet' ? 'Drawing' : 'Completion'}` : '✕';
+    $('#rp-crumbs').innerHTML = !on ? '' : row.path.slice(0, -1).map((x, i) => `<button type="button" class="linkish" data-rp-go="${esc(spKey(row.path.slice(0, i + 1)))}">${esc(x.name)}</button> › `).join('');
+    $('#rp-bar').innerHTML = n ? `${cmBar(d, n)}<span class="muted">${d} of ${n} done</span>` : '';
+    if (on) for (const [id, step] of [['#rp-prev', -1], ['#rp-next', 1]]) { const k = roomBeside(row, step); $(id).disabled = !k; $(id).dataset.rpGo = k; }
+  }
+  $('#cm-drawer').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-rp-go], [data-rp-done], [data-rp-on], [data-rp-all], [data-rp-list], [data-rp-photo], [data-rp-shot], [data-rp-shots], [data-rp-more], [data-td-off]'), d = b && b.dataset, r = b && cmDrawerItems();
+    if (!r) return;
+    if (d.rpGo != null) goRoom(d.rpGo);
+    else if (d.rpDone != null || d.rpShots != null || d.rpMore != null) {
+      if (d.rpDone != null) cm.page.open = !cm.page.open;
+      else if (d.rpMore != null) cm.page.more = !cm.page.more;
+      else cm.page.all = true;
+      renderCompletion();
+    } else if (d.rpOn != null) {
+      pushUndo();
+      for (const sp of r.row.spaces) setChk(sp, d.rpOn, null);
+      changed([]);
+    } else if (d.rpAll != null) {
+      Object.assign(cm, { trade: '', phase: '' });
+      renderCompletion();
+    } else if (d.rpList != null) openRoomLists(d.rpList);
+    else if (d.rpPhoto != null) roomPhotos(r.row);
+    else if (d.rpShot != null) { const a = state.annots.find((x) => x.id === d.rpShot); if (a) openMarkupPhotos(a, +d.i); }
+    else if (d.tdOff != null && cm.list[+d.tdOff]) taskOff(cm.list[+d.tdOff]);
+  });
   /** New content for a box — except the text box being written in (and what holds it), which stays where it is,
    *  focused, with what's been written so far: on iPad, taking it out of the page closes the keyboard or Scribble,
    *  and a box focused again by the app doesn't bring the keyboard back. */
@@ -10533,7 +10852,7 @@
     refreshTradeList();
     const r = await dialog({
       title: `Punch ${open.length} open item${open.length > 1 ? 's' : ''}`,
-      html: '<p class="muted small">Each one becomes a numbered punch item at its spot on the drawing, with its location — the start of the punch list. ' + (open.some((it) => it.fin) ? 'A room\'s floor, wall, base or ceiling gets a pin in the middle of the room. ' : '') + 'Items already on the punch list are skipped.</p>',
+      html: '<p class="muted small">Each one becomes a numbered punch item at its spot on the drawing, with its location — the start of the punch list. ' + (open.some((it) => it.fin) ? 'A room\'s floor, wall, base or ceiling gets a pin in the middle of the room. ' : '') + (open.some((it) => it.todo) ? 'What\'s on a room\'s checklist gets a pin in the room. ' : '') + 'Items already on the punch list are skipped.</p>',
       fields: [
         { name: 'desc', label: 'Description', value: 'Not complete', attrs: { placeholder: 'e.g. Not installed', autocomplete: 'off' } },
         { name: 'trade', label: 'Trade / responsible (optional)', value: cm.trade && cm.trade[0] !== '~' ? shownTrade() : '', attrs: { list: 'punch-trades', autocomplete: 'off', placeholder: 'e.g. Carpentry' } },
@@ -10556,6 +10875,13 @@
         comment: desc, status: '', punch: { no: no++, status: 'Open', trade: trade || (more && more.trade) || tr || '', ...conOf(con || (more && more.con)), loc: '' }, punchOf: of, ...(more && more.photo ? { photos: [more.photo] } : {}),
       });
     };
+    // (several in one room: side by side, not one on top of the other)
+    const inRoom = new Map(), roomSpot = (it) => {
+      const pg = state.pages[it.page], c = anchorOf(it.a), n = inRoom.get(it.a.id) || 0, d = pg ? Math.max(14, Math.min(40, Math.min(pg.vp.width, pg.vp.height) * 0.018)) * 2.1 : 30;
+      inRoom.set(it.a.id, n + 1);
+      const q = [c[0] + (n % 4) * d, c[1] + Math.floor(n / 4) * d];
+      return pg ? [Math.min(pg.vp.width - 4, q[0]), Math.min(pg.vp.height - 4, q[1])] : q;
+    };
     for (const it of open) {
       const desc = what ? `${cmItemName(it)} – ${what}` : cmItemName(it);
       pages.add(it.page);
@@ -10563,7 +10889,8 @@
         // an observation: beside its pin, with its own words, trade and photo
         const off = (+(it.a.style && it.a.style.fontSize) || 14) * 1.8;
         pinAt(it.page, [it.pt[0] + off, it.pt[1]], it.ob.text || desc, { ob: it.ob.track.id }, { trade: it.ob.trade, con: it.ob.con, photo: { id: it.ph.media, name: it.ph.name, added: it.ph.added } });
-      } else if (it.fin) pinAt(it.page, anchorOf(it.a), desc, { space: it.a.id, fin: it.fin }); // a room's finish: a pin in the room
+      } else if (it.todo) pinAt(it.page, roomSpot(it), desc, { space: it.a.id, todo: it.todo.id }, null, it.tr); // a task on a room's checklist, or its finish: a pin in the room
+      else if (it.fin) pinAt(it.page, roomSpot(it), desc, { space: it.a.id, fin: it.fin });
       else if (it.k >= 0) pinAt(it.page, it.pt, desc, { id: it.a.id, k: it.k }, null, it.tr); // a point of a count: a pin on that point
       else {
         it.a.punch = { no: no++, status: 'Open', trade: trade || it.tr, ...conOf(con), loc: '' };
@@ -10636,7 +10963,7 @@
       for (const c of M.cols) {
         for (const it of (part.cells.get(c.key) || { items: [] }).items) {
           const a = it.a, pin = cmPinOf(it, pins), info = doneInfo(it);
-          iRows.push([...spaceColumns(it.path), it.path.length ? spaceLocation(it.path) : '', ...(W ? [it.work] : []), cmItemName(it), it.fin ? FIN_NAME[it.fin] : it.subject,
+          iRows.push([...spaceColumns(it.path), it.path.length ? spaceLocation(it.path) : '', ...(W ? [it.work] : []), cmItemName(it), it.fin ? FIN_NAME[it.fin] : it.todo ? CHECK_COL : it.subject,
             ...(withTr ? [it.fin ? '' : it.tr] : []), ...(withPh ? [phaseOf(it.ck)] : []),
             it.ob ? it.ob.trade : it.fin ? it.value || '' : it.k < 0 ? a.label || '' : '', ...(withCon ? [it.ob ? it.ob.con || '' : (!it.fin && (a.con || (a.punch && a.punch.con) || tradeCon(it.tk))) || ''] : []), it.k >= 0 ? it.k + 1 : null, it.done ? 'Completed' : !it.fin && saysOf(it) ? 'To check' : 'Open', info.when ? new Date(info.when) : null,
             info.by, pageLabel(it.page), it.page + 1, pin ? pin.punch.no : null, it.ob ? `Photo: ${it.ph.name}` : it.fin || it.k >= 0 ? '' : a.comment || '']);
@@ -10730,6 +11057,7 @@
     renderCompletion();
   });
   $('#cm-undo').addEventListener('click', () => undo());
+  $('#rp-undo').addEventListener('click', () => undo());
   $('#cm-phase').addEventListener('change', (e) => {
     const v = e.target.value;
     if (v === '~edit') {
@@ -10752,6 +11080,7 @@
   $('#cm-cols').addEventListener('click', cmColumnsDialog);
   $('#cm-add').addEventListener('click', addItemDialog);
   $('#cm-obs').addEventListener('click', () => obsToMatrix());
+  $('#cm-tasks').addEventListener('click', () => openRoomLists());
   $('#cm-vis-mat').addEventListener('click', () => setShowMaterials(!state.showMaterials));
   $('#cm-vis-sp').addEventListener('click', () => setShowSpaces(state.showSpaces === false));
   $('#cm-punch').addEventListener('click', () => {
@@ -10786,6 +11115,8 @@
     }
     const M = cm.model;
     if (!M) return;
+    const gh = e.target.closest('[data-gr]');
+    if (gh) return goRoom(gh.dataset.gr);
     const cell = e.target.closest('[data-r][data-c]');
     const rh = !cell && e.target.closest('[data-r]');
     const ch = !cell && !rh && e.target.closest('th[data-c]');
@@ -10795,7 +11126,7 @@
       const c = M.cols[+cell.dataset.c];
       // a finish cell opens the space (its floor, wall, base and ceiling together)
       d = { row: M.rows[+cell.dataset.r].key, col: c.fin ? null : c.key };
-    } else if (rh) d = { row: M.rows[+rh.dataset.r].key, col: null };
+    } else if (rh) d = { row: rh.dataset.up ? spKey(M.rows[+rh.dataset.r].path.slice(0, +rh.dataset.up)) : M.rows[+rh.dataset.r].key, col: null };
     else if (ch) d = { row: null, col: M.cols[+ch.dataset.c].key };
     if (!d) return;
     if (w != null) d.work = w;
@@ -10803,11 +11134,9 @@
     cm.drawer = same ? null : d;
     cm.reveal = !same;
     renderCompletion();
+    if (cm.drawer && cm.drawer.col == null) $('#cm-items').scrollTop = 0;
   });
-  $('#cm-dclose').addEventListener('click', () => {
-    cm.drawer = null;
-    renderCompletion();
-  });
+  $('#cm-dclose').addEventListener('click', () => closeRoomPage());
   $('#cm-all').addEventListener('click', () => setDone(cm.list, true));
   $('#cm-none').addEventListener('click', () => setDone(cm.list, false));
   $('#cm-dpunch').addEventListener('click', () => cmPunchOpen(cm.list));
@@ -12642,11 +12971,11 @@
         e.refs.push(itRef(it));
         return e.n++;
       }
-      const words = it.ob ? it.ob.text : a.comment || ph.map((h) => h.x[h.key]).filter(Boolean).join('\n');
+      const words = it.ob ? it.ob.text : it.todo ? it.todo.text : a.comment || ph.map((h) => h.x[h.key]).filter(Boolean).join('\n');
       const e = {
         it, page: it.page, pt: it.pt, path: it.path, work: it.work, n: 1, ...who(it), key: it.key, refs: [itRef(it)], said: !it.fin && !!saysOf(it),
-        desc: words || '', name: it.ob ? '' : [it.subject, a.label].filter(Boolean).join(' – '), photos: ph.map((h) => h.media),
-        added: (it.ob ? it.ph.added : a.created) || a.created || '',
+        desc: words || '', name: it.ob || it.todo ? '' : [it.subject, a.label].filter(Boolean).join(' – '), photos: ph.map((h) => h.media),
+        added: it.todo ? it.todo.at : (it.ob ? it.ph.added : a.created) || a.created || '',
       };
       if (ph.length && it.k >= 0) seen.set(a.id, e);
       (ph.length ? out : bare).push(e);
@@ -12656,11 +12985,11 @@
       const a = it.a, tid = it.ob ? it.ob.track.id : '', of = it.ob ? [it.ph].filter((h) => !h.x.after && isPicture(h.media)) : own(a), after = [...afterShots(a, tid), ...(pin && pin !== a ? afterShots(pin, '') : [])];
       if (it.k >= 0 && (a.status !== 'Completed' || seen.has('done:' + a.id))) return;
       if (it.k >= 0) seen.set('done:' + a.id, 1);
-      const before = of.length || !pin ? of : own(pin), words = it.ob ? it.ob.text : a.comment || of.map((h) => h.x[h.key]).filter(Boolean).join('\n');
+      const before = of.length || !pin ? of : own(pin), words = it.ob ? it.ob.text : it.todo ? it.todo.text : a.comment || of.map((h) => h.x[h.key]).filter(Boolean).join('\n');
       if (!before.length && !after.length) return;
       const info = it.pin ? { when: a.punch.closed || '' } : doneInfo(it);
       closed.push({
-        it, page: it.page, pt: it.pt, path: it.path, work: it.work, n: 1, ...(it.pin ? it.who : who(it)), key: it.key, desc: words || '', name: it.ob || it.pin ? '' : [it.subject, a.label].filter(Boolean).join(' – '), at: it.pin ? a.punch.loc || '' : '',
+        it, page: it.page, pt: it.pt, path: it.path, work: it.work, n: 1, ...(it.pin ? it.who : who(it)), key: it.key, desc: words || '', name: it.ob || it.pin || it.todo ? '' : [it.subject, a.label].filter(Boolean).join(' – '), at: it.pin ? a.punch.loc || '' : '',
         photos: before.map((h) => h.media), before: before.map((h) => ({ id: h.media, at: h.added })), after: after.map((p) => ({ id: p.id, at: p.added || '' })), added: (it.ob ? it.ph.added : a.created) || a.created || '', when: info.when,
       });
     };
@@ -12940,7 +13269,7 @@
     }
     const tiers = spaceTiers(), fl = Math.max(0, tiers.findIndex((t) => /floor|level|stor(e?)y/i.test(t))), out = [], ms = (iso) => { const t = Date.parse(iso || ''); return isNaN(t) ? 0 : t; };
     for (const r of M.rows) for (const part of rowParts(r)) for (const c of M.cols) for (const it of (part.cells.get(c.key) || { items: [] }).items) {
-      const up = (it.path || []).filter((x) => x.tier <= fl), path = up.length ? up : (it.path || []).slice(0, 1), from = it.fin ? 0 : ms((it.ob ? it.ph.added : it.a.created) || it.a.created), to = it.done ? ms(doneInfo(it).when) || from || 1 : Infinity;
+      const up = (it.path || []).filter((x) => x.tier <= fl), path = up.length ? up : (it.path || []).slice(0, 1), from = it.fin ? 0 : it.todo ? Math.max(ms(it.todo.at), ms(it.a.created)) : ms((it.ob ? it.ph.added : it.a.created) || it.a.created), to = it.done ? ms(doneInfo(it).when) || from || 1 : Infinity;
       out.push({ floor: path.length ? path.map((x) => x.name).join(' › ') : 'Not in a space', path, page: it.page || 0, trade: it.fin ? 'Finishes' : (it.ob ? it.ob.trade || it.tr : it.tr || it.a.trade || '').trim() || NO_TRADE, from: Math.min(from, to), to });
     }
     return out;
@@ -13093,6 +13422,201 @@
     showOpenPref();
     buildPreview();
   });
+  /* ---------- room checklists: the window ----------
+   * Completion › Room checklists…: the kinds of rooms the drawing has on the left, what's to be done in every one of the
+   * kind picked on the right. Written in, it's on all of them at once; a room that doesn't have it is unticked. */
+  const rl = { kind: '' };
+  const COMMON_TASKS = [
+    [/kitchen|pantry/i, [['Cabinets and hardware', 'Cabinets'], ['Countertop', 'Cabinets'], ['Backsplash tile', 'Tile'], ['Sink, faucet and disposal', 'Plumbing fixtures'], ['Appliances installed and tested', 'Appliances'], ['Lights, switches and GFCI', 'Electrical'], ['Flooring and base', 'Flooring'], ['Paint', 'Paint']]],
+    [/bath|toilet|powder|restroom|shower/i, [['Wall and floor tile', 'Tile'], ['Tub or shower, trim and drain', 'Plumbing fixtures'], ['Toilet', 'Plumbing fixtures'], ['Vanity, sink and faucet', 'Plumbing fixtures'], ['Grab bars and accessories', 'Accessories'], ['Exhaust fan', 'HVAC'], ['Lights, switches and GFCI', 'Electrical'], ['Door and hardware', 'Doors'], ['Caulk and paint', 'Paint']]],
+    [/stair/i, [['Handrails and guards', 'Metals'], ['Treads and nosings', ''], ['Lights and exit signs', 'Electrical'], ['Doors, closers and hardware', 'Doors'], ['Paint', 'Paint']]],
+    [/corridor|hall|lobby|vestibule|foyer|entr/i, [['Flooring and base', 'Flooring'], ['Paint', 'Paint'], ['Lights and exit signs', 'Electrical'], ['Handrails and corner guards', ''], ['Signs', '']]],
+    [/boiler|mechanic|electric|meter|pump|elevator|utility|telecom/i, [['Equipment installed and tested', ''], ['Penetrations firestopped', ''], ['Labels and shutoffs tagged', ''], ['Lights and outlets', 'Electrical'], ['Door and hardware', 'Doors']]],
+    [/closet|storage|laundry/i, [['Shelves and rods', ''], ['Door and hardware', 'Doors'], ['Flooring and base', 'Flooring'], ['Paint', 'Paint']]],
+    [/^t:.*(apart|\bapt|unit|suite|dwelling|flat)/i, [['Entry door, lock and viewer', 'Doors'], ['Windows open, close and lock', 'Windows'], ['Window guards and screens', 'Windows'], ['Smoke and CO detectors tested', 'Electrical'], ['Intercom tested', 'Electrical'], ['Heat and thermostat tested', 'HVAC'], ['Final clean', '']]],
+    [/^t:.*(floor|stor(e?y|ies)|level)/i, [['Exit signs and emergency lights tested', 'Electrical'], ['Fire extinguishers hung', ''], ['Penetrations firestopped', ''], ['Swept and clear', '']]],
+    [/^t:.*(building|bldg|tower|wing)/i, [['Final inspection', ''], ['Punch list closed', '']]],
+    [/./, [['Flooring and base', 'Flooring'], ['Paint', 'Paint'], ['Door and hardware', 'Doors'], ['Windows and blinds', 'Windows'], ['Lights, switches and outlets', 'Electrical'], ['Heat and thermostat tested', 'HVAC']]],
+  ];
+  /** A trade as this file has it: "Plumbing", when that's what it calls the plumbing fixtures. */
+  function fileTrade(t) {
+    const k = tradeKey(t), used = [...new Map([...(state.trades || []), ...tradesInUse().values()].map((x) => [tradeKey(x), x])).values()], word = (x) => tradeKey(x).split(' ')[0], like = (x, y) => Math.min(x.length, y.length) > 3 && (x.startsWith(y) || y.startsWith(x));
+    return !k ? '' : used.find((x) => tradeKey(x) === k) || used.find((x) => like(word(x), word(t))) || cleanTrade(t);
+  }
+  /** What a task written in says about its trade. */
+  function taskTrade(text) {
+    const same = (state.tasks || []).find((t) => t.text.toLowerCase() === text.toLowerCase());
+    if (same) return same.trade || '';
+    const common = COMMON_TASKS.flatMap(([, l]) => l).find(([t]) => t.toLowerCase() === text.toLowerCase());
+    if (common) return fileTrade(common[1]);
+    const hit = [['Tile', /\b(tiles?|tiled|tiling|backsplash|grout)\b/i], ['Flooring', /\b(floor(ing|s)?|lvt|vct|carpet|base ?boards?)\b/i], ['Paint', /\b(paint(ed|ing)?|touch.?up)\b/i], ['Electrical', /\b(outlets?|receptacles?|gfci|switch(es)?|panel|smoke|detectors?|intercom)\b/i], ['Plumbing fixtures', /\b(plumbing|toilets?|faucets?|sinks?|tub|shower|drains?)\b/i]].find(([, re]) => re.test(text));
+    return fileTrade(guessTrade(text) || (hit ? hit[0] : ''));
+  }
+  /** The kinds of rooms there are: [{ key, name, level, rooms: [{ path, spaces }], tasks }], the apartments, the rooms, the other levels. */
+  function roomKinds() {
+    const m = new Map(), tasks = state.tasks || [], names = new Map();
+    const at = (key, name, level) => m.get(key) || m.set(key, { key, name, level, rooms: [], tasks: tasks.filter((t) => t.kind === key) }).get(key);
+    const some = [...spaceGroups().byKey.values()].filter((e) => !onlyDemo(e.spaces)), bySpace = spaceSorter();
+    some.sort((x, y) => bySpace(x.path, y.path, x.spaces[0].page, y.spaces[0].page));
+    for (const e of some) {
+      const k = kindsOf(e.path);
+      if (k.t) at(`t:${k.t.trim().toLowerCase()}`, k.t.trim(), true).rooms.push(e);
+      if (!k.n) continue;
+      const key = `n:${k.n.toLowerCase()}`, c = names.get(key) || names.set(key, new Map()).get(key);
+      at(key, k.n, false).rooms.push(e);
+      c.set(k.n, (c.get(k.n) || 0) + 1);
+    }
+    for (const [key, c] of names) m.get(key).name = [...c].sort((x, y) => y[1] - x[1])[0][0].replace(/^./, (x) => x.toUpperCase());
+    // (tasks for a kind the drawing has none of now: a room renamed, or not drawn yet)
+    for (const t of tasks) at(t.kind, t.kind.slice(2).replace(/^./, (x) => x.toUpperCase()), t.kind[0] === 't');
+    const apt = (k) => k.level && levelKind(k.name) === 'apt', rank = (k) => (apt(k) ? 0 : !k.level ? 1 : 2);
+    return [...m.values()].sort((x, y) => rank(x) - rank(y) || (x.level ? 0 : y.rooms.length - x.rooms.length) || cmCmp(x.name, y.name)).map((k) => ({ ...k, group: ['Apartments', 'Rooms', 'Levels'][rank(k)], title: k.level ? `Every ${k.name}` : k.name }));
+  }
+  const nRooms = (k, n = k.rooms.length) => { const w = !k.level ? 'room' : levelKind(k.name) === 'apt' ? 'apartment' : k.name.toLowerCase(); return `${n} ${w}${n === 1 || /s$/.test(w) ? '' : 's'}`; };
+  const hasTask = (e, t) => { const c = chkOf(e.spaces, t.id); return !(c && c.na); };
+  function openRoomLists(kind) {
+    if (!state.doc) return toast('Open a PDF first');
+    if (kind) rl.kind = kind;
+    rl.mine = !!kind || innerWidth > 720; // (a phone: the kinds first)
+    $('#room-lists').hidden = false;
+    showRoomLists();
+  }
+  function closeRoomLists() {
+    if ((state.tasks || []).length) store.set('pe:roomTasks', { from: baseName(), key: state.docKey, list: state.tasks.map(({ kind, text, trade }) => ({ kind, text, ...(trade ? { trade } : {}) })) });
+    $('#room-lists').hidden = true;
+  }
+  function showRoomLists() {
+    if ($('#room-lists').hidden) return;
+    const kinds = roomKinds(), k = kinds.find((x) => x.key === rl.kind) || kinds.find((x) => x.tasks.length) || kinds[0], box = $('#room-lists').firstElementChild;
+    rl.kind = k ? k.key : '';
+    box.classList.toggle('one', !!k && rl.mine);
+    box.classList.toggle('none', !k);
+    let last = '', h = '';
+    for (const x of kinds) {
+      if (x.group !== last) h += `<div class="cm-ih">${last = x.group}</div>`;
+      h += `<button type="button" class="rl-kind${x === k ? ' on' : ''}" data-rl-kind="${esc(x.key)}" aria-pressed="${x === k}"><b>${esc(x.title)}</b><span class="muted small">${x.rooms.length ? nRooms(x) : 'none on the drawing now'}</span>${x.tasks.length ? `<i>${x.tasks.length}</i>` : ''}</button>`;
+    }
+    $('#rl-kinds').innerHTML = h;
+    $('#rl-undo').disabled = !state.undo.length;
+    if (!k) {
+      $('#rl-none').innerHTML = '<b>No rooms yet</b><p>Draw the apartments and rooms as spaces first. Each kind of room (Kitchen, Bathroom…) then gets a checklist of its own.</p><button type="button" class="btn primary" data-rl="spaces">Draw the spaces</button>';
+      return;
+    }
+    $('#rl-name').textContent = k.title;
+    $('#rl-sub').textContent = k.rooms.length ? `${nRooms(k)}. What you add is on the list of every one, and of the ones drawn later.` : 'None on the drawing now. A room drawn with this name gets the list.';
+    $('#rl-rows').innerHTML = k.tasks.map((t) => {
+      const n = k.rooms.filter((e) => hasTask(e, t)).length, all = n === k.rooms.length;
+      return `<div class="rl-row" data-rl-id="${esc(t.id)}"><input type="text" class="rl-text" value="${esc(t.text)}" aria-label="Task" autocomplete="off" enterkeyhint="done" /><select class="cm-sel rl-trade" aria-label="Trade" title="The trade that does it">${tradeOptions(t.trade || '')}</select>` +
+        `<button type="button" class="btn small rl-in${all ? '' : ' some'}" data-rl="rooms" title="Which rooms have it"${k.rooms.length ? '' : ' disabled'}>${all ? `All ${n}` : `${n} of ${k.rooms.length}`}</button><button type="button" class="mini rl-x" data-rl="del" title="Take it off the list" aria-label="Take it off the list">✕</button></div>`;
+    }).join('') || '<p class="muted small rl-nothing">Nothing on it yet. Write a task below, or tap the common ones.</p>';
+    const have = new Set(k.tasks.map((t) => t.text.toLowerCase())), sug = COMMON_TASKS.find(([re]) => re.test(k.level ? k.key : k.name))[1].filter(([t]) => !have.has(t.toLowerCase()));
+    $('#rl-sug').innerHTML = sug.length ? `<div class="rl-sugh"><span class="muted small">Common ones: tap to add</span>${sug.length > 1 ? '<button type="button" class="linkish small" data-rl="all">Add all</button>' : ''}</div>${sug.map(([t], i) => `<button type="button" class="btn small" data-rl-sug="${i}">＋ ${esc(t)}</button>`).join('')}` : '';
+    rl.sug = sug;
+    // nothing written for this drawing, and there's one from another: the same again
+    const kept = !(state.tasks || []).length ? store.get('pe:roomTasks', null) : null, from = kept && kept.key !== state.docKey && Array.isArray(kept.list) && kept.list.length ? kept : null;
+    $('#rl-again').hidden = !from;
+    if (from) $('#rl-again').innerHTML = `<span>Use the checklists from <b>${esc(from.from)}</b>? (${from.list.length} task${from.list.length > 1 ? 's' : ''})</span><button type="button" class="btn small primary" data-rl="again">Use them</button>`;
+  }
+  /** The file's tasks changed: one undo step. */
+  function putTasks(list) {
+    pushUndo();
+    state.tasks = list;
+    state.tasksWhen = new Date().toISOString();
+    for (const t of list) if (t.trade) addFileTrade(t.trade);
+  }
+  function addTasks(l) {
+    const at = new Date().toISOString(), had = new Set((state.tasks || []).map((t) => `${t.kind}\n${t.text.toLowerCase()}`)), add = [];
+    for (const t of l) {
+      const key = `${t.kind}\n${t.text.toLowerCase()}`;
+      if (!had.has(key)) add.push(normTask({ id: uid(), at, ...t }));
+      had.add(key);
+    }
+    if (!add.length) return toast('It’s on the list already');
+    putTasks([...(state.tasks || []), ...add]);
+    changed([]);
+    showRoomLists();
+  }
+  function addWritten() {
+    const box = $('#rl-new'), l = box.value.split(/\n+/).map((t) => t.replace(/^\s*(?:[-–•*☐□]|\d+[.)])\s+/, '').replace(/\s+/g, ' ').trim().slice(0, 200)).filter(Boolean);
+    box.value = '';
+    box.style.height = '';
+    if (l.length) addTasks(l.map((text) => ({ kind: rl.kind, text, trade: taskTrade(text) })));
+    $('#rl-rows').lastElementChild.scrollIntoView({ block: 'nearest' });
+  }
+  /** Which rooms have a task: all of them, until some are unticked. */
+  async function taskRooms(t) {
+    const k = roomKinds().find((x) => x.key === t.kind);
+    if (!k || !k.rooms.length) return;
+    const wait = dialog({
+      title: t.text,
+      html: '<p class="muted small">Untick the ones that don’t have it.</p><div class="row gap rl-all"><button type="button" class="btn small" data-rl-all="1">All</button><button type="button" class="btn small" data-rl-all="">None</button></div>' +
+        `<div class="cm-colpick">${k.rooms.map((e, i) => `<label class="check"><input type="checkbox" data-rl-room="${i}"${hasTask(e, t) ? ' checked' : ''} /> <span>${esc(pathText(e.path))}</span></label>`).join('')}</div>`,
+      ok: 'Save', focus: false,
+    });
+    const body = $('#dlg-body'), boxes = $$('#dlg-body [data-rl-room]');
+    body.querySelector('.rl-all').addEventListener('click', (e) => { const b = e.target.closest('[data-rl-all]'); if (b) boxes.forEach((x) => (x.checked = !!b.dataset.rlAll)); });
+    if (!(await wait)) return;
+    const diff = k.rooms.filter((e, i) => boxes[i].checked !== hasTask(e, t));
+    if (!diff.length) return;
+    pushUndo();
+    for (const e of diff) for (const sp of e.spaces) setChk(sp, t.id, hasTask({ spaces: [sp] }, t) && !boxes[k.rooms.indexOf(e)].checked ? { na: 1 } : null);
+    changed([]);
+    showRoomLists();
+  }
+  /** Not in this room: off its list. */
+  function taskOff(it) {
+    pushUndo();
+    for (const sp of it.spaces) setChk(sp, it.todo.id, { na: 1 });
+    changed([]);
+    toastAction(`${it.todo.text}: not in ${rowTitle({ path: it.path })}`, 'Undo', undo, 5000);
+  }
+  $('#room-lists').addEventListener('click', async (e) => {
+    if (e.target === $('#room-lists')) return closeRoomLists();
+    const kind = e.target.closest('[data-rl-kind]'), sug = e.target.closest('[data-rl-sug]'), b = e.target.closest('[data-rl]'), row = e.target.closest('[data-rl-id]'), t = row && (state.tasks || []).find((x) => x.id === row.dataset.rlId);
+    const common = (l) => addTasks(l.map(([text, trade]) => ({ kind: rl.kind, text, trade: fileTrade(trade) })));
+    if (kind) {
+      rl.kind = kind.dataset.rlKind;
+      rl.mine = true;
+      showRoomLists();
+      $('#rl-list').scrollTop = 0;
+    } else if (sug) common([rl.sug[+sug.dataset.rlSug]]);
+    else if (!b) return;
+    else if (b.dataset.rl === 'close') closeRoomLists();
+    else if (b.dataset.rl === 'kinds') { rl.mine = false; showRoomLists(); }
+    else if (b.dataset.rl === 'add') addWritten();
+    else if (b.dataset.rl === 'all') common(rl.sug);
+    else if (b.dataset.rl === 'undo') undo();
+    else if (b.dataset.rl === 'again') { const l = store.get('pe:roomTasks', { list: [] }).list, n = l.length; addTasks(l); toast(`${n} task${n > 1 ? 's' : ''} added: each is on its rooms’ lists`, 4000); }
+    else if (b.dataset.rl === 'spaces') { closeRoomLists(); closeCompletion(false); activateTab('spaces'); }
+    else if (t && b.dataset.rl === 'rooms') taskRooms(t);
+    else if (t && b.dataset.rl === 'del') {
+      putTasks(state.tasks.filter((x) => x !== t));
+      for (const a of state.annots) if (a.type === 'space' && a.space && a.space.chk) setChk(a, t.id, null);
+      changed([]);
+      showRoomLists();
+      toastAction(`${t.text}: off every list`, 'Undo', undo, 6000);
+    }
+  });
+  $('#room-lists').addEventListener('change', async (e) => {
+    const row = e.target.closest('[data-rl-id]'), t = row && (state.tasks || []).find((x) => x.id === row.dataset.rlId);
+    if (!t) return;
+    const put = (o) => { putTasks(state.tasks.map((x) => (x.id === t.id ? normTask({ ...x, ...o }) : x))); changed([]); $('#rl-undo').disabled = false; };
+    if (e.target.matches('.rl-text')) {
+      const text = e.target.value.replace(/\s+/g, ' ').trim();
+      if (text && text !== t.text) put({ text });
+      e.target.value = text || t.text; // (emptied: as it was; ✕ takes it off)
+    } else if (e.target.matches('.rl-trade')) {
+      const v = e.target.value === '~new' ? await askTrade(t.text) : e.target.value;
+      if (e.target.value !== '~new' || v) put({ trade: v });
+      showRoomLists();
+    }
+  });
+  $('#room-lists').addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || e.isComposing) return;
+    if (e.target.id === 'rl-new') { e.preventDefault(); addWritten(); } else if (e.target.matches('.rl-text')) { e.preventDefault(); e.target.blur(); }
+  });
+  // (a list pasted in: a task for each line)
+  $('#rl-new').addEventListener('input', (e) => { e.target.style.height = ''; if (e.target.value.includes('\n')) e.target.style.height = `${Math.min(180, e.target.scrollHeight + 2)}px`; });
   /* ---------- one list per contractor ----------
    * Completion › One list per contractor…: each contractor with how much is open, their PDF made while the window is up, so
    * Share (iPad) or Save has it at once. They look the way the Open items report is set: its layout, logo, what shows. */
@@ -13312,7 +13836,7 @@
   /** What they ticked and wrote, on the items of the drawing on screen: one undo step. */
   async function inList(b) {
     b.taken = true;
-    const all = new Map([...trackItems(), ...loosePins()].map((it) => [itRef(it), it])), acts = new Map(), pins = cmPins(), at = new Date().toISOString(), out = { b, said: 0, notes: 0, before: 0, gone: 0, of: b.rows.length };
+    const all = new Map([...trackItems(), ...loosePins()].flatMap((it) => (it.todo ? it.spaces.map((s) => [itRef({ ...it, a: s }), it]) : [[itRef(it), it]]))), acts = new Map(), pins = cmPins(), at = new Date().toISOString(), out = { b, said: 0, notes: 0, before: 0, gone: 0, of: b.rows.length };
     eachLog((e, h) => { if (e.kind === 'act') acts.set('act:' + e.id, { e, ...h }); });
     const rows = b.rows.filter((x) => (x.done || x.note) && Array.isArray(x.refs)), pages = new Set(), todo = [];
     for (const x of rows) {
@@ -24038,11 +24562,12 @@
     const spaces = state.annots.filter((a) => a.type === 'space' && a.space);
     const spacesJson = spaces.length || state.spaceTiers ? JSON.stringify({
       v: 1, tiers: spaceTiers(), locFrom: locFrom(), order: normSpaceOrder(state.spaceOrder) || undefined,
-      spaces: spaces.map((a) => ({ id: a.id, page: a.page, points: a.points, name: a.space.name, tier: a.space.tier, tie: a.space.tie || undefined, work: a.space.work || undefined, own: a.space.own || undefined, fin: a.space.fin || undefined, log: a.log || undefined, style: a.style, author: a.author, created: a.created })),
+      spaces: spaces.map((a) => ({ id: a.id, page: a.page, points: a.points, name: a.space.name, tier: a.space.tier, tie: a.space.tie || undefined, work: a.space.work || undefined, own: a.space.own || undefined, fin: a.space.fin || undefined, chk: a.space.chk || undefined, log: a.log || undefined, style: a.style, author: a.author, created: a.created })),
     }) : null;
     const punchWhere = (a) => { const path = spacePath(a); return { loc: punchLoc(a), above: [aboveText(path), path.work && `Work: ${path.work}`].filter(Boolean).join(' · ') }; };
     const phases = normPhases(state.phases);
-    const itemsJson = Object.keys(state.itemTypes || {}).length || phases ? JSON.stringify({ v: 1, types: state.itemTypes || {}, ...(phases ? { phases } : {}) }) : null;
+    const tasks = state.tasks && (state.tasks.length || state.tasksWhen) ? { tasks: state.tasks, tasksWhen: state.tasksWhen || new Date().toISOString() } : null; // (all taken off: said so)
+    const itemsJson = Object.keys(state.itemTypes || {}).length || phases || tasks ? JSON.stringify({ v: 1, types: state.itemTypes || {}, ...(phases ? { phases } : {}), ...tasks }) : null;
     // page labels and bookmarks: only when changed here (otherwise the file's own stay untouched)
     const pageLabels = state.labelsEdited ? state.pageLabels || null : undefined;
     const bookmarks = state.bookmarksEdited ? state.bookmarks || [] : undefined;
@@ -24829,7 +25354,7 @@
   });
   const fromFile = (h, n) => ({ where: 'its folder', get: async () => ({ bytes: n.bytes, handle: h }), copy: (out) => saveAs(out) });
   /** Something open on top, or being typed: the drawing isn't changed under it. (The Completion matrix is drawn again.) */
-  const inFront = () => $('#dlg').open || ['#cam', '#photo-viewer', '#photo-editor', '#print-preview', '#con-lists', '#stamps', '#stamp-studio', '#as-review', '#sheet-report', '#schedules', '#compare', '#revisions', '#hw'].some((q) => !$(q).hidden) ||
+  const inFront = () => $('#dlg').open || ['#cam', '#photo-viewer', '#photo-editor', '#print-preview', '#con-lists', '#room-lists', '#stamps', '#stamp-studio', '#as-review', '#sheet-report', '#schedules', '#compare', '#revisions', '#hw'].some((q) => !$(q).hidden) ||
     !!$('.cloud-modal:not([hidden])') || (document.activeElement && document.activeElement.matches('textarea, input[type="text"], input:not([type]), [contenteditable="true"]'));
   /** Whether another device changed the file since: the newer one is opened by itself (autosave on) or offered. */
   function lookForNewer() {
@@ -24941,7 +25466,7 @@
     return {
       annots: state.annots.map((a) => (a.type === 'space' && a.space && tiers[a.space.tier] ? { ...a, space: { ...a.space, tier: tiers[a.space.tier] } } : a)),
       tiers, locFrom: tiers[from] || from, spaceOrder: normSpaceOrder(state.spaceOrder), scales: state.scales,
-      trades: state.trades || [], cons: state.cons || [], conFor: state.conFor || {}, itemTypes: state.itemTypes || {}, phases: state.phases || null, schedules: state.schedules || [],
+      trades: state.trades || [], cons: state.cons || [], conFor: state.conFor || {}, itemTypes: state.itemTypes || {}, phases: state.phases || null, schedules: state.schedules || [], tasks: state.tasks || [],
       sheetIndex: state.sheetIndex || null, sheetRuns: state.sheetRuns || [], labels: state.pageLabels || null, bookmarks: state.bookmarks || null,
       files: docFiles().map((f) => ({ id: `${f.name}|${f.size}`, desc: f.desc || '' })),
       layers: (state.layers || []).map((l) => ({ ...l })),
@@ -25052,7 +25577,7 @@
     const now = new Date().toISOString();
     Object.assign(state, {
       spaceOrder: r.spaceOrder, scales: r.scales, trades: r.trades, tradesWhen: now, cons: r.cons, consWhen: now, conFor: r.conFor, itemTypes: r.itemTypes, phases: normPhases(r.phases) || { list: [], of: {} },
-      schedules: r.schedules.map(normSchedule).filter(Boolean), schedulesWhen: now, sheetIndex: r.sheetIndex, sheetRuns: r.sheetRuns || [],
+      schedules: r.schedules.map(normSchedule).filter(Boolean), schedulesWhen: now, tasks: r.tasks.map(normTask).filter(Boolean), tasksWhen: now, sheetIndex: r.sheetIndex, sheetRuns: r.sheetRuns || [],
     });
     schedVer++;
     if (!PE.merge.same(r.labels, theirs.labels)) [state.pageLabels, state.labelsEdited] = [r.labels, true];
@@ -25084,7 +25609,7 @@
   const CLASH_SAYS = {
     status: 'Status', words: 'Description', comment: 'Description', desc: 'Photo description', text: 'Text', subject: 'Name', label: 'Label', place: 'Where it is', trade: 'Trade', con: 'Contractor', forTrade: 'Trade',
     loc: 'Location', layer: 'Layer', name: 'Name', tier: 'Level', tie: 'Ties', work: 'New or Demo', fin: 'Finishes', own: 'Own name', spec: 'Specification', due: 'Due date', who: 'Who', done: 'Done', rows: 'The table', cols: 'Headings',
-    marks: 'Drawing on the photo', scales: 'Scale', bookmarks: 'Bookmarks', phases: 'Phase', conFor: 'Contractor', after: 'After photo', bytes: 'Contents', locked: 'Locked',
+    marks: 'Drawing on the photo', scales: 'Scale', bookmarks: 'Bookmarks', phases: 'Phase', conFor: 'Contractor', na: 'Not in this room', after: 'After photo', bytes: 'Contents', locked: 'Locked',
   };
   const sheetSays = (i) => (/^\d+$/.test(pageLabel(i)) ? `sheet ${pageLabel(i)}` : pageLabel(i));
   /** One of them in words: what it's on, what was changed, and the two it could be. */
@@ -25099,6 +25624,7 @@
       if (!field && c.path[0] === 'log') field = 'Note';
     } else if (c.path[0] === 'scales') what = c.path[1] === 'all' ? 'Every sheet' : sheetSays(+c.path[1]);
     else if (c.path[0] === 'schedules') what = ((state.schedules || []).find((q) => q.id === c.path[1]) || {}).name || 'A schedule';
+    else if (c.path[0] === 'tasks') { what = `Room checklist: ${((state.tasks || []).find((q) => q.id === c.path[1]) || {}).text || 'a task'}`; if (last === 'text') field = 'Task'; }
     else if (c.path[0] === 'phases') what = markupName(c.path[2]);
     else if (c.path[0] === 'conFor' || c.path[0] === 'itemTypes') what = c.path[0] === 'conFor' ? `Trade: ${c.path[1]}` : markupName(c.path[1]);
     if (c.path[0] === 'scales') field = 'Scale';
@@ -27124,6 +27650,7 @@
     },
     'space-sheet': spaceWholeSheet,
     'space-to-sheets': () => spaceToSheets(),
+    'room-page': () => { const a = selected(), p = a && a.type !== 'space' ? spacePath(a) : []; openRoom(p.length ? state.annots.find((x) => x.id === p[p.length - 1].id) : a); },
     'space-same': () => askSame(selected()),
     'space-levels': editSpaceLevels,
     'space-order': spaceOrderDialog,
@@ -27213,6 +27740,7 @@
     'punch-pdf': () => openPreview('punch'),
     'open-report': () => openPreview('open'),
     'con-lists': () => openConLists(),
+    'room-lists': () => openRoomLists(),
     'before-after': () => openPreview('done'),
     week: () => openPreview('week'),
     'print-preview': () => openPreview('drawing'),
@@ -27680,6 +28208,19 @@
       if (e.key === 'Escape') return closePreview();
       if (!mod) return;
     }
+    if (!$('#room-lists').hidden && !$('#dlg').open) {
+      const ae = document.activeElement, typing = ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName) && ae.closest('#room-lists');
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        if (typing) ae.blur();
+        else closeRoomLists();
+      } else if (mod && !typing && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) redo();
+        else undo();
+      }
+      return;
+    }
     if (!$('#con-lists').hidden && !$('#dlg').open) {
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -27692,10 +28233,7 @@
         const ae = document.activeElement;
         if (ae && ae !== $('#cm-filter') && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName) && ae.closest('#completion')) return ae.blur();
         if (ae === $('#cm-filter') && cm.filter) return;
-        if (cm.drawer) {
-          cm.drawer = null;
-          return renderCompletion();
-        }
+        if (cm.drawer) return closeRoomPage();
         return closeCompletion(false);
       }
       if (mod && (key === 'z' || key === 'y') && !/^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName)) {
@@ -27933,5 +28471,5 @@
   };
 
   // expose for debugging / automation
-  PE.app = { tabs: { list: () => tabs.map((t) => ({ name: t === tabOn ? state.fileName : t.name, on: t === tabOn, later: t.later, dirty: t === tabOn ? state.dirty : !!(t.kept && t.kept.dirty), asleep: !!(t.kept && !t.kept.doc) })), show: (i) => inTurn(() => showTab(tabs[i])), close: (i) => closeTab(tabs[i]), keep: () => keepTabs(), live: (n) => (TABS_LIVE = n), room: (n) => ((tabsRoom = n), inTurn(makeRoom)) }, revisions: { open: openRevisions, close: closeRevisions, rows: () => rv.rows, put: putRevisions, look: lookAt, of: revOf, toCheck, putBack: putOldBack }, joinSpaces, looseSpaces, pasteAt, nextName, spacePath, openItems, workFromTitle, planTitles, state, auto, autosave, lookForNewer, setAuto, photoList, openPreview, openMarkupPhotos, closeViewer, undo, tradeChoices, obsToMatrix, cmModel, setDone, exportCompletionExcel, editFileTrades, editFileCons, conChoices, lists: { said: saidDone, settle: settleSaid, read: async (bytes) => listBack(await loadPdfJs(bytes), 'x.pdf', bytes), take: (b) => (lists.push(b), takeLists()), waiting: () => lists.length }, conLists: { open: openConLists, rows: () => cl.rows.map((r) => ({ con: r.con, n: r.n, acts: r.acts, late: r.late, name: r.file ? r.file.name : '' })), none: () => cl.none && { n: cl.none.n, acts: cl.none.acts }, data: conData }, changed, docSaved: () => docStore.get(state.docKey), keepNow: () => persistNow(), deskUpdateCheck, flushOutbox, showOutbox, openFromCloud, openBytes, openFile, save, saveAs, savePdf, buildPdf, sampleDrawing, setTool, setZoom, goToPage, exportCSV, exportExcel, activatePreset, select, selectMany, multiSel, flattenMarkups, unflattenOps, mediaStore, openCompletion, trackItems, activateTab, autoSheets, findSheets, pageWords, linkAt, followLink, goBack, titleCase, sheetNoOf, openSheetReport, sheetReportData, sheetGroups, floorOf, disciplineOf, schedules: { list: () => state.schedules, read: readScheduleIn, readTable: readTableAt, tagAt, open: openSchedules, startRead: startReadSchedule, kinds: SCHED_KINDS, tables: (id) => tablesOf(schedById(id)).map((t) => t.id) }, stamps: { list: allStamps, mine: () => myStamps, use: useStamp, current: currentStamp, standard: STD_STAMPS } };
+  PE.app = { tabs: { list: () => tabs.map((t) => ({ name: t === tabOn ? state.fileName : t.name, on: t === tabOn, later: t.later, dirty: t === tabOn ? state.dirty : !!(t.kept && t.kept.dirty), asleep: !!(t.kept && !t.kept.doc) })), show: (i) => inTurn(() => showTab(tabs[i])), close: (i) => closeTab(tabs[i]), keep: () => keepTabs(), live: (n) => (TABS_LIVE = n), room: (n) => ((tabsRoom = n), inTurn(makeRoom)) }, revisions: { open: openRevisions, close: closeRevisions, rows: () => rv.rows, put: putRevisions, look: lookAt, of: revOf, toCheck, putBack: putOldBack }, joinSpaces, looseSpaces, pasteAt, nextName, spacePath, openItems, workFromTitle, planTitles, state, auto, autosave, lookForNewer, setAuto, photoList, openPreview, openMarkupPhotos, closeViewer, undo, tradeChoices, obsToMatrix, cmModel, setDone, exportCompletionExcel, editFileTrades, editFileCons, conChoices, lists: { said: saidDone, settle: settleSaid, read: async (bytes) => listBack(await loadPdfJs(bytes), 'x.pdf', bytes), take: (b) => (lists.push(b), takeLists()), waiting: () => lists.length }, roomLists: { open: openRoomLists, kinds: () => roomKinds().map((k) => ({ key: k.key, title: k.title, rooms: k.rooms.length, tasks: k.tasks.length })), kind: roomKind, items: () => taskItems().map((it) => ({ id: it.todo.id, text: it.todo.text, room: pathText(it.path), done: it.done, by: it.by })) }, openRoom, conLists: { open: openConLists, rows: () => cl.rows.map((r) => ({ con: r.con, n: r.n, acts: r.acts, late: r.late, name: r.file ? r.file.name : '' })), none: () => cl.none && { n: cl.none.n, acts: cl.none.acts }, data: conData }, changed, docSaved: () => docStore.get(state.docKey), keepNow: () => persistNow(), deskUpdateCheck, flushOutbox, showOutbox, openFromCloud, openBytes, openFile, save, saveAs, savePdf, buildPdf, sampleDrawing, setTool, setZoom, goToPage, exportCSV, exportExcel, activatePreset, select, selectMany, multiSel, flattenMarkups, unflattenOps, mediaStore, openCompletion, trackItems, activateTab, autoSheets, findSheets, pageWords, linkAt, followLink, goBack, titleCase, sheetNoOf, openSheetReport, sheetReportData, sheetGroups, floorOf, disciplineOf, schedules: { list: () => state.schedules, read: readScheduleIn, readTable: readTableAt, tagAt, open: openSchedules, startRead: startReadSchedule, kinds: SCHED_KINDS, tables: (id) => tablesOf(schedById(id)).map((t) => t.id) }, stamps: { list: allStamps, mine: () => myStamps, use: useStamp, current: currentStamp, standard: STD_STAMPS } };
 })();

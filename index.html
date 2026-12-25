@@ -252,6 +252,7 @@
               <label class="block">Level <select id="p-space-tier"></select></label>
               <div class="muted small" id="p-space-info"></div>
               <div class="space-sheets" id="p-space-sheets" hidden></div>
+              <button type="button" class="btn small primary space-tosheets" data-action="room-page" title="What's to do in it, its photos, notes and products on one screen">Open its page</button>
               <button type="button" class="btn small space-tosheets" data-action="space-to-sheets" title="Put this space on the plumbing, mechanical, electrical… sheets too: one space in the matrix, Excel and the reports">＋ Add to other disciplines' sheets…</button>
               <button type="button" class="btn small space-tosheets" data-action="space-same" title="A detail, a diagram or a copy of a room you have already: one space, counted together">⧉ Same space as…</button>
               <button type="button" class="btn small space-showin" id="p-space-showin" data-action="space-show-here" aria-pressed="false" title="Every markup in this space on the drawing — even what's hidden elsewhere">👁 Show what's marked up here</button>
@@ -716,6 +717,24 @@
     <div class="pe-stage" id="pe-stage"><canvas id="pe-canvas"></canvas></div>
   </div>
 
+  <div id="room-lists" class="stp-wrap" role="dialog" aria-modal="true" aria-label="Room checklists" hidden>
+    <div class="stp rl">
+      <div class="stp-bar"><b>Room checklists</b><span class="grow"></span><button type="button" class="btn small" id="rl-undo" data-rl="undo" title="Undo (Ctrl+Z)">↶ Undo</button><button type="button" class="pv-x" data-rl="close" title="Close (Esc)" aria-label="Close">✕</button></div>
+      <div class="rl-again" id="rl-again" hidden></div>
+      <div class="rl-main">
+        <div class="rl-kinds" id="rl-kinds" role="group" aria-label="Kinds of rooms"></div>
+        <div class="rl-list" id="rl-list">
+          <button type="button" class="linkish rl-back" data-rl="kinds">‹ All kinds of rooms</button>
+          <div class="rl-h"><b id="rl-name"></b><span class="muted small" id="rl-sub"></span></div>
+          <div id="rl-rows"></div>
+          <div class="rl-add"><textarea id="rl-new" rows="1" placeholder="Add a task" aria-label="Add a task" title="Press Return to add it. A list can be pasted in: a task for each line." enterkeyhint="done"></textarea><button type="button" class="btn primary" data-rl="add">Add</button></div>
+          <div class="rl-sug" id="rl-sug"></div>
+        </div>
+        <div class="rl-none" id="rl-none"></div>
+      </div>
+    </div>
+  </div>
+
   <div id="con-lists" class="stp-wrap" role="dialog" aria-modal="true" aria-label="One list per contractor" hidden>
     <div class="stp cl">
       <div class="stp-bar"><b>One list per contractor</b><span class="grow"></span><button type="button" class="pv-x" data-cl="close" title="Close (Esc)" aria-label="Close">✕</button></div>
@@ -875,6 +894,7 @@
       <button class="btn small cm-vis" id="cm-vis-sp" title="Show or hide the spaces on the drawing">👁 Spaces</button>
       <button class="btn small" id="cm-add" title="A product to track: cabinets, LVT-1, wall tile… — then mark it up on the plan">＋ Item</button>
       <button class="btn small" id="cm-obs" title="Put what your photos show in the matrix: each observation to check off in its room, under its trade">📷 Observations…</button>
+      <button class="btn small" id="cm-tasks" title="What's to be done in every kitchen, every bathroom, every apartment: written once, on the list of each one">☑ Room checklists…</button>
       <button class="btn small" id="cm-order" title="The order of the floors, apartments and rooms: by floor, or your own">⇅ Order…</button>
       <button class="btn small" id="cm-cols" title="Choose which items (subjects) are columns">Columns…</button>
       <button class="btn small" id="cm-punch" title="Make punch items for everything shown that isn't done">📍 Punch open items…</button>
@@ -892,13 +912,16 @@
       <div class="cm-wrap" id="cm-wrap"></div>
       <aside class="cm-drawer" id="cm-drawer" hidden>
         <div class="cm-dh">
-          <div class="cm-dt"><b id="cm-dtitle"></b><span class="muted small" id="cm-dsub"></span></div>
+          <div class="cm-dt"><span class="rp-crumbs" id="rp-crumbs"></span><b id="cm-dtitle"></b><span class="rp-bar" id="rp-bar"></span><span class="muted small" id="cm-dsub"></span></div>
+          <button type="button" class="btn small rp-step" id="rp-prev" title="The room before it" aria-label="The room before it">‹</button>
+          <button type="button" class="btn small rp-step" id="rp-next" title="The next room" aria-label="The next room">›</button>
           <button class="pv-x" id="cm-dclose" title="Close" aria-label="Close">✕</button>
         </div>
         <div class="row gap cm-dacts">
           <button class="btn small" id="cm-all">✓ Check all</button>
           <button class="btn small" id="cm-none">Clear</button>
           <button class="btn small" id="cm-dpunch" title="Make punch items for the ones that aren't done">📍 Punch open</button>
+          <button class="btn small" id="rp-undo" title="Undo (Ctrl+Z)">↶ Undo</button>
         </div>
         <div class="cm-items" id="cm-items"></div>
       </aside>
