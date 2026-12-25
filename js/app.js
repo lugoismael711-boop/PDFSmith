@@ -241,7 +241,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.99.46';
+  const APP_VERSION = '1.99.47';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -579,6 +579,15 @@
       console.error(e);
       toast('Could not open this PDF: ' + (e.message || e));
       return false;
+    }
+    if (opts.back) {
+      const b = await listBack(doc, name, bytes);
+      if (b && b.rows.some((x) => x.done || x.note)) {
+        doc.destroy();
+        lists.push(b);
+        setTimeout(takeLists);
+        return 'list'; // (read into its drawing, instead)
+      }
     }
     // Markups already in the file (from this app, Bluebeam, Acrobat…) become editable.
     if (!opts.keepAnnots) {
@@ -2046,14 +2055,15 @@
       // ✓ done (completion list): on the markup's lower right corner, or on each checked point of a count
       if (a.type === 'count' && isTracked(a)) {
         const rad = Math.max(4, (+a.style.fontSize || 12) * 0.5), rr = Math.max(rad * 0.62, 5 * k);
+        const said = new Set((a.log || []).filter(saysOpen).map((e) => e.k || 0));
         a.points.forEach((q, n) => {
-          if (pointDone(a, n)) s += doneMarkSVG(q[0] + rad * 0.78, q[1] - rad * 0.78, rr, k);
+          if (pointDone(a, n) || said.has(n)) s += doneMarkSVG(q[0] + rad * 0.78, q[1] - rad * 0.78, rr, k, !pointDone(a, n));
         });
-      } else if (isTracked(a) && a.status === 'Completed') {
+      } else if ((isTracked(a) && a.status === 'Completed') || hasSaid(a)) {
         const b = geo(a).bbox;
-        s += doneMarkSVG(b.x + b.w, b.y + b.h, 8 * k, k);
+        s += doneMarkSVG(b.x + b.w, b.y + b.h, 8 * k, k, a.status !== 'Completed');
       }
-      if (!a.photos || !a.photos.length) continue;
+      if (!a.photos || !a.photos.length || a.type === 'photopin') continue;
       const [cx, cy] = badgeCenter(a);
       const n = a.photos.length;
       const r = a.type === 'punch' ? r0 * 0.75 : r0;
@@ -2070,11 +2080,14 @@
   }
   /** Photos, a punch number, or ✓ done: something drawn over the markup. */
   function hasBadge(a) {
-    if ((a.photos && a.photos.length && a.type !== 'photopin') || (a.punch && a.type !== 'punch')) return true; // (a Photo Pin shows its own count)
+    if ((a.photos && a.photos.length && a.type !== 'photopin') || (a.punch && a.type !== 'punch') || hasSaid(a)) return true; // (a Photo Pin shows its own count)
     if (!isTracked(a)) return false;
     return a.status === 'Completed' || (a.type === 'count' && !!a.donePts && Object.keys(a.donePts).length > 0);
   }
-  function doneMarkSVG(cx, cy, r, k) {
+  /** Something on it is said to be done, and not checked yet (a punch pin's color says so by itself). */
+  const hasSaid = (a) => !!a.log && a.type !== 'punch' && a.status !== 'Completed' && a.log.some(saysOpen) && (!a.log.every((e) => !saysOpen(e) || e.ob) || obsHolders(a).some((h) => obsOf(h.x, h.key).some((o) => o.track && !o.track.at && a.log.some((e) => saysOpen(e) && e.ob === o.track.id))));
+  function doneMarkSVG(cx, cy, r, k, ask) {
+    if (ask) return `<g class="said-badge"><circle cx="${cx}" cy="${cy}" r="${r}" fill="${G.PUNCH_COLORS['Ready for review']}" stroke="#fff" stroke-width="${Math.min(1.4 * k, r * 0.25)}"/><text x="${cx}" y="${cy + r * 0.5}" font-size="${r * 1.4}" text-anchor="middle" fill="#fff" font-weight="bold" font-family="Helvetica, Arial, sans-serif">?</text></g>`;
     return `<g class="done-badge"><circle cx="${cx}" cy="${cy}" r="${r}" fill="#2e7d32" stroke="#fff" stroke-width="${Math.min(1.4 * k, r * 0.25)}"/>` +
       `<path d="M${cx - r * 0.45} ${cy + r * 0.02}L${cx - r * 0.12} ${cy + r * 0.36}L${cx + r * 0.48} ${cy - r * 0.34}" fill="none" stroke="#fff" stroke-width="${r * 0.3}" stroke-linecap="round" stroke-linejoin="round"/></g>`;
   }
@@ -2991,11 +3004,11 @@
     state.zoomMode = 'fit-width';
   }
   /** A PDF opened in a tab of its own (or in `t`, open last time): true once it's there. */
-  async function openInTab(bytes, name, t) {
+  async function openInTab(bytes, name, t, more) {
     const from = tabOn;
     let ok = false;
     try {
-      ok = await openBytes(bytes, name, { tab: t || true });
+      ok = await openBytes(bytes, name, { ...more, tab: t || true });
     } catch (e) {
       console.error(e);
       toast(`Could not open ${name}: ${e.message || e}`, 5000);
@@ -7567,7 +7580,11 @@
     const todo = logRows().filter((r) => logHit(r) && openAct(r.e)), late = todo.some((r) => lateAct(r.e)), ab = $('#cm-acts');
     ab.textContent = `☑ Action items${todo.length ? ` (${todo.length})` : ''}`;
     ab.classList.toggle('late', late);
-    ab.classList.toggle('active', !!(cm.drawer && cm.drawer.acts));
+    ab.classList.toggle('active', !!(cm.drawer && cm.drawer.acts && cm.drawer.acts !== 'check'));
+    const said = saidDone().filter(logHit).length, cb = $('#cm-check');
+    cb.hidden = !said;
+    cb.textContent = `${said} to check`;
+    cb.classList.toggle('active', !!(cm.drawer && cm.drawer.acts === 'check'));
     const html = M.tabs.length ? tab('', 'All trades', 0, 0) + M.tabs.map((t) => tab(t.key, t.name, t.n, t.done)).join('') : '';
     if (box.innerHTML !== html) box.innerHTML = html;
     const on = box.querySelector('.active');
@@ -7629,7 +7646,9 @@
   function logEntryHTML(e, over, show) {
     const top = over ? `<span class="lg-over">${over}</span>` : '', act = e.kind === 'act';
     const line = act ? [e.who && esc(e.who), e.due && `<b class="${lateAct(e) ? 'lg-late' : 'lg-due'}">${lateAct(e) ? 'Overdue: ' : 'Due '}${esc(dueText(e))}</b>`, e.done ? `<span class="lg-ok">✓ Done ${esc(logStamp(e.done))}${e.doneBy ? ` · ${esc(e.doneBy)}` : ''}</span>` : ''].filter(Boolean) : [];
-    return `<div class="lg ${e.kind}${e.done ? ' done' : ''}${lateAct(e) ? ' late' : ''}">` +
+    const says = saysOpen(e) || (e.back && !e.done);
+    if (e.back && !e.done) line.push(`<b class="lg-says">${esc(`${e.back.by} says it’s done${e.back.said ? `: ${e.back.said}` : ''}`)}</b>`);
+    return `<div class="lg ${e.kind}${e.done ? ' done' : ''}${lateAct(e) ? ' late' : ''}${says ? ' says' : ''}">` +
       (act ? `<button type="button" class="cm-chk lg-chk" data-log-chk="${esc(e.id)}" aria-pressed="${!!e.done}" aria-label="${e.done ? 'Done — tap to undo' : 'Done'}"></button>` : '<i class="lg-n" aria-hidden="true">✎</i>') +
       `<button type="button" class="lg-t" data-log-edit="${esc(e.id)}" title="Change or delete it">${top}<span class="lg-x">${esc(e.text)}</span>${line.length ? `<span class="lg-l">${line.join(' · ')}</span>` : ''}` +
       `<span class="lg-w">${esc([`${act ? 'Added ' : ''}${logStamp(e.at)}`, e.by, e.ed ? `changed ${logStamp(e.ed)}` : ''].filter(Boolean).join(' · '))}</span></button>${show || ''}</div>`;
@@ -7758,13 +7777,15 @@
   const itemLogBtn = (i) => `<button type="button" class="cm-lg-b" data-log-to="i:${i}" title="Write a note or an action item on this one" aria-label="Note or action item">✎</button>`;
   /** The mark on a cell, a room or a column: how many action items are open (red: one is overdue), a dot for notes. */
   function logMark(m) {
-    if (!m || (!m.act && !m.note)) return '';
-    return m.act ? `<i class="cm-ac${m.late ? ' late' : ''}" title="${m.act} action item${m.act > 1 ? 's' : ''} to do${m.late ? `, ${m.late} overdue` : ''}">${m.act}</i>` : '<i class="cm-nt" title="Notes"></i>';
+    if (!m || (!m.act && !m.note && !m.says)) return '';
+    const says = m.says ? `<i class="cm-says" title="${m.says} to check: the contractor says ${m.says > 1 ? 'they’re' : 'it’s'} done">${m.says}?</i>` : '';
+    return says + (!m.act && !m.note ? '' : m.act ? `<i class="cm-ac${m.late ? ' late' : ''}" title="${m.act} action item${m.act > 1 ? 's' : ''} to do${m.late ? `, ${m.late} overdue` : ''}">${m.act}</i>` : '<i class="cm-nt" title="Notes"></i>');
   }
-  const markLog = (map, key, e) => {
-    if (!map.has(key)) map.set(key, { act: 0, late: 0, note: 0 });
+  const markLog = (map, key, e, says) => {
+    if (!map.has(key)) map.set(key, { act: 0, late: 0, note: 0, says: 0 });
     const m = map.get(key);
-    if (openAct(e)) { m.act++; if (lateAct(e)) m.late++; } else m.note++;
+    if (says) m.says++;
+    else if (openAct(e)) { m.act++; if (lateAct(e)) m.late++; } else m.note++;
   };
   /** The marks of the matrix: row.marks (by column; '' the whole row), M.marks (by column, for every one of the item). */
   function markRows(M) {
@@ -7776,7 +7797,7 @@
     const cols = new Set(M.cols.map((c) => c.key));
     for (const [key, t] of Object.entries(state.itemTypes || {})) if (t && t.log && cols.has(key)) t.log.forEach((e) => markLog(M.marks, key, e));
     for (const r of M.allRows) {
-      for (const it of r.items) for (const e of itemLog(it)) { markLog(r.marks, it.ck, e); markLog(r.marks, '', e); }
+      for (const it of r.items) for (const e of itemLog(it)) { const says = !it.done && saysOpen(e); markLog(r.marks, it.ck, e, says); markLog(r.marks, '', e, says); }
       for (const s of r.spaces) for (const e of s.log || []) {
         if (e.fin || (e.key ? !cols.has(e.key) : !logHit({ tk: tradeKey(e.tr) || null }))) continue;
         if (e.key) markLog(r.marks, e.key, e);
@@ -7786,17 +7807,60 @@
   }
   /** The list of every action item (or note) of the trade shown, in the side drawer. */
   function renderLogDrawer() {
-    const rows = logRows().filter(logHit), tab = cm.drawer.acts, acts = rows.filter((r) => r.e.kind === 'act').sort((x, y) => logOrder(x.e, y.e)), open = acts.filter((r) => !r.e.done), done = acts.filter((r) => r.e.done);
-    const notes = rows.filter((r) => r.e.kind === 'note').sort((x, y) => logOrder(x.e, y.e)), late = open.filter((r) => lateAct(r.e)).length;
+    const said = saidDone().filter(logHit), rows = logRows().filter(logHit), acts = rows.filter((r) => r.e.kind === 'act').sort((x, y) => logOrder(x.e, y.e)), open = acts.filter((r) => !r.e.done), done = acts.filter((r) => r.e.done);
+    if (cm.drawer.acts === 'check' && !said.length) cm.drawer.acts = open.length || !cm.drawer.was ? 'act' : cm.drawer.was;
+    const tab = cm.drawer.acts, lines = new Set(); // (said of several at once: written once)
+    const notes = rows.filter((r) => r.e.kind === 'note' && (!r.e.says || !r.e.from || !lines.has(r.e.from + ':' + r.e.row)) && (!r.e.says || lines.add(r.e.from + ':' + r.e.row))).sort((x, y) => logOrder(x.e, y.e)), late = open.filter((r) => lateAct(r.e)).length;
     $('#cm-dtitle').textContent = `Action items and notes${cm.trade ? ` — ${shownTrade()}` : ''}`;
-    $('#cm-dsub').textContent = [`${open.length} to do`, late && `${late} overdue`, done.length && `${done.length} done`, notes.length && `${notes.length} note${notes.length > 1 ? 's' : ''}`].filter(Boolean).join(' · ');
+    $('#cm-dsub').textContent = [said.length && `${said.length} to check`, `${open.length} to do`, late && `${late} overdue`, done.length && `${done.length} done`, notes.length && `${notes.length} note${notes.length > 1 ? 's' : ''}`].filter(Boolean).join(' · ');
     const one = (r) => logEntryHTML(r.e, [!cm.trade && r.tr ? `<b>${esc(r.tr)}</b>` : '', esc([logWhere(r), r.item].filter(Boolean).join(' · '))].filter(Boolean).join(' · '), `<button type="button" class="btn small" data-log-go="${esc(r.e.id)}">Show</button>`);
-    const seg = `<div class="punch-filter lg-tabs">${[['act', `Action items (${open.length})`], ['note', `Notes (${notes.length})`]].map(([k, t]) => `<button type="button" data-log-tab="${k}"${tab === k ? ' class="active"' : ''}>${t}</button>`).join('')}</div>`;
+    const seg = `<div class="punch-filter lg-tabs">${[...(said.length ? [['check', `To check (${said.length})`]] : []), ['act', `Action items (${open.length})`], ['note', `Notes (${notes.length})`]].map(([k, t]) => `<button type="button" data-log-tab="${k}"${tab === k ? ' class="active"' : ''}>${t}</button>`).join('')}</div>`;
     const none = tab === 'act' ? 'No action items yet. Tap ✎ on an item, or open a room or a column, and choose Action item.' : 'No notes yet. Tap ✎ on an item, or open a room or a column.';
-    const list = tab === 'act' ? open.map(one).join('') + (done.length ? `<div class="cm-ih">Done</div>${done.map(one).join('')}` : '') : notes.map(one).join('');
+    const list = tab === 'check' ? checkHTML(said) : tab === 'act' ? open.map(one).join('') + (done.length ? `<div class="cm-ih">Done</div>${done.map(one).join('')}` : '') : notes.map(one).join('');
     $('#cm-items').innerHTML = seg + (list || `<p class="muted small cm-nothing">${none}</p>`);
     $('#cm-items').dataset.room = '';
   }
+  /** Said to be done: each contractor's, with Done and Not done for each. */
+  function checkHTML(said) {
+    const one = (x) => `<div class="ck" data-ck="${esc(x.key)}"><button type="button" class="ck-t" data-ck-do="show" title="Show it on the drawing"><b>${esc(x.name)}${x.items.length > 1 ? ` (${x.items.length})` : ''}</b>` +
+      `<span class="lg-over">${esc([x.path.length ? logWhere({ path: x.path }) : 'Not in a space', x.page != null && sheetText(x.page)].filter(Boolean).join(' · '))}</span>${x.text ? `<span class="ck-say">“${esc(x.text)}”</span>` : ''}</button>` +
+      '<div class="ck-b"><button type="button" class="btn small primary" data-ck-do="ok">✓ Done</button><button type="button" class="btn small" data-ck-do="no">Not done</button></div></div>';
+    return [...new Set(said.map((x) => x.by))].map((by) => {
+      const l = said.filter((x) => x.by === by);
+      return `<div class="cm-ih ck-h" data-ck-by="${esc(by)}"><span>${esc(by || 'The contractor')} says ${l.length > 1 ? `these ${l.length} are` : 'this is'} done · ${esc(cmDay(l[0].at))}</span>${l.length > 1 ? '<button type="button" class="linkish small" data-ck-do="all">✓ All done</button>' : ''}</div>${l.map(one).join('')}`;
+    }).join('');
+  }
+  function checkClick(e) {
+    const b = e.target.closest('[data-ck-do]');
+    if (!b) return false;
+    const act = b.dataset.ckDo, by = act === 'all' ? b.closest('[data-ck-by]').dataset.ckBy : null, rows = saidDone().filter(logHit), x = act === 'all' ? null : rows.find((y) => y.key === b.closest('[data-ck]').dataset.ck);
+    if (act === 'all') settleSaid(rows.filter((y) => y.by === by), true);
+    else if (!x) return true;
+    else if (act === 'ok') settleSaid([x], true);
+    else if (act === 'no') notDoneYet(x);
+    else showSaid(x);
+    return true;
+  }
+  /** On the drawing, with Done and Not done over it. */
+  function showSaid(x) {
+    const it = x.items[0];
+    if (!it) return goLog(x.act.id);
+    cmShow(it);
+    cm.checking = x.key;
+    checkBar();
+  }
+  function checkBar() {
+    const el = $('#cm-back-chk'), x = cm.checking && !$('#cm-back').hidden ? saidDone().find((y) => y.key === cm.checking) : null;
+    if (!x) cm.checking = null;
+    el.hidden = !x;
+    if (x) el.innerHTML = `<span class="cbi-text"><b>${esc(x.by || 'The contractor')}</b> says it’s done</span><button type="button" class="btn small ck-ok" data-ck-bar="ok">✓ Done</button><button type="button" class="btn small" data-ck-bar="no">Not done</button>`;
+  }
+  $('#cm-back-chk').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-ck-bar]'), x = b && saidDone().find((y) => y.key === cm.checking);
+    if (!x) return checkBar();
+    if (b.dataset.ckBar === 'ok') { settleSaid([x], true); checkBar(); }
+    else notDoneYet(x).then(checkBar);
+  });
   /** To what a note or action item is on: its markup on the drawing, or its room's (or item's) list in the matrix. */
   function goLog(id) {
     const r = logRows().find((x) => x.e.id === id);
@@ -7825,6 +7889,7 @@
   }
   /** (one place for all of them: the matrix's list, and Properties) */
   function logClick(e) {
+    if (checkClick(e)) return e.preventDefault(), true;
     const chk = e.target.closest('[data-log-chk]'), edit = e.target.closest('[data-log-edit]'), add = e.target.closest('[data-log-to]'), go = e.target.closest('[data-log-go]'), tab = e.target.closest('[data-log-tab]');
     if (chk) checkAct(chk.dataset.logChk);
     else if (go) goLog(go.dataset.logGo);
@@ -7872,6 +7937,73 @@
     }
     return out;
   }
+  /* ---------- "says it's done" ----------
+   * A contractor ticks an item on the list you sent; it stays open, and to check, until you say so. It's a note on the item
+   * like any other (who and when, in Excel and on their next list) with says: 1, and once you've looked, ans: 'ok' or 'no'.
+   * from, row: the list it came back on, and which of its lines (its items are checked together). On an action item: back. */
+  const saysOpen = (e) => !!e.says && !e.ans;
+  const saysOf = (it) => (it.done || (it.pin && (it.a.punch.status || 'Open') !== 'Ready for review') ? null : itemLog(it).find(saysOpen)) || null;
+  /** An item, in few letters: a markup, one point of a count, one observation; act: an action item. */
+  const itRef = (it) => (it.ob ? `${it.a.id}~${it.ob.track.id}` : it.k >= 0 ? `${it.a.id}.${it.k}` : it.a.id);
+  /** The punch items put down on their own, as items to check off. */
+  const loosePins = () => punchItems().filter((a) => !isTracked(a) && a.points && a.points.length).map((a) => ({ a, k: -1, pin: true, page: a.page, pt: anchorOf(a), path: spacePath(a), subject: `Punch #${a.punch.no}`, tk: tradeKey(a.punch.trade), done: a.punch.status === 'Closed' }));
+  /** Everything to check, a line for each as it was on their list: { key, by, at, text, items, act, name, path, page, tk } */
+  function saidDone() {
+    let any = false;
+    eachLog((e) => { if (saysOpen(e) || (e.back && !e.done)) any = true; });
+    if (!any) return [];
+    const rows = new Map(), items = [...trackItems(), ...loosePins()], seen = new Set();
+    for (const it of items) {
+      const e = saysOf(it), key = e && `${e.from || e.id}:${e.row || ''}`;
+      if (!e || (it.pin && it.a.punchOf && seen.has(it.a.id))) continue;
+      if (!rows.has(key)) rows.set(key, { key, by: e.by, at: e.at, text: e.said || '', items: [], page: it.page, path: it.path, tk: it.tk || tradeKey(it.a.forTrade), name: it.pin ? `#${it.a.punch.no} ${it.a.comment || 'Punch item'}` : it.ob ? cmItemName(it) : [it.k >= 0 ? it.subject : cmItemName(it), it.a.comment].filter(Boolean).join(' – ') });
+      rows.get(key).items.push(it);
+    }
+    for (const x of logRows()) if (x.e.back && !x.e.done) rows.set('act:' + x.e.id, { key: 'act:' + x.e.id, by: x.e.back.by, at: x.e.back.at, text: x.e.back.said || '', act: x.e, items: [], page: x.page, path: x.path, tk: x.tk, name: x.e.text });
+    return [...rows.values()].sort((x, y) => cmCmp(x.by, y.by));
+  }
+  /** What was said of an item, answered: the punch item that goes with it follows. */
+  function answerSays(it, ans, pins) {
+    const e = it.fin ? null : itemLog(it).find(saysOpen);
+    if (!e) return;
+    const own = new Set(itemLog(it).filter(saysOpen).map((x) => x.id)), pin = it.pin ? it.a : cmPinOf(it, pins || cmPins());
+    it.a.log = it.a.log.map((x) => (own.has(x.id) ? { ...x, ans } : x));
+    if (pin && pin.punch.status === 'Ready for review') setPunchStatus(pin.punch, ans === 'ok' ? 'Closed' : 'Open');
+  }
+  /** Checked: done, or not (with what's left, for their next list). One undo step. */
+  function settleSaid(rows, ok, text) {
+    if (!rows.length) return;
+    pushUndo();
+    const now = new Date().toISOString(), by = state.author || '', pages = new Set(), pins = cmPins();
+    const no = () => ({ id: uid(), kind: 'note', text: `Not done yet${text ? `: ${text}` : ''}`, at: now, by });
+    for (const x of rows) {
+      if (x.act) {
+        changeLog(x.act.id, ({ back, ...e }) => (ok ? { ...e, done: now, doneBy: by } : { ...e, ...(text ? { text: `${e.text}\nNot done yet: ${text}`, ed: now } : {}) }));
+        continue;
+      }
+      for (const it of x.items) {
+        answerSays(it, ok ? 'ok' : 'no', pins);
+        if (!ok) it.a.log = [...(it.a.log || []), { ...no(), ...onItem(it) }];
+        pages.add(it.page);
+      }
+      const own = x.items.filter((it) => !it.pin);
+      if (ok && own.length) setDone(own, true, true);
+    }
+    changed([...pages]);
+    const n = rows.length, one = n === 1 && ok && rows[0].items.length && rows[0].items[0];
+    toastAction(ok ? (n > 1 ? `✓ ${n} items completed` : '✓ Completed') : 'Still open: it’s on their next list', 'Undo', undo, 5000);
+    if (one && !one.fin && (one.k < 0 || one.a.status === 'Completed')) offerAfter(one.a, one.ob ? one.ob.track.id : '');
+  }
+  const onItem = (it) => ({ ...(it.ob ? { ob: it.ob.track.id } : {}), ...(it.k >= 0 && it.a.points.length > 1 ? { k: it.k } : {}) });
+  async function notDoneYet(x) {
+    const p = dialog({ title: 'Not done yet', html: `<p class="muted small lg-where">${esc(x.name)}</p>`, fields: [{ name: 't', label: 'What’s left (optional)', type: 'textarea', rows: 3, value: '', attrs: { placeholder: 'It goes on their next list' } }], ok: 'Not done' });
+    PE.speech.mic($('#dlg-body [name="t"]'));
+    const got = await p;
+    if (!got) return false;
+    settleSaid([x], false, got.t.trim());
+    return true;
+  }
+
   /** When and by whom an item was checked off. */
   function doneInfo(it) {
     if (!it.done) return { when: '', by: '' };
@@ -9876,11 +10008,12 @@
     window.visualViewport.addEventListener('scroll', lift);
   }
 
-  /** Check items off (or back on): one undo step. */
-  function setDone(items, on) {
+  /** Check items off (or back on): one undo step (part: of one that's going on). */
+  function setDone(items, on, part) {
     const list = items.filter((it) => !!it.done !== on);
     if (!list.length) return 0;
-    pushUndo();
+    if (!part) pushUndo();
+    if (on && !part && list.some((it) => !it.fin && it.a.log)) { const pins = cmPins(); list.forEach((it) => answerSays(it, 'ok', pins)); }
     const now = new Date().toISOString(), pages = new Set(), who = state.author || '';
     for (const it of list) {
       if (it.fin) {
@@ -9951,6 +10084,7 @@
       }
       it.done = on;
     }
+    if (part) return list.length;
     changed([...pages]);
     if (on && list.length === 1 && !list[0].fin && (list[0].k < 0 || list[0].a.status === 'Completed')) offerAfter(list[0].a, list[0].ob ? list[0].ob.track.id : '');
     return list.length;
@@ -9968,6 +10102,8 @@
   function closeCompletion(keepBack) {
     $('#completion').hidden = true;
     $('#cm-back').hidden = !keepBack;
+    cm.checking = null;
+    $('#cm-back-chk').hidden = true;
     if (!keepBack) cm.drawer = null; // ✕ starts fresh next time; "Back to Completion" returns to the same list
   }
   /** "2/3" — or for products measured in SF / LF: "45 / 120 SF" (installed / drawn). */
@@ -10134,6 +10270,7 @@
       (x.a.id === y.a.id ? x.k - y.k : cmCmp(cmItemName(x), cmItemName(y))));
     return { row, col, items, work };
   }
+  const saysLine = (it) => { const e = it.fin ? null : saysOf(it); return e ? `<span class="cm-it-says">${esc(e.by || 'The contractor')} says it’s done</span>` : ''; };
   function cmItemHTML(it, i, pins) {
     const a = it.a, pin = cmPinOf(it, pins), info = doneInfo(it);
     if (it.ob) {
@@ -10141,7 +10278,7 @@
         `<button type="button" class="cm-chk" data-chk="${i}" aria-pressed="${it.done ? 'true' : 'false'}" aria-label="${it.done ? 'Done — tap to undo' : 'Check off'}"></button>` +
         `<button type="button" class="ob-th" data-ob-photo="${i}" data-ob-thumb="${esc(it.ph.media)}" title="Its photo, full screen"></button>` +
         `<div class="cm-it-main" data-chk="${i}"><b>${esc(cmItemName(it))}</b><span class="muted small">${esc([it.ob.track.col && it.ob.trade ? it.ob.trade : '', it.ob.con, cmDay(it.ph.added), sheetText(it.page)].filter(Boolean).join(' · '))}</span>` +
-        (it.done ? `<span class="cm-it-when">✓ Completed${info.when ? ' ' + esc(cmDay(info.when)) : ''}${info.by ? ' · ' + esc(info.by) : ''}</span>` : '') + '</div>' +
+        (it.done ? `<span class="cm-it-when">✓ Completed${info.when ? ' ' + esc(cmDay(info.when)) : ''}${info.by ? ' · ' + esc(info.by) : ''}</span>` : saysLine(it)) + '</div>' +
         (pin ? `<button type="button" class="cm-pin" data-pin="${esc(pin.id)}" style="--st:${G.PUNCH_COLORS[pin.punch.status || 'Open'] || '#777'}" title="Show punch item #${pin.punch.no}">#${pin.punch.no}</button>` : '') +
         `<div class="ob-acts"><button type="button" class="btn small" data-go="${i}">Show</button><button type="button" class="linkish small" data-ob-off="${i}" title="Out of the matrix (it stays on its photo)">Take off</button>${itemLogBtn(i)}</div></div>` + itemLogHTML(it);
     }
@@ -10150,7 +10287,7 @@
       `<div class="cm-it-main" data-chk="${i}"><b>${esc(cmItemName(it))}</b><span class="muted small">${esc(sheetText(it.page))}</span>` +
       (!it.fin && a.comment && it.k < 0 && !a.punch ? `<span class="cm-it-note">${esc(a.comment.slice(0, 160))}</span>` : '') +
       (!it.fin && a.item ? `<span class="cm-it-own">This one: ${esc(factsText(a.item) || (a.item.spec ? 'its own specification' : 'its own notes'))}</span>` : '') +
-      (it.done ? `<span class="cm-it-when">✓ Completed${info.when ? ' ' + esc(cmDay(info.when)) : ''}${info.by ? ' · ' + esc(info.by) : ''}</span>` : '') +
+      (it.done ? `<span class="cm-it-when">✓ Completed${info.when ? ' ' + esc(cmDay(info.when)) : ''}${info.by ? ' · ' + esc(info.by) : ''}</span>` : saysLine(it)) +
       '</div>' +
       (pin ? `<button type="button" class="cm-pin" data-pin="${esc(pin.id)}" style="--st:${G.PUNCH_COLORS[pin.punch.status || 'Open'] || '#777'}" title="Show punch item #${pin.punch.no}">#${pin.punch.no}</button>` : '') +
       (!it.fin && (isMaterial(a) || a.hidden) ? (() => {
@@ -10501,14 +10638,14 @@
           const a = it.a, pin = cmPinOf(it, pins), info = doneInfo(it);
           iRows.push([...spaceColumns(it.path), it.path.length ? spaceLocation(it.path) : '', ...(W ? [it.work] : []), cmItemName(it), it.fin ? FIN_NAME[it.fin] : it.subject,
             ...(withTr ? [it.fin ? '' : it.tr] : []), ...(withPh ? [phaseOf(it.ck)] : []),
-            it.ob ? it.ob.trade : it.fin ? it.value || '' : it.k < 0 ? a.label || '' : '', ...(withCon ? [it.ob ? it.ob.con || '' : (!it.fin && (a.con || (a.punch && a.punch.con) || tradeCon(it.tk))) || ''] : []), it.k >= 0 ? it.k + 1 : null, it.done ? 'Completed' : 'Open', info.when ? new Date(info.when) : null,
+            it.ob ? it.ob.trade : it.fin ? it.value || '' : it.k < 0 ? a.label || '' : '', ...(withCon ? [it.ob ? it.ob.con || '' : (!it.fin && (a.con || (a.punch && a.punch.con) || tradeCon(it.tk))) || ''] : []), it.k >= 0 ? it.k + 1 : null, it.done ? 'Completed' : !it.fin && saysOf(it) ? 'To check' : 'Open', info.when ? new Date(info.when) : null,
             info.by, pageLabel(it.page), it.page + 1, pin ? pin.punch.no : null, it.ob ? `Photo: ${it.ph.name}` : it.fin || it.k >= 0 ? '' : a.comment || '']);
           iRows[iRows.length - 1].push(...detailCells(itemDetails(it)));
           // its quantity from the drawing (a finish: what's drawn for it in that room)
           const iq = it.fin ? firstQ(it.qtyMap) : it.qty ? [it.qty.unit, it.qty.v] : null;
           iRows[iRows.length - 1].push(iq ? Math.round(iq[1] * 100) / 100 : null, iq ? iq[0] : '');
           if (withLog) iRows[iRows.length - 1].push(itemLog(it).sort(logOrder).map(logLine).join('\n'));
-          const st = [...tiers.map(() => null), null, ...(W ? [null] : []), null, null, ...(withTr ? [null] : []), ...(withPh ? [null] : []), null, ...(withCon ? [null] : []), null, it.done ? S.stClosed : S.stOpen];
+          const st = [...tiers.map(() => null), null, ...(W ? [null] : []), null, null, ...(withTr ? [null] : []), ...(withPh ? [null] : []), null, ...(withCon ? [null] : []), null, it.done ? S.stClosed : !it.fin && saysOf(it) ? S.stReady : S.stOpen];
           st[tiers.length + W + (withTr ? 1 : 0) + (withPh ? 15 : 14) + (withCon ? 1 : 0)] = apprStyle(itemDetails(it).appr);
           iStyles.push(st);
         }
@@ -10675,7 +10812,11 @@
   $('#cm-none').addEventListener('click', () => setDone(cm.list, false));
   $('#cm-dpunch').addEventListener('click', () => cmPunchOpen(cm.list));
   $('#cm-acts').addEventListener('click', () => {
-    cm.drawer = cm.drawer && cm.drawer.acts ? null : { acts: 'act' };
+    cm.drawer = cm.drawer && cm.drawer.acts && cm.drawer.acts !== 'check' ? null : { acts: 'act' };
+    renderCompletion();
+  });
+  $('#cm-check').addEventListener('click', () => {
+    cm.drawer = cm.drawer && cm.drawer.acts === 'check' ? null : { acts: 'check' };
     renderCompletion();
   });
   $('#p-log').addEventListener('click', logClick);
@@ -12449,7 +12590,7 @@
   const OPEN_SHOW = [
     ['On each item', [['no', 'Item number'], ['trade', 'Trade', 'log'], ['con', 'Contractor'], ['tag', '“Open” tag', 'log'], ['loc', 'Location'], ['work', 'Demo or New'], ['desc', 'Description'], ['plan', 'Spot on the plan', 'log'],
       ['sheet', 'Sheet number'], ['added', 'Date added'], ['days', 'Days open'], ['punch', 'Punch list number'], ['log', 'Notes and action items']]],
-    ['On a contractor’s list', [['bare', 'Items without a photo']]],
+    ['On a contractor’s list', [['bare', 'Items without a photo'], ['back', 'Boxes to tick on the PDF and send back']]],
     ['On the front page', [['file', 'Drawing set', 'log'], ['by', 'Prepared by', 'log'], ['table', 'Summary table', 'log']]],
     ['To sign off', [['done', 'Check box, date and initials', 'trade'], ['sign', 'Signature lines', 'trade']]],
   ];
@@ -12484,7 +12625,7 @@
     } finally {
       if (whole) Object.assign(cm, was);
     }
-    const out = [], bare = [], done = [], closed = [], seen = new Map(), pins = cmPins(), used = new Set(), name = conNamer(), left = { photo: 0, hidden: 0, loose: looseObs().length };
+    const out = [], bare = [], done = [], closed = [], seen = new Map(), pins = cmPins(), used = new Set(), name = conNamer(), left = { photo: 0, hidden: 0, loose: looseObs().length, said: [] };
     const holds = (a) => obsHolders(a).filter((h) => isPicture(h.media)), own = (a) => holds(a).filter((h) => !h.x.after && !obsOf(h.x, h.key).some((o) => o.track));
     const photosOf = (it) => (it.ob ? (isPicture(it.ph.media) ? [it.ph] : [])
       // a markup's own photos (one with observations in the matrix: those are items of their own)
@@ -12496,10 +12637,14 @@
     const add = (it) => {
       const ph = photosOf(it), a = it.a;
       if (!ph.length && it.fin) return; // (a room's finishes never have one)
-      if (ph.length && it.k >= 0 && seen.has(a.id)) return seen.get(a.id).n++; // a count's photos are of all its points: one item
+      if (ph.length && it.k >= 0 && seen.has(a.id)) { // a count's photos are of all its points: one item
+        const e = seen.get(a.id);
+        e.refs.push(itRef(it));
+        return e.n++;
+      }
       const words = it.ob ? it.ob.text : a.comment || ph.map((h) => h.x[h.key]).filter(Boolean).join('\n');
       const e = {
-        it, page: it.page, pt: it.pt, path: it.path, work: it.work, n: 1, ...who(it), key: it.key,
+        it, page: it.page, pt: it.pt, path: it.path, work: it.work, n: 1, ...who(it), key: it.key, refs: [itRef(it)], said: !it.fin && !!saysOf(it),
         desc: words || '', name: it.ob ? '' : [it.subject, a.label].filter(Boolean).join(' – '), photos: ph.map((h) => h.media),
         added: (it.ob ? it.ph.added : a.created) || a.created || '',
       };
@@ -12522,7 +12667,8 @@
     const shown = new Set(), prefs = store.get('pe:cmCols', {}), off = (key) => (prefs[key] != null ? prefs[key] : prefs[bareKey(key)]) === false;
     for (const r of M.rows) for (const part of rowParts(r)) for (const c of M.cols) for (const it of (part.cells.get(c.key) || { items: [] }).items) {
       shown.add(it);
-      if (!it.done) add(it);
+      if (!it.done && whole && !it.fin && saysOf(it)) left.said.push(who(it).con); // (theirs to check now, not to do)
+      else if (!it.done) add(it);
       else if (!it.fin) {
         done.push(who(it));
         if (whole) close(it, cmPinOf(it, pins));
@@ -12543,12 +12689,15 @@
           close({ a, k: -1, pin: true, page: a.page, pt: anchorOf(a), path, work: path.work || '', key: 'punch', who: { trade: trade || NO_TRADE, con: name(a.punch.con || tradeCon(trade)) || NO_CON, punch: a.punch.no } });
           continue;
         }
-        if ((a.punch.status || 'Open') !== 'Open') continue;
+        if ((a.punch.status || 'Open') !== 'Open') {
+          if (saysOf({ a, k: -1, pin: true })) left.said.push(name(a.punch.con || tradeCon(a.punch.trade || '')) || NO_CON);
+          continue;
+        }
         if (obsHolders(a).some((h) => obsOf(h.x, h.key).some((o) => o.track && (!a.comment || same(o.text, a.comment))))) continue;
         const ph = own(a), path = spacePath(a), trade = (a.punch.trade || '').trim();
         left.pins = (left.pins || 0) + 1;
         const e = {
-          it: { a, k: -1 }, pin: true, page: a.page, pt: anchorOf(a), path, work: path.work || '', n: 1, trade: trade || NO_TRADE, con: name(a.punch.con || tradeCon(trade)) || NO_CON, punch: a.punch.no, key: 'punch',
+          it: { a, k: -1 }, pin: true, refs: [a.id], page: a.page, pt: anchorOf(a), path, work: path.work || '', n: 1, trade: trade || NO_TRADE, con: name(a.punch.con || tradeCon(trade)) || NO_CON, punch: a.punch.no, key: 'punch',
           desc: a.comment || ph.map((h) => h.x[h.key]).filter(Boolean).join('\n'), name: '', at: a.punch.loc || '', photos: ph.map((h) => h.media), added: a.created || '',
         };
         (ph.length ? out : bare).push(e);
@@ -12709,28 +12858,34 @@
     const rows = new Map();
     for (const e of bare) {
       const said1 = said(e).join('\n'), k = JSON.stringify([spKey(e.path), e.work, e.key, e.trade, e.name, e.desc, e.at, e.page, e.pin ? e.punch : 0, said1]), r = rows.get(k);
-      if (!r) rows.set(k, { e, n: 1, said1, added: e.added });
+      if (!r) rows.set(k, { e, n: 1, said1, added: e.added, refs: [...e.refs] });
       else {
         r.n++;
+        r.refs.push(...e.refs);
         if (e.added && (!r.added || e.added < r.added)) r.added = e.added;
       }
     }
+    const saidN = ofCon ? d.left.said.filter((c) => c === only).length : 0;
     return PE.pdfio.openItemsReport({
+      // (what their ticks go back into: see listBack)
+      back: ofCon && only !== NO_CON && on('back') ? { id: uid(), con: only, file: state.fileName, key: state.docKey, made: now.toISOString() } : null,
+      noteMore: saidN ? ` ${saidN} more ${saidN > 1 ? 'are' : 'is'} being checked: you said ${saidN > 1 ? 'they’re' : 'it’s'} done.` : '',
       con: ofCon ? only : '', by2: by ? by.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }) : '',
-      bare: [...rows.values()].map(({ e, n, said1, added }) => ({
+      bare: [...rows.values()].map(({ e, n, said1, added, refs }) => ({
+        refs, said: [e.name, e.desc].filter(Boolean).join(' – '),
         text: on('desc') ? [e.name && `${e.name}${n > 1 ? ` (${n})` : ''}`, e.desc, said1].filter(Boolean).join('\n') || 'No description' : e.name || 'Open item', n, trade: e.trade, where: !on('loc') ? '' : [plain(e), e.at].filter(Boolean).join(' – ') + (on('work') && e.work ? ` (${e.work})` : ''),
         meta: [on('trade') && o.layout === 'log' && trades.length > 1 && e.trade !== NO_TRADE && e.trade, on('sheet') && sheetText(e.page), on('days') && added && days(age(added)).replace(/^(?=\d)/, 'open '), on('punch') && e.punch && `punch #${e.punch}`].filter(Boolean).join(' · '),
       })),
       layout: o.layout, title: ofCon && only !== NO_CON ? `Open items: ${only}` : 'Open Items Report', project: reportProject(), file: state.fileName, by: o.by || state.author || '',
       date: now.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }), logo: o.logo, tagline: o.line,
       show: o.show,
-      actions: acts.map((r) => ({ text: r.e.text, who: r.e.who || '', due: r.e.due ? dueText(r.e) : '', late: lateAct(r.e), where: logWhere(r), item: r.item, trade: r.trade })), only: cm.trade && !ofCon ? shownTrade() : '',
+      actions: acts.map((r) => ({ refs: ['act:' + r.e.id], said: r.e.text, text: r.e.text, who: r.e.who || '', due: r.e.due ? dueText(r.e) : '', late: lateAct(r.e), where: logWhere(r), item: r.item, trade: r.trade })), only: cm.trade && !ofCon ? shownTrade() : '',
       tables: !on('table') || !every.length ? [] : [sort === 'con' ? table('What’s still open', 'Contractor', cons.filter((c) => items.some((e) => e.con === c)), (e) => e.con) : table('What’s still open', 'Trade', shownTrades, (e) => e.trade), ...(works.length > 1 && on('work') ? [table('Demo and new', 'Work', works.map((w) => w || NO_WORK), (e) => e.work || NO_WORK)] : []), ...(floors.length > 5 ? [table('By floor', tierName(0), floors, floor)] : [])],
       note: !items.length ? (bare.length ? `${only} only. `.replace('.. ', '. ') + `${bare.length === 1 ? 'The open item has' : `The ${bare.length} open items have`} no photo: ${bare.length === 1 ? 'it' : 'they'} follow${bare.length === 1 ? 's' : ''} by room.` : 'No open item here has a photo: these are the action items still to do.') : `${only ? `${only} only. `.replace('.. ', '. ') : ''}${one ? 'This is the open item that has a photo.' : `These are the ${items.length} open items that have photos.`}${done ? ` The ${done === 1 ? 'one completed item is' : `${done} completed items are`} left out.` : ''}` +
         `${bare.length ? ` Another ${bare.length} ${bare.length > 1 ? 'have' : 'has'} no photo: ${bare.length > 1 ? 'they come' : 'it comes'} at the end, by room.` : left.photo ? ` Another ${left.photo} open item${left.photo > 1 ? 's have' : ' has'} no photo and ${left.photo > 1 ? 'are' : 'is'} on the completion list only.` : ''} ${one ? 'It' : 'Each open item'} follows with its photo${[...(on('desc') ? ['what needs to be done'] : []), ...(on('plan') ? ['where it is on the plan'] : [])].map((t, i, l) => (i === l.length - 1 && i ? `, and ${t}` : i || l.length > 1 ? `, ${t}` : ` and ${t}`)).join('')}.`,
       trades: trades.filter((t) => shownTrades.includes(t) || acts.some((r) => r.trade === t)), noTrade: NO_TRADE,
       items: items.map((e) => ({
-        no: e.no, trade: e.trade, con: e.con === NO_CON ? '' : e.con, group: groupOf(e), loc: [inParts ? e.part.rest : plain(e), e.at].filter(Boolean).join(' – '), work: on('work') ? e.work : '', workColor: workColor(e.work), desc: [e.name && `${e.name}${e.n > 1 ? ` (${e.n} open)` : ''}`, e.desc, ...said(e)].filter(Boolean).join('\n'),
+        refs: e.refs, said: [e.name, e.desc].filter(Boolean).join(' – '), tag: e.said ? 'To check' : 'Open', no: e.no, trade: e.trade, con: e.con === NO_CON ? '' : e.con, group: groupOf(e), loc: [inParts ? e.part.rest : plain(e), e.at].filter(Boolean).join(' – '), work: on('work') ? e.work : '', workColor: workColor(e.work), desc: [e.name && `${e.name}${e.n > 1 ? ` (${e.n} open)` : ''}`, e.desc, ...said(e)].filter(Boolean).join('\n'),
         sheet: pageLabel(e.page), added: day(e.added), open: days(age(e.added)), punch: e.punch, photos: e.photos.map((id) => got.get(id) || { id }),
         plan: o.layout === 'log' && on('plan') && e.spot && pp.spots.has(e.spot.key) ? { bytes: pp.spots.get(e.spot.key), fx: e.spot.fx, fy: e.spot.fy } : null,
       })),
@@ -12981,6 +13136,7 @@
     const l = d.left, more = [
       l.loose && `${l.loose} photo description${l.loose > 1 ? "s aren't" : " isn't"} in the matrix yet. <button type="button" class="linkish small" data-cl="loose">Put ${l.loose > 1 ? 'them' : 'it'} in…</button>`,
       l.hidden && `${l.hidden} open item${l.hidden > 1 ? 's are' : ' is'} in a column hidden in the matrix.`,
+      l.said.length && `${l.said.length} item${l.said.length > 1 ? 's' : ''} said to be done, for you to check. <button type="button" class="linkish small" data-cl="check">Check ${l.said.length > 1 ? 'them' : 'it'}…</button>`,
     ].filter(Boolean);
     $('#cl-note').innerHTML = more.length ? `Not on these lists: ${more.join(' ')}` : '';
     $('#cl-note').hidden = !more.length;
@@ -13059,6 +13215,169 @@
     download(PE.xlsx.zip(data), `${baseName().replace(/-(markup|flattened)$/i, '')}-open-items-by-contractor.zip`, 'application/zip');
     sent();
   }
+  /* ---------- a list that came back ----------
+   * The contractor ticks the boxes on their PDF (any viewer: a phone's, Acrobat, Bluebeam; or draws over them, or prints it
+   * into another PDF) and sends it back. Opened here, it's read into its drawing: what they ticked says it's done, to check. */
+  const lists = []; // read, and not in their drawing yet
+  /** What's on it: { id, con, file, key, rows: [{ refs, t, done, note }], name, bytes }. null: not one of the lists made here. */
+  async function listBack(doc, name, bytes) {
+    try {
+      const info = ((await doc.getMetadata()) || {}).info || {}, fields = info.IsAcroFormPresent ? (await doc.getFieldObjects()) || {} : {};
+      const val = (k) => { const v = (fields[k] || []).map((f) => (Array.isArray(f.value) ? f.value[0] : f.value)).find((x) => x && x !== 'Off'); return v == null ? '' : String(v); }; // (the field's own, or its box's)
+      const js = val('ps_list') || (info.Custom && info.Custom.PSList) || '', b = js ? JSON.parse(js) : null;
+      if (!b || b.v !== 1 || !Array.isArray(b.rows)) return null;
+      const byPage = new Map();
+      for (const x of b.rows) {
+        x.done = !!val(`ps_done_${x.i}`);
+        x.note = [val(`ps_note_${x.i}`), [val(`ps_by_${x.i}`), val(`ps_day_${x.i}`)].map((t) => t.trim()).filter(Boolean).join(' ')].map((t) => t.trim()).filter(Boolean).join(' – ');
+        if (!byPage.has(x.p)) byPage.set(x.p, []);
+        byPage.get(x.p).push(x);
+      }
+      // drawn or typed over it, or printed into another PDF: looked at as it's shown
+      const whole = !Object.keys(fields).some((k) => /^ps_done_/.test(k));
+      for (const [p, rows] of byPage) {
+        if (p >= doc.numPages) continue;
+        const pg = await doc.getPage(p + 1), over = whole ? [] : (await pg.getAnnotations()).filter((a) => a.subtype !== 'Widget' && a.subtype !== 'Link' && a.subtype !== 'Popup');
+        if (!whole && !over.length) continue;
+        for (const a of over) {
+          const t = ((a.contentsObj && a.contentsObj.str) || (a.textContent || []).join(' ') || '').trim(), y = a.rect ? (a.rect[1] + a.rect[3]) / 2 : 0, x = t.length > 2 && rows.find((o) => o.y && y <= o.y[0] + 4 && y >= o.y[1] - 6);
+          if (x && !x.note.includes(t)) x.note = [x.note, t].filter(Boolean).join(' – ');
+        }
+        const k = 3, vp = pg.getViewport({ scale: k }), c = document.createElement('canvas');
+        c.width = Math.ceil(vp.width);
+        c.height = Math.ceil(vp.height);
+        const g = c.getContext('2d', { willReadFrequently: true });
+        g.fillStyle = '#ffffff';
+        g.fillRect(0, 0, c.width, c.height);
+        await pg.render({ canvasContext: g, viewport: vp }).promise;
+        for (const x of rows) {
+          if (x.done || !Array.isArray(x.b)) continue;
+          const m = x.b[2] * 0.24, [x0, y0, x1, y1] = vp.convertToViewportRectangle([x.b[0] + m, x.b[1] + m, x.b[0] + x.b[2] - m, x.b[1] + x.b[3] - m]), w = Math.max(1, Math.round(Math.abs(x1 - x0))), h = Math.max(1, Math.round(Math.abs(y1 - y0)));
+          const d = g.getImageData(Math.round(Math.min(x0, x1)), Math.round(Math.min(y0, y1)), w, h).data;
+          let ink = 0;
+          for (let i = 0; i < d.length; i += 4) if (0.3 * d[i] + 0.59 * d[i + 1] + 0.11 * d[i + 2] < 190) ink++;
+          x.done = ink > w * h * 0.06;
+        }
+        freeCanvas(c);
+      }
+      return Object.assign(b, { con: String(b.con || ''), file: String(b.file || ''), name, bytes });
+    } catch (e) {
+      console.warn('Not read as a list', e);
+      return null;
+    }
+  }
+  const listIds = (b) => (b.ids = b.ids || new Set(b.rows.flatMap((x) => (Array.isArray(x.refs) ? x.refs : [])).map((t) => (/^act:/.test(t) ? t : t.replace(/[~.].*$/, '')))));
+  /** Is it from this drawing: something on it is there. */
+  const listOf = (b, annots, types) => annots.some((a) => listIds(b).has(a.id) || (a.log || []).some((e) => b.ids.has('act:' + e.id))) || Object.values(types || {}).some((t) => t && (t.log || []).some((e) => b.ids.has('act:' + e.id)));
+  /** Its drawing on the screen, when it's open. */
+  async function listHome(b) {
+    if (state.doc && listOf(b, state.annots, state.itemTypes)) return true;
+    const t = tabs.find((x) => x.kept && listOf(b, x.kept.annots, x.kept.itemTypes)) || tabs.find((x) => x.later && (x.later === b.key || x.name === b.file)); // (later: open last time)
+    if (!t) return false;
+    const r = await showTab(t);
+    return r === AGAIN ? AGAIN : tabOn === t && !!state.doc && listOf(b, state.annots, state.itemTypes);
+  }
+  let taking = false;
+  /** Each into its drawing; one that isn't open is asked about, and waits for it. */
+  async function takeLists() {
+    if (taking) return;
+    taking = true;
+    try {
+      while (lists.length) {
+        const got = [], wait = [];
+        for (const b of lists.splice(0)) (((await inTurn(() => listHome(b))) === true && got.push(...(await inList(b)))) || (b.taken ? 0 : wait.push(b)));
+        if (got.length) saidToast(got);
+        if (!wait.length) continue;
+        const b = wait[0], same = wait.filter((x) => x.file === b.file), metas = await projectsDB.list().catch(() => []);
+        lists.push(...wait);
+        if (b.asked) return; // (it waits till its drawing is opened)
+        same.forEach((x) => (x.asked = true));
+        const meta = metas.find((m) => m.id === b.key) || metas.filter((m) => m.name === b.file).sort((x, y) => (y.opened || 0) - (x.opened || 0))[0], who = andList([...new Set(same.map((x) => x.con))]);
+        const drop = () => { for (const x of same) lists.splice(lists.indexOf(x), 1); }, none = (n) => { drop(); toast(`Nothing on ${who}’s list is in ${n} any more`, 6000); };
+        if (state.doc && meta && meta.id === state.projectId) { none(state.fileName); continue; } // (it's the one on screen: deleted since)
+        const r = await dialog({
+          title: `${who}: the list is back`,
+          html: `<p>It’s for <b>${esc(b.file || 'another drawing')}</b>, which isn’t open. ${meta ? 'Open it and what they ticked goes in.' : 'Open that drawing and what they ticked goes in.'}</p>`,
+          ok: meta ? 'Open it' : 'OK', focus: false,
+        });
+        if (!r) { drop(); continue; }
+        if (!meta) return;
+        await openProject(meta.id);
+        if (!(state.doc && listOf(b, state.annots, state.itemTypes))) none(meta.name);
+      }
+    } finally {
+      taking = false;
+    }
+  }
+  /** What they ticked and wrote, on the items of the drawing on screen: one undo step. */
+  async function inList(b) {
+    b.taken = true;
+    const all = new Map([...trackItems(), ...loosePins()].map((it) => [itRef(it), it])), acts = new Map(), pins = cmPins(), at = new Date().toISOString(), out = { b, said: 0, notes: 0, before: 0, gone: 0, of: b.rows.length };
+    eachLog((e, h) => { if (e.kind === 'act') acts.set('act:' + e.id, { e, ...h }); });
+    const rows = b.rows.filter((x) => (x.done || x.note) && Array.isArray(x.refs)), pages = new Set(), todo = [];
+    for (const x of rows) {
+      const its = x.refs.map((t) => all.get(t) || acts.get(t)).filter(Boolean);
+      if (!its.length) { out.gone++; continue; }
+      // (opened before, or finished meanwhile: nothing new)
+      const had = (it) => (it.e ? !!it.e.done || !!it.e.back || (it.e.lists || []).includes(b.id) : it.done || !!saysOf(it) || itemLog(it).some((e) => e.from === b.id && e.row === x.i && (e.says || !x.done)));
+      const fresh = its.filter((it) => !had(it));
+      if (fresh.length) todo.push([x, fresh]);
+      else out.before++;
+    }
+    if (todo.length) pushUndo();
+    for (const [x, its] of todo) {
+      if (x.done) out.said++;
+      else out.notes++;
+      for (const it of its) {
+        if (it.e) { // an action item
+          const set = (e) => (e.id !== it.e.id ? e : { ...e, lists: [...(e.lists || []), b.id], ...(x.done ? { back: { by: b.con, at, ...(x.note ? { said: x.note } : {}) } } : { text: `${e.text}\n${b.con}: ${x.note}` }) });
+          if (it.a) {
+            it.a.log = it.a.log.map(set);
+            pages.add(it.a.page);
+          } else putTypeLog(it.key, state.itemTypes[it.key].log.map(set));
+          continue;
+        }
+        const e = { id: uid(), kind: 'note', text: x.done ? `Says it’s done${x.note ? `: ${x.note}` : ''}` : x.note, at, by: b.con, from: b.id, row: x.i, ...(x.done ? { says: 1, ...(x.note ? { said: x.note } : {}) } : {}), ...onItem(it) };
+        it.a.log = [...(it.a.log || []), e];
+        pages.add(it.page);
+        const pin = !x.done ? null : it.pin ? it.a : cmPinOf(it, pins);
+        if (pin && (pin.punch.status || 'Open') === 'Open') setPunchStatus(pin.punch, 'Ready for review');
+      }
+    }
+    if (todo.length) changed([...pages]);
+    return [out];
+  }
+  /** What came in, said; the ones to check listed beside the matrix. */
+  function saidToast(got) {
+    const n = (k) => got.reduce((t, o) => t + o[k], 0), said = n('said'), notes = n('notes'), names = andList([...new Set(got.map((o) => o.b.con))]), b = got[got.length - 1].b;
+    if (said || notes) {
+      if (!$('#con-lists').hidden) closeConLists();
+      if (!$('#print-preview').hidden) closePreview();
+      Object.assign(cm, { trade: '', drawer: { acts: said ? 'check' : 'note' } });
+      openCompletion();
+    }
+    const gone = n('gone'), t = said ? `${names} say${got.length > 1 ? '' : 's'} ${said} of ${n('of')} ${n('of') === 1 ? 'is' : 'are'} done${notes ? `, and wrote ${notes} note${notes > 1 ? 's' : ''}` : ''}` : notes ? `${names} wrote ${notes} note${notes > 1 ? 's' : ''}, nothing new ticked` : gone && !n('before') ? `What’s ticked on ${names}’s list isn’t in this drawing any more` : `Nothing new: what ${names} ticked is in already`;
+    toastAction(t + (gone && (said || notes) ? `. ${gone} ticked ${gone > 1 ? 'aren’t' : 'isn’t'} in the drawing any more` : ''), 'See the PDF', () => { closeCompletion(); inTurn(() => fileNow(b.name, b.bytes, null, true)); }, 9000);
+  }
+  /** One list per contractor › Open returned lists… */
+  async function pickLists(files) {
+    const not = [], none = [];
+    for (const f of files) {
+      const bytes = new Uint8Array(await f.arrayBuffer()), doc = await loadPdfJs(bytes).catch(() => null), b = doc && (await listBack(doc, f.name, bytes));
+      if (doc) doc.destroy();
+      if (!b) not.push(f.name);
+      else if (!b.rows.some((x) => x.done || x.note)) none.push(b.con);
+      else lists.push(b);
+    }
+    if (lists.length) takeLists();
+    else toast(none.length ? `Nothing is ticked on ${andList(none)}’s list` : `${andList(not)} ${not.length > 1 ? 'aren’t lists' : 'isn’t a list'} made here. If they printed it and ticked it by hand, check those items off in the matrix.`, 7000);
+  }
+  $('#cl-file').addEventListener('change', (e) => {
+    const files = [...e.target.files];
+    e.target.value = '';
+    if (files.length) pickLists(files);
+  });
+
   $('#con-lists').addEventListener('click', async (e) => {
     if (e.target === e.currentTarget) return closeConLists();
     const b = e.target.closest('[data-cl]'), i = b && b.closest('[data-i]') ? +b.closest('[data-i]').dataset.i : null, r = i == null ? null : i < 0 ? cl.none : cl.rows[i];
@@ -13074,6 +13393,11 @@
     } else if (act === 'loose') {
       closeConLists();
       obsToMatrix();
+    } else if (act === 'back') $('#cl-file').click();
+    else if (act === 'check') {
+      closeConLists();
+      Object.assign(cm, { trade: '', drawer: { acts: 'check' } });
+      openCompletion();
     }
   });
   $('#cl-by').addEventListener('change', (e) => {
@@ -23582,6 +23906,7 @@
     $('#doc-x').hidden = !state.doc;
     paintTabs();
     paintAuto();
+    if (lists.length && !taking && state.doc) setTimeout(takeLists);
   }
 
   async function openFile(file, handle) {
@@ -23593,7 +23918,8 @@
     const buf = new Uint8Array(await file.arrayBuffer());
     return inTurn(() => fileNow(file.name, buf, handle));
   }
-  async function fileNow(name, buf, handle) {
+  /** plain: just as a PDF, even if it's a contractor's list with their ticks on it. */
+  async function fileNow(name, buf, handle, plain) {
     const t = await tabOf({ handle, key: hashBytes(buf) });
     if (t) {
       // open already: its tab
@@ -23609,7 +23935,7 @@
       return r;
     }
 
-    const ok = await openInTab(buf, name);
+    const ok = await openInTab(buf, name, null, { back: !plain });
     if (ok !== true) return ok;
     state.fileHandle = handle || null;
     state.savedInPlace = false;
@@ -24197,13 +24523,14 @@
       return;
     }
     const ok = await inTurn(async () => {
-      const r = await openInTab(got.bytes, got.ref.name);
+      const r = await openInTab(got.bytes, got.ref.name, null, { back: true });
       if (r !== true) return r;
       state.cloud = got.ref;
       rememberProject(got.bytes, null);
       updateTitle();
       return true;
     });
+    if (ok === 'list') $('#toast').hidden = true;
     if (ok !== true) return;
     toast(autoOn() ? `Opened from ${got.ref.where} — your markups save into this file by themselves` : `Opened from ${got.ref.where} — Save writes straight back to this file`, 4500);
     autoOffer();
@@ -27606,5 +27933,5 @@
   };
 
   // expose for debugging / automation
-  PE.app = { tabs: { list: () => tabs.map((t) => ({ name: t === tabOn ? state.fileName : t.name, on: t === tabOn, later: t.later, dirty: t === tabOn ? state.dirty : !!(t.kept && t.kept.dirty), asleep: !!(t.kept && !t.kept.doc) })), show: (i) => inTurn(() => showTab(tabs[i])), close: (i) => closeTab(tabs[i]), keep: () => keepTabs(), live: (n) => (TABS_LIVE = n), room: (n) => ((tabsRoom = n), inTurn(makeRoom)) }, revisions: { open: openRevisions, close: closeRevisions, rows: () => rv.rows, put: putRevisions, look: lookAt, of: revOf, toCheck, putBack: putOldBack }, joinSpaces, looseSpaces, pasteAt, nextName, spacePath, openItems, workFromTitle, planTitles, state, auto, autosave, lookForNewer, setAuto, photoList, openPreview, openMarkupPhotos, closeViewer, undo, tradeChoices, obsToMatrix, cmModel, setDone, exportCompletionExcel, editFileTrades, editFileCons, conChoices, conLists: { open: openConLists, rows: () => cl.rows.map((r) => ({ con: r.con, n: r.n, acts: r.acts, late: r.late, name: r.file ? r.file.name : '' })), none: () => cl.none && { n: cl.none.n, acts: cl.none.acts }, data: conData }, changed, docSaved: () => docStore.get(state.docKey), keepNow: () => persistNow(), deskUpdateCheck, flushOutbox, showOutbox, openFromCloud, openBytes, openFile, save, saveAs, savePdf, buildPdf, sampleDrawing, setTool, setZoom, goToPage, exportCSV, exportExcel, activatePreset, select, selectMany, multiSel, flattenMarkups, unflattenOps, mediaStore, openCompletion, trackItems, activateTab, autoSheets, findSheets, pageWords, linkAt, followLink, goBack, titleCase, sheetNoOf, openSheetReport, sheetReportData, sheetGroups, floorOf, disciplineOf, schedules: { list: () => state.schedules, read: readScheduleIn, readTable: readTableAt, tagAt, open: openSchedules, startRead: startReadSchedule, kinds: SCHED_KINDS, tables: (id) => tablesOf(schedById(id)).map((t) => t.id) }, stamps: { list: allStamps, mine: () => myStamps, use: useStamp, current: currentStamp, standard: STD_STAMPS } };
+  PE.app = { tabs: { list: () => tabs.map((t) => ({ name: t === tabOn ? state.fileName : t.name, on: t === tabOn, later: t.later, dirty: t === tabOn ? state.dirty : !!(t.kept && t.kept.dirty), asleep: !!(t.kept && !t.kept.doc) })), show: (i) => inTurn(() => showTab(tabs[i])), close: (i) => closeTab(tabs[i]), keep: () => keepTabs(), live: (n) => (TABS_LIVE = n), room: (n) => ((tabsRoom = n), inTurn(makeRoom)) }, revisions: { open: openRevisions, close: closeRevisions, rows: () => rv.rows, put: putRevisions, look: lookAt, of: revOf, toCheck, putBack: putOldBack }, joinSpaces, looseSpaces, pasteAt, nextName, spacePath, openItems, workFromTitle, planTitles, state, auto, autosave, lookForNewer, setAuto, photoList, openPreview, openMarkupPhotos, closeViewer, undo, tradeChoices, obsToMatrix, cmModel, setDone, exportCompletionExcel, editFileTrades, editFileCons, conChoices, lists: { said: saidDone, settle: settleSaid, read: async (bytes) => listBack(await loadPdfJs(bytes), 'x.pdf', bytes), take: (b) => (lists.push(b), takeLists()), waiting: () => lists.length }, conLists: { open: openConLists, rows: () => cl.rows.map((r) => ({ con: r.con, n: r.n, acts: r.acts, late: r.late, name: r.file ? r.file.name : '' })), none: () => cl.none && { n: cl.none.n, acts: cl.none.acts }, data: conData }, changed, docSaved: () => docStore.get(state.docKey), keepNow: () => persistNow(), deskUpdateCheck, flushOutbox, showOutbox, openFromCloud, openBytes, openFile, save, saveAs, savePdf, buildPdf, sampleDrawing, setTool, setZoom, goToPage, exportCSV, exportExcel, activatePreset, select, selectMany, multiSel, flattenMarkups, unflattenOps, mediaStore, openCompletion, trackItems, activateTab, autoSheets, findSheets, pageWords, linkAt, followLink, goBack, titleCase, sheetNoOf, openSheetReport, sheetReportData, sheetGroups, floorOf, disciplineOf, schedules: { list: () => state.schedules, read: readScheduleIn, readTable: readTableAt, tagAt, open: openSchedules, startRead: startReadSchedule, kinds: SCHED_KINDS, tables: (id) => tablesOf(schedById(id)).map((t) => t.id) }, stamps: { list: allStamps, mine: () => myStamps, use: useStamp, current: currentStamp, standard: STD_STAMPS } };
 })();

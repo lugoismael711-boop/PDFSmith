@@ -2036,3 +2036,25 @@ button.ob-th { cursor: pointer; }
 .clash input { width: 18px; height: 18px; margin: 1px 0 0; }
 .cl-from { color: var(--muted); font-size: 13px; }
 .cl-say { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 120px; overflow: auto; }
+
+/* Contractors' lists that came back: what they say is done, to check */
+#cm-check { border-color: #ef6c00; color: #c25700; font-weight: 600; }
+#cm-check.active { background: #ef6c00; color: #fff; }
+:root[data-theme='dark'] #cm-check:not(.active) { color: #ffa65c; }
+.cm-says { position: absolute; top: 3px; left: 3px; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 9px; background: #ef6c00; color: #fff; font-style: normal; font-size: 11px; font-weight: 700; line-height: 17px; text-align: center; box-sizing: border-box; }
+.cm-tc .cm-says { position: static; float: right; margin-left: 6px; }
+.cm-it-says, .lg-says { font-size: 11.5px; color: #c25700; font-weight: 600; }
+:root[data-theme='dark'] .cm-it-says, :root[data-theme='dark'] .lg-says { color: #ffa65c; }
+.lg.says .lg-n { color: #ef6c00; }
+.cm-ih.ck-h { display: flex; align-items: center; gap: 10px; font-size: 13px; text-transform: none; letter-spacing: 0; color: var(--text); }
+.ck-h span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ck-h button { flex: none; min-height: 32px; }
+.ck { padding: 10px 12px; border-bottom: 1px solid var(--border); }
+.ck-t { display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+.ck-t b { font-weight: 600; overflow-wrap: anywhere; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.ck-say { overflow-wrap: anywhere; line-height: 1.35; margin-top: 2px; }
+.ck-b { display: flex; gap: 8px; margin-top: 8px; }
+.ck-b button { flex: 1; min-height: 38px; }
+#cm-back-chk .btn { min-height: 32px; }
+#cm-back-chk .ck-ok { background: #2e7d32; border-color: #2e7d32; color: #fff; }
+@media (max-width: 600px) { #cm-back-chk .cbi-text { display: none; } .cm-back:has(#cm-back-chk:not([hidden])) { flex-wrap: nowrap; gap: 5px; padding: 5px 7px; } .cm-back:has(#cm-back-chk:not([hidden])) .btn { padding-inline: 8px; white-space: nowrap; } #cm-back-chk { gap: 5px; flex-wrap: nowrap; } } /* (one row: the buttons say it) */

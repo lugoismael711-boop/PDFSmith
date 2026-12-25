@@ -457,6 +457,7 @@
         </div>
         <div id="cm-back" class="cm-back" hidden>
           <span id="cm-back-item" class="cm-back-item" hidden></span>
+          <span id="cm-back-chk" class="cm-back-item" hidden></span>
           <button class="btn small primary" data-action="completion">▦ Back to Completion</button>
           <button class="mini" data-action="cm-back-close" title="Hide" aria-label="Hide">✕</button>
         </div>
@@ -718,10 +719,10 @@
   <div id="con-lists" class="stp-wrap" role="dialog" aria-modal="true" aria-label="One list per contractor" hidden>
     <div class="stp cl">
       <div class="stp-bar"><b>One list per contractor</b><span class="grow"></span><button type="button" class="pv-x" data-cl="close" title="Close (Esc)" aria-label="Close">✕</button></div>
-      <p class="muted small stp-hint">Everything still open that's theirs, in a PDF each. Tap a name to see its list.</p>
+      <p class="muted small stp-hint">Everything still open that's theirs, in a PDF each. Tap a name to see its list. They can tick what’s done on the PDF and send it back.</p>
       <label class="cl-by">Complete by <input type="date" id="cl-by" /> <span class="muted small">Optional. Printed on each list.</span></label>
       <div class="stp-body" id="cl-body"></div>
-      <div class="cl-foot"><p class="muted small" id="cl-note" hidden></p><button type="button" class="btn primary" id="cl-all" data-cl="all" hidden></button></div>
+      <div class="cl-foot"><p class="muted small" id="cl-note" hidden></p><button type="button" class="btn" data-cl="back" title="The PDFs contractors ticked and sent back">Open returned lists…</button><input type="file" id="cl-file" accept="application/pdf,.pdf" multiple hidden /><button type="button" class="btn primary" id="cl-all" data-cl="all" hidden></button></div>
     </div>
   </div>
 
@@ -884,6 +885,7 @@
     <div class="cm-trades" id="cm-trades" hidden>
       <div class="cm-ttabs" id="cm-ttabs" role="tablist" aria-label="Trades"></div>
       <button class="btn small" id="cm-sort-trades" title="Which trade each item is in: windows, light fixtures, appliances…">⇄ Sort into trades…</button>
+      <button class="btn small" id="cm-check" title="What contractors say is done, for you to check" hidden></button>
       <button class="btn small" id="cm-acts" title="What's to do, by when and for whom — and every note">☑ Action items</button>
     </div>
     <div class="cm-main">

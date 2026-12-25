@@ -527,7 +527,7 @@ Finished items are left out.
 
 **Completion › One list per contractor…** (or **One per contractor…** on the report) makes a PDF for each contractor, with
 everything still open that's theirs: the items with photos, the ones without (by room, with a box to tick), their open
-punch items, and their action items with the days they're due.
+punch items, and their action items with the days they're due. They can tick what's done on it and send it back (below).
 
 - **Share** (iPad, iPhone) sends one straight to Mail or Messages; **Save PDF** on a computer. **Share all** sends them
   together. In the Windows app, **Save all…** asks for a folder once and puts them all in it; in a browser it's one zip.
@@ -535,6 +535,24 @@ punch items, and their action items with the days they're due.
 - **Complete by:** a day you pick, printed at the top of every list. Leave it empty for none.
 - **No contractor yet** is what nobody has. **Fill in…** asks who does each trade, once: everything of that trade that
   doesn't say goes on their list, new items too. A contractor written on an item itself always comes first.
+
+#### Lists that come back
+
+Every item on a contractor's list has a box to tick and a line for a note. They tick what's done right on the PDF, on their
+phone or computer, in whatever they open PDFs with, save it and send it back. Drawing over the box works too.
+
+- **Open the PDF they sent back** like any other, drop it on the window, or use **Open returned lists…** in One list per
+  contractor (several at once). It doesn't open as a drawing: what they ticked goes on the items, in the drawing it's from.
+  If that drawing isn't open, it offers to open it. **See the PDF** shows what they sent.
+- **They say it's done; you decide.** The items stay open until you've looked. **To check** in the Completion matrix lists
+  them by contractor, with their notes. Tap one to see it on the drawing, then **✓ Done** or **Not done**. For *Not done*,
+  write what's left if you like: it's printed on their next list. **✓ All done** takes a contractor's whole list. **Undo**
+  takes it back.
+- Until then they're marked **?** on the drawing and in the matrix, *To check* in Excel and in the Open items report, and
+  their punch items are *Ready for review*. They're left off that contractor's next list, which says how many are being checked.
+- A note without a tick is kept as a note on the item. The same list opened twice adds nothing twice.
+- A list they printed and ticked by hand, then scanned, has no boxes to read: check those off in the matrix. To send lists
+  without the boxes, untick **Boxes to tick on the PDF and send back** under **☑ What to show…** on the report.
 
 #### Before and after photos
 

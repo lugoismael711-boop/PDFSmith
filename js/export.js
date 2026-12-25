@@ -2161,6 +2161,7 @@
    * data.show: what's left off it ({ sheet: false… }).
    * ------------------------------------------------------------------ */
   async function openItemsReport(data) {
+    if (data.noteMore) data = { ...data, note: data.note + data.noteMore };
     const doc = await PDFDocument.create();
     const font = await doc.embedFont(StandardFonts.Helvetica), bold = await doc.embedFont(StandardFonts.HelveticaBold);
     const W = 612, H = 792, M = 42, CW = W - 2 * M, TOP = H - 36, BOTTOM = 47;
@@ -2276,6 +2277,37 @@
       y -= 20;
     };
 
+    /* A contractor's list (data.back): its boxes can be ticked on the PDF, with a note beside each, and the PDF sent back. What
+     * each box is for goes with it (ps_list), so the app can read it into the drawing: { i, refs, p: page, b: the box, y: from
+     * where to where on the page is that item's }. Printed, it's a box and a line to write on. */
+    const form = data.back ? doc.getForm() : null, backRows = [];
+    const field = (name, x, yLow, w, h, most) => {
+      const f = form.createTextField(name);
+      f.addToPage(page, { x, y: yLow, width: w, height: h, borderWidth: 0, font, textColor: ink });
+      f.setFontSize(10);
+      f.setMaxLength(most || 400);
+    };
+    /** The box to tick, its top left at (x, yy). top: where its item starts on the page. */
+    const box = (x, yy, size, w, it, top) => {
+      if (!form || !it.refs) {
+        page.drawRectangle({ x, y: yy - size, width: size, height: size, borderColor: ink, borderWidth: w });
+        return null;
+      }
+      const row = { i: backRows.length + 1, refs: it.refs, t: String(it.said || '').replace(/\s+/g, ' ').slice(0, 90), p: pages.length - 1, b: [x, yy - size, size, size].map((v) => Math.round(v * 10) / 10), y: [Math.round(top == null ? yy : top), Math.round(yy - size)] };
+      form.createCheckBox(`ps_done_${row.i}`).addToPage(page, { x, y: yy - size, width: size, height: size, borderWidth: w, borderColor: ink, backgroundColor: white, textColor: ink });
+      backRows.push(row);
+      return row;
+    };
+    /** "Note" and a line to write it on, from x to x1; yy: the line. */
+    const noteLine = (row, x, x1, yy) => {
+      if (!row) return;
+      text('Note', x, yy + 11, 9.6, font, mid);
+      const nx = x + wide('Note', font, 9.6) + 6;
+      line(nx, x1, yy, 0.75, mid);
+      field(`ps_note_${row.i}`, nx, yy + 0.8, x1 - nx, 15);
+      row.y[1] = Math.min(row.y[1], Math.round(yy));
+    };
+
     /** The action items still to do: a box to tick, what, where, who and by when. more(): on to the next page. */
     const actionList = (list, low, more) => {
       const head = () => {
@@ -2287,12 +2319,12 @@
       if (y - 80 < low) more();
       head();
       for (const a of list) {
-        const dw = a.due ? 104 : 0, tw = CW - 22 - dw, what = wrap(a.text, bold, 10.8, tw).slice(0, 40), sub = wrap([a.where, a.item, a.who && `For ${a.who}`].filter(Boolean).join(' · '), font, 9.6, tw).slice(0, 4), h = what.length * 14 + sub.length * 12.5 + 12;
+        const dw = a.due ? 104 : 0, tw = CW - 22 - dw, what = wrap(a.text, bold, 10.8, tw).slice(0, 40), sub = wrap([a.where, a.item, a.who && `For ${a.who}`].filter(Boolean).join(' · '), font, 9.6, tw).slice(0, 4), h = (form ? 19 : 0) + what.length * 14 + sub.length * 12.5 + 12;
         if (y - h < low) {
           more();
           head();
         }
-        page.drawRectangle({ x: M, y: y - 12.5, width: 12.5, height: 12.5, borderColor: ink, borderWidth: 1.2 });
+        noteLine(box(M, y, 12.5, 1.2, a), M + 22, W - M, y - h + 13);
         lines(what, M + 22, y - 1, 10.8, 14, bold);
         lines(sub, M + 22, y - 1 - what.length * 14, 9.6, 12.5, font, mid);
         if (a.due) right(T(`${a.late ? 'Overdue: ' : 'Due '}${a.due}`), W - M, y - 1, 10, bold, a.late ? red : ink);
@@ -2303,6 +2335,7 @@
     };
 
     /** The open items without a photo (a contractor's list): by room, a box to tick for each. more(): on to the next page. */
+    const NW = 190;
     const bareList = (list, title, low, more) => {
       const head = (t) => {
         text(t, M, y, 12.75, bold);
@@ -2316,13 +2349,18 @@
         y -= 18;
       };
       const size = (it) => {
+        // (to send back: the line for a note where the facts would be, those under the words)
+        if (form) {
+          const what = wrap(it.text, font, 10.8, CW - 22 - NW - 14).slice(0, 40), meta = it.meta ? wrap(it.meta, font, 9.2, CW - 22 - NW - 14).slice(0, 2) : [];
+          return { mw: 0, what, meta, h: Math.max(what.length * 14 + meta.length * 12, 17) + 7 };
+        }
         const mw = it.meta ? Math.min(CW * 0.42, wide(T(it.meta), font, 9.6)) : 0, what = wrap(it.text, font, 10.8, CW - 22 - (mw ? mw + 14 : 0)).slice(0, 40);
-        return { mw, what, h: Math.max(what.length * 14, 13) + 6 };
+        return { mw, what, meta: [], h: Math.max(what.length * 14, 13) + 6 };
       };
       if (y - 90 < low) more();
       head(title);
       list.forEach((it, i) => {
-        const fresh = !i || list[i - 1].where !== it.where, { mw, what, h } = size(it);
+        const fresh = !i || list[i - 1].where !== it.where, { mw, what, meta, h } = size(it);
         if (y - h - (fresh && it.where ? 18 : 0) < low) {
           more();
           head(`${title}, continued`);
@@ -2331,8 +2369,8 @@
           if (i && it.where) y -= 5;
           room(it);
         }
-        page.drawRectangle({ x: M, y: y - 11.5, width: 11.5, height: 11.5, borderColor: ink, borderWidth: 1.1 });
-        lines(what, M + 22, y - 0.6, 10.8, 14, font);
+        noteLine(box(M, y, 11.5, 1.1, it), W - M - NW, W - M, y - 14);
+        lines(meta, M + 22, lines(what, M + 22, y - 0.6, 10.8, 14, font) + 0.6, 9.2, 12, font, mid);
         if (mw) right(fit(it.meta, font, 9.6, mw + 0.5), W - M, y - 1.4, 9.6, font, mid);
         y -= h;
         if (list[i + 1] && list[i + 1].where !== it.where) line(M, W - M, y + 1);
@@ -2342,6 +2380,7 @@
     const bareTitle = (items) => (items.length ? 'Also open, without a photo' : 'Open items');
 
     /* ---------- the photo log ---------- */
+    const HOWTO = 'Tick each one when it’s done, add a note if you need to, then save this PDF and send it back.';
     const logCover = () => {
       add('');
       letterhead(162);
@@ -2350,6 +2389,10 @@
       if (data.by2) text(T(`Please complete by ${data.by2}`, bold), M, y, 13, bold, red);
       else if (data.layout === 'done') text(T('Before and after photos of the finished work'), M, y, 12, font, mid);
       else text(T(data.con ? 'What’s still open on the completion list' : 'Items still open on the completion list, with photos'), M, y, 12, font, mid);
+      if (form) {
+        y -= 17;
+        text(T(HOWTO), M, y, 11, font);
+      }
       y -= 28;
       line(M, W - M, y, 1.5, red);
       y -= 12;
@@ -2402,24 +2445,24 @@
       lines(note, M, y, 10.5, 14.5, font, mid);
     };
     // in sections (each apartment its own, say), the photos are a touch smaller: three still fit where new ones start on the page
-    const parts = data.items.some((it) => it.group != null), PW = parts ? 244 : 261, PH = parts ? 183 : 196, TX = M + PW + 15, TW = W - M - TX, PLW = 126, PLH = 84;
+    const parts = data.items.some((it) => it.group != null), BAR = form ? 26 : 0, PW = parts ? (form ? 221 : 244) : form ? 250 : 261, PH = parts ? (form ? 166 : 183) : form ? 188 : 196,  TX = M + PW + 15, TW = W - M - TX, PLW = 126, PLH = 84;
     const logItem = async (it, more) => {
       const name = on('trade') ? it.trade : on('con') ? it.con : '', head = on('no') || on('tag') || name ? 26 : 1;
-      const con = on('trade') && on('con') && it.con ? wrap(`Contractor: ${it.con}`, font, 10.5, TW) : [], mk = mark(it) && mark(it) + 7, loc = on('loc') && it.loc ? wrap(it.loc, bold, 11.25, TW - mk) : [], locH = Math.max(loc.length * 14, mk ? 16 : 0), desc = on('desc') ? wrap(it.desc || 'No description', font, 11.25, TW) : [];
+      const con = on('trade') && on('con') && it.con && !form ? wrap(`Contractor: ${it.con}`, font, 10.5, TW) : [], mk = mark(it) && mark(it) + 7, loc = on('loc') && it.loc ? wrap(it.loc, bold, 11.25, TW - mk) : [], locH = Math.max(loc.length * 14, mk ? 16 : 0), desc = on('desc') ? wrap(it.desc || 'No description', font, 11.25, TW) : [];
       const facts = [['Sheet', on('sheet') && it.sheet], ['Added', on('added') && it.added], ['Open', on('days') && it.open], ['Punch list', on('punch') && it.punch && `#${it.punch}`]].filter((f) => f[1]);
       const low = it.plan ? PLH : facts.length ? 26 : 0, above = head + (con.length ? con.length * 13 + 5 : 0), fixed = above + locH + 5 + 9 + low;
       // (a very long description goes on, on the next page, rather than being cut)
       const room = TOP - BOTTOM - 40, most = Math.max(3, Math.floor((room - fixed) / 15)), rest = desc.splice(most);
       const h = Math.max(PH, fixed + desc.length * 15);
-      if (more.need(h)) more.start();
+      if (more.need(h + BAR)) more.start();
       else more.gap();
       const top = y;
       await photos(it.photos, M, top, PW, PH);
-      const pw = on('no') ? pill(it.no, TX, top) + 6 : 0, tag = on('tag') ? wide('Open', bold, 9) + 12 : 0;
+      const pw = on('no') ? pill(it.no, TX, top) + 6 : 0, said = it.tag || 'Open', tag = on('tag') ? wide(said, bold, 9) + 12 : 0;
       if (name) text(fit(name, bold, 10.5, TW - pw - tag - 8), TX + pw, top - 5.6, 10.5, bold);
       if (tag) {
         page.drawRectangle({ x: W - M - tag, y: top - 17, width: tag, height: 14.5, borderColor: red, borderWidth: 1.1 });
-        text('Open', W - M - tag + 6, top - 6.4, 9, bold, red);
+        text(said, W - M - tag + 6, top - 6.4, 9, bold, red);
       }
       lines(con, TX, top - head + 1, 10.5, 13);
       if (mk) drawMark(it, TX, top - above + 2);
@@ -2456,6 +2499,12 @@
         });
       }
       y = base;
+      if (form) {
+        const row = box(M, base - 8, 14.5, 1.3, it, top);
+        text('Done', M + 21, base - 11, 11, bold);
+        noteLine(row, M + 62, W - M, base - 22.5);
+        y -= BAR;
+      }
       while (rest.length) {
         more.start(` (item ${it.no})`);
         y = lines(rest.splice(0, Math.floor((y - BOTTOM) / 15)), M, y, 11.25, 15);
@@ -2562,7 +2611,7 @@
       if (data.by2) y = lines(wrap(`Please complete by ${data.by2}`, bold, 12, CW), M, y + 1, 12, 15, bold, red) - 5;
       line(M, W - M, y, 1.5, red);
       y -= 12;
-      const todo = DW ? ' Check off, date and initial each one when the work is done, then return this sheet.' : SIGN ? ' Sign and return this sheet when the work is done.' : '';
+      const todo = form ? ` ${HOWTO}` : DW ? ' Check off, date and initial each one when the work is done, then return this sheet.' : SIGN ? ' Sign and return this sheet when the work is done.' : '';
       y = lines(wrap(!n ? 'Action items still to do.' : `${n} open item${n > 1 ? 's' : ''} ${name === data.noTrade ? 'with no trade given yet' : 'for this trade'}.${todo}`, font, 10.5, CW * 0.86), M, y, 10.5, 14.5) - 10;
       if (items.length) head();
       const low = BOTTOM + SIGN;
@@ -2572,7 +2621,7 @@
         const said = [on('sheet') && it.sheet && `Sheet ${it.sheet}`, on('added') && it.added && `added ${it.added}`, on('days') && it.open && `open ${it.open}`, on('punch') && it.punch && `punch #${it.punch}`].filter(Boolean).join(' · ');
         const meta = said ? wrap(said[0].toUpperCase() + said.slice(1), font, 9.4, WW) : [];
         const over = 8 + Math.max(no ? 19.5 : mk ? 16 : 0, loc.length * 14) + (con.length ? con.length * 14 + 3 : 0) + meta.length * 12 + 8, most = Math.max(3, Math.floor((TOP - 40 - low - over) / 15)), rest = desc.splice(most);
-        const rh = Math.max(TPH, over + desc.length * 15);
+        const rh = Math.max(TPH, over + desc.length * 15 + (form ? 19 : 0));
         const next = () => {
           add(name);
           text(`${fit(name, bold, 12, CW - 80)}, continued`, M, y, 12, bold);
@@ -2589,13 +2638,15 @@
         ty = lines(desc, WX, ty, 11.25, 15, font, it.desc ? ink : mid) - 3;
         if (!rest.length) lines(meta, WX, ty, 9.4, 12, font, mid);
         const dx = W - M - DW;
+        const row = DW ? box(dx, top, 19.5, 1.4, it, top) : form ? box(WX, top - rh + 13.5, 12.5, 1.2, it, top) : null;
         if (DW) {
-          page.drawRectangle({ x: dx, y: top - 19.5, width: 19.5, height: 19.5, borderColor: ink, borderWidth: 1.4 });
           ['Date', 'Initials'].forEach((t, k) => {
             text(t, dx, top - 31 - k * 38, 8.6, font, mid);
             line(dx, W - M, top - 60 - k * 38, 0.75, ink);
+            if (row) field(`${k ? 'ps_by' : 'ps_day'}_${row.i}`, dx, top - 59.2 - k * 38, DW, 16, 40);
           });
         }
+        noteLine(row, DW ? WX : WX + 20, WX + WW, top - rh + 2);
         y = top - rh;
         while (rest.length) {
           next();
@@ -2753,6 +2804,15 @@
     doc.setTitle(`${data.title} — ${data.project || data.file || ''}`);
     doc.setProducer('PDFSmith');
     doc.setCreator('PDFSmith');
+    if (form && backRows.length) {
+      // what each box is for: in a field nobody sees (it stays wherever the boxes do), and with the PDF's own facts
+      const json = JSON.stringify({ v: 1, ...data.back, rows: backRows }).replace(/[^ -~]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`), f = form.createTextField('ps_list');
+      f.addToPage(pages[0].page, { x: 1, y: 1, width: 2, height: 2, borderWidth: 0, font, hidden: true });
+      f.setFontSize(4);
+      f.setText(json);
+      f.enableReadOnly();
+      doc.getInfoDict().set(PDFName.of('PSList'), PDFHexString.fromText(json));
+    }
     return doc.save();
   }
 
