@@ -238,7 +238,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.99.39';
+  const APP_VERSION = '1.99.40';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -253,7 +253,7 @@
     tool: 'select',
     toolStyles: Object.fromEntries(Object.keys(DEFAULT_STYLES).map((k) => [k, { ...DEFAULT_STYLES[k], ...(savedStyles[k] || {}) }])),
     annots: [],
-    schedules: [], // the drawing's schedules and keynotes (View › Schedules): [{id, kind, name, cols, key, rows, scope…}]
+    schedules: [], // the drawing's schedules and keynotes (Schedules › Schedules…): [{id, kind, name, cols, key, rows, scope…}]
     schedulesWhen: null,
     sel: null,
     multi: null, // ids of the markups selected together (two or more); then sel is null
@@ -926,6 +926,7 @@
     updatePageLab();
     renderBookmarks();
     renderSheetsPanel();
+    renderSchedPanel();
     updateToggleButtons();
     setZoom(state.zoomMode || state.scale, null, true);
     state.prebuilt = null;
@@ -1683,18 +1684,16 @@
   }
 
   function updateViewModeButtons() {
-    const single = state.viewMode === 'single';
-    for (const b of $$('[data-action=view-mode]')) {
-      const lbl = b.querySelector('.lbl');
-      b.innerHTML = `<i data-icon="${single ? 'continuous' : 'singlepage'}"></i>` + (lbl ? `<span class="lbl">${single ? 'Continuous' : 'Single Page'}</span>` : '');
-      b.title = single ? 'Switch to continuous scrolling' : 'Switch to single page view';
-      PE.icons.hydrate(b);
-    }
+    const single = state.viewMode === 'single', b = $('[data-action=view-mode]');
+    b.innerHTML = `<i data-icon="${single ? 'singlepage' : 'continuous'}"></i>`;
+    b.title = single ? 'One sheet at a time — tap to scroll all of them' : 'All the sheets, one under another — tap for one at a time';
+    b.setAttribute('aria-label', b.title);
+    PE.icons.hydrate(b);
   }
 
-  /** To the sheet after (step 1) or before (-1). False when there's none. */
-  function turnPage(step) {
-    const to = state.current + step;
+  /** To the sheet after (step 1) or before (-1): from the one you're at, or `from`. False when there's none. */
+  function turnPage(step, from = state.current) {
+    const to = from + step;
     if (!state.pages[to]) {
       toast(step > 0 ? 'This is the last page' : 'This is the first page', 1400);
       return false;
@@ -1787,26 +1786,32 @@
     const d = e.clientX - dg.x, quick = performance.now() - dg.t0 < 700;
     if (Math.abs(d) <= Math.abs(e.clientY - dg.y) * 1.7 || Math.abs(d) < (quick ? 45 : viewer.clientWidth * 0.3)) return false;
     if ((d < 0 ? viewer.scrollWidth - viewer.clientWidth - dg.sl : dg.sl) > 40) return false; // more of this page that way: it scrolled (a sliver doesn't count)
-    turnPage(d < 0 ? 1 : -1);
+    turnPage(d < 0 ? 1 : -1, dg.page); // (from the sheet it began on: with several in view, a wavering finger can scroll to another)
     return true;
   }
 
-  /* ---------------- side panels ---------------- */
+  /* ---------------- the panel beside the left strip: one at a time ---------------- */
   const narrow = () => matchMedia('(max-width: 820px)').matches;
-  const panelPrefs = store.get('pe:panels', { left: true, right: true });
-  function setPanel(side, open, remember) {
-    $('#app').classList.toggle('hide-' + side, !open);
-    if (open && narrow()) {
-      const other = side === 'left' ? 'right' : 'left';
-      $('#app').classList.add('hide-' + other);
-    }
-    updateToggleButtons();
-    if (remember && !narrow()) {
-      panelPrefs[side] = open;
-      store.set('pe:panels', panelPrefs);
-    }
+  let dock = '', dockLast = 'pages'; // the panel that's open ('': none), and the one before
+  function closePanel(keep) {
+    $('#app').classList.add('no-dock');
+    dock = '';
+    if (!keep && !narrow()) store.set('pe:dock', '');
+    lightDock();
   }
-  const panelOpen = (side) => !$('#app').classList.contains('hide-' + side);
+  function lightDock() {
+    $$('.tab').forEach((t) => {
+      t.classList.toggle('active', t.dataset.tab === dock);
+      t.setAttribute('aria-pressed', String(t.dataset.tab === dock));
+    });
+  }
+  /** A phone (or a tablet held upright): the panel lies over the drawing, and goes when you need to see that. */
+  function clearDrawing() {
+    if (!narrow()) return;
+    $('#app').classList.remove('show-strip');
+    if (dock) closePanel(true);
+    updateToggleButtons();
+  }
 
   function setCurrent(i) {
     if (state.viewMode === 'single') showOnly(i);
@@ -2084,7 +2089,6 @@
     state.multi = list;
     state.sel = null;
     state.activeVertex = null;
-    showProperties();
     revealChanged([...before, ...list]);
     setHint(state.tool === 'selectbox' ? HINTS.selectbox : `${list.length} selected: drag one of them to move them all · Shift-click adds or takes one out · Delete removes them · Esc clears`);
     renderSel();
@@ -2664,12 +2668,10 @@
     return pasteAt(i, !here ? m : box.w && box.h && !inSight(box, i) ? midOf(viewOf(i)) : [m[0] + 16, m[1] + 16], true);
   }
 
-  /** Light up on/off buttons (every copy in the ribbon). */
+  /** What's on: its buttons lit, a ✓ by it in the menus. */
   function updateToggleButtons() {
-    const root = document.documentElement;
     const on = {
-      'toggle-left': !$('#app').classList.contains('hide-left'),
-      'toggle-right': !$('#app').classList.contains('hide-right'),
+      panels: $('#app').classList.contains('show-strip'),
       'toggle-markups': !$('#markups').classList.contains('collapsed'),
       'snap-markup': !!(state.snap && state.snap.markup),
       'snap-drawing': !!(state.snap && state.snap.drawing),
@@ -2680,14 +2682,22 @@
       'show-tags': !!state.showTags,
       'floor-tabs': state.floorTabs !== false,
       'show-here': state.pickRoom === 'show' || Object.values(state.showIn || {}).some(Boolean),
-      labels: !!(PE.ribbon && PE.ribbon.labels),
-      theme: root.dataset.theme === 'dark' || (!root.dataset.theme && matchMedia('(prefers-color-scheme: dark)').matches),
+      'view-single': state.viewMode === 'single',
+      'view-continuous': state.viewMode !== 'single',
+      autosave: autoOn(),
+      'ask-scale': store.get('pe:askScale', true),
+      'ask-photo-desc': store.get('pe:askPhotoDesc', true),
+      'full-keyboard': store.get('pe:osk', false),
+      labels: PE.frame.names,
+      theme: document.documentElement.dataset.theme === 'dark',
     };
     for (const [k, v] of Object.entries(on)) {
       $$(`[data-action="${k}"]`).forEach((b) => {
-        if (b.closest('.menu')) return;
-        b.classList.toggle('active', v);
-        b.setAttribute('aria-pressed', v ? 'true' : 'false');
+        const menu = !!b.closest('.bar-menu');
+        if (!menu && (!b.classList.contains('tb') || b.closest('.menubar'))) return;
+        if (menu) b.setAttribute('role', 'menuitemcheckbox');
+        b.classList.toggle(menu ? 'on' : 'active', !!v);
+        b.setAttribute(menu ? 'aria-checked' : 'aria-pressed', String(!!v));
       });
     }
   }
@@ -2717,6 +2727,52 @@
       toast("Couldn't keep your latest changes on this device — its storage is full. Save the PDF now (or Save a copy); PDFSmith tries again with each change.", 10000);
     }).catch(() => {});
     return persisting;
+  }
+
+  /** ✕ on the drawing's tab: it's put away (its markups are kept on this device), and the start screen is back. */
+  async function closeDoc() {
+    if (!state.doc || docBusy) return;
+    if (state.draft) finishDraft();
+    await savedFirst();
+    if (state.dirty && state.annots.length && !confirm(`You have unsaved changes in ${state.fileName}. Close it anyway?\n\n(Your markups stay in this browser and come back when you reopen it.)`)) return;
+    if (saveTimer) await persistNow();
+    await persisting;
+    if (state.pickRoom) cancelPickRoom();
+    if (state.pickSchedule) cancelReadSchedule();
+    if (placing) endPlacing();
+    showCopied(null);
+    setTool('select');
+    select(null);
+    closeFind(true);
+    const doc = state.doc;
+    Object.assign(state, {
+      doc: null, bytes: null, origBytes: null, prebuilt: null, fileName: '', docKey: '', fileHandle: null, projectId: null, cloud: null, sync: null, dirty: false, undo: [], redo: [],
+      pages: [], current: 0, textCache: {}, pageLabels: null, labelsEdited: false, bookmarks: null, bookmarksEdited: false, bmSel: null, sheetIndex: null, sheetRuns: [],
+      annots: [], importedIds: [], colFilter: {}, scales: { all: G.DEFAULT_SCALE, pages: {} }, flattened: [], docFilesFromPdf: [], docFilesAdded: [], docFilesRemoved: [], docFilesEdits: {},
+      layers: [], layersDropped: [], activeLayer: '', ocConfig: null, schedules: [], schedulesWhen: null, trades: [], tradesWhen: null, cons: [], consWhen: null,
+      spaceTiers: null, spaceOrder: null, spaceLocFrom: null, matVis: {}, showIn: {}, spFold: [], itemTypes: {}, phases: { list: [], of: {} },
+    });
+    schedVer++;
+    contentIndex.clear();
+    mediaStore.dropImported();
+    viewHistory.length = 0;
+    autoReset();
+    closeColFilter();
+    drawingTools(true);
+    buildPages();
+    buildThumbs();
+    $('#page-count').textContent = 0;
+    $('#page-input').value = 1;
+    updatePageLab();
+    updateFloorTabs();
+    updateLinkBack();
+    renderBookmarks();
+    refreshAll();
+    updateToggleButtons();
+    updateTitle();
+    if (dock) activateTab(dock, true);
+    showStart(true);
+    doc.destroy();
   }
 
   /** Call after any markup/scale mutation. */
@@ -2767,6 +2823,7 @@
     return HINTS[t] || '';
   }
 
+  const lightTools = () => $$('.tool').forEach((b) => b.classList.toggle('active', b.dataset.tool === state.tool));
   function setTool(t) {
     const wasTool = state.tool, wasItem = state.preset && state.preset.item;
     if (t !== 'pen') penRun = { page: -1, ids: [] };
@@ -2782,7 +2839,8 @@
     viewer.classList.remove('picking-room');
     if (wasPicking === 'show') updateHereBar();
     if (document.querySelector('#chest .chest-item.active')) highlightChest();
-    $$('.tool').forEach((b) => b.classList.toggle('active', b.dataset.tool === t));
+    PE.frame.use(t);
+    lightTools();
     viewer.classList.toggle('tool-pan', t === 'pan');
     viewer.classList.toggle('tool-select', t === 'select');
     viewer.classList.toggle('tool-draw', t !== 'pan' && t !== 'select' && t !== 'eraser');
@@ -2797,7 +2855,9 @@
       renderSel();
       refreshList();
     }
-    setHint(toolHint(t));
+    const name = PE.frame.toolName(t), hint = toolHint(t);
+    $('#st-tool').textContent = name && !hint.startsWith(`${name}:`) ? `${name} · ` : '';
+    setHint(hint);
     refreshProps();
     if (t !== 'calibrate') {
       state.afterCalibrate = null;
@@ -3657,7 +3717,7 @@
     const d = sts.d;
     $('#sts-preview').innerHTML = designSVG(d, 'sts-svg');
     const asks = askFieldsOf(d);
-    $('#sts-sample').textContent = `Shown as it'd be placed now (${state.author ? `as ${state.author}` : 'your name from ⋯ › Author name'}).` + (asks.length ? ` ${asks.join(', ')}: asked for each time you place it.` : '') + (d.lines.some((l) => l.kind === 'check') ? ' Checkboxes: ticked as you place it.' : '');
+    $('#sts-sample').textContent = `Shown as it'd be placed now (${state.author ? `as ${state.author}` : 'your name from PDFSmith › Author name'}).` + (asks.length ? ` ${asks.join(', ')}: asked for each time you place it.` : '') + (d.lines.some((l) => l.kind === 'check') ? ' Checkboxes: ticked as you place it.' : '');
   }
   const stsLine = (e, key) => (e.target.closest(`[data-sts-${key}]`) ? +e.target.closest(`[data-sts-${key}]`).dataset[`sts${key[0].toUpperCase()}${key.slice(1)}`] : null);
   $('#stamp-studio').addEventListener('input', (e) => {
@@ -5619,7 +5679,7 @@
     return !!t && pt[0] >= t.x - tol && pt[0] <= t.x + t.w + tol && pt[1] >= t.y - tol && pt[1] <= t.y + t.h + tol;
   }
 
-  /* Spaces tab: the tree (floor › apartment › room…), how many markups are in each */
+  /* Spaces panel: the tree (floor › apartment › room…), how many markups are in each */
   let spacesStale = true;
   function renderSpaces() {
     const body = $('[data-body="spaces"]');
@@ -6020,7 +6080,7 @@
     showCopied(null); // (one tap, one copy)
     if (items.every((a) => a.type === 'space' && a.space) && !cut) return pasteSpacesAt(page, p);
     const made = pasteMarkups(items, page, p), n = made.length;
-    if (made.length === 1 && narrow()) setPanel('right', false);
+    clearDrawing();
     if (quiet) return toast(n > 1 ? `Pasted ${n} markups — drag them where they go` : 'Pasted — drag it where it goes', 2500);
     toastAction(`${n > 1 ? `${n} markups` : made[0].type === 'space' ? made[0].space.name : made[0].subject || G.TYPE_NAMES[made[0].type]} pasted. Drag ${n > 1 ? 'them' : 'it'} to adjust`, 'Paste another', askPaste, 6000);
   }
@@ -6209,10 +6269,7 @@
     if (bar.hidden) return false;
     if (state.tool !== 'select' && state.tool !== 'selectbox' && state.tool !== 'pan') setTool('select');
     planTitles(state.current).catch(() => {}); // (read by the time it's put down)
-    if (narrow()) { // a phone: the panels lie over it
-      setPanel('left', false);
-      setPanel('right', false);
-    }
+    clearDrawing();
     const fresh = sp && state.clipNew, one = list.length === 1 && list[0], name = one ? (one.space && one.space.name) || one.subject || G.TYPE_NAMES[one.type] : `${list.length} ${sp ? 'spaces' : 'markups'}`;
     const where = touchy() ? 'Tap where it goes' : byKey ? 'Ctrl+V puts it at the pointer' : 'Click where it goes';
     if (fresh) {
@@ -6317,10 +6374,7 @@
   function showPlaced() {
     const a = placing && state.annots.find((x) => x.id === placing.main);
     if (!a) return;
-    if (narrow()) { // a phone: the panels lie over the drawing
-      setPanel('left', false);
-      setPanel('right', false);
-    }
+    clearDrawing();
     select(a.id, narrow());
     const r = state.pages[a.page].el.getBoundingClientRect(), v = viewer.getBoundingClientRect(), b = G.bbox(a.points), s = state.scale;
     if (r.left + b.x * s < v.left || r.top + b.y * s < v.top || r.left + (b.x + b.w) * s > v.right || r.top + (b.y + b.h) * s > v.bottom) zoomToMarkup(a);
@@ -6443,7 +6497,7 @@
   /* ---------------- the order of the spaces ----------------
    * state.spaceOrder = { by, list, when }: 'up' (the floors from the lowest; each one's rooms by name and number), 'down'
    * (from the highest), 'page' (as they come on the sheets) or 'mine' (list: their keys, as put in order). For the matrix,
-   * the Spaces tab and Excel. Saved with the session, with undo, and in the PDF with the spaces. */
+   * the Spaces list and Excel. Saved with the session, with undo, and in the PDF with the spaces. */
   const SPACE_ORDERS = { up: 'Lowest floor first', down: 'Highest floor first', page: 'As on the sheets', mine: 'My own order' };
   function normSpaceOrder(o) {
     if (!o || typeof o !== 'object' || !SPACE_ORDERS[o.by]) return null;
@@ -6497,7 +6551,7 @@
   /** ⇅ Order…: how the spaces are listed — by floor, as on the sheets, or your own order: drag them, or ▲ ▼. */
   async function spaceOrderDialog() {
     const sg = spaceGroups();
-    if (!sg.byKey.size) return toast('Draw the spaces first (Spaces tab): floors, apartments, rooms');
+    if (!sg.byKey.size) return toast('Draw the spaces first (Spaces menu): floors, apartments, rooms');
     const nodes = new Map(), root = { kids: [] };
     for (const e of sg.byKey.values()) {
       let up = root;
@@ -6522,7 +6576,7 @@
     const p = dialog({
       title: 'Order of the spaces',
       html: `<div class="so-by" role="group" aria-label="Order">${Object.entries(SPACE_ORDERS).map(([k, t]) => `<button type="button" class="btn small" data-so-by="${k}">${t}</button>`).join('')}</div>` +
-        '<p class="muted small">For your own order, drag ☰ up or down, or use ▲ ▼. An apartment or room moves within its floor. The matrix, the Spaces tab and Excel all follow it.</p><div class="so-list" id="so-list"></div>',
+        '<p class="muted small">For your own order, drag ☰ up or down, or use ▲ ▼. An apartment or room moves within its floor. The matrix, the Spaces list and Excel all follow it.</p><div class="so-list" id="so-list"></div>',
       ok: 'Save',
       focus: false,
     });
@@ -8055,7 +8109,7 @@
       if (!r) return;
       if (r.stop) {
         store.set('pe:askScale', false);
-        toast('OK — to be asked again: ⋯ menu → Ask for the scale when measuring', 5000);
+        toast('OK — to be asked again: PDFSmith menu › Ask for the scale when measuring', 5000);
       }
       if (r.sc === 'cal') {
         setTool('calibrate');
@@ -8397,7 +8451,7 @@
     const p = state.preset;
     if (!p || !p.item) return;
     if (state.pickRoom === true) return cancelPickRoom();
-    if (!hasRooms()) return toast('No rooms yet — draw them in the Spaces tab first', 4000);
+    if (!hasRooms()) return toast('No rooms yet — draw them first (Spaces menu)', 4000);
     if (state.pickRoom === 'show') endShowPick();
     state.pickRoom = true;
     viewer.classList.add('picking-room');
@@ -8415,14 +8469,14 @@
   /** "📍 Pick room", then a tap on the plan: the room there (the smallest space at that spot). */
   function pickRoomAt(i, pt) {
     const path = spacePathAt(i, pt);
-    if (!path.length) return toast('No room there — tap inside a room (rooms are drawn in the Spaces tab)', 3500);
+    if (!path.length) return toast('No room there — tap inside a room (rooms are drawn from the Spaces menu)', 3500);
     if (state.pickRoom === 'show') return toggleShowIn(spKey(path), roomLabel(path));
     focusRoom(spKey(path), path, i);
     toast(`${roomLabel(path)} — mark up ${state.preset.subject} here`, 2500);
   }
 
   const hasRooms = () => state.annots.some((a) => a.type === 'space' && a.space && a.points.length > 2);
-  /** What's here (Spaces tab): the selected space, the room you're marking up in, or tap rooms on the plan. */
+  /** What's here (View menu): the selected space, the room you're marking up in, or tap rooms on the plan. */
   function showHere() {
     if (!state.doc) return toast('Open a PDF first');
     if (state.pickRoom === 'show') return endShowPick();
@@ -9457,7 +9511,7 @@
     const tw = Math.max(84, Math.min(124, Math.floor((wrap.clientWidth || window.innerWidth) * 0.13)));
     const pin = (k) => `left:${k * tw}px;width:${tw}px;min-width:${tw}px;max-width:${tw}px`;
     let h = '';
-    if (!M.hasSpaces) h += '<div class="cm-note">No spaces yet. Draw the floors, apartments and rooms in the <button class="linkish" data-cm-spaces>Spaces</button> tab — each one gets a row, with each of its levels in a column.</div>';
+    if (!M.hasSpaces) h += '<div class="cm-note">No spaces yet. Draw the floors, apartments and rooms in the <button class="linkish" data-cm-spaces>Spaces</button> panel — each one gets a row, with each of its levels in a column.</div>';
     h += looseNote('cm-note');
     if (!M.allRows.length || !M.any) {
       h += '<div class="cm-empty"><b>Nothing to check off yet</b><p>Mark up what you track: for example a <b>Count</b> with the subject <i>Grab Bars</i> and a point on each one, or a cloud with the subject <i>Cabinets</i> in each kitchen. Every subject becomes a column.</p><p>Or put in what your photos show: <button class="linkish" data-cm-obs>📷 Observations…</button></p></div>';
@@ -9884,7 +9938,7 @@
     if (trade) rememberTrade(trade);
     addFileCon(con);
     changed([...pages]);
-    toast(`${open.length} punch item${open.length > 1 ? 's' : ''} added (#${first}${open.length > 1 ? '–' + (no - 1) : ''}) — they're in the Punch tab`, 5000);
+    toast(`${open.length} punch item${open.length > 1 ? 's' : ''} added (#${first}${open.length > 1 ? '–' + (no - 1) : ''}) — they're in the Punch panel`, 5000);
   }
 
   /** One as a line of text: "Dec 24, 7:31 AM · Sam: Boxes delivered", "To do (Acme, due Jan 5): Hang the last two". */
@@ -10360,7 +10414,7 @@
     }
     refreshTradeList();
   }
-  /** ⋯ › Contractors in this file: the list kept in the PDF, and each trade's contractor for what doesn't say one yet. */
+  /** Document › Contractors in this file: the list kept in the PDF, and each trade's contractor for what doesn't say one yet. */
   async function editFileCons() {
     if (!state.doc) return toast('Open a PDF first');
     refreshTradeList();
@@ -10429,7 +10483,7 @@
     }
     refreshTradeList();
   }
-  /** ⋯ › Trades in this file: the list kept in the PDF, one per line (offered for every photo and punch item). */
+  /** Document › Trades in this file: the list kept in the PDF, one per line (offered for every photo and punch item). */
   async function editFileTrades() {
     const r = await dialog({
       title: 'Trades in this file',
@@ -11124,7 +11178,7 @@
   $('#pvw-done').addEventListener('click', writeDone);
   $('#pvw-stop').addEventListener('change', (e) => {
     store.set('pe:askPhotoDesc', !e.target.checked);
-    toast(e.target.checked ? "OK, you won't be asked. Tap a photo to describe it; to be asked again: ⋯ menu → Ask for photo descriptions" : "You'll be asked what new photos show", 5000);
+    toast(e.target.checked ? "OK, you won't be asked. Tap a photo to describe it; to be asked again: PDFSmith menu › Ask for photo descriptions" : "You'll be asked what new photos show", 5000);
   });
   // left for another app: what's written so far is kept
   const writeKeep = () => !$('#photo-viewer').hidden && writeCommit(false);
@@ -12402,7 +12456,7 @@
 
   /* ---------------- pointer interaction ---------------- */
   function startPan(e) {
-    state.drag = { kind: 'pan', x: e.clientX, y: e.clientY, sl: viewer.scrollLeft, st: viewer.scrollTop, pointerId: e.pointerId, t0: performance.now() };
+    state.drag = { kind: 'pan', x: e.clientX, y: e.clientY, sl: viewer.scrollLeft, st: viewer.scrollTop, page: state.current, pointerId: e.pointerId, t0: performance.now() };
     holdSheet(state.drag, e);
     viewer.classList.add('panning');
   }
@@ -12659,7 +12713,7 @@
     if (clipItems().length) rows.push(['Paste', () => pasteAt(i, p)]);
     const sp = a ? null : spacesOnPage(i).filter((x) => markupShown(x.a) && x.a.id !== state.sel && G.pointInPoly(p, x.a.points)).sort((x, y) => x.area - y.area)[0];
     if (sp) rows.push([`Select ${sp.a.space.name || 'space'}`, () => { if (state.tool !== 'select') setTool('select'); select(sp.a.id, narrow()); }]);
-    if (a) rows.push(['Delete', () => deleteSelected()]);
+    if (a) rows.push(['Properties', () => activateTab('props')], ['Delete', () => deleteSelected()]);
     if (!rows.length) return false;
     sheetMenuEl.innerHTML = '';
     for (const [text, act] of rows) {
@@ -13933,9 +13987,10 @@
     scroll: 'Fingers: scroll & zoom only (pen draws)',
     draw: 'Fingers: draw like a pen',
   };
+  /** The words of a row in the menus. */
+  const menuText = (action, text) => ($(`#menu-box [data-action="${action}"] .mt`).textContent = text);
   function updateFingerMenu() {
-    const b = $('[data-action=fingers]');
-    if (b) b.textContent = FINGER_LABELS[state.fingerMode] + (state.fingerMode === 'auto' && state.penSeen ? ' — pen found, fingers scroll' : '');
+    menuText('fingers', FINGER_LABELS[state.fingerMode] + (state.fingerMode === 'auto' && state.penSeen ? ' — pen found, fingers scroll' : ''));
   }
   function notePen() {
     if (state.penSeen) return;
@@ -14371,7 +14426,7 @@
     e.preventDefault();
     gest = null;
   });
-  /* the app itself never zooms (iPad and iPhone let a pinch zoom any page, whatever it says): its ribbon would go off the
+  /* the app itself never zooms (iPad and iPhone let a pinch zoom any page, whatever it says): its menus would go off the
      top. The panels and bars take no pinch (css: touch-action; and Safari's gesture events here) — and a page zoomed all
      the same is put back to its size */
   const vport = window.visualViewport, vpMeta = $('meta[name="viewport"]');
@@ -14403,7 +14458,6 @@
 
   /* ---------------- selection & editing ---------------- */
   function select(id, quiet) {
-    if (id && !quiet) showProperties();
     const prevMulti = state.multi;
     state.multi = null;
     if (state.sel === id && !prevMulti) return;
@@ -14476,7 +14530,7 @@
   selBar.hidden = true;
   selBar.setAttribute('role', 'toolbar');
   selBar.setAttribute('aria-label', 'Selected markup');
-  selBar.innerHTML = '<button type="button" data-action="cut">Cut</button><button type="button" data-action="copy">Copy</button><button type="button" data-action="duplicate" id="sel-dup" hidden>Duplicate</button><button type="button" data-action="space-to-sheets" id="sel-sheets" hidden>Other sheets…</button><button type="button" class="del" data-action="delete"><i data-icon="trash"></i> Delete</button>';
+  selBar.innerHTML = '<button type="button" data-action="cut">Cut</button><button type="button" data-action="copy">Copy</button><button type="button" data-action="duplicate" id="sel-dup" hidden>Duplicate</button><button type="button" data-action="space-to-sheets" id="sel-sheets" hidden>Other sheets…</button><button type="button" data-action="props" title="Properties" aria-label="Properties"><i data-icon="gear"></i></button><button type="button" class="del" data-action="delete"><i data-icon="trash"></i> Delete</button>';
   document.body.append(selBar);
   selBar.addEventListener('mousedown', (e) => e.preventDefault());
   let selBarT = 0;
@@ -15107,8 +15161,8 @@
     }
   }
   // re-arm undo grouping whenever the user starts a new interaction with a control
-  $('#right-panel').addEventListener('pointerdown', () => (propUndoArmed = true));
-  $('#right-panel').addEventListener('focusin', () => (propUndoArmed = true));
+  $('#dock').addEventListener('pointerdown', () => (propUndoArmed = true));
+  $('#dock').addEventListener('focusin', () => (propUndoArmed = true));
 
   P.stroke.addEventListener('input', () => applyProp((s) => (s.stroke = P.stroke.value), 'stroke'));
   P.fillOn.addEventListener('change', () => applyProp((s) => (s.fill = P.fillOn.checked ? P.fill.value : null), 'fill'));
@@ -15302,6 +15356,8 @@
     }
     $('#scale-page').textContent = v ? `(viewport: ${v.vp.name})` : state.pages.length ? `(page ${i + 1})` : '';
     $('#scale-all').closest('label').hidden = !!v;
+    const pg = state.pages[i], inch = (pt) => +(pt / 72).toFixed(1);
+    $('#st-size').textContent = pg ? `${inch(pg.vp.width)} × ${inch(pg.vp.height)} in` : '';
     $('#st-scale').textContent = `Scale: ${v ? v.vp.name + ': ' : ''}${sc.name || scaleName(sc)}`;
     renderVpList(i, v);
   }
@@ -18254,6 +18310,7 @@
     hideTagCard();
     for (const i of visible) tagsInView(i);
     if (!(opts && opts.keepWindow) && !$('#schedules').hidden) renderSchedules();
+    renderSchedPanel();
   }
 
   /* ---- reading a schedule from the drawing: its ruled lines (when it has them) and its words ---- */
@@ -20440,7 +20497,7 @@
     const r = e.target.closest('[data-sh-page]');
     if (!r) return;
     showWholePage(+r.dataset.shPage);
-    if (narrow()) setPanel('left', false);
+    clearDrawing();
   });
   $$('[data-sh-by]').forEach((b) => b.addEventListener('click', () => {
     shBy = b.dataset.shBy === 'floor' ? 'floor' : 'disc';
@@ -21286,7 +21343,7 @@
     return state.textCache[i];
   }
 
-  /* ---- Find (Ctrl+F): a bar over the drawing, and the Search tab with every result ----
+  /* ---- Find (Ctrl+F): a bar over the drawing, and the Search panel with every result ----
    * The drawings' words (a name on two lines too, and sideways ones), and what you've written: text boxes, notes, labels,
    * photo descriptions, spaces' names. The sheet you're on first, then the ones after it. */
   const fnd = { q: '', re: null, stacks: null, words: new Map(), marks: null, cur: '', run: 0, busy: false, seen: 0, timer: 0, list: [] };
@@ -21405,7 +21462,7 @@
     if (!pg || !pg.layers) return;
     pg.layers.search.innerHTML = !fnd.q ? '' : findOn(i).map((h) => h.boxes.map((r) => `<rect class="fh${h.mark ? ' fh-mark' : ''}${h.key === fnd.cur ? ' cur' : ''}" x="${r2(r.x)}" y="${r2(r.y)}" width="${r2(r.w)}" height="${r2(r.h)}" vector-effect="non-scaling-stroke"/>`).join('')).join('');
   }
-  /** How many, which one it's on, and (while it's open) the Search tab's list. */
+  /** How many, which one it's on, and (while it's open) the Search panel's list. */
   function showFound() {
     fnd.list = fnd.q ? state.pages.flatMap((_, i) => findOn(i)) : [];
     const n = fnd.list.length, k = fnd.list.findIndex((h) => h.key === fnd.cur) + 1, none = !!fnd.q && !fnd.busy && !n;
@@ -21549,7 +21606,7 @@
   $('#search-results').addEventListener('click', (e) => {
     const b = e.target.closest('[data-hit]'), h = b && fnd.list[+b.dataset.hit];
     if (!h) return;
-    if (narrow()) setPanel('left', false);
+    clearDrawing();
     goFound(h);
   });
 
@@ -21927,7 +21984,7 @@
     const d = new Date(iso);
     return isNaN(d) ? '' : d.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
   };
-  /** ⋯ › Back up everything: one file — Files, OneDrive, AirDrop (iPad), or Downloads. */
+  /** File › Back up everything: one file — Files, OneDrive, AirDrop (iPad), or Downloads. */
   async function backupAll() {
     toast('Packing everything on this device…', 60000);
     let b;
@@ -21942,7 +21999,7 @@
     toast(`Backup ready: the work of ${b.counts.docs} drawing${b.counts.docs === 1 ? '' : 's'}, ${b.counts.media} photo${b.counts.media === 1 ? '' : 's'} and your settings — keep it in Files or OneDrive`, 7000);
     await deliverFile(b.blob, name, 'application/octet-stream', 'PDFSmith backup');
   }
-  /** ⋯ › Restore a backup: what's in it put on this device (the newer work kept where both have it), then the app opens again. */
+  /** File › Restore a backup: what's in it put on this device (the newer work kept where both have it), then the app opens again. */
   async function restoreBackup(file) {
     let b;
     try {
@@ -22284,8 +22341,8 @@
     const total = items.reduce((n, p) => n + (p.size || 0), 0);
     const size = total < 1048576 ? `${Math.max(1, Math.round(total / 1024))} KB` : `${(total / 1048576).toFixed(total > 10485760 ? 0 : 1)} MB`;
     $('#recent-usage').textContent = items.length ? `${items.length} on this device · ${size}` : '';
-    $('#menu-recent').innerHTML = items.length
-      ? '<div class="menu-label">Recent projects</div>' + items.slice(0, 8).map((p) => `<button data-proj-open="${esc(p.id)}">${esc(p.name)}</button>`).join('') + '<button data-action="home">All projects…</button><hr />'
+    $('#fl-recent').innerHTML = items.length
+      ? '<div class="menu-label">Recent projects</div>' + items.slice(0, 12).map((p) => `<button class="dock-row${state.doc && p.id === state.projectId ? ' cur' : ''}" data-proj-open="${esc(p.id)}" title="Open ${esc(p.name)}"><span>${esc(p.name)}</span><small>${esc(fmtWhen(p.opened).replace(/^(Today|Yesterday),.*/, '$1'))}</small></button>`).join('')
       : '';
     PE.icons.hydrate($('#recent-list'));
   }
@@ -22354,6 +22411,7 @@
     st.title = state.doc ? (state.dirty ? 'Changes kept on this device — not saved into the file yet (Save when you choose: Ctrl+S)' : state.cloud ? `Saved in ${state.cloud.where}` : state.fileHandle ? 'Saved' : '') : '';
     st.classList.toggle('cloud', !!(state.doc && state.cloud));
     st.dataset.where = state.cloud ? state.cloud.where : '';
+    $('#doc-x').hidden = !state.doc;
     paintAuto();
   }
 
@@ -22574,14 +22632,12 @@
   };
   PE.keyboard.takes = (el) => textBox(el) || (!!el && el.id === 'hw-text') || el === PE.keyboard.target();
   PE.keyboard.bar = () => isIOS && Math.min(screen.width, screen.height) >= 700 && !!state.penSeen;
-  // PDFSmith's full keyboard in every box (⋯ menu, or the button): instead of the iPad's, which may be only its small bar, or
+  // PDFSmith's full keyboard in every box (the PDFSmith menu, or the button): instead of the iPad's, which may be only its small bar, or
   // its small floating keyboard
   const fullKeyboard = () => touchUI && store.get('pe:osk', false);
   function setFullKeyboard(on) {
     store.set('pe:osk', !!on);
-    const b = $('#menu-more [data-action="full-keyboard"]');
-    b.hidden = !touchUI;
-    b.textContent = `Full keyboard in every box: ${on ? 'on' : 'off'}`;
+    $('#menu-app [data-action="full-keyboard"]').hidden = !touchUI;
   }
   let putAway = null; // ⌄: away from this box; the next one has it again
   PE.keyboard.other = isIOS ? (/iPhone|iPod/.test(navigator.userAgent) ? 'iPhone keyboard' : 'iPad keyboard') : 'Device keyboard';
@@ -23350,7 +23406,7 @@
     if (!on) {
       clearTimeout(auto.timer);
       auto.stuck = '';
-      toast('Autosave is off: Save puts your markups into the file. Turn it on any time in the ⋯ menu.', 5000);
+      toast('Autosave is off: Save puts your markups into the file. Turn it on any time in the File menu.', 5000);
     } else {
       toast(canAuto() ? `Autosave is on: your markups go into ${state.fileName} a few seconds after you stop` : 'Autosave is on', 5000);
       if (canAuto()) {
@@ -23414,9 +23470,8 @@
     if (b.textContent !== text) b.textContent = text;
     b.title = tip;
     b.className = `st-pill auto ${cls}`;
-    $('#menu-auto').textContent = `Autosave into the file: ${on ? 'on' : 'off'}`;
   }
-  /** The pill, and ⋯ › Autosave: turned on or off — or what it's waiting for, done. */
+  /** The pill, and File › Autosave: turned on or off — or what it's waiting for, done. */
   async function autoTap() {
     if (autoOn() && canAuto() && state.dirty && auto.stuck) {
       if (auto.stuck === 'signin') {
@@ -23501,15 +23556,15 @@
 
   /* ---- the Windows app: PDFSmith as the app that opens PDFs ---- */
   const RELEASES = 'https://github.com/lugoismael711-boop/PDFSmith/releases/latest';
-  /** ⋯ › Set as default PDF app…: shown in the Windows app (on Windows); ✓ once PDFs open in PDFSmith. */
+  /** PDFSmith › Set as default PDF app…: shown in the Windows app (on Windows); ✓ once PDFs open in PDFSmith. */
   async function defaultAppItem() {
-    const b = $('#menu-more [data-action="set-default"]');
-    if (!b || !desk) return;
+    const b = $('#menu-app [data-action="set-default"]');
+    if (!desk) return;
     // an older Windows program (these pages updated, the program not yet): shown, with the steps to take in Windows
     if (!desk.defaultApp) return (b.hidden = desk.platform !== 'win32');
     const s = await desk.defaultApp('status').catch(() => null);
     b.hidden = !(s && s.windows);
-    b.textContent = s && s.isDefault ? '✓ PDFSmith is your default PDF app' : 'Set as default PDF app…';
+    menuText('set-default', s && s.isDefault ? '✓ PDFSmith is your default PDF app' : 'Set as default PDF app…');
   }
   /** Windows lets only you choose the app for PDFs: its Settings opened at PDFSmith, the clicks shown, then checked. */
   async function setDefaultApp() {
@@ -23565,7 +23620,7 @@
       return false; // offline, or the website down: it keeps what it has
     }
   }
-  /** Update / ⋯ › Check for updates…: the program fetches the newest PDFSmith and asks to restart (or says it's up to date). */
+  /** Update / PDFSmith › Check for updates…: the program fetches the newest PDFSmith and asks to restart (or says it's up to date). */
   async function deskUpdate() {
     $('#desk-update-bar').hidden = true;
     if (!desk || !desk.checkForUpdates) return toast('PDFSmith updates itself here: reload the page');
@@ -23581,10 +23636,9 @@
     setTimeout(() => desk.ready().then((r) => { if (r && /^https?:\/\//.test(r.site || '')) deskSite = r.site.replace(/\/?$/, '/'); PE.speech.from(deskSite); }).catch(() => {}), 0);
     PE.speech.from(deskSite); // the speech model isn't in the program: from the website, once
     defaultAppItem();
-    // ⋯ › Check for updates… (and which version this is); every hour a look at the website (a PC asleep: when it wakes)
-    const upd = $('#menu-more [data-action="check-updates"]');
-    upd.hidden = !desk.checkForUpdates;
-    upd.textContent = `Check for updates… (you have ${APP_VERSION})`;
+    // PDFSmith › Check for updates… (and which version this is); every hour a look at the website (a PC asleep: when it wakes)
+    $('#menu-app [data-action="check-updates"]').hidden = !desk.checkForUpdates;
+    menuText('check-updates', `Check for updates… (you have ${APP_VERSION})`);
     setInterval(() => Date.now() - updLooked >= UPDATE_EVERY && deskUpdateCheck(), 5 * 60e3);
     document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && Date.now() - updLooked >= UPDATE_EVERY && deskUpdateCheck());
   }
@@ -23865,7 +23919,7 @@
       fields: [
         { name: 'what', label: 'Flatten', type: 'select', value: sel.length ? 'sel' : 'page', options },
         ...(state.pages.length > 1 ? [{ name: 'pages', label: 'Pages (such as 1-3, 5 or A-101)', value: pageLabel(state.current) }] : []),
-        { name: 'keep', label: 'Keep them in the PDF so ⋯ › Unflatten can bring them back later', type: 'checkbox', value: store.get('pe:flatKeep', true) },
+        { name: 'keep', label: 'Keep them in the PDF so Edit › Unflatten can bring them back later', type: 'checkbox', value: store.get('pe:flatKeep', true) },
       ],
       ok: 'Flatten',
       focus: false,
@@ -23940,7 +23994,7 @@
       schedulePrebuild();
     }
     const n = list.length;
-    toastAction(`Flattened ${n} markup${n > 1 ? 's' : ''} into the drawing${kept ? ' (⋯ › Unflatten brings them back later)' : ''}`, 'Undo', undo, 6000);
+    toastAction(`Flattened ${n} markup${n > 1 ? 's' : ''} into the drawing${kept ? ' (Edit › Unflatten brings them back later)' : ''}`, 'Undo', undo, 6000);
   }
 
   /** What a kept flatten was: when, how many of what, on which pages. */
@@ -24258,20 +24312,14 @@
   }
 
   /* ---------------- actions & UI wiring ---------------- */
-  function showProperties() {
-    const tab = $('.tab[data-tab="props"]');
-    if (!panelOpen('right') || !tab.classList.contains('active')) activateTab('props');
-  }
-
+  /** The panel of this name, open beside the left strip (another one there goes). */
   function activateTab(name, quiet) {
-    const btn = $(`.tab[data-tab="${name}"]`);
-    const panel = btn.closest('.panel');
-    const side = panel.classList.contains('left') ? 'left' : 'right';
-    if (!panelOpen(side)) setPanel(side, true, true);
-    $$('.tab', panel).forEach((t) => t.classList.toggle('active', t === btn));
-    // Files, Punch and Spaces (opened from the ribbon) have a tab only while they're open
-    $$('.tab.tab-extra', panel).forEach((t) => (t.hidden = t !== btn));
-    $$('.tab-body', panel).forEach((b) => (b.hidden = b.dataset.body !== name));
+    dock = dockLast = name;
+    $('#app').classList.remove('no-dock');
+    $('#dock-name').textContent = PE.frame.panelName(name);
+    $$('#dock .tab-body').forEach((b) => (b.hidden = b.dataset.body !== name));
+    if (!narrow()) store.set('pe:dock', name);
+    lightDock();
     if (name === 'bookmarks') renderBookmarks();
     if (name === 'sheets') renderSheetsPanel();
     if (name === 'search') {
@@ -24282,8 +24330,20 @@
     if (name === 'punch') renderPunch();
     if (name === 'spaces') renderSpaces();
     if (name === 'layers') renderLayers();
+    if (name === 'schedules') renderSchedPanel();
   }
-  $$('.tab').forEach((t) => t.addEventListener('click', () => activateTab(t.dataset.tab)));
+  const togglePanel = (name) => (dock === name ? closePanel() : activateTab(name));
+  /** The Schedules panel: the drawing's schedules by folder, one tap to its page. */
+  function renderSchedPanel() {
+    if ($('[data-body="schedules"]').hidden) return;
+    const folders = new Map();
+    for (const x of (state.schedules || []).filter((q) => leadOf(q) === q)) folders.set(schedFolder(x), [...(folders.get(schedFolder(x)) || []), x]);
+    const names = [...folders.keys()].sort((a, b) => folderRank(a) - folderRank(b) || a.localeCompare(b));
+    $('#sc-list').innerHTML = names.map((f) => `<div class="menu-label">${esc(f)}</div>` + folders.get(f).sort((a, b) => String(a.name).localeCompare(String(b.name), undefined, { numeric: true })).map((x) => {
+      const n = tablesOf(x).reduce((t, q) => t + q.rows.length, 0);
+      return `<button class="dock-row" data-sched-open="${esc(x.id)}"><span>${esc(x.name || 'Schedule')}</span><small>${n} item${n === 1 ? '' : 's'}</small></button>`;
+    }).join('')).join('') || '<p class="muted small">No schedules yet. Read one from its sheet: drag a box around it, and its table is read for you.</p>';
+  }
 
   function showShortcuts() {
     const rows = [
@@ -24295,10 +24355,19 @@
       ['Ctrl+F', 'Find words on the drawings, your notes and spaces'], ['Enter / Shift+Enter (or F3 / Shift+F3)', 'Find: the next one / the one before'],
       ['Shift-click / Ctrl-click', 'Add a markup to the selection (or take it out)'], ['Shift + drag on empty paper', 'Select the markups inside a box'], ['Ctrl+A', 'Select every markup on the page (in the markups list: every markup it shows)'],
       ['Ctrl+Z / Ctrl+Y', 'Undo / Redo'], ['Two-finger tap / three-finger tap', 'Undo / Redo (iPad)'], ['Ctrl+C / Ctrl+X / Ctrl+V / Ctrl+D', 'Copy / Cut / Paste at the pointer / Duplicate'], ['Ctrl+Shift+V', 'Paste in the same place'], ['Right-click, or press and hold', 'Cut, Copy, Paste here, Delete'], ['Ctrl+S', 'Save'], ['Ctrl+Shift+S', 'Save As'],
-      ['Ctrl+O', 'Open'], ['[ / ]', 'Hide or show the left / right panel'], ['Ctrl+← / Ctrl+→', 'Previous / next page'], ['← / → (single page view)', 'Previous / next page'], ['Home / End', 'First / last page'], ['PgUp / PgDn', 'Previous / next page'],
+      ['Ctrl+O', 'Open'], ['[ / ]', 'Hide or show the panel / Properties'], ['Ctrl+← / Ctrl+→', 'Previous / next page'], ['← / → (single page view)', 'Previous / next page'], ['Home / End', 'First / last page'], ['PgUp / PgDn', 'Previous / next page'],
       ['Ctrl + wheel, pinch on a trackpad, Ctrl +/-', 'Zoom'], ['Mouse wheel (single page view)', 'Zoom in and out about the pointer'], ['Two fingers up / down on a touchpad (single page view)', 'Zoom in and out about the pointer'], ['Two fingers left / right on a touchpad, or a finger swiped sideways', 'Next / previous page'], ['Wheel pressed + drag', 'Pan'], ['Ctrl+0', 'Fit width'],
     ];
     dialog({ title: 'Keyboard shortcuts', cancel: false, html: `<table class="kbd-table">${rows.map(([k, v]) => `<tr><td><kbd>${esc(k)}</kbd></td><td>${esc(v)}</td></tr>`).join('')}</table>` });
+  }
+
+  /** Dark (how PDFSmith starts) or light. */
+  function setLook(look, quiet) {
+    document.documentElement.dataset.theme = look;
+    $('meta[name="theme-color"]').content = look === 'dark' ? '#0d0f12' : '#e9edf2';
+    if (desk && desk.look) desk.look(look); // the window's own title bar
+    if (!quiet) store.set('pe:look', look);
+    updateToggleButtons();
   }
 
   const LOCK_GUARDED = new Set(['to-dimension', 'clear-cutouts', 'add-cutout', 'photo-smaller', 'photo-larger', 'pull-reset', 'label-reset', 'ink-to-text', 'tidy-ink', 'vertex-remove']);
@@ -24334,11 +24403,20 @@
     cut: () => cutSelection(),
     'full-keyboard': () => {
       setFullKeyboard(!store.get('pe:osk', false));
+      updateToggleButtons();
       toast(store.get('pe:osk', false) ? "PDFSmith's full keyboard comes up in every box" : `${PE.keyboard.other} in every box; ⌨ Full keyboard is there when it doesn't come`, 4000);
     },
     'select-all-page': () => selectAllOnPage(state.current),
     compare: () => compareDialog(),
     layers: () => activateTab('layers'),
+    props: () => activateTab('props'),
+    'close-panel': () => closePanel(),
+    'close-doc': closeDoc,
+    panels: () => {
+      if ($('#app').classList.toggle('show-strip')) return updateToggleButtons();
+      closePanel(true);
+      updateToggleButtons();
+    },
     'lock-toggle': () => {
       const list = selection();
       if (!list.length) return toast('Select a markup first');
@@ -24521,7 +24599,7 @@
     'cloud-signout': () => (PE.cloud.configured() ? PE.cloud.signOut() : toast('Not signed in to Microsoft')),
     home: () => showStart(true),
     'close-start': () => showStart(false),
-    labels: () => PE.ribbon.setLabels(!PE.ribbon.labels),
+    labels: () => PE.frame.setNames(!PE.frame.names),
     'fit-width': () => setZoom('fit-width'),
     'fit-page': () => setZoom('fit-page'),
     'snap-markup': () => toggleSnap('markup'),
@@ -24532,8 +24610,8 @@
       updateToggleButtons();
       toast(state.repeatTool ? 'Repeat tool on — tools stay active for the next markup' : 'Repeat tool off — back to Select after each markup');
     },
-    'toggle-left': () => setPanel('left', !panelOpen('left'), true),
-    'toggle-right': () => setPanel('right', !panelOpen('right'), true),
+    'view-single': () => setViewMode('single'),
+    'view-continuous': () => setViewMode('continuous'),
     'view-mode': () => setViewMode(state.viewMode === 'single' ? 'continuous' : 'single'),
     'prev-page': () => goToPage(Math.max(0, state.current - 1)),
     'next-page': () => goToPage(Math.min(state.pages.length - 1, state.current + 1)),
@@ -24591,16 +24669,10 @@
     'save-chest': () => saveToChest(false),
     shortcuts: showShortcuts,
     'toggle-markups': () => {
-      $('#markups').classList.toggle('collapsed');
+      store.set('pe:list', !$('#markups').classList.toggle('collapsed'));
       updateToggleButtons();
     },
-    theme: () => {
-      const root = document.documentElement;
-      const dark = root.dataset.theme ? root.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
-      root.dataset.theme = dark ? 'light' : 'dark';
-      store.set('pe:theme', root.dataset.theme);
-      updateToggleButtons();
-    },
+    theme: () => setLook(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'),
     author: async () => {
       const r = await dialog({ title: 'Author name', fields: [{ name: 'n', label: 'Shown on new markups and stamps', value: state.author }] });
       if (r && r.n.trim()) {
@@ -24630,17 +24702,60 @@
     if (dx) m.style.transform = `translateX(${Math.round(dx)}px)`;
   }
 
+  /* ---- the menus along the top, and the tools under a button of the right strip ---- */
+  let menuFrom = null, slidAt = -1e9; // the button whose menu is open; when the mouse slid onto it
+  function shutMenus() {
+    $$('.menu').forEach((m) => (m.hidden = true));
+    $('#menu-shade').hidden = true;
+    if (menuFrom) menuFrom.classList.remove('open');
+    menuFrom = null;
+  }
+  /** Its menu under the button (beside it: the tools' strip), all of it inside the window. */
+  function openMenu(b, m, beside) {
+    shutMenus();
+    menuFrom = b;
+    b.classList.add('open');
+    m.hidden = false;
+    m.scrollTop = 0;
+    updateToggleButtons();
+    lightTools();
+    const r = b.getBoundingClientRect(), vw = document.documentElement.clientWidth, w = m.offsetWidth;
+    m.style.left = `${Math.round(Math.max(8, Math.min(beside ? r.left - w - 6 : r.left, vw - w - 8)))}px`;
+    m.style.top = `${Math.round(beside ? Math.max(8, Math.min(r.top, innerHeight - m.offsetHeight - 8)) : r.bottom + 2)}px`;
+    $('#menu-shade').hidden = !!beside; // (a tool is picked already: the next touch draws)
+    if (m.id === 'menu-app') defaultAppItem();
+  }
+  const barMenu = (b) => openMenu(b, $(`#menu-${b.dataset.menu}`));
+  // a mouse going along the bar with a menu open: that one's
+  $('#menus').addEventListener('pointerover', (e) => {
+    const b = e.pointerType === 'mouse' && menuFrom && menuFrom.closest('#menus') && e.target.closest('[data-menu]');
+    if (!b || b === menuFrom) return;
+    barMenu(b);
+    slidAt = e.timeStamp;
+  });
+  window.addEventListener('resize', () => menuFrom && shutMenus());
+
   document.addEventListener('click', (e) => {
     const b = e.target.closest('[data-action]');
     const menuBtn = e.target.closest('[data-menu]');
+    if (menuBtn && menuBtn.closest('#menus')) {
+      if (menuBtn !== menuFrom) return barMenu(menuBtn);
+      if (e.timeStamp - slidAt > 600) return shutMenus();
+      slidAt = -1e9; // (slid onto and clicked at once: it was to open it)
+      return;
+    }
     if (menuBtn) {
       const m = $('#menu-' + menuBtn.dataset.menu);
       m.hidden = !m.hidden;
       if (!m.hidden) fitMenu(m);
-      if (!m.hidden && menuBtn.dataset.menu === 'more') defaultAppItem();
       return;
     }
-    $$('.menu').forEach((m) => (m.hidden = true));
+    const strip = e.target.closest('#strip-r [data-group]'), again = strip && strip === menuFrom;
+    shutMenus();
+    const panel = e.target.closest('.tab');
+    if (panel) return togglePanel(panel.dataset.tab);
+    const so = e.target.closest('[data-sched-open]');
+    if (so) return openSchedules(so.dataset.schedOpen);
     const os = e.target.closest('[data-outbox-share]');
     if (os) {
       if ($('#dlg').open) $('#dlg').close();
@@ -24667,8 +24782,10 @@
     }
     const tb = e.target.closest('[data-tool], [data-tool-btn]');
     if (tb) {
-      setTool(tb.dataset.tool || tb.dataset.toolBtn);
-      if ((tb.dataset.tool || tb.dataset.toolBtn) === 'stamp' && state.doc) openStampPicker('tool'); // which stamp
+      const t = tb.dataset.tool || tb.dataset.toolBtn, more = strip && strip.classList.contains('more');
+      if (!more || state.tool !== t) setTool(t); // (its button again: just what's under it)
+      if (t === 'stamp' && state.doc) openStampPicker('tool'); // which stamp
+      if (more && !again && PE.frame.flyout(+strip.dataset.group)) openMenu(strip, $('#menu-fly'), true);
     }
   });
 
@@ -24737,11 +24854,10 @@
       if (state.zoomMode && state.pages.length) setZoom(state.zoomMode, null, true);
     });
   }).observe(viewer);
-  // small screens: tapping the drawing closes a panel that slid over it
+  // the drawing touched: what lies over it goes (the tools under a button; on small screens, the panel)
   viewer.addEventListener('pointerdown', () => {
-    if (!narrow()) return;
-    if (panelOpen('left')) setPanel('left', false);
-    if (panelOpen('right')) setPanel('right', false);
+    if (menuFrom) shutMenus();
+    clearDrawing();
   }, { capture: true });
   window.addEventListener('beforeunload', (e) => {
     if (state.dirty && (state.annots.length || (autoOn() && canAuto()))) {
@@ -24760,6 +24876,10 @@
 
   const inFieldNow = () => /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
   document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && menuFrom) {
+      e.preventDefault();
+      return shutMenus();
+    }
     // the camera: Space takes a photo, Enter is Done, Esc cancels — nothing else meanwhile
     if (cam.open) {
       if ($('#dlg').open) return;
@@ -24972,8 +25092,8 @@
     }
     if (e.key === 'Home' && state.pages.length) { e.preventDefault(); return goToPage(0); }
     if (e.key === 'End' && state.pages.length) { e.preventDefault(); return goToPage(state.pages.length - 1); }
-    if (e.key === '[') { e.preventDefault(); return ACTIONS['toggle-left'](); }
-    if (e.key === ']') { e.preventDefault(); return ACTIONS['toggle-right'](); }
+    if (e.key === '[') { e.preventDefault(); return togglePanel(dock || dockLast); }
+    if (e.key === ']') { e.preventDefault(); return togglePanel('props'); }
     if (e.key === 'PageDown') { e.preventDefault(); return goToPage(Math.min(state.pages.length - 1, state.current + 1)); }
     if (e.key === 'PageUp') { e.preventDefault(); return goToPage(Math.max(0, state.current - 1)); }
     const combo = (e.shiftKey ? 'shift+' : '') + key;
@@ -24991,24 +25111,10 @@
   });
 
   /* ---------------- init ---------------- */
-  const theme = store.get('pe:theme', null);
-  if (theme) document.documentElement.dataset.theme = theme;
-  PE.ribbon.onBuild = () => {
-    $$('.tool').forEach((b) => b.classList.toggle('active', b.dataset.tool === state.tool));
-    updateUndoButtons();
-    updateToggleButtons();
-    updateViewModeButtons();
-    updateZoomUI();
-  };
-  PE.ribbon.init();
+  setLook(store.get('pe:look', 'dark') === 'light' ? 'light' : 'dark', true);
+  $('#markups').classList.toggle('collapsed', !store.get('pe:list', false) || narrow());
+  if (store.get('pe:dock', '') && !narrow()) activateTab(store.get('pe:dock', ''), true);
   PE.icons.hydrate();
-  if (narrow()) {
-    setPanel('left', false);
-    setPanel('right', false);
-  } else {
-    setPanel('left', panelPrefs.left !== false);
-    setPanel('right', panelPrefs.right !== false);
-  }
   setViewMode(store.get('pe:view', 'single'), true);
   renderChest();
   renderProjects();
@@ -25058,6 +25164,9 @@
   } catch (e) { /* not in this browser */ }
   updateFingerMenu();
   refreshAll();
+  updateUndoButtons();
+  updateToggleButtons();
+  updateZoomUI();
   updateTitle();
   setTool('select');
   setTimeout(() => cleanMedia().catch(() => {}), 8000);
@@ -25097,10 +25206,10 @@
   window.addEventListener('beforeinstallprompt', (e) => {
     e.preventDefault();
     installPrompt = e;
-    $('#install-btn').hidden = false;
+    $('#menu-app [data-action="install"]').hidden = false;
   });
   window.addEventListener('appinstalled', () => {
-    $('#install-btn').hidden = true;
+    $('#menu-app [data-action="install"]').hidden = true;
     toast('Installed — find PDFSmith in your apps');
   });
   ACTIONS.install = async () => {
@@ -25108,7 +25217,7 @@
     installPrompt.prompt();
     await installPrompt.userChoice;
     installPrompt = null;
-    $('#install-btn').hidden = true;
+    $('#menu-app [data-action="install"]').hidden = true;
   };
 
   // expose for debugging / automation

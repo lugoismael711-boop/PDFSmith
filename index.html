@@ -1,110 +1,55 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
   <title>PDFSmith</title>
-  <meta name="theme-color" content="#1f6feb" />
+  <meta name="theme-color" content="#0d0f12" />
   <meta name="description" content="Bluebeam-style PDF markup, measurement and takeoff. Files stay on your computer." />
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png" />
+  <script>try { if (localStorage.getItem('pe:look') === '"light"') document.documentElement.dataset.theme = 'light'; } catch (e) { /* dark */ }</script>
   <link rel="stylesheet" href="css/editor.css" />
 </head>
 <body>
-  <div id="app">
-    <!-- Menu / main toolbar -->
-    <header class="ribbon" id="ribbon">
-      <div class="rb-top">
-        <div class="rb-left">
-          <button class="tb tb-edge" data-action="toggle-left" title="Show/hide the Pages &amp; Search panel ( [ )"><i data-icon="panelleft"></i></button>
-          <div class="brand"><img class="logo" src="icons/icon.svg" alt="" width="22" height="22" /> PDFSmith</div>
-          <div class="rb-quick" id="rb-quick"></div>
-          <nav class="rb-tabs" id="rb-tabs" aria-label="Ribbon tabs"></nav>
-        </div>
-        <div class="rb-right">
-          <button class="btn small primary" id="install-btn" data-action="install" title="Install as an app on this computer (works offline, opens PDFs)" hidden>Install app</button>
-          <div class="menu-wrap">
-            <button class="tb" data-menu="more" title="More file actions"><i data-icon="more"></i></button>
-            <div class="menu" id="menu-more" hidden>
-              <div id="menu-recent"></div>
-              <button data-action="new">New blank document</button>
-              <button data-action="cloud-open">Open from OneDrive / SharePoint…</button>
-              <button data-action="save-as">Save As… <kbd>Ctrl+Shift+S</kbd></button>
-              <button data-action="autosave" id="menu-auto">Autosave into the file: off</button>
-              <button data-action="save-flat">Save flattened copy (markups burned in)</button>
-              <button data-action="flatten">Flatten markups into the drawing…</button>
-              <button data-action="unflatten">Unflatten: bring flattened markups back…</button>
-              <button data-action="share">Share PDF… (email, Teams, AirDrop)</button>
-              <button data-action="copy-link">Copy link to this app</button>
-              <button data-action="set-default" hidden>Set as default PDF app…</button>
-              <button data-action="check-updates" hidden>Check for updates…</button>
-              <button data-action="full-keyboard" hidden>Full keyboard in every box: off</button>
-              <hr />
-              <button data-action="export-excel">Export markup summary (Excel .xlsx)</button>
-              <button data-action="export-csv">Export markup summary (CSV)</button>
-              <button data-action="export-json">Export markups (.json)</button>
-              <button data-action="import-json">Import markups (.json)</button>
-              <hr />
-              <button data-action="backup-all">Back up everything on this device…</button>
-              <button data-action="restore-backup">Restore a backup…</button>
-              <hr />
-              <button data-action="attachments">Attachments: photos &amp; files in this PDF</button>
-              <button data-action="ask-photo-desc">Ask for photo descriptions (on/off)</button>
-              <button data-action="file-trades">Trades in this file…</button>
-              <button data-action="file-cons">Contractors in this file…</button>
-              <button data-action="ask-scale">Ask for the scale when measuring (on/off)</button>
-              <button data-action="spaces">Spaces: floors, apartments, rooms…</button>
-              <button data-action="completion">Completion matrix: check off items in each space…</button>
-              <button data-action="obs-matrix">Photo observations → Completion matrix…</button>
-              <button data-action="open-report">Open items report, with photos (print preview)…</button>
-              <button data-action="export-punch">Export punch list (Excel, with photos)</button>
-              <button data-action="punch-pdf">Punch list PDF (print preview)…</button>
-              <button data-action="print-preview">Print preview / PDF of the drawing with markups…</button>
-              <button data-action="compare">Compare with another revision…</button>
-              <button data-action="auto-sheets">Auto Sheets: page labels, bookmarks and links from the title blocks</button>
-              <button data-action="sheet-report">Index Report: the record of the indexed sheets and hyperlinks…</button>
-              <button data-action="schedules">Schedules and keynotes: what the tags on the plans name…</button>
-              <button data-action="show-links">Show links on the drawing (on/off)</button>
-              <button data-action="sheets-view">Sheets by discipline and floor</button>
-              <button data-action="floor-tabs">Floor tabs on the drawing (on/off)</button>
-              <button data-action="append-pdf">Append pages from PDF…</button>
-              <button data-action="insert-blank">Insert blank page after current</button>
-              <hr />
-              <button data-action="reload-markups">Reload markups from the PDF (as drawn in Bluebeam)…</button>
-              <button data-action="lengths-to-dimensions">Turn all length measurements into dimensions…</button>
-              <button data-action="fingers">Fingers: draw until a pen is used (auto)</button>
-              <button data-action="author">Set author name…</button>
-              <button data-action="cloud-setup">OneDrive &amp; SharePoint setup…</button>
-              <button data-action="cloud-signout">Sign out of Microsoft</button>
-              <button data-action="clear-markups">Delete all markups</button>
-              <button data-action="labels">Show tool names in the ribbon (on/off)</button>
-              <button data-action="shortcuts">Keyboard shortcuts</button>
-              <hr />
-              <div class="menu-label" id="app-version">PDFSmith</div>
-            </div>
-          </div>
-          <div class="rb-right-tools" id="rb-right-tools"></div>
-        </div>
-      </div>
-      <div class="rb-body" id="rb-body"></div>
+  <div id="app" class="no-dock">
+    <!-- Along the top: the menus (js/frame.js fills them), then the drawing that's open -->
+    <header class="menubar">
+      <img class="logo" src="icons/icon.svg" alt="" width="20" height="20" />
+      <nav class="menus" id="menus" aria-label="Menus"></nav>
+      <span class="grow"></span>
+      <button class="tb" data-action="undo" title="Undo (Ctrl+Z)" aria-label="Undo"><i data-icon="undo"></i></button>
+      <button class="tb" data-action="redo" title="Redo (Ctrl+Y)" aria-label="Redo"><i data-icon="redo"></i></button>
+      <button class="tb" data-action="save" title="Save (Ctrl+S) — markups stay editable in Bluebeam/Acrobat" aria-label="Save"><i data-icon="save"></i></button>
+      <button class="tb" data-action="theme" title="Dark or light" aria-label="Dark or light"><i data-icon="theme"></i></button>
     </header>
+    <div class="docbar">
+      <div class="doctab"><span id="st-file">No document</span><button id="doc-x" data-action="close-doc" title="Close this drawing" aria-label="Close this drawing" hidden>✕</button></div>
+      <button class="tb" data-action="open" title="Open a PDF (Ctrl+O)" aria-label="Open a PDF"><i data-icon="plus"></i></button>
+      <b id="page-lab" class="page-lab" hidden></b>
+      <span class="grow"></span>
+      <span id="st-net" class="st-pill offline" title="No internet connection — your work is kept on this device" hidden>Offline</span>
+      <button id="st-outbox" class="st-pill waiting" data-action="outbox" hidden>⏳ 1 save waiting</button>
+      <button id="st-auto" class="st-pill auto" data-action="autosave" hidden></button>
+    </div>
 
     <div class="main">
-      <!-- Left panel -->
-      <aside class="panel left" id="left-panel">
-        <div class="tabs">
-          <button class="tab active" data-tab="pages">Pages</button>
-          <button class="tab" data-tab="search">Search</button>
-          <button class="tab" data-tab="bookmarks" title="Bookmarks: add one for the page you're on, or one for every sheet">Bookmarks</button>
-          <!-- opened from the ribbon (Sheets, Attachments, Punch List, Space List): a tab only while it's open -->
-          <button class="tab tab-extra" data-tab="sheets" title="Sheets by discipline (or by floor): tap one to go to it" hidden>Sheets</button>
-          <button class="tab tab-extra" data-tab="attach" title="Attachments: photos and files in this PDF and on its markups" hidden>Files</button>
-          <button class="tab tab-extra" data-tab="punch" title="Punch list" hidden>Punch</button>
-          <button class="tab tab-extra" data-tab="spaces" title="Spaces: floors, apartments, rooms…" hidden>Spaces</button>
-          <button class="tab tab-extra" data-tab="layers" title="Layers: show or hide them, and put markups on them" hidden>Layers</button>
+      <nav class="strip left" id="strip-l" aria-label="Panels"></nav>
+      <!-- The panel picked in the strip on the left: one at a time -->
+      <aside class="panel" id="dock">
+        <div class="dock-head"><b id="dock-name"></b><button data-action="close-panel" title="Close" aria-label="Close this panel">✕</button></div>
+        <div class="tab-body" data-body="files" hidden>
+          <button class="btn primary dock-main" data-action="open">Open PDF…</button>
+          <div class="row gap"><button class="btn small" data-action="cloud-open">OneDrive…</button><button class="btn small" data-action="new">New</button><button class="btn small" data-action="home">All projects</button></div>
+          <div id="fl-recent"></div>
         </div>
-        <div class="tab-body" data-body="pages">
+        <div class="tab-body" data-body="schedules" hidden>
+          <button class="btn primary dock-main" data-action="read-schedule">Read a schedule</button>
+          <div class="row gap"><button class="btn small" data-action="schedules">All schedules…</button><button class="btn small" data-action="build-toolbox">Build Toolbox…</button></div>
+          <div id="sc-list"></div>
+        </div>
+        <div class="tab-body" data-body="pages" hidden>
           <div id="pg-thumbs">
             <div class="page-tools">
               <button class="mini" data-action="rotate-ccw" title="Rotate current page left"><i data-icon="rotl"></i></button>
@@ -196,99 +141,7 @@
           </div>
           <div id="punch-list"></div>
         </div>
-      </aside>
-
-      <!-- Viewer -->
-      <section class="viewer-wrap">
-        <div id="drop-hint" class="drop-hint">
-          <div class="start">
-            <div class="start-head">
-              <div>
-                <h2><img class="logo" src="icons/icon.svg" alt="" width="40" height="40" /> PDFSmith</h2>
-                <p class="muted">Pick up a recent project, open a PDF, or drag one here.</p>
-              </div>
-              <div class="drop-actions">
-                <button class="btn primary" data-action="open">Open PDF…</button>
-                <button class="btn" data-action="cloud-open">Open from OneDrive / SharePoint…</button>
-                <button class="btn" data-action="new">New blank sheet</button>
-                <button class="btn" data-action="sample">Try a sample drawing</button>
-              </div>
-            </div>
-            <button class="btn small start-back" id="start-back" data-action="close-start" hidden>← Back to <span id="start-back-name">drawing</span></button>
-            <div id="recent" class="recent">
-              <div class="start-sub">Recent projects <span class="muted small" id="recent-usage"></span></div>
-              <div id="recent-list" class="proj-grid"></div>
-            </div>
-            <p class="muted small start-foot">Projects are kept on this device only — files are never uploaded.</p>
-          </div>
-        </div>
-        <div id="viewer" tabindex="0">
-          <div id="pages"></div>
-        </div>
-        <form id="find-bar" class="find-bar" role="search" hidden>
-          <i data-icon="search"></i>
-          <input id="find-input" type="text" placeholder="Find on every sheet…" aria-label="Find on every sheet" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search" />
-          <span id="find-n" role="status"></span>
-          <button type="button" data-find="prev" title="The one before (Shift+Enter)" aria-label="The one before">‹</button>
-          <button type="button" data-find="next" title="The next one (Enter)" aria-label="The next one">›</button>
-          <button type="button" data-find="list" title="List every one, by sheet" aria-label="List every one"><i data-icon="list"></i></button>
-          <button type="button" data-find="close" title="Close (Esc)" aria-label="Close">✕</button>
-        </form>
-        <div id="srp-back" class="cm-back asr-back" hidden>
-          <button class="btn small primary" data-srp="back">↩ Back to the Index Report</button>
-        </div>
-        <div id="scd-back" class="cm-back asr-back" hidden>
-          <button class="btn small primary" data-scd="back">↩ Back to Schedules</button>
-          <span class="scd-rv" id="scd-rv" hidden></span>
-          <button class="btn small" data-scd="rvall" id="scd-rvall" hidden>Leave all out</button>
-        </div>
-        <div id="sched-bar" class="draft-bar sched-bar" hidden>
-          <span>Drag a box around the schedule — its whole table, with its headings</span>
-          <button class="btn small" data-action="read-schedule-cancel" title="Stop (Esc)">Cancel</button>
-        </div>
-        <div id="asr-back" class="cm-back asr-back" hidden>
-          <button class="btn small primary" data-asr="back">↩ Back to the Auto Sheets review</button>
-        </div>
-        <div id="cm-back" class="cm-back" hidden>
-          <span id="cm-back-item" class="cm-back-item" hidden></span>
-          <button class="btn small primary" data-action="completion">▦ Back to Completion</button>
-          <button class="mini" data-action="cm-back-close" title="Hide" aria-label="Hide">✕</button>
-        </div>
-        <div id="draft-bar" class="draft-bar" hidden>
-          <span id="draft-info"></span>
-          <button class="btn small" data-draft="undo" title="Take back the last point (Ctrl+Z)">↶ Undo point</button>
-          <button class="btn small" data-draft="cancel" title="Stop without keeping it (Esc)">Cancel</button>
-          <button class="btn small primary" id="draft-done" data-draft="done" title="Finish (Enter)">✓ Done</button>
-        </div>
-        <div id="here-bar" class="draft-bar here-bar" hidden>
-          <span id="here-info"></span>
-          <button class="btn small" data-here="clear" id="here-clear" title="Back to showing only what's shown everywhere">Hide all</button>
-          <button class="btn small primary" data-here="done" title="Stop picking rooms (Esc) — what's shown stays shown">✓ Done</button>
-        </div>
-        <div id="place-bar" class="draft-bar place-bar" hidden>
-          <span id="place-info"></span>
-          <button class="btn small" data-place="smaller" title="A little smaller" aria-label="Smaller">−</button>
-          <button class="btn small" data-place="bigger" title="A little bigger" aria-label="Bigger">＋</button>
-          <button class="btn small" data-place="draw" title="Tap its corners on this sheet instead">Draw it instead</button>
-          <button class="btn small" data-place="cancel" title="Don't put it on this sheet (Esc)">Cancel</button>
-          <button class="btn small primary" data-place="done" title="It's in place (Enter)">✓ Done</button>
-        </div>
-        <div id="paste-bar" class="draft-bar paste-bar" role="status" hidden></div>
-        <div id="work-bar" class="draft-bar work-bar" hidden></div>
-        <div id="link-back" class="link-back" hidden>
-          <button class="btn small primary" data-action="view-back" title="Back to where you were before following the link (Alt+←)">← Back to <b id="link-back-to"></b></button>
-          <button class="mini" data-action="view-back-close" title="Hide" aria-label="Hide">✕</button>
-        </div>
-        <div id="floor-tabs" class="floor-tabs" hidden></div>
-      </section>
-
-      <!-- Right panel -->
-      <aside class="panel right" id="right-panel">
-        <div class="tabs">
-          <button class="tab active" data-tab="props">Properties</button>
-          <button class="tab" data-tab="chest">Tool Chest</button>
-        </div>
-        <div class="tab-body" data-body="props">
+        <div class="tab-body" data-body="props" hidden>
           <div id="props-title" class="props-title">Pen</div>
           <div id="p-space-work" class="work-sw p-work" role="group" aria-label="New or Demo" title="A room on the demolition plan and on the new work plan is one space: this outline is New, or Demo" hidden></div>
           <div id="p-sched" class="p-sched" hidden></div>
@@ -542,12 +395,97 @@
           <button class="linkish small" data-action="restore-tools">Restore default tool sets</button>
         </div>
       </aside>
+
+      <!-- Viewer -->
+      <section class="viewer-wrap">
+        <div id="drop-hint" class="drop-hint">
+          <div class="start">
+            <div class="start-head">
+              <div>
+                <h2><img class="logo" src="icons/icon.svg" alt="" width="40" height="40" /> PDFSmith</h2>
+                <p class="muted">Pick up a recent project, open a PDF, or drag one here.</p>
+              </div>
+              <div class="drop-actions">
+                <button class="btn primary" data-action="open">Open PDF…</button>
+                <button class="btn" data-action="cloud-open">Open from OneDrive / SharePoint…</button>
+                <button class="btn" data-action="new">New blank sheet</button>
+                <button class="btn" data-action="sample">Try a sample drawing</button>
+              </div>
+            </div>
+            <button class="btn small start-back" id="start-back" data-action="close-start" hidden>← Back to <span id="start-back-name">drawing</span></button>
+            <div id="recent" class="recent">
+              <div class="start-sub">Recent projects <span class="muted small" id="recent-usage"></span></div>
+              <div id="recent-list" class="proj-grid"></div>
+            </div>
+            <p class="muted small start-foot">Projects are kept on this device only — files are never uploaded.</p>
+          </div>
+        </div>
+        <div id="viewer" tabindex="0">
+          <div id="pages"></div>
+        </div>
+        <form id="find-bar" class="find-bar" role="search" hidden>
+          <i data-icon="search"></i>
+          <input id="find-input" type="text" placeholder="Find on every sheet…" aria-label="Find on every sheet" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search" />
+          <span id="find-n" role="status"></span>
+          <button type="button" data-find="prev" title="The one before (Shift+Enter)" aria-label="The one before">‹</button>
+          <button type="button" data-find="next" title="The next one (Enter)" aria-label="The next one">›</button>
+          <button type="button" data-find="list" title="List every one, by sheet" aria-label="List every one"><i data-icon="list"></i></button>
+          <button type="button" data-find="close" title="Close (Esc)" aria-label="Close">✕</button>
+        </form>
+        <div id="srp-back" class="cm-back asr-back" hidden>
+          <button class="btn small primary" data-srp="back">↩ Back to the Index Report</button>
+        </div>
+        <div id="scd-back" class="cm-back asr-back" hidden>
+          <button class="btn small primary" data-scd="back">↩ Back to Schedules</button>
+          <span class="scd-rv" id="scd-rv" hidden></span>
+          <button class="btn small" data-scd="rvall" id="scd-rvall" hidden>Leave all out</button>
+        </div>
+        <div id="sched-bar" class="draft-bar sched-bar" hidden>
+          <span>Drag a box around the schedule — its whole table, with its headings</span>
+          <button class="btn small" data-action="read-schedule-cancel" title="Stop (Esc)">Cancel</button>
+        </div>
+        <div id="asr-back" class="cm-back asr-back" hidden>
+          <button class="btn small primary" data-asr="back">↩ Back to the Auto Sheets review</button>
+        </div>
+        <div id="cm-back" class="cm-back" hidden>
+          <span id="cm-back-item" class="cm-back-item" hidden></span>
+          <button class="btn small primary" data-action="completion">▦ Back to Completion</button>
+          <button class="mini" data-action="cm-back-close" title="Hide" aria-label="Hide">✕</button>
+        </div>
+        <div id="draft-bar" class="draft-bar" hidden>
+          <span id="draft-info"></span>
+          <button class="btn small" data-draft="undo" title="Take back the last point (Ctrl+Z)">↶ Undo point</button>
+          <button class="btn small" data-draft="cancel" title="Stop without keeping it (Esc)">Cancel</button>
+          <button class="btn small primary" id="draft-done" data-draft="done" title="Finish (Enter)">✓ Done</button>
+        </div>
+        <div id="here-bar" class="draft-bar here-bar" hidden>
+          <span id="here-info"></span>
+          <button class="btn small" data-here="clear" id="here-clear" title="Back to showing only what's shown everywhere">Hide all</button>
+          <button class="btn small primary" data-here="done" title="Stop picking rooms (Esc) — what's shown stays shown">✓ Done</button>
+        </div>
+        <div id="place-bar" class="draft-bar place-bar" hidden>
+          <span id="place-info"></span>
+          <button class="btn small" data-place="smaller" title="A little smaller" aria-label="Smaller">−</button>
+          <button class="btn small" data-place="bigger" title="A little bigger" aria-label="Bigger">＋</button>
+          <button class="btn small" data-place="draw" title="Tap its corners on this sheet instead">Draw it instead</button>
+          <button class="btn small" data-place="cancel" title="Don't put it on this sheet (Esc)">Cancel</button>
+          <button class="btn small primary" data-place="done" title="It's in place (Enter)">✓ Done</button>
+        </div>
+        <div id="paste-bar" class="draft-bar paste-bar" role="status" hidden></div>
+        <div id="work-bar" class="draft-bar work-bar" hidden></div>
+        <div id="link-back" class="link-back" hidden>
+          <button class="btn small primary" data-action="view-back" title="Back to where you were before following the link (Alt+←)">← Back to <b id="link-back-to"></b></button>
+          <button class="mini" data-action="view-back-close" title="Hide" aria-label="Hide">✕</button>
+        </div>
+        <div id="floor-tabs" class="floor-tabs" hidden></div>
+      </section>
+
+      <nav class="strip right" id="strip-r" aria-label="Tools"></nav>
     </div>
 
     <!-- Markups list -->
-    <section class="markups" id="markups">
+    <section class="markups collapsed" id="markups">
       <div class="markups-bar">
-        <button class="mini" data-action="toggle-markups" title="Show/hide markups list"><i data-icon="chev"></i></button>
         <strong>Markups</strong> <span id="markup-count" class="badge">0</span>
         <input id="markup-filter" type="search" placeholder="Filter…" />
         <label class="check small"><input type="checkbox" id="markup-page-only" /> Current page only</label>
@@ -557,6 +495,7 @@
         <span id="markup-totals" class="muted small"></span>
         <button class="btn small primary" data-action="export-excel" title="Bluebeam-style summary workbook">Export to Excel</button>
         <button class="btn small" data-action="export-csv">CSV</button>
+        <button class="mini" data-action="toggle-markups" title="Close the markups list" aria-label="Close the markups list">✕</button>
       </div>
       <div class="markups-table-wrap" tabindex="-1">
         <table id="markup-table">
@@ -583,36 +522,44 @@
       </div>
     </section>
 
+    <!-- Along the bottom: the list, the view, picking, the sheets, and what the tool in hand does -->
     <footer class="statusbar">
-      <span id="st-file">No document</span>
-      <button id="st-auto" class="st-pill auto" data-action="autosave" hidden></button>
-      <span id="st-net" class="st-pill offline" title="No internet connection — your work is kept on this device" hidden>Offline</span>
-      <button id="st-outbox" class="st-pill waiting" data-action="outbox" hidden>⏳ 1 save waiting</button>
+      <button class="tb phone-only" data-action="panels" title="Panels" aria-label="Panels"><i data-icon="panelleft"></i></button>
+      <button class="tb" data-action="toggle-markups" title="Markups list" aria-label="Markups list"><i data-icon="list"></i></button>
       <span class="sep"></span>
-      <button class="mini" data-action="prev-page" title="Previous page (Page Up)"><i data-icon="chevleft"></i></button>
-      <span>Page <input id="page-input" type="number" min="1" value="1" /> / <span id="page-count">0</span> <b id="page-lab" class="page-lab" hidden></b></span>
-      <button class="mini" data-action="next-page" title="Next page (Page Down)"><i data-icon="chevright"></i></button>
-      <button class="mini" data-action="view-mode" title="Single page / continuous scrolling"><i data-icon="singlepage"></i></button>
+      <button class="tb" data-action="view-mode"><i data-icon="singlepage"></i></button>
+      <button class="tb" data-action="fit-page" title="Fit page" aria-label="Fit page"><i data-icon="fitpage"></i></button>
+      <button class="tb" data-action="fit-width" title="Fit width (Ctrl+0)" aria-label="Fit width"><i data-icon="fitwidth"></i></button>
+      <span class="sep"></span>
+      <button class="tb tool" data-tool="pan" title="Pan (H, or hold Space)" aria-label="Pan"><i data-icon="hand"></i></button>
+      <button class="tb tool" data-tool="select" title="Select (V) — Shift-click adds more, Ctrl+A selects the whole page" aria-label="Select"><i data-icon="select"></i></button>
+      <button class="tb tool" data-tool="selectbox" title="Select Multiple: drag a box around markups or tap each one — then move, restyle, delete or flatten them together" aria-label="Select Multiple"><i data-icon="selectmulti"></i></button>
+      <span class="sep"></span>
+      <button class="tb" data-action="snap-drawing" title="Snap to the drawing: points jump to line ends and edges in the PDF (hold Alt to pause)" aria-label="Snap to the drawing"><i data-icon="snapdrawing"></i></button>
       <span class="sep"></span>
       <span class="st-zoom">
-        <button class="mini" data-action="zoom-out" title="Zoom out (Ctrl -)"><i data-icon="minus"></i></button>
+        <button class="tb" data-action="zoom-out" title="Zoom out (Ctrl -)" aria-label="Zoom out"><i data-icon="minus"></i></button>
         <select class="zoom-select" title="Zoom">
           <option value="fit-width">Fit width</option><option value="fit-page">Fit page</option>
           <option value="0.5">50%</option><option value="0.75">75%</option><option value="1">100%</option>
           <option value="1.5">150%</option><option value="2">200%</option><option value="3">300%</option><option value="4">400%</option>
           <option value="custom" hidden>—</option>
         </select>
-        <button class="mini" data-action="zoom-in" title="Zoom in (Ctrl +)"><i data-icon="plus"></i></button>
+        <button class="tb" data-action="zoom-in" title="Zoom in (Ctrl +)" aria-label="Zoom in"><i data-icon="plus"></i></button>
         <span id="st-zoom" hidden>100%</span>
       </span>
       <span class="sep"></span>
-      <span id="st-scale">Scale: —</span>
-      <span class="grow"></span>
-      <span id="st-hint" class="muted"></span>
-      <span class="sep"></span>
+      <button class="tb" data-action="prev-page" title="Previous sheet (Page Up)" aria-label="Previous sheet"><i data-icon="chevleft"></i></button>
+      <span class="st-page"><input id="page-input" type="number" min="1" value="1" aria-label="Sheet" /> of <span id="page-count">0</span></span>
+      <button class="tb" data-action="next-page" title="Next sheet (Page Down)" aria-label="Next sheet"><i data-icon="chevright"></i></button>
+      <span class="st-say"><b id="st-tool"></b><span id="st-hint" class="muted"></span></span>
       <span id="st-cursor" class="mono"></span>
+      <span id="st-size"></span>
+      <button id="st-scale" title="The scale of this sheet — tap to change it">Scale: —</button>
     </footer>
   </div>
+  <div id="menu-shade" class="menu-shade" hidden></div>
+  <div id="menu-box"></div>
 
   <input type="file" id="file-input" accept="application/pdf,.pdf" hidden />
   <input type="file" id="append-input" accept="application/pdf,.pdf" hidden />
@@ -997,7 +944,7 @@
   <script src="js/export.js"></script>
   <script src="js/config.js"></script>
   <script src="js/cloud.js"></script>
-  <script src="js/ribbon.js"></script>
+  <script src="js/frame.js"></script>
   <script src="js/keyboard.js"></script>
   <script src="js/speech.js"></script>
   <script src="js/app.js"></script>

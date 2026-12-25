@@ -1,5 +1,5 @@
-/* Ribbon toolbar: Office-style tabs with labeled tools, or a compact
- * icons-only bar. Built from one catalog so both layouts stay in sync. */
+/* The app's frame, laid out the way Bluebeam users know it: menus along the top, a strip of panels on the left, a strip of
+ * tools on the right. One catalog (T) names every tool and command, so each reads the same wherever it sits. */
 (function () {
   'use strict';
   const PE = (window.PE = window.PE || {});
@@ -95,107 +95,88 @@
     'action:view-mode': ['singlepage', 'Single Page', 'Single page / continuous scrolling'],
     'action:prev-page': ['chevleft', 'Previous', 'Previous page (Page Up)'],
     'action:next-page': ['chevright', 'Next', 'Next page (Page Down)'],
-    'action:toggle-left': ['panelleft', 'Left Panel', 'Show/hide the Pages & Search panel ( [ )'],
-    'action:toggle-right': ['panelright', 'Right Panel', 'Show/hide the Properties & Tool Chest panel ( ] )'],
     'action:toggle-markups': ['list', 'Markups List', 'Show/hide the markups list'],
     'action:snap-markup': ['snapmarkup', 'Snap Markup', 'Snap to markups: points jump to corners, ends and edges of existing markups'],
     'action:snap-drawing': ['snapdrawing', 'Snap Drawing', 'Snap to drawing: points jump to line ends and edges in the PDF (hold Alt to pause)'],
     'action:repeat-tool': ['repeat', 'Repeat Tool', 'Repeat tool: keep the tool after placing a markup (off = back to Select)'],
-    'action:labels': ['labels', 'Labels', 'Show tool names in the ribbon, or icons only'],
-    'action:theme': ['theme', 'Dark Mode', 'Toggle light/dark'],
+    'action:labels': ['labels', 'Tool Names', 'Show the names under the tools and panels, or icons only'],
+    'action:theme': ['theme', 'Dark', 'Dark or light'],
     'action:export-excel': ['excel', 'Excel', 'Export markup summary to Excel'],
     'action:export-csv': ['csv', 'CSV', 'Export markup summary to CSV'],
     'action:fingers': ['hand', 'Fingers', 'Touch: what one finger does'],
-    zoom: null, // zoom drop-down
   };
 
-  const G = (caption, items, opts) => ({ caption, items, ...(opts || {}) });
-  // each tool on its own tab: measuring and counting only on Measure (the legend on Markup too), spaces only on
-  // Spaces, photos and the punch list on Photos & Punch
-  const TABS = {
-    home: [
-      G('File', ['action:home', 'action:open', 'action:cloud-open', 'action:save']),
-      G('Select', ['select', 'selectbox', 'pan', 'action:copy', 'action:paste', 'action:flatten']),
-      G('Markup', ['pen', 'write', 'highlight', 'eraser', 'text', 'callout', 'cloud', 'stamp']),
-      G('Snap', ['action:snap-markup', 'action:snap-drawing', 'action:repeat-tool']),
-      G('Find', ['action:find']),
-    ],
-    markup: [
-      G('Select', ['select', 'selectbox', 'pan', 'action:copy', 'action:paste', 'action:flatten', 'action:unflatten']),
-      G('Draw', ['pen', 'write', 'highlight', 'eraser']),
-      G('Shapes', ['line', 'arrow', 'rect', 'ellipse', 'polyline', 'polygon']),
-      G('Clouds', ['cloud', 'polycloud']),
-      G('Text', ['text', 'callout', 'stamp', 'legend']),
-      G('Snap', ['action:snap-markup', 'action:snap-drawing', 'action:repeat-tool']),
-    ],
-    measure: [
-      G('Select', ['select', 'selectbox', 'pan']),
-      G('Scale', ['calibrate', 'viewport']),
-      G('Linear', ['dimension', 'length', 'polylength', 'perimeter']),
-      G('Area & Volume', ['area', 'arearect', 'volume']),
-      G('Other', ['diameter', 'angle', 'count']),
-      G('Snap', ['action:snap-markup', 'action:snap-drawing', 'action:repeat-tool']),
-      G('Report', ['legend', 'action:export-excel', 'action:export-csv']),
-    ],
-    // floors, apartments, rooms… and what's marked up in them
-    spaces: [
-      G('Select', ['select', 'pan']),
-      G('Draw', ['space', 'spacerect', 'action:space-sheet', 'action:space-from', 'action:space-to-sheets']),
-      G('Organize', ['action:spaces', 'action:space-levels']),
-      G('Show', ['action:show-spaces', 'action:show-materials', 'action:show-here']),
-      G('Completion', ['action:completion', 'action:export-completion']),
-      G('Snap', ['action:snap-markup', 'action:snap-drawing', 'action:repeat-tool']),
-    ],
-    // photos on the drawing and on markups, attachments, and the punch list
-    photos: [
-      G('Select', ['select', 'selectbox', 'pan']),
-      G('Photos', ['photopin', 'image', 'action:add-photo', 'action:attachments']),
-      G('Completion', ['action:obs-matrix', 'action:completion', 'action:open-report']),
-      G('Punch', ['punch', 'action:punch-list', 'action:export-punch', 'action:punch-pdf']),
-    ],
-    view: [
-      G('Panels', ['action:toggle-left', 'action:toggle-right', 'action:toggle-markups', 'action:layers']),
-      G('Pages', ['action:view-mode', 'action:prev-page', 'action:next-page']),
-      G('Sheets', ['action:auto-sheets', 'action:sheet-report', 'action:sheets-view', 'action:floor-tabs', 'action:page-labels', 'action:bookmarks', 'link', 'action:show-links']),
-      G('Schedules', ['action:schedules', 'action:read-schedule', 'action:build-toolbox', 'action:show-tags']),
-      G('Zoom', ['action:zoom-out', 'zoom', 'action:zoom-in', 'action:fit-width', 'action:fit-page']),
-      G('Snap & Tools', ['action:snap-markup', 'action:snap-drawing', 'action:repeat-tool']),
-      G('Compare', ['action:compare']),
-      G('Print', ['action:print-preview']),
-      G('Display', ['action:labels', 'action:theme']),
-    ],
-  };
-  const TAB_NAMES = { home: 'Home', markup: 'Markup', measure: 'Measure', spaces: 'Spaces', photos: 'Photos & Punch', view: 'View' };
+  /* ---- the menus: every command has its place in one. A row: '-' a line; [id, text, keys]; '#Heading' (the Tools menu).
+     Ids as in T; a command that isn't in T has no icon. `off`: not shown until the app says so ---- */
+  const MENUS = [
+    ['app', 'PDFSmith', [
+      ['action:author', 'Author name…'], ['action:full-keyboard', 'Full keyboard in every box', '', 'off'], ['action:ask-photo-desc', 'Ask for photo descriptions'],
+      ['action:ask-scale', 'Ask for the scale when measuring'], ['action:fingers', 'Fingers'], '-',
+      ['action:cloud-setup', 'OneDrive and SharePoint setup…'], ['action:cloud-signout', 'Sign out of Microsoft'], ['action:set-default', 'Set as default PDF app…', '', 'off'],
+      ['action:install', 'Install app', '', 'off'], ['action:check-updates', 'Check for updates…', '', 'off'],
+    ]],
+    ['file', 'File', [
+      ['action:home', 'Projects'], ['action:new', 'New blank document'], ['action:open', 'Open…', 'Ctrl+O'], ['action:cloud-open', 'Open from OneDrive or SharePoint…'], '-',
+      ['action:save', 'Save', 'Ctrl+S'], ['action:save-as', 'Save As…', 'Ctrl+Shift+S'], ['action:autosave', 'Autosave into the file'], ['action:save-flat', 'Save flattened copy'], ['action:close-doc', 'Close this drawing'], '-',
+      ['action:share', 'Share PDF…'], ['action:print-preview', 'Print / PDF…'], ['action:export-excel', 'Markups to Excel'], ['action:export-csv', 'Markups to CSV'],
+      ['action:export-json', 'Export markups (.json)'], ['action:import-json', 'Import markups (.json)'], '-',
+      ['action:backup-all', 'Back up everything on this device…'], ['action:restore-backup', 'Restore a backup…'],
+    ]],
+    ['edit', 'Edit', [
+      ['action:undo', 'Undo', 'Ctrl+Z'], ['action:redo', 'Redo', 'Ctrl+Y'], '-',
+      ['action:copy', 'Copy', 'Ctrl+C'], ['action:paste', 'Paste', 'Ctrl+V'], ['selectbox', 'Select Multiple'], ['action:select-all-page', 'Select all on this sheet', 'Ctrl+A'], ['action:find', 'Find…', 'Ctrl+F'], '-',
+      ['action:flatten', 'Flatten…'], ['action:unflatten', 'Unflatten…'], ['action:clear-markups', 'Delete all markups…'],
+    ]],
+    ['view', 'View', [
+      ['action:view-single', 'One sheet at a time'], ['action:view-continuous', 'Continuous'], ['action:fit-page', 'Fit page'], ['action:fit-width', 'Fit width', 'Ctrl+0'], '-',
+      ['action:toggle-markups', 'Markups list'], ['action:labels', 'Tool names'], ['action:theme', 'Dark'], '-',
+      ['action:show-spaces', 'Spaces on the drawing'], ['action:show-materials', 'Materials on the drawing'], ['action:show-here', "What's Here"], ['action:show-links', 'Links'], ['action:floor-tabs', 'Floor tabs'], ['action:show-tags', 'Schedule tags'], '-',
+      ['action:snap-markup', 'Snap to markups'], ['action:snap-drawing', 'Snap to the drawing'], ['action:repeat-tool', 'Repeat the tool'],
+    ]],
+    ['document', 'Document', [
+      ['action:auto-sheets', 'Auto Sheets…'], ['action:sheet-report', 'Index Report…'], ['action:page-labels', 'Page labels…'], ['action:compare', 'Compare revisions…'], '-',
+      ['action:append-pdf', 'Append pages from a PDF…'], ['action:insert-blank', 'Insert blank page after this one'], ['action:rotate-ccw', 'Rotate left'], ['action:rotate-cw', 'Rotate right'], ['action:delete-page', 'Delete page'], '-',
+      ['action:attachments', 'Attachments'], ['action:file-trades', 'Trades in this file…'], ['action:file-cons', 'Contractors in this file…'], ['action:reload-markups', 'Reload markups from the PDF…'], ['action:lengths-to-dimensions', 'Lengths into dimensions…'],
+    ]],
+    ['tools', 'Tools', [
+      '#Draw', ['pen'], ['write'], ['highlight'], ['eraser'],
+      '#Shapes and clouds', ['line'], ['arrow'], ['rect'], ['ellipse'], ['polyline'], ['polygon'], ['cloud'], ['polycloud'],
+      '#Text', ['text'], ['callout'], ['stamp'], ['legend'],
+      '#Measure', ['length'], ['polylength'], ['dimension'], ['perimeter'], ['area'], ['arearect'], ['volume'], ['count'], ['diameter'], ['angle'], ['calibrate'], ['viewport'],
+      '#Photos, punch, spaces and links', ['photopin'], ['image'], ['action:add-photo'], ['punch'], ['space'], ['spacerect'], ['link'],
+    ]],
+    ['schedules', 'Schedules', [
+      ['action:schedules', 'Schedules…'], ['action:read-schedule', 'Read a schedule from the drawing'], ['action:build-toolbox', 'Build Toolbox'], ['action:show-tags', 'Show tags'],
+    ]],
+    ['spaces', 'Spaces', [
+      ['space', 'Draw a space'], ['spacerect', 'Draw a rectangle'], ['action:space-sheet', 'Whole sheet as a space'], ['action:space-from', 'From the selected markup'], ['action:space-to-sheets', 'Add to other sheets…'], '-',
+      ['action:spaces', 'Space list'], ['action:space-levels', 'Levels…'],
+    ]],
+    ['completion', 'Completion', [
+      ['action:completion', 'Completion matrix…'], ['action:obs-matrix', 'Photo observations to the matrix…'], ['action:open-report', 'Open items report…'], ['action:export-completion', 'Matrix to Excel'], '-',
+      ['punch', 'New punch item'], ['action:punch-list', 'Punch list'], ['action:export-punch', 'Punch list to Excel'], ['action:punch-pdf', 'Punch list PDF…'],
+    ]],
+    ['help', 'Help', [['action:shortcuts', 'Keyboard shortcuts'], ['action:copy-link', 'Copy link to this app'], '@app-version']],
+  ];
+  const ICONS = { 'action:autosave': 'save', 'action:view-single': 'singlepage', 'action:view-continuous': 'continuous', 'action:append-pdf': 'plus', 'action:insert-blank': 'file', 'action:rotate-ccw': 'rotl', 'action:rotate-cw': 'rotr', 'action:delete-page': 'trash', 'action:clear-markups': 'trash', 'action:shortcuts': 'keyboard', 'action:full-keyboard': 'keyboard', 'action:fingers': 'hand' };
 
-  // compact (icons only) bar: every tool once, like the classic toolbar
-  const COMPACT = [
-    G('', ['select', 'selectbox', 'pan']),
-    G('', ['pen', 'write', 'highlight', 'eraser', 'line', 'arrow', 'rect', 'ellipse', 'cloud', 'polycloud', 'polyline', 'polygon', 'text', 'callout', 'stamp', 'legend', 'photopin', 'image', 'action:add-photo', 'punch', 'space', 'link', 'action:flatten']),
-    G('', ['dimension', 'calibrate', 'viewport', 'length', 'polylength', 'perimeter', 'area', 'arearect', 'volume', 'diameter', 'angle', 'count']),
-    G('', ['action:snap-markup', 'action:snap-drawing', 'action:repeat-tool']),
-    G('', ['action:auto-sheets', 'action:view-mode', 'action:zoom-out', 'zoom', 'action:zoom-in']),
+  // the strip on the left: a panel each (its name is the panel's data-body in index.html)
+  const PANELS = [
+    ['files', 'folder', 'Files'], ['pages', 'grid', 'Pages'], ['bookmarks', 'bookmark', 'Bookmarks'], ['sheets', 'sheetsdisc', 'Sheets'], ['layers', 'layerset', 'Layers'], ['spaces', 'spacetree', 'Spaces'],
+    ['props', 'gear', 'Properties'], ['chest', 'toolbox', 'Tool Chest'], ['schedules', 'schedules', 'Schedules'], ['punch', 'checklist', 'Punch'], ['attach', 'clip', 'Photos'], ['search', 'search', 'Search'],
+  ];
+  // the strip on the right: a button for each kind of tool — the one used last; its corner says there are more (null: a line)
+  const GROUPS = [
+    ['text'], ['pen', 'write', 'eraser'], ['highlight'], ['callout'], ['cloud', 'polycloud'], ['rect', 'ellipse', 'line', 'arrow', 'polyline', 'polygon'], ['stamp'], ['photopin', 'image', 'action:add-photo'], ['punch'], null,
+    ['length', 'polylength', 'dimension', 'perimeter'], ['area', 'arearect', 'volume'], ['count', 'legend'], ['angle', 'diameter'], ['calibrate', 'viewport'], null,
+    ['space', 'spacerect'],
   ];
 
+  const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
-
-  function zoomSelectHTML() {
-    const opts = [['fit-width', 'Fit width'], ['fit-page', 'Fit page'], ['0.5', '50%'], ['0.75', '75%'], ['1', '100%'], ['1.5', '150%'], ['2', '200%'], ['3', '300%'], ['4', '400%']];
-    return `<select class="zoom-select" title="Zoom">${opts.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}<option value="custom" hidden>—</option></select>`;
-  }
-
-  function buttonHTML(id, small) {
-    if (id === 'zoom') return zoomSelectHTML();
-    const [icon, label, title] = T[id];
-    const isAction = id.startsWith('action:');
-    const attr = isAction ? `data-action="${id.slice(7)}"` : `data-tool="${id}"`;
-    return `<button class="tb${isAction ? '' : ' tool'}" ${attr} title="${esc(title)}" aria-label="${esc(label)}"><i data-icon="${icon}"></i>${small ? '' : `<span class="lbl">${esc(label)}</span>`}</button>`;
-  }
-
-  function groupHTML(g) {
-    return `<div class="rb-group"><div class="rb-items">${g.items.map((id) => buttonHTML(id)).join('')}</div>${g.caption ? `<div class="rb-cap">${esc(g.caption)}</div>` : ''}</div>`;
-  }
-
-  const state = { labels: true, tab: 'home' };
+  const isAction = (id) => id.startsWith('action:');
+  const attr = (id) => (isAction(id) ? `data-action="${id.slice(7)}"` : `data-tool="${id}"`);
+  const icon = (n) => (n ? `<i data-icon="${n}"></i>` : '<i></i>');
   function read(k, d) {
     try {
       const v = localStorage.getItem(k);
@@ -205,46 +186,65 @@
     }
   }
   function write(k, v) {
-    try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* ignore */ }
+    try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* not kept */ }
   }
 
-  /** (Re)build the ribbon body. Returns nothing; the app re-applies button states via PE.ribbon.onBuild. */
+  function rowHTML(row) {
+    if (row === '-') return '<hr />';
+    if (row[0] === '#') return `<h3>${esc(row.slice(1))}</h3>`;
+    if (row[0] === '@') return `<hr /><div class="menu-label" id="${row.slice(1)}"></div>`;
+    const [id, text, keys, off] = row, t = T[id];
+    return `<button type="button" role="menuitem"${isAction(id) ? '' : ' class="tool"'} ${attr(id)}${t ? ` title="${esc(t[2])}"` : ''}${off ? ' hidden' : ''}>` +
+      `${icon(ICONS[id] || (t && t[0]))}<span class="mt">${esc(text || t[1])}</span>${keys ? `<kbd>${keys}</kbd>` : ''}</button>`;
+  }
+
+  /* ---- the tools' strip ---- */
+  let last = {}; // the tool each button shows: the one of its kind used last
+  const shown = (k) => (GROUPS[k].includes(last[k]) ? last[k] : GROUPS[k][0]);
+  function fill(b, id) {
+    const [ic, label, tip] = T[id];
+    b.dataset.tool = id;
+    b.title = tip;
+    b.setAttribute('aria-label', label);
+    b.innerHTML = `${icon(ic)}<span class="nm">${esc(label)}</span>`;
+    PE.icons.hydrate(b);
+  }
+  /** A tool is picked (here, in a menu, with its key): its button shows it. */
+  function use(tool) {
+    const k = GROUPS.findIndex((g) => g && g.includes(tool));
+    if (k < 0 || shown(k) === tool) return;
+    last[k] = tool;
+    write('pe:strip', last);
+    fill(document.querySelector(`#strip-r [data-group="${k}"]`), tool);
+  }
+  /** What's under a button of the tools' strip, to pick from: false when it's just that one. */
+  function flyout(k) {
+    const g = GROUPS[k];
+    if (g.length < 2) return false;
+    $('menu-fly').innerHTML = g.map((id) => rowHTML([id])).join('');
+    PE.icons.hydrate($('menu-fly'));
+    return true;
+  }
+
+  function setNames(on) {
+    PE.frame.names = !!on;
+    write('pe:names', !!on);
+    $('app').classList.toggle('names', !!on);
+  }
+
   function build() {
-    const rb = document.getElementById('ribbon');
-    rb.classList.toggle('compact', !state.labels);
-    document.getElementById('rb-tabs').innerHTML = Object.entries(TAB_NAMES)
-      .map(([k, n]) => `<button class="rb-tab${k === state.tab ? ' active' : ''}" data-rtab="${k}">${n}</button>`)
-      .join('');
-    const groups = state.labels ? TABS[state.tab] : COMPACT;
-    document.getElementById('rb-body').innerHTML = groups.map(groupHTML).join('');
-    if (PE.icons) PE.icons.hydrate(rb);
-    if (PE.ribbon.onBuild) PE.ribbon.onBuild();
+    last = read('pe:strip', {}) || {};
+    $('menus').innerHTML = MENUS.map(([id, name]) => `<button type="button" class="mb" data-menu="${id}" aria-haspopup="menu">${name}</button>`).join('');
+    $('menu-box').innerHTML = MENUS.map(([id, name, rows]) => `<div class="menu bar-menu${id === 'tools' ? ' grid' : ''}" id="menu-${id}" role="menu" aria-label="${name}" hidden>${rows.map(rowHTML).join('')}</div>`).join('') +
+      '<div class="menu bar-menu fly" id="menu-fly" role="menu" hidden></div>';
+    $('strip-l').innerHTML = PANELS.map(([id, ic, name]) => `<button type="button" class="tb tab" data-tab="${id}" title="${name}" aria-label="${name}" aria-pressed="false">${icon(ic)}<span class="nm">${name}</span></button>`).join('');
+    $('strip-r').innerHTML = GROUPS.map((g, k) => (g ? `<button type="button" class="tb tool${g.length > 1 ? ' more' : ''}" data-group="${k}"></button>` : '<hr />')).join('');
+    GROUPS.forEach((g, k) => g && fill(document.querySelector(`#strip-r [data-group="${k}"]`), shown(k)));
+    setNames(read('pe:names', false));
+    PE.icons.hydrate($('menu-box'));
+    PE.icons.hydrate($('strip-l'));
   }
 
-  function setLabels(on) {
-    state.labels = !!on;
-    write('pe:ribbonLabels', state.labels);
-    build();
-  }
-  function setTab(t) {
-    if (!TABS[t]) return;
-    state.tab = t;
-    write('pe:ribbonTab', t);
-    build();
-  }
-
-  function init() {
-    state.labels = read('pe:ribbonLabels', true);
-    state.tab = read('pe:ribbonTab', 'home');
-    if (!TABS[state.tab]) state.tab = 'home';
-    document.getElementById('rb-quick').innerHTML = ['action:home', 'action:open', 'action:save', 'action:undo', 'action:redo'].map((id) => buttonHTML(id, true)).join('');
-    document.getElementById('rb-right-tools').innerHTML = ['action:labels', 'action:theme', 'action:toggle-right'].map((id) => buttonHTML(id, true)).join('');
-    document.getElementById('rb-tabs').addEventListener('click', (e) => {
-      const b = e.target.closest('[data-rtab]');
-      if (b) setTab(b.dataset.rtab);
-    });
-    build();
-  }
-
-  PE.ribbon = { init, build, setLabels, setTab, get labels() { return state.labels; }, onBuild: null };
+  PE.frame = { use, flyout, setNames, names: false, toolName: (t) => (T[t] ? T[t][1] : ''), panelName: (id) => (PANELS.find((p) => p[0] === id) || [])[2] || '' };
+  build(); // (before js/app.js, which finds its buttons there)
 })();

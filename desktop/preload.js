@@ -33,6 +33,8 @@ if (location.origin === 'app://pdfsmith') {
         ipcRenderer.send('desk:finished', how === 'reload' ? 'reload' : 'close');
       }
     }),
+    /** Dark or light, as the pages are: the window's own bar and menus. */
+    look: (l) => ipcRenderer.send('desk:look', l),
     checkForUpdates: () => ipcRenderer.invoke('desk:check-updates'),
     /** The app that opens PDFs: 'status' → { windows, isDefault }; 'set' → Windows' Settings opened to choose PDFSmith. */
     defaultApp: (what) => ipcRenderer.invoke('desk:default-app', what === 'set' ? 'set' : 'status'),

@@ -40,11 +40,11 @@ runs without installing anything (from a USB stick, or where installing isn't al
   the pages it came with. After a start that crashed (a graphics driver can do that), the next one
   runs without the graphics card. If yours still doesn't open, run the newest installer over it:
   your drawings and settings stay.
-- **Set as default PDF app:** so PDFs open in PDFSmith when you double-click them, use **⋯ › Set as
-  default PDF app…** (or **File › Set as default PDF app…**). Windows' Settings opens at PDFSmith: click
+- **Set as default PDF app:** so PDFs open in PDFSmith when you double-click them, use **PDFSmith › Set as
+  default PDF app…**. Windows' Settings opens at PDFSmith: click
   the box under **.pdf**, choose **PDFSmith**, then **Set default** (on Windows 10: *Choose default apps by
   file type* › **.pdf** › **PDFSmith**), and click **Done** back in PDFSmith. Windows lets only you make
-  that choice, programs can't; once it's made, the ⋯ menu shows **✓ PDFSmith is your default PDF app**.
+  that choice, programs can't; once it's made, the PDFSmith menu shows **✓ PDFSmith is your default PDF app**.
   The portable program is added to Windows' list of apps for PDFs when you do this. (A PDFSmith program
   from before 1.99.5 shows the same steps to take in Windows' Settings yourself; the newest one opens it.)
 - **PDFs from Windows:** right-click a PDF › **Open with** › **PDFSmith** (tick *Always* to make it the
@@ -70,8 +70,8 @@ runs without installing anything (from a USB stick, or where installing isn't al
 - **Updates:** it works offline from the start (the app is inside the program). When you're online it
   quietly fetches the newest PDFSmith from the website and asks: **Restart now** or **Later** (used the
   next time it opens). Unsaved changes are asked about first. Left open for hours or days, it looks again
-  every hour: a bar says **A newer PDFSmith is out** — **Update** or **Not now**. **⋯ › Check for
-  updates…** (it shows the version you have) or **Help › Check for updates…** does it now.
+  every hour: a bar says **A newer PDFSmith is out** — **Update** or **Not now**. **PDFSmith › Check
+  for updates…** (it shows the version you have) does it now.
 - **Your work:** markups, stamps, tool sets and settings are kept in Windows' app data for PDFSmith
   (separate from the browser's), and stay when you update or uninstall it.
 - **Web links** in a PDF open in your browser.
@@ -97,18 +97,18 @@ the program its version.
 | **Markups list** | Sortable and filterable table with subject, sheet/page label, label, measurement, author, date, status and comment, plus live totals. **Column filters** like Bluebeam's: tick the subjects, pages, colors, statuses… to show, and **Select all** selects every markup the list shows; see [Picking markups from the list](#picking-markups-from-the-list) |
 | **Excel export** | **Export to Excel** builds a `.xlsx` workbook like Bluebeam's Markups Summary: a *Summary* sheet with quantities grouped by subject and label plus totals, a *By Page* sheet, and a *Markups* sheet with every markup's length, perimeter, area, depth, volume, count, scale, author, date, status, comments and trade. A *Photos* sheet has a row for each photo (its floor, apartment, trade and description), and a *By Trade* sheet a row for each space and trade, with its status and notes (each photo's description), every trade in the file listed for each apartment, like a trade status form. Each time, you tick the **sheets and columns** to export; your choice is ticked the next time. CSV is also available, with its columns chosen the same way |
 | **Tool Chest** | Tool sets ready for takeoff and review: Markup, Review Stamps, Areas & Volumes (flooring, ceilings, concrete), Linear and Counts. Each tool remembers its color, settings, subject and label, so quantities group correctly in the summary. Save your own tools, then **Export** a set to a tool set file (`.json`) that teammates can **Import** |
-| **Spaces** | Like Bluebeam's Spaces: name your levels (Floor › Apartment › Room › Closet…), draw the spaces, and every markup inside one shows where it is, e.g. *4th floor › 401 › Bedroom 2 › Closet right*. The path appears in Properties, the markups list, Excel (a column per level plus a **By Space** sheet), the punch list and its PDF. Every space tool is on the ribbon's own **Spaces** tab; see [Spaces](#spaces) |
+| **Spaces** | Like Bluebeam's Spaces: name your levels (Floor › Apartment › Room › Closet…), draw the spaces, and every markup inside one shows where it is, e.g. *4th floor › 401 › Bedroom 2 › Closet right*. The path appears in Properties, the markups list, Excel (a column per level plus a **By Space** sheet), the punch list and its PDF. Every space tool is in the **Spaces** menu; see [Spaces](#spaces) |
 | **Completion matrix** | Before the punch list (like a Studio Session for completion): every room down the side with each level in its own column (*Floor 1 \| Room 303 \| Kitchen*), the things you track across the top (windows, light fixtures, appliances…), and how many of each are done. A tab for each **trade** shows only its list. Every item, room and product takes time-stamped **notes** and **action items**. Each item holds its specification, submittal and approval, RFI, and order and delivery dates, goes in a phase (sort and filter by phase), and takes its quantity (EA, SF, LF) from what you draw for it, room by room. Tap a cell to check items off. It uses Bluebeam's own **Completed** status, so the office sees the same check-offs. **Excel** and **📍 Punch open items** are one tap away; see [Completion matrix](#completion-matrix-before-the-punch-list) |
-| **Punch list** | Tap the spot with the **Punch** tool, add a photo, description and trade, and a numbered pin goes on the drawing. Any markup can join the list too. The **Punch** tab tracks Open, Ready for review and Closed items, and **Export Excel** writes the list with a photo in every row; see [Punch list](#punch-list) |
+| **Punch list** | Tap the spot with the **Punch** tool, add a photo, description and trade, and a numbered pin goes on the drawing. Any markup can join the list too. The **Punch** panel tracks Open, Ready for review and Closed items, and **Export Excel** writes the list with a photo in every row; see [Punch list](#punch-list) |
 | **Photos & attachments** | Put photos on the drawing with the **Photo** tool, attach photos to any markup, and attach photos or files (PDFs, spreadsheets…) to the whole PDF. All of it is saved inside the PDF where Bluebeam can open it; see [Photos and attachments](#photos-and-attachments) |
-| **Legends** | Like Bluebeam's Legend (**Markup › Legend** or **Measure › Legend**, Shift+L): a table of the markups on the sheet (or every sheet), each kind with its symbol, how many and how much, that keeps up as you mark up; see [Legends](#legends) |
-| **Compare** | Like Bluebeam's Overlay and Compare (**View › Compare**): lay this sheet over an older revision (another PDF, or another page). What changed shows red and blue, and **☁ Cloud the changes** puts revision clouds round it; see [Comparing revisions](#comparing-revisions) |
-| **Layers** | Like Bluebeam's Layers panel (**View › Layers**): show or hide the drawing's own layers (CAD layers in the PDF) and markup layers, make layers and put markups on them. Saved in the PDF, where Bluebeam and Acrobat show them; see [Layers](#layers) |
-| **Schedules and keynotes** | **View › Schedules**: a sheet's lighting fixture schedule, keynotes, doors, equipment… — filed in a folder for each discipline, a line each with its details (items, sheet, marked, layer), a click for its page. **Read Schedule** reads one from the drawing (drag a box around its table, every part of it shown as on the drawing; a discipline's tables can be one schedule) — or pick its kind and type it in, its headings filled in. Then **hover a tag** on the plans (*A*, *3E*, *D101*) to see its row by it; on iPad, tap it. **Show Tags** outlines them. **How many** of each type on each sheet, and **count markups** from them for the takeoff — one for each fixture, its row in Properties heading by heading, a Tool Chest set of its types. Edited in a grid, in Excel, kept in the PDF; see [Schedules and keynotes](#schedules-and-keynotes-what-the-tags-on-the-plans-mean) |
-| **Auto Sheets** | One click (**View › Sheets › Auto Sheets**) reads every sheet's number and name from its title block and every reference to another sheet. A **review** shows the index and the hyperlinks, with a picture of what was read, to check and fix. **Apply** then makes the **page labels** (*A-200.00 - North Elevation*), a **bookmark per sheet** named the same, and **links** from the details, sections, callouts, notes and the drawing index to their sheets. Tap a link to go there, **← Back** to come back. The links are the PDF's own, so Bluebeam follows them too. A record of each run is kept in the PDF: **View › Sheets › Index Report** shows it, with Excel and PDF exports. Each sheet's **discipline** and **floor** are read too: the **Sheets** view lists them by discipline, and **floor tabs** on a plan go to the other disciplines' sheets of the same floor at the same spot; see [Auto Sheets](#auto-sheets-labels-bookmarks-and-links-in-one-click) |
-| **Pages** | The left panel has three tabs: **Pages** (thumbnails), **Search** and **Bookmarks**. The files, the punch list and the space list open there from the ribbon (**Attachments**, **Punch List**, **Space List**), with a tab while they're open. Rotate, delete, insert a blank page, append another PDF. **Page labels** (sheet numbers such as A-101 instead of 1, 2, 3) and **bookmarks**, like Bluebeam's, saved in the PDF; see [Page labels and bookmarks](#page-labels-and-bookmarks) |
-| **Find** | **Ctrl+F** (or **Find** in the Home tab): words on the drawings, your notes and spaces, on every sheet, lit up as you type. See [Find](#find) |
-| **Saving** | **Ctrl+S** saves back into the PDF you opened, as Bluebeam does (Chrome and Edge; other browsers download a copy). **Ctrl+Shift+S** saves a copy elsewhere. Markups stay editable in Bluebeam Revu and Acrobat, with author, subject, comments, status and measurement scale. A dot next to the file name shows unsaved changes. Recent projects open with one tap from the start screen. **⋯ → Share PDF** sends the file through the system share menu, and **Save flattened copy** saves a copy with every markup burned into the page (to burn some of them into the drawing you're working on, use [Flatten](#flatten)). Work also auto-saves in the browser |
+| **Legends** | Like Bluebeam's Legend (**Tools › Legend**, Shift+L): a table of the markups on the sheet (or every sheet), each kind with its symbol, how many and how much, that keeps up as you mark up; see [Legends](#legends) |
+| **Compare** | Like Bluebeam's Overlay and Compare (**Document › Compare revisions…**): lay this sheet over an older revision (another PDF, or another page). What changed shows red and blue, and **☁ Cloud the changes** puts revision clouds round it; see [Comparing revisions](#comparing-revisions) |
+| **Layers** | Like Bluebeam's Layers panel (**Layers**, on the left): show or hide the drawing's own layers (CAD layers in the PDF) and markup layers, make layers and put markups on them. Saved in the PDF, where Bluebeam and Acrobat show them; see [Layers](#layers) |
+| **Schedules and keynotes** | **Schedules › Schedules…**: a sheet's lighting fixture schedule, keynotes, doors, equipment… — filed in a folder for each discipline, a line each with its details (items, sheet, marked, layer), a click for its page. **Read a schedule** reads one from the drawing (drag a box around its table, every part of it shown as on the drawing; a discipline's tables can be one schedule) — or pick its kind and type it in, its headings filled in. Then **hover a tag** on the plans (*A*, *3E*, *D101*) to see its row by it; on iPad, tap it. **Show tags** outlines them. **How many** of each type on each sheet, and **count markups** from them for the takeoff — one for each fixture, its row in Properties heading by heading, a Tool Chest set of its types. Edited in a grid, in Excel, kept in the PDF; see [Schedules and keynotes](#schedules-and-keynotes-what-the-tags-on-the-plans-mean) |
+| **Auto Sheets** | One click (**Document › Auto Sheets…**) reads every sheet's number and name from its title block and every reference to another sheet. A **review** shows the index and the hyperlinks, with a picture of what was read, to check and fix. **Apply** then makes the **page labels** (*A-200.00 - North Elevation*), a **bookmark per sheet** named the same, and **links** from the details, sections, callouts, notes and the drawing index to their sheets. Tap a link to go there, **← Back** to come back. The links are the PDF's own, so Bluebeam follows them too. A record of each run is kept in the PDF: **Document › Index Report…** shows it, with Excel and PDF exports. Each sheet's **discipline** and **floor** are read too: the **Sheets** panel lists them by discipline, and **floor tabs** on a plan go to the other disciplines' sheets of the same floor at the same spot; see [Auto Sheets](#auto-sheets-labels-bookmarks-and-links-in-one-click) |
+| **Pages** | The strip on the left has a button for each panel, one open at a time: **Files**, **Pages** (thumbnails), **Bookmarks**, **Sheets**, **Layers**, **Spaces**, **Properties**, **Tool Chest**, **Schedules**, **Punch**, **Photos** and **Search**; see [The layout](#the-layout). Rotate, delete, insert a blank page, append another PDF. **Page labels** (sheet numbers such as A-101 instead of 1, 2, 3) and **bookmarks**, like Bluebeam's, saved in the PDF; see [Page labels and bookmarks](#page-labels-and-bookmarks) |
+| **Find** | **Ctrl+F** (or **Edit › Find…**): words on the drawings, your notes and spaces, on every sheet, lit up as you type. See [Find](#find) |
+| **Saving** | **Ctrl+S** saves back into the PDF you opened, as Bluebeam does (Chrome and Edge; other browsers download a copy). **Ctrl+Shift+S** saves a copy elsewhere. Markups stay editable in Bluebeam Revu and Acrobat, with author, subject, comments, status and measurement scale. A dot next to the file name shows unsaved changes. Recent projects open with one tap from the start screen. **File › Share PDF…** sends the file through the system share menu, and **Save flattened copy** saves a copy with every markup burned into the page (to burn some of them into the drawing you're working on, use [Flatten](#flatten)). Work also auto-saves in the browser |
 | **Bluebeam round trip** | Opening a PDF turns the markups already in it into editable markups, whether they came from this app, Bluebeam Revu or Acrobat. That covers clouds, shapes, lines and arrows, pen strokes, text boxes, callouts, and length, polylength, area and perimeter measurements. Replies become part of the comment, review status (Accepted, Rejected…) carries over, and the measurement scale is picked up. Markups saved from this app come back exactly as they were unless someone changed them elsewhere, in which case the changes are kept. Other programs' links (they work here too: tap one), form fields and markup types the app doesn't have stay in the PDF untouched |
 
 ## Working offline
@@ -152,7 +152,7 @@ then.
   - If the microphone is blocked: on Windows, **Settings › Privacy & security › Microphone**; on iPad
     and iPhone, allow it when PDFSmith asks.
 
-- **📷 Photo Pin: several photos at one spot.** Pick **Photo Pin** (**Photos & Punch** tab) and tap the
+- **📷 Photo Pin: several photos at one spot.** Pick **Photo Pin** (the pin with a camera on the right, or the **Tools** menu) and tap the
   spot on the drawing. The camera opens and stays open: tap the round shutter for each photo, as many
   as you like, then **✓ Done**. They're all pinned there, on a blue camera pin that shows how many.
   - Each photo appears as a thumbnail along the bottom; its **✕** leaves it out. **Library** adds
@@ -168,7 +168,7 @@ then.
   - The first time, iPad asks to let PDFSmith use the camera. If the camera isn't allowed, or there
     isn't one, **Take or choose photos** picks them instead.
   - On a keyboard: **Space** takes a photo, **Enter** is Done, **Esc** cancels.
-- **Photo on the drawing:** pick the **Photo** tool (**Photos & Punch** tab, or Shift+P) and tap where
+- **Photo on the drawing:** pick the **Photo** tool (**Tools › Photo**, or Shift+P) and tap where
   the photo goes. On iPad the camera opens and stays open, as for a Photo Pin: take as many photos as
   you like and tap **✓ Done** (its **Library** chooses ones you've already taken). On a computer you
   choose the photo files. Several photos are placed side by side around where you tapped. The new
@@ -189,7 +189,7 @@ then.
   when one finger otherwise scrolls the drawing. Photos lie underneath your other markups, so
   clouds and arrows drawn over a photo stay visible.
 - **Photos on a markup:** select any markup (a cloud, a count, a Bluebeam rectangle…) and tap
-  **📷 Add photo** in Properties, or **Attach Photo** in the ribbon. On iPad the camera opens, so you
+  **📷 Add photo** in Properties, or **Tools › Attach Photo**. On iPad the camera opens, so you
   can take several in a row (its **Library** chooses ones already taken); on a computer you pick the
   files, several at once. A
   blue camera badge appears on the markup; tap it to see its photos. The **Photos** column of the
@@ -205,9 +205,9 @@ then.
   keyboard up, the photo and the boxes both stay above it. It is optional: leave the box empty to
   skip a photo (no trade is put on it either). Add or change a description later by tapping the text
   next to the photo in Properties, or **✎** under the photo in the full-screen view. For a photo on the drawing, the description is its comment.
-  Files attached to the whole PDF have a description too. Descriptions show in the Attachments
-  tab and in the Excel/CSV export (*Photo Descriptions*). To stop the question, tick *Don't ask
-  when I add photos*. To turn it back on, use **⋯ → Ask for photo descriptions**.
+  Files attached to the whole PDF have a description too. Descriptions show in the Photos
+  panel and in the Excel/CSV export (*Photo Descriptions*). To stop the question, tick *Don't ask
+  when I add photos*. To turn it back on, use **PDFSmith › Ask for photo descriptions**.
 - **Observations, each for a trade:** a photo showing several trades' work (a broken GFI cover and
   caulking at the base) takes an observation for each: **＋ Another observation, for another trade**
   adds one, with its own trade; ✕ takes one off. Tap the photo again to change them. In Excel, all of a
@@ -217,19 +217,19 @@ then.
 - **Trades:** under a photo's description, a **Trade** box (*A&R Elec.*, *Tindel*…) and the file's
   trades as buttons: tap one, or type it (the buttons narrow to what matches). The last trade you used is there already for the next photo. A trade typed for a photo is
   kept in the PDF itself, in the file's list of trades, so every photo (and punch item) in that file
-  offers it, on any device that opens it. **⋯ → Trades in this file…** shows the list to add to,
+  offers it, on any device that opens it. **Document › Trades in this file…** shows the list to add to,
   reorder or tidy, one per line. The trade shows with the photo's description, in the comment
   Bluebeam reads, and in Excel (a **Trade** column, the **Photos** sheet and the **By Trade** sheet).
 - **Contractors:** under the trade, a **Contractor** box: who does the work. Type a name once and it's kept in the PDF
   itself, so every photo and punch item in that file offers it as a button, on any device that opens it (names from your other files
   come up as you type). Pick a trade and the contractor you gave it before comes with it; pick another one to change it.
-  **⋯ → Contractors in this file…** shows the list to add to or tidy, and fills in a contractor for everything of a trade
+  **Document › Contractors in this file…** shows the list to add to or tidy, and fills in a contractor for everything of a trade
   that doesn't have one yet. The contractor shows in the matrix, the open items and punch reports, Excel (a **Contractor**
   column) and Bluebeam (*[Electrical · A&R Elec.] GFI has a broken cover plate*).
 - **If PDFSmith closes with the camera open** (a call, iPad clearing memory), the photos already taken
   aren't lost: open the drawing again and it offers to put them where you were taking them. It also
   says so when a photo couldn't be kept, or when the device's storage is full.
-- **Files on the whole PDF:** the **Attachments** tab on the left lists the files attached to the
+- **Files on the whole PDF:** the **Photos** panel on the left lists the files attached to the
   PDF itself (and every photo in it). **Add photo** and **Add file** attach more; the trash button
   removes one.
 
@@ -256,16 +256,13 @@ from markups as attachments of the PDF.
 
 ## Spaces
 
-- **The Spaces tab of the ribbon** (between Measure and Photos & Punch) has every space tool in one place:
-  - **Draw:** **Space** (tap the corners), **Space Rect**, **Sheet Space** (the whole sheet) and
-    **From Markup** (select a shape first).
-  - **Organize:** **Space List** (the list of spaces, on the left) and **Levels**.
-  - **Show:** **Spaces**, **Materials** and **What's Here** (see
-    [Marking up room by room](#marking-up-room-by-room)).
-  - **Completion:** the **Completion** matrix and **Matrix Excel**, its workbook straight away.
-  - **Snap:** **Snap Markup**, **Snap Drawing** and **Repeat Tool**, to trace walls.
-- **Levels:** in the space list on the left (**Space List**), tap **Edit** next to *Levels* (or **Levels** in the
-  ribbon). Each level has a row, the top one first, with the spaces on it under its name. The default is Floor, Apartment,
+- **The Spaces menu** has every space tool in one place: **Draw a space** (tap the corners), **Draw a rectangle**,
+  **Whole sheet as a space**, **From the selected markup** (select a shape first), **Add to other sheets…**, the
+  **Space list** (the list of spaces, on the left) and **Levels…**. The two drawing tools are at the bottom of the strip
+  on the right too. The **View** menu shows and hides them: **Spaces on the drawing**, **Materials on the drawing** and
+  **What's Here** (see [Marking up room by room](#marking-up-room-by-room)).
+- **Levels:** in the space list on the left, tap **Edit** next to *Levels* (or **Spaces › Levels…**).
+  Each level has a row, the top one first, with the spaces on it under its name. The default is Floor, Apartment,
   Room, Area; you could use, say, Floor, Building, Unit, Room, Closet (up to 12).
   - Tap a name to change it, **▲ ▼** to move it, **✕** to take it out, **＋ Add a level** for another.
   - **The spaces keep their level:** put *Project Building* above *Building*, and an apartment is still an Apartment and a
@@ -279,8 +276,8 @@ from markups as attachments of the PDF.
   reads **Room 401 Bedroom Closet**. Punch items fill in their location from it, and every Excel
   export has a **Location** column. **Location starts at** (in the same Levels box) chooses the
   level it starts from.
-- **Showing them:** spaces stay hidden until you tap **Spaces** (ribbon, matrix, or *Show spaces*
-  here). They show on their own while you draw one, and a space you pick in this tab shows while
+- **Showing them:** spaces stay hidden until you tap **Spaces** (**View › Spaces on the drawing**, the matrix, or *Show spaces*
+  in the list). They show on their own while you draw one, and a space you pick in the list shows while
   it's selected.
 - **Drawing spaces:**
   - **Whole sheet** makes the sheet a space, such as *4th floor*. List more pages to give
@@ -295,8 +292,8 @@ from markups as attachments of the PDF.
     and tap **⬠ Make a space from this shape**.
 - **The same space on other disciplines' sheets:** draw it once, on the architectural plan, then add it to
   the plumbing, mechanical and electrical sheets.
-  - Select the space and tap **＋ Add to other disciplines' sheets…** in Properties (or **Other Sheets** in
-    the ribbon's Spaces tab, **Other sheets…** beside it on the iPad, or the note after drawing one).
+  - Select the space and tap **＋ Add to other disciplines' sheets…** in Properties (or **Spaces › Add
+    to other sheets…**, **Other sheets…** beside it on the iPad, or the note after drawing one).
   - Tick the sheets: those of the same floor are listed by discipline; any other sheet can be picked too.
     Only that space goes, unless you tick **With the spaces inside it**.
   - On each sheet, **drag it into place** from anywhere inside it (**−** and **＋** size it, its corners
@@ -367,7 +364,7 @@ from markups as attachments of the PDF.
   - at the top of Properties and in the markups list's **Space** column (search it too);
   - in Excel: one column per level (blank where a markup has fewer levels), its **Location**, and
     a **By Space** sheet that counts and totals by space;
-  - in the punch list: the form, the Punch tab, the Excel and the PDF report.
+  - in the punch list: the form, the Punch panel, the Excel and the PDF report.
   Punch items also carry it into Bluebeam, in the line starting *Punch #…*.
 - **Photos too:** a photo placed on the drawing takes the space it's in. A photo attached to a
   markup takes that markup's space. The space shows when you're asked to describe the photo,
@@ -401,15 +398,14 @@ the kitchens. When the work is nearly done, what's left becomes the punch list.
   point on each grab bar, or a cloud or stamp with the subject *Cabinets* in each kitchen. Every
   point of a count is checked off on its own. Saving these as tools in the **Tool Chest** keeps the
   subjects the same everywhere.
-- **Open it:** **▦ Completion matrix** at the top of the space list on the left, **Completion** in
-  the ribbon's Spaces tab, or **⋯ → Completion matrix**. **Matrix Excel** in the ribbon's
-  Spaces tab saves the workbook without opening the matrix.
+- **Open it:** **▦ Completion matrix** at the top of the space list on the left, or **Completion ›
+  Completion matrix…**. **Completion › Matrix to Excel** saves the workbook without opening the matrix.
 - **The order of the floors:** from the lowest up (Cellar, Ground, 2nd, 3rd… Roof), each floor's
   apartments and rooms by name, whatever order you drew them in, with an upper level before a lower one beside it (a
   Project Building before a Building). **⇅ Order…** on the bar (or tap the
-  *Floor* heading; also in the Spaces tab) changes it: **Highest floor first**, **As on the sheets**, or
+  *Floor* heading; also in the Spaces list) changes it: **Highest floor first**, **As on the sheets**, or
   **My own order** — drag a floor by ☰ (what's in it comes along) or use ▲ ▼; an apartment or room moves
-  within its floor. The matrix, the Spaces tab and Excel follow it. It's kept in the PDF, and Undo takes
+  within its floor. The matrix, the Spaces list and Excel follow it. It's kept in the PDF, and Undo takes
   it back. A floor you rename keeps its place; one drawn later goes after the ones you put in order.
 - **Reading it:** one row per room, with each of its levels in its own column, for example
   *Floor 1 | Room 303 | Kitchen*. A space with fewer levels leaves the rest blank, for example
@@ -436,7 +432,7 @@ the kitchens. When the work is nearly done, what's left becomes the punch list.
     the tab you left. In Bluebeam, each markup's comment has its trade (*Trade: Windows*).
 - **What your photos show (observations):** an observation written on a photo can be tracked too. Beside
   the photo, tap **▦ Track in Completion matrix** under it. For many at once, tap **📷 Observations…** in the
-  matrix (also in the ribbon's Photos & Punch tab, the ⋯ menu and the pin's Properties) and tick the ones
+  matrix (also **Completion › Photo observations to the matrix…** and the pin's Properties) and tick the ones
   to add, listed by apartment. Each goes in the room its pin is in, under its trade's column (marked 📷),
   or a column you pick, such as *Cabinets*. A pin outside every space goes under *Not in a space* until
   you draw the space around it.
@@ -505,7 +501,7 @@ your name.
 ### Open items report
 
 A printed report of what's still open on the completion list, with its photos and what you wrote about them. Open it with
-**🖨 Open items report…** in the matrix, **Open Items** in the ribbon's Photos & Punch tab, or the ⋯ menu.
+**🖨 Open items report…** in the matrix, or **Completion › Open items report…**.
 Finished items are left out.
 
 - **Photo log:** a summary by trade and floor, then up to three items to a page: a large photo, what needs to be done, the
@@ -637,7 +633,7 @@ Each item can take its quantity from what you draw for it: a **count** (EA), an 
   is in the room's list in the matrix (**👁 Show what's marked up here**) and in Properties when a
   space is selected. It includes the spaces inside the room (a closet in a bedroom) and stays on
   until you turn it off; the **Materials** switch turns it off for every room at once.
-- **What's Here in the ribbon** (Spaces tab) works any time, not only while marking up an item:
+- **View › What's Here** works any time, not only while marking up an item:
   - Tap it, then tap rooms on the plan. The rooms show while you pick. Each room you tap shows
     everything marked up in it and gets an orange outline; tap a room again to hide it.
   - The bar at the bottom counts the rooms shown. **Hide all** turns them all off; **✓ Done** (or
@@ -657,10 +653,10 @@ Each item can take its quantity from what you draw for it: a **count** (EA), an 
   Item details. **＋ Item** asks for its color straight away. Undo works on all of these.
 - **Hidden until you show them:** markups drawn for materials (counts, areas and lengths named
   after an item) and spaces stay hidden, so the plan stays clean. One tap shows them:
-  **Materials** and **Spaces** in the ribbon's Spaces tab, the same two switches at the
-  top of the matrix, and *Show spaces* in the Spaces tab. They also show on their own while you
+  **Materials** and **Spaces on the drawing** in the View menu, the same two switches at the
+  top of the matrix, and *Show spaces* in the Spaces list. They also show on their own while you
   work with them: an item while you're marking it up, spaces while you draw one, and any markup
-  or space while it's selected (picked in the list, the matrix or the Spaces tab). Hidden
+  or space while it's selected (picked in the markups list, the matrix or the Spaces list). Hidden
   markups can't be tapped by accident and nothing snaps to them.
 - **One material, or one markup:** in the matrix, the **👁** under a material's column heading
   (or **👁 Shown / 🚫 Hidden** on its card) shows or hides just that material. In a list, the 👁
@@ -676,7 +672,7 @@ saved inside the PDF with the spaces, for PDFSmith; Bluebeam doesn't show them.
 
 ## Punch list
 
-- **New item:** tap **Punch** (**Photos & Punch** tab, or Shift+O), then tap the spot that needs
+- **New item:** tap **Punch** (the pin on the right, or Shift+O), then tap the spot that needs
   fixing. A short form opens. Tap **📷 Take or choose a photo** (add more if you like), type the
   description and the trade (optional), and tap **Add punch item**. The location fills in from the
   spaces, such as *Room 401 Bedroom Closet*. Change it if you like; left as it is, it follows the
@@ -686,10 +682,10 @@ saved inside the PDF with the spaces, for PDFSmith; Bluebeam doesn't show them.
   on.
 - **Any markup on the list:** select a cloud, a photo or a dimension, for example, and tap
   **📍 Add to punch list** in Properties. It gets the next number, shown on its corner.
-- **Updating:** tap an item, on the drawing or in the **Punch** tab, and change its **Status**,
+- **Updating:** tap an item, on the drawing or in the **Punch** panel, and change its **Status**,
   **Trade** or **Location** in Properties. The description is the Description box. Closing an item
   records the date. To add photos later, tap **Add photo**.
-- **Punch list** (**Punch List** in the ribbon; it opens on the left): every item with its photo, number, status and trade, filtered by
+- **Punch list** (**Punch** on the left, or **Completion › Punch list**): every item with its photo, number, status and trade, filtered by
   All, Open, Ready or Closed. Tap a row to go to the item, or its photo to view it.
 - **While viewing a photo:** the panel under it shows the item's number, **Open / Ready for
   review / Closed**, trade, location and description. Change them right there, or tap **📍 Add
@@ -702,12 +698,12 @@ saved inside the PDF with the spaces, for PDFSmith; Bluebeam doesn't show them.
   PDF report. The original photo is kept on this iPad, so tapping **Markup** again lets you change
   or remove the markups. Removing all of them brings the original back.
 - **Items on the completion list** have a report of their own: see [Open items report](#open-items-report).
-- **PDF with print preview:** **PDF** in the Punch tab (or *Punch PDF* in the ribbon) opens a print
+- **PDF with print preview:** **PDF** in the Punch panel (or **Completion › Punch list PDF…**) opens a print
   preview of the punch list report. Each item shows its number, status, trade, location, sheet,
   description, dates, its photo(s) and a view of where it is on the drawing. Choose which statuses
   to include, all photos or only the first, and whether to show the location. Then **Save PDF**, or
   **Print…** (on iPad: **Share / Print…**, which also saves to Files or sends by Mail or Teams).
-  **⋯ → Print preview / PDF of the drawing** does the same for the drawing with its markups.
+  **File › Print / PDF…** does the same for the drawing with its markups.
 - **Export Excel:** builds *<file>-punch-list.xlsx*. The **Punch List** sheet has number, status
   (colored), description, trade, location, sheet, page, a **photo** in each row, number of photos,
   created date and author, closed date, photo files and photo descriptions. The **By Trade** sheet
@@ -727,8 +723,8 @@ labels and bookmarks, and the ones a PDF already has show up in PDFSmith.
 
 **Page labels** are sheet numbers such as *A-101* instead of 1, 2, 3. They show on the thumbnails,
 next to the page box at the bottom (*Page 3 / 6 A-103*), above each page, and in the markups list,
-the punch list and every export. Open them with **Labels…** in the Pages tab, or **Page Labels**
-in the View tab:
+the punch list and every export. Open them with **Labels…** in the Pages panel, or
+**Document › Page labels…**:
 
 - **A range of pages:** choose all pages, this page, or *From … to …*, then a numbering style
   (1, 2, 3 · i, ii, iii · I, II, III · a, b, c · A, B, C, or none), a prefix and the first number.
@@ -742,7 +738,7 @@ in the View tab:
 - Deleting or inserting pages keeps each label with its sheet, and an appended PDF brings its own
   labels (and bookmarks). Undo works on labels.
 
-**Bookmarks** have their own tab on the left, next to Pages and Search (or **Bookmarks** in the View tab).
+**Bookmarks** have their own panel on the left, under Pages.
 Tap one to go to its page (and the spot it was made at). Each shows its whole name, on as many lines
 as it takes. Its page shows beside it (*A-101*), or under it when that's long
 (*G-002.00 - ACCESSIBILITY NOTES & DIAGRAMS*), and isn't repeated when the name already starts with
@@ -765,7 +761,7 @@ written into the PDF. If you don't change them, the PDF's own stay exactly as th
 
 ## Auto Sheets: labels, bookmarks and links in one click
 
-**View › Sheets › Auto Sheets** (also **Auto** in the Pages and Bookmarks tabs, and the **⋯ menu**)
+**Document › Auto Sheets…** (also **Auto** in the Pages and Bookmarks panels)
 does what Bluebeam takes three steps for: page labels from the title block, Create Bookmarks, and
 Batch Link. It reads every sheet, then shows you **the review**: the index and the hyperlinks it
 found, to check and fix. Nothing changes until you **Apply** (see
@@ -867,7 +863,7 @@ Every time you apply the review, Auto Sheets keeps a record of it with the drawi
 PDF itself. Whoever opens that PDF in PDFSmith next, on another iPad or computer, has it too. **Undo**
 takes the record back with the indexing.
 
-**View › Sheets › Index Report** (also in the **⋯ menu**, and on the note when you apply) shows it,
+**Document › Index Report…** (also on the note when you apply) shows it,
 what needs looking at first. **Tabs** at the top show one list at a time: **All**, **Could not be
 indexed**, **Not linked**, **Not in this set**, **Left out**, **Sheets**, **Hyperlinks** and
 **History**, each with how many. They stay at the top as you scroll, and a count (*12 not in this
@@ -978,7 +974,7 @@ Deleting or inserting pages keeps the record with its sheets.
 - On iPad, a finger tap does the same. Once you've used the Pencil (fingers scroll then), a finger
   tap follows a link even with the Pen or a shape tool picked. A drag that starts on a link just
   scrolls.
-- Links show as a faint blue box. **View › Sheets › Show Links** hides the boxes; the links still
+- Links show as a faint blue box. **View › Links** hides the boxes; the links still
   work. Links already in the PDF that go to a sheet, such as Bluebeam's hyperlinks, work the same way
   (shown dashed).
 - **Web links already in the PDF aren't outlined.** CAD drawings often come with each fixture or
@@ -988,7 +984,7 @@ Deleting or inserting pages keeps the record with its sheets.
   there's no tag and nothing to let go of, says where it goes: **A web link: …** with **Open**. A tag
   under one (a fixture's *P-1*) still shows its schedule row first.
 
-**The Link tool** (**View › Sheets › Link**):
+**The Link tool** (**Tools › Link**):
 
 - Drag a box over a callout or a note, then pick the sheet it goes to. When the box covers a sheet
   number, that sheet is picked for you.
@@ -1008,7 +1004,7 @@ Sheets for the bookmarks and links.
 
 ### Disciplines and floors: the Sheets view and the floor tabs
 
-**View › Sheets › Sheets** opens the **Sheets** tab in the left panel (a tab while it's open, as
+**Sheets**, on the left, opens the **Sheets** panel (as
 for Spaces). It lists the sheets **by discipline**: *General*, *Architectural*, *Plumbing*, *Electrical*… in the order sets put them, each
 sheet with its floor. **By floor** lists each floor with every discipline's sheet of it. Tap a
 sheet to go to it. Tap a heading to fold it.
@@ -1021,7 +1017,7 @@ panel is narrow (an iPad held sideways), and is never cut off.
 one per discipline: *1st Floor · Architectural A-101 · Plumbing P-101 · Electrical E-101…* A tab
 goes to that sheet at the same zoom, showing the same spot, so you can go from the architectural
 plan to the electrical one and back over the same room. A range of floors (*2nd–4th Floor Plans*)
-has a tab on each of them. **View › Sheets › Floor Tabs** (or **✕** on them) hides or shows them.
+has a tab on each of them. **View › Floor tabs** (or **✕** on them) hides or shows them.
 
 They come from Auto Sheets, as you checked them in the review, and are kept in the PDF with its
 record. On a set that hasn't been through Auto Sheets, they're worked out from the page labels.
@@ -1037,7 +1033,7 @@ recognizing its dimensions and measurements as its own.
 
 ## OneDrive & SharePoint (save straight back to the file)
 
-Use **Open from OneDrive / SharePoint** (start screen, Home tab, or ⋯ menu) to browse Recent,
+Use **Open from OneDrive / SharePoint** (start screen, or **File**) to browse Recent,
 My files, Shared with me and your SharePoint sites, or to search every PDF you can reach. When a
 PDF is opened this way, **Save writes straight back into that same file**, on iPad too. OneDrive
 and SharePoint keep earlier versions in Version history.
@@ -1066,7 +1062,7 @@ This takes a Microsoft 365 admin, or anyone allowed to register apps in your org
    requires it, click **Grant admin consent**.
 6. Copy the **Application (client) ID** and **Directory (tenant) ID** from **Overview**. Put them
    in `js/config.js` so it works for everyone, or enter them in the app under
-   **⋯ → OneDrive & SharePoint setup…** (this device only).
+   **PDFSmith › OneDrive and SharePoint setup…** (this device only).
 
 PDFSmith only gets access after a person signs in, and only to the files that person can already
 open. Nothing is stored on a server, and the client ID is not a secret.
@@ -1081,7 +1077,7 @@ Keep the PDF in OneDrive (or SharePoint) and work on that same file on the iPad 
 
 The first time, PDFSmith asks whether to save as you work: **Turn on autosave**. From then on, on
 that device, your markups go into the file a few seconds after you stop (a very large set: less
-often). The bottom bar says **✓ Saved** with the time. Tap it, or **⋯ › Autosave into the file**, to
+often). The bottom bar says **✓ Saved** with the time. Tap it, or **File › Autosave into the file**, to
 turn autosave off or on. PDFs you only look at are not written to.
 
 - **Changes from your other device open by themselves:** when you come back to PDFSmith, and every
@@ -1108,27 +1104,40 @@ the oldest first.
 
 **Backing up everything, and moving to another device:**
 
-- **⋯ › Back up everything on this device…** puts all of PDFSmith's work on this device in one
+- **File › Back up everything on this device…** puts all of PDFSmith's work on this device in one
   `.pdfsmith` file: the recent projects and their PDFs, each drawing's markups, the photos, saves
   still waiting to go to the shared drive, and your settings (Tool Chest, stamps, preferences). On
   iPad, save it to Files or OneDrive.
-- **⋯ › Restore a backup…** puts it all back: on another iPad, in PDFSmith at a new web address, or
+- **File › Restore a backup…** puts it all back: on another iPad, in PDFSmith at a new web address, or
   in Safari when you used the Home Screen app (each keeps its own storage). It first shows what's in
   the file. What's already there stays; where both have the same drawing, the newer work is kept.
   PDFSmith then opens again, with everything in **Projects**.
 - If PDFSmith moves to another web address, the copy on your device still opens at the old one, with
   a bar that offers **Back up everything**: restore that file in PDFSmith at its new address.
 
-## Ribbon, snapping and repeat
+## The layout
 
-- **Ribbon:** tools sit on Office-style tabs (**Home, Markup, Measure, Spaces, Photos & Punch,
-  View**), each with its icon and name, grouped and captioned. Each kind of tool has one tab:
-  every measuring and counting tool is on **Measure** (the **Legend** is on Measure and Markup), every space tool (and
-  Completion, Materials, What's Here) on **Spaces**, and photos, attachments and the punch list on
-  **Photos & Punch**. The space tools have their own **Spaces** tab (see
-  [Spaces](#spaces)). The **Labels** button (top right, or View → Display) switches to
-  a compact icons-only toolbar and back. The app remembers your choice and your last tab.
-  Zoom and single-page view are also in the status bar at the bottom.
+PDFSmith is laid out like the drawing programs you know, dark to start:
+
+- **Menus along the top:** PDFSmith, File, Edit, View, Document, Tools, Schedules, Spaces, Completion and Help have
+  everything the app does, each with its name (✓: it's on). Undo, Redo, Save and dark or light are beside them. On a
+  phone, swipe the menus sideways for the rest.
+- **The drawing's tab** under them: its name (a dot: changes not saved yet), **✕** to close it, **＋** to open another.
+  Closing it brings the start screen back; its markups are kept on this device.
+- **Panels on the left:** Files, Pages, Bookmarks, Sheets, Layers, Spaces, Properties, Tool Chest, Schedules, Punch,
+  Photos and Search. Tap one to open it, tap it again (or **✕**) to give the room back to the drawing. **[** closes and
+  opens the last one, **]** Properties. The app remembers the one you left open. On a phone, the first button at the
+  bottom brings them.
+- **Properties open when you ask:** select a markup and tap **⚙** beside it (or right-click › Properties). Left open,
+  the panel follows what you select.
+- **Tools on the right:** a small corner means there's more under it. Tap **Rectangle** and the ellipse, line, arrow,
+  polyline and polygon come up beside it; the button keeps the one you picked last. **Tools** in the menus has them all.
+- **Along the bottom:** the markups list, one sheet or all of them, fit page and width, Pan, Select and Select Multiple,
+  snapping, zoom, the sheet you're on, what the tool does, and the sheet's scale (tap it to change it).
+- **View › Tool names** puts a name under every button. **View › Dark** (or the moon at the top) changes to light and back.
+
+### Snapping and repeat
+
 - **Snap to Markup:** points you place jump to corners, endpoints and edges of existing markups.
 - **Snap to Drawing:** points jump to the PDF's own lines, such as wall corners, grid lines and line
   ends, like Bluebeam's Snap to Content. Scanned drawings and photos have no lines to snap to.
@@ -1156,7 +1165,7 @@ It works alike for markups, photos, stamps and spaces, with a finger, the Pencil
 
 ## Selecting several markups
 
-- **Select Multiple** (next to **Select** on the Home, Markup, Measure and Spaces tabs): drag a box
+- **Select Multiple** (next to **Select** at the bottom, or **Edit › Select Multiple**): drag a box
   around the markups you want, with the Pencil, a finger or the mouse. Markups wholly inside the box
   are selected. Tap a markup to add it, and tap it again to take it out. Each box adds to what's
   already selected. A tap on empty paper starts over. With fingers set to scroll, a finger still
@@ -1207,16 +1216,15 @@ Flattening burns markups into the drawing. They become part of the page like its
 can't be selected, moved or edited any more, here, in Bluebeam or in Acrobat. Flatten a set of
 stamps, notes or clouds that should stay as they are.
 
-- **Flatten** is on the Home and Markup tabs, in the ⋯ menu (**Flatten markups into the drawing…**),
-  and in Properties next to Delete (for the selected markup or markups).
+- **Flatten** is in the Edit menu (**Edit › Flatten…**) and in Properties next to Delete (for the selected markup or markups).
 - **What to flatten:** the selected markups, this page, all pages, or **These pages…** (such as
   `1-3, 5` or a sheet number such as `A-101`). Hidden markups (materials you've hidden) aren't
   flattened unless you selected them.
 - **Undo** brings them back as markups, and the drawing as it was, while the drawing is open. The
   message after flattening has **Undo** too.
 - **Unflatten later** (Bluebeam's *Allow Unflatten*): with **Keep them in the PDF** ticked (the
-  default), the flattened markups are kept inside the PDF. **⋯ → Unflatten** or **Markup ›
-  Unflatten** brings them back later, even after the PDF was saved, closed and opened again,
+  default), the flattened markups are kept inside the PDF. **Edit › Unflatten…**
+  brings them back later, even after the PDF was saved, closed and opened again,
   here or on another device. It lists each flatten (when, by whom, how many of what, on which pages);
   tick the ones to undo. Their drawing comes off the page and they're markups again, as they were.
   A drawing another program has rewritten since can't be unflattened. A photo placed on the drawing
@@ -1226,7 +1234,7 @@ stamps, notes or clouds that should stay as they are.
 - **Photos and files** on a flattened markup can't be opened from the page any more. They stay
   attached to the PDF (the **Attachments** list here, *File Attachments* in Bluebeam), described as
   *Photo 1 of 2 – Cloud, page 3*.
-- Spaces and viewports are never flattened. **⋯ → Save flattened copy** still saves a separate copy
+- Spaces and viewports are never flattened. **File › Save flattened copy** still saves a separate copy
   with everything flattened, leaving your drawing as it is.
 - Locked markups aren't flattened. Unlock them first.
 
@@ -1234,7 +1242,7 @@ stamps, notes or clouds that should stay as they are.
 
 Like Bluebeam's **Legend**: a table on the sheet of what's marked up on it, that keeps up by itself.
 
-- **Place one:** **Markup › Legend** or **Measure › Legend** (or **Shift+L**), then tap where its
+- **Place one:** **Tools › Legend** (or **Shift+L**), then tap where its
   top-left corner goes. Drag it to move it.
 - **What it lists:** the markups on its page, or on every page (**Properties › It lists**), grouped
   by subject and label and by look. Each row has a small symbol in that markup's colour and style,
@@ -1252,7 +1260,7 @@ Like Bluebeam's **Legend**: a table on the sheet of what's marked up on it, that
 Like Bluebeam's **Overlay Pages** and **Compare Documents**: lay this sheet over another revision
 and see what changed.
 
-- **View › Compare** (or **⋯ → Compare with another revision…**). Pick **another PDF**, the older
+- **Document › Compare revisions…**. Pick **another PDF**, the older
   set, and which of its pages (the same sheet label by default), or **another page of this PDF**.
 - **The colours:** what's only on the other one is **red**, what's only on this page is **blue**,
   and what's on both is **black**. **This page** or **The other** shows just one; **Swap colours**
@@ -1267,16 +1275,16 @@ and see what changed.
 
 ## Stamps
 
-**Stamp** (Markup or Home tab, or S) opens the **Stamps** list: tap a stamp, then tap the drawing
+**Stamp** (on the right, or S) opens the **Stamps** list: tap a stamp, then tap the drawing
 where it goes, with the Pencil or a finger. Tap **Stamp** again for another one. To put the same
-stamp on other sheets: select it, **Copy** (Markup or Home tab › Select, or Properties), go to the
+stamp on other sheets: select it, **Copy** (beside it, **Edit › Copy**, or Properties), go to the
 sheet and tap where it goes, or tap **Same place** in the bar at the bottom.
 
 - **Standard stamps,** like Bluebeam's: *Approved, Approved as Noted, Revise and Resubmit,
   Rejected, Not Approved, Reviewed, Submittal Review, For Construction, Not for Construction, For
   Information Only, Field Verify, As Built, Received, Checked, Completed, Preliminary, Draft, Void,
   Superseded, Confidential*. Each shows your name, the date and the time, filled in as you place
-  it (your name is **⋯ › Author name**).
+  it (your name is **PDFSmith › Author name…**).
 - **Submittal Review** has checkboxes (*No Exceptions Taken, Make Corrections Noted, Revise and
   Resubmit, Rejected*): placing it asks which apply.
 - **Selected,** a stamp's lines and checkboxes can be changed in Properties. **Font size** makes
@@ -1314,13 +1322,13 @@ lines and checkboxes still to change. Flattened, it's part of the drawing.
 ## Schedules and keynotes: what the tags on the plans mean
 
 A plan tags each light fixture with its type (*A*, *B*, *3E*…), each door with its mark, each keyed note
-with its number. The schedule that says what each one is sits on another sheet. **View › Schedules**
+with its number. The schedule that says what each one is sits on another sheet. **Schedules › Schedules…**
 keeps those schedules with the drawing, and the plans show them: **hover a tag** with the mouse and its
 row shows by it — the fixture's manufacturer and catalog number, its description, location, lamp,
 dimming and wattage. On iPad, **tap the tag** (with Select or Pan); the card stays until you tap
 somewhere else, with **Open the schedule**. A click with the mouse keeps it the same way.
 
-**Read a schedule from the drawing** (the quick way): **View › Schedules › Read Schedule** (or **Read
+**Read a schedule from the drawing** (the quick way): **Schedules › Read a schedule from the drawing** (or **Read
 from the drawing…** in the window), then drag a box around the schedule on its sheet — its whole table,
 with its title and headings. On iPad, draw the box with a finger or the Pencil. PDFSmith reads its ruled
 lines and its words:
@@ -1451,7 +1459,7 @@ fixtures (*TYP*, a leader to each) counts once, and a fixture with no tag isn't 
 new layer named for the schedule (*Lighting Fixtures*), one of your layers, or none; the one picked
 last is offered first. All the schedule's fixtures go there (those made before and those marked by
 hand too), and the fixtures its Tool Chest tools mark go there as well (used before any were made,
-a tool asks the first time). Show or hide them together in **View › Layers** — in Bluebeam too, as
+a tool asks the first time). Show or hide them together in the **Layers** panel — in Bluebeam too, as
 the PDF's layers.
 
 **A fixture's row, heading by heading:** click (or tap) a fixture's markup and **Properties** shows its
@@ -1469,7 +1477,7 @@ tool. The set keeps up with the schedule (a row added, a catalog number changed:
 what you changed on a tool; join a schedule to another or delete it, and its set goes.
 
 **Build Toolbox:** make a toolbox from any schedule — read from the drawing or typed in — and choose what's in
-it. **Build toolbox…** on the schedule's page, **Build from a schedule…** in the Tool Chest, or **View › Build
+it. **Build toolbox…** on the schedule's page, **Build from a schedule…** in the Tool Chest, or **Schedules › Build
 Toolbox**. Every item is listed and ticked, with its color and how it's marked up: **Count** (tap each one),
 **Area** (tap its corners) or **Length** (tap along it). Finishes start as what they are — carpet, tile and paint
 by area, base and trim by length — and everything else is counted; **Mark all by** changes them together. Pick
@@ -1481,7 +1489,7 @@ toolboxes come first in the Tool Chest, and those of other drawings are folded a
 
 **What counts as a tag:** a word on the sheet that is one of its schedules' tags, standing alone or with
 just its circuit, *TYP* or *(E)* by it — the *A* under a fixture, the *3E* in a hexagon. The *A* in
-*SHALL BE TYPE A UNLESS NOTED* isn't one. **View › Schedules › Show Tags** outlines every tag on the
+*SHALL BE TYPE A UNLESS NOTED* isn't one. **Schedules › Show tags** outlines every tag on the
 sheet, so you see which have a row. The schedules are kept in the PDF itself: open it on the iPad or the
 computer and they're there. Inserting or deleting pages keeps each with its sheets.
 
@@ -1522,7 +1530,7 @@ Like Bluebeam's **Layers** panel. A layer is a group of things you show or hide 
 be the drawing's own layers (walls, furniture, electrical, when the PDF came from CAD with layers)
 or layers you put markups on.
 
-- **Open it:** **View › Layers**. It opens on the left with a *Layers* tab while it's open.
+- **Open it:** **Layers**, on the left.
 - **What's listed:** your layers: the ones you made, and any layer markups are on (Bluebeam's too).
   The drawing's own layers, the CAD layers the architect's file was drawn on (*0, A-WALL,
   A-ANNO…*), aren't listed one by one: they're folded into one row, **Layers in the drawing**, with
@@ -1574,8 +1582,8 @@ ones you draw. Each click is one **Undo** step.
 
 ## Writing notes by hand: ✍ Write
 
-Writing small on a plan with a finger or the Pencil comes out hard to read. **✍ Write** (Home and
-Markup tabs, or **W**) gives you a pad to write on instead:
+Writing small on a plan with a finger or the Pencil comes out hard to read. **✍ Write** (under **Pen**
+on the right, or **W**) gives you a pad to write on instead:
 
 1. Tap the drawing where the note goes. A pad with ruled lines opens at the bottom of the
    screen, and a blue mark shows the spot. Tap elsewhere on the drawing to move it.
@@ -1598,7 +1606,7 @@ Markup tabs, or **W**) gives you a pad to write on instead:
      purpose, with the Pencil up, to scroll). Every stroke is kept: a quick dot (an *i*, a period) the
      iPad cuts short, and a stroke whose lift it never reported. Writing never selects words on the
      screen, so the iPad's Copy / Look Up menu stays away (from version 1.42: see the bottom of the
-     **⋯** menu).
+     **Help** menu).
 3. **✓ Place** puts it on the drawing, small and neat. The strokes are smoothed and drawn with an
    even line, in proportion to their size. The note is one markup: select it, move it or delete it
    as a whole. In the PDF it's one Bluebeam pen markup holding all its strokes.
@@ -1670,7 +1678,7 @@ Works with Apple Pencil (iPad), Surface Pen, Wacom and other styluses in Chrome,
   drawing, and touches are ignored while the pen is on the screen. A hand resting on the screen
   while you write, or just after, doesn't scroll, zoom, tap or undo: two fingers of it lifting
   aren't a two-finger tap. To scroll, move a finger on purpose with the pen up. To change this, use
-  **⋯ → Fingers:** (auto / scroll & zoom only / draw like a pen).
+  **PDFSmith › Fingers:** (auto / scroll & zoom only / draw like a pen).
 - **Every stroke kept:** a quick dot, a stroke the iPad cancels, and a stroke whose lift the iPad
   never reports are all kept. The next stroke, or the Pencil hovering above the screen, places it.
 - **Erasing:** flip the pen to its eraser end to erase markups with any tool selected. Pens without
@@ -1680,7 +1688,7 @@ Works with Apple Pencil (iPad), Surface Pen, Wacom and other styluses in Chrome,
   double tap on the toolbar, the Markups bar or a panel does nothing, so the app always fills the screen.
 - **Full keyboard:** tapped with Apple Pencil, a box gets only the iPad's small bar at the bottom (or its
   small floating keyboard), and with a keyboard case, a Bluetooth keyboard or a Mac nearby (Universal
-  Control) its keyboard stays hidden. Tap **⌨ Full keyboard**, just above that bar, or turn on **⋯ → Full
+  Control) its keyboard stays hidden. Tap **⌨ Full keyboard**, just above that bar, or turn on **PDFSmith › Full
   keyboard in every box**: PDFSmith's own keyboard comes up, as wide as the screen, in every box from
   then on. It's laid out like Apple's, on the iPad and on the iPhone, and works the same way:
   - **Swipe down** on a key for the gray character above its letter (*1* on Q, *"* on L). **.?123** has the numbers and signs,
@@ -1719,7 +1727,7 @@ Works with Apple Pencil (iPad), Surface Pen, Wacom and other styluses in Chrome,
   snaps there, or use **Text to the middle**. It's saved as the line's caption offset (`/CO`), which
   Bluebeam reads.
 - To turn length measurements you've already drawn into blank dimensions, use
-  **⋯ → Turn all length measurements into dimensions**. For a single one, select it and click
+  **Document › Lengths into dimensions…**. For a single one, select it and click
   **Make it a dimension** in Properties.
 
 ## Measuring tips
@@ -1728,7 +1736,7 @@ Works with Apple Pencil (iPad), Surface Pen, Wacom and other styluses in Chrome,
    Presets assume the PDF is at true sheet size, which is normal for CAD-exported sets. Pick a
    measuring tool on a sheet that has no scale yet and you're asked for it (once per sheet): a scale
    from the list, **Calibrate on the drawing…**, or **Viewports** for details at other scales.
-   **Not now** measures at paper size; **⋯ → Ask for the scale when measuring** turns the question
+   **Not now** measures at paper size; **PDFSmith › Ask for the scale when measuring** turns the question
    off or on.
 2. If the scale is unknown or the PDF was resized, use **Calibrate (K)**. Drag along a known
    dimension and enter its real length.
@@ -1766,21 +1774,21 @@ like Bluebeam's.
 
 ## Find
 
-**Ctrl+F** (⌘F on a Mac or an iPad keyboard), or **Find** in the **Home** tab, opens a bar over the drawing. Type, and
+**Ctrl+F** (⌘F on a Mac or an iPad keyboard), or **Edit › Find…**, opens a bar over the drawing. Type, and
 everything that matches lights up, starting with the sheet you're on.
 
 - **Enter** goes to the next one and **Shift+Enter** to the one before (**F3** / **Shift+F3** too, or **‹ ›**). The drawing goes there,
   and zooms in when the lettering is too small to read.
 - It finds words on the drawings, sideways ones too, and a name on two or three lines (BOILER over ROOM). It also finds what you've
   written: text boxes, notes, labels, photo descriptions and spaces' names. Capitals don't matter.
-- **The list button** opens the **Search** tab on the left with every one, sheet by sheet. Tap one to go to it.
+- **The list button** opens the **Search** panel on the left with every one, sheet by sheet. Tap one to go to it.
 - **Esc** or **✕** closes it and clears the highlights. In the Completion matrix, Ctrl+F goes to its own **Find a space**.
 - A scanned drawing, or one whose lettering is drawn as lines, has no text to find: the bar says **No text**.
 
 ## Keyboard shortcuts
 
 On iPad, **tap with two fingers to undo** and with three fingers to redo, on the drawing and when
-marking up a photo. Open the **⋯ menu → Keyboard shortcuts** for the full list. The common ones are V select,
+marking up a photo. **Help › Keyboard shortcuts** has the full list. The common ones are V select,
 P pen, W write (the handwriting pad), C cloud, T text, Q callout, S stamp, M length, Shift+R area,
 O count, Ctrl+F find, Ctrl+Z undo and Ctrl+S save. With a shape half drawn (a space, an area, a polyline…), **Ctrl+Z**
 takes back its last point and **Ctrl+Y** puts it back. Shift-click adds a markup to the selection, and Ctrl+A selects

@@ -5,7 +5,7 @@
 //  - Updates: the app's pages are fetched from the PDFSmith website in the background (as the web app updates) and
 //    used the next time it starts, or right away if you say so. Offline, or if anything fails, it keeps what it has.
 'use strict';
-const { app, BrowserWindow, Menu, dialog, ipcMain, protocol, screen, shell, net } = require('electron');
+const { app, BrowserWindow, Menu, dialog, ipcMain, nativeTheme, protocol, screen, shell, net } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -166,7 +166,7 @@ function createWindow() {
   const st = loadWindowState();
   win = new BrowserWindow({
     width: st.width || 1400, height: st.height || 900, x: st.x, y: st.y, minWidth: 800, minHeight: 560,
-    show: false, backgroundColor: '#5b6573', title: 'PDFSmith', autoHideMenuBar: true,
+    show: false, backgroundColor: '#3b4047', title: 'PDFSmith', autoHideMenuBar: true,
     icon: path.join(__dirname, 'build', 'icon.png'),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false, plugins: true, spellcheck: true },
   });
@@ -235,6 +235,7 @@ function createWindow() {
 
 // autosave: whether the page has changes it's about to save into their file; a close waiting for that
 let autoPending = false, finishing = false, closeAsked = 0;
+ipcMain.on('desk:look', (e, l) => (nativeTheme.themeSource = l === 'light' ? 'light' : 'dark'));
 ipcMain.on('desk:autosaving', (e, on) => (autoPending = !!on));
 ipcMain.on('desk:finished', (e, how) => {
   if (!win || win.isDestroyed() || !finishing) return;
@@ -532,6 +533,7 @@ function menu() {
 
 if (process.platform === 'win32') app.setAppUserModelId('com.pdfsmith.app'); // its own taskbar button
 app.whenReady().then(() => {
+  nativeTheme.themeSource = 'dark'; // (as the app starts; light when it says so)
   root = newestRoot();
   serve();
   menu();
