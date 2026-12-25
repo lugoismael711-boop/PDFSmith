@@ -2025,3 +2025,14 @@ button.ob-th { cursor: pointer; }
 .viewer-wrap > .rev-bar { position: absolute; left: 12px; right: 12px; bottom: 10px; z-index: 5; width: fit-content; max-width: calc(100% - 24px); margin: 0 auto; box-shadow: var(--shadow); }
 .viewer-wrap > .rev-bar button { height: 38px; padding: 0 13px; font-size: 14px; }
 .viewer-wrap > .rev-bar:not([hidden]) ~ :is(.rev-key, .rev-card:not(.top)) { bottom: 62px; }
+
+/* changed on both devices: which one to keep */
+.cl-all { display: flex; gap: 6px; margin: 0 0 10px; }
+.cl-all button { flex: 1; min-height: 34px; }
+.clashes { display: grid; gap: 10px; max-height: min(56vh, 460px); overflow: auto; -webkit-overflow-scrolling: touch; }
+.clash { border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px 8px; margin: 0; min-width: 0; }
+.clash legend { padding: 0 4px; font-size: 13px; }
+.clash label { display: grid; grid-template-columns: 22px 92px 1fr; align-items: start; gap: 6px; padding: 6px 0; min-height: 32px; cursor: pointer; }
+.clash input { width: 18px; height: 18px; margin: 1px 0 0; }
+.cl-from { color: var(--muted); font-size: 13px; }
+.cl-say { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 120px; overflow: auto; }

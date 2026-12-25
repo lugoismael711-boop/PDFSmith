@@ -131,8 +131,8 @@ then.
   is waiting — **Upload now** puts it in the same file, when you choose; with autosave off it never
   uploads by itself (not when the connection returns, not when you come back to the app). With
   autosave on, it goes into the file as soon as the connection returns. **Later** hides the bar;
-  the save stays on the device. If someone changed the file meanwhile, PDFSmith asks whether to
-  overwrite it or upload yours as a copy.
+  the save stays on the device. If someone changed the file meanwhile, their changes and yours are
+  put together.
 - **PDFs opened from the Files app:** when the connection returns, a bar appears. Tap **Save to
   Files** to finish; iPad needs that tap. Then swap the files as described above.
 - **Details:** tap **⏳** to see what's waiting, upload it now, or discard it.
@@ -1074,8 +1074,8 @@ My files, Shared with me and your SharePoint sites, or to search every PDF you c
 PDF is opened this way, **Save writes straight back into that same file**, on iPad too. OneDrive
 and SharePoint keep earlier versions in Version history.
 
-- If someone else saved the file after you opened it, PDFSmith asks whether to overwrite it or
-  save your version as a copy next to it.
+- If someone else saved the file after you opened it, their changes and yours are put together when
+  you save (see [Autosave](#autosave-one-file-on-every-device)).
 - Save as you work, and work on one file from the iPad and the PC: see
   [Autosave](#autosave-one-file-on-every-device).
 - When you reopen the file from Recent projects and a newer version is online, PDFSmith offers to
@@ -1119,15 +1119,27 @@ turn autosave off or on. PDFs you only look at are not written to.
 - **Changes from your other device open by themselves:** when you come back to PDFSmith, and every
   so often while it's open, on the same page and zoom. Not while you're typing or in the middle of
   a markup.
-- **Changed on both before either had the other's:** PDFSmith asks. Save yours as a copy next to
-  it, open the newer file (yours stays in **Projects**, marked *not saved*), or overwrite it.
+- **Changed on both before either had the other's:** the changes are put together by themselves,
+  and it says how many came from each. A photo you added on the iPad and an item you closed on the PC
+  are both kept, on the same item too: description, photos, notes, status, trade and place each count
+  on their own, as do spaces, contractors, item details, schedules and sheet names.
+  - **The same thing changed on both** (two descriptions for one item): it asks which to keep, or
+    both. Everything else is already together. **Undo** takes your choice back.
+  - **Deleted on one, changed on the other:** it's kept.
+  - **Two new punch items with the same number:** the one on this device gets the next number, and it
+    says so.
+  - **When it can't tell** (sheets were added, removed or turned, or the markups were flattened): it
+    asks, as before. Save yours as a copy next to it, open the newer file (yours stays in **Projects**,
+    marked *not saved*), or overwrite it. A drawing last opened with a PDFSmith before 1.99.47 asks
+    too, the first time.
 - **No connection:** keep working. It goes into the file once you're back online.
 - **When it needs you, the bottom bar says so:** *Sign in to save* (Microsoft asks again now and
-  then), *Waiting for the file* (it's open in Bluebeam: close it there), *File not found* (it was
-  moved or renamed).
+  then), *Waiting for the file* (it's open in Bluebeam: close it there), *Combining changes…* (it goes on
+  once you're back on the drawing), *File not found* (it was moved or renamed).
 - **Closing the Windows app** right after a change: it saves first, then closes.
 - **Off:** Save puts your markups into the file, as before. If another device changed the file,
-  PDFSmith offers to open the newer one, and asks before writing over it.
+  PDFSmith offers to open the newer one; if you've changed it here too, **Save** puts both together
+  first.
 
 ## Recent projects
 

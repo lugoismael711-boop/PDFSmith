@@ -5,7 +5,7 @@
 const CACHE = 'pdfsmith-v142';
 const SHELL = [
   './', './index.html', './manifest.webmanifest', './css/editor.css',
-  './js/icons.js', './js/config.js', './js/cloud.js', './js/frame.js', './js/geometry.js', './js/export.js', './js/revisions.js', './js/xlsx.js', './js/keyboard.js', './js/speech.js', './js/scan.js', './js/scan-worker.js', './js/speech-worker.js', './js/app.js',
+  './js/icons.js', './js/config.js', './js/cloud.js', './js/frame.js', './js/geometry.js', './js/merge.js', './js/export.js', './js/revisions.js', './js/xlsx.js', './js/keyboard.js', './js/speech.js', './js/scan.js', './js/scan-worker.js', './js/speech-worker.js', './js/app.js',
   './vendor/pdf.min.js', './vendor/pdf.worker.min.js', './vendor/pdf-lib.min.js', './vendor/ort.wasm.bundle.min.mjs', './vendor/tesseract-core.js',
   './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png', './icons/apple-touch-icon.png',
 ];

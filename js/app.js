@@ -72,7 +72,10 @@
     },
     async del(k) {
       store.del(this.ls(k));
-      await projectsDB.run(['docs'], 'readwrite', (t) => t.objectStore('docs').delete(k));
+      await projectsDB.run(['docs'], 'readwrite', (t) => {
+        t.objectStore('docs').delete(k);
+        t.objectStore('docs').delete('base:' + k); // (its work as it's in the file: keepBase)
+      });
     },
     /** Every drawing's work kept here (for which photos are still used) — null when it can't be read. */
     async all() {
@@ -605,7 +608,12 @@
         }
       }
     }
+    if (opts.check && !opts.check(await papersIn(doc), imported)) {
+      doc.destroy();
+      return 'no'; // (the drawing on screen stays as it is)
+    }
     const keepPage = opts.keepPage != null ? opts.keepPage : 0;
+    let first = false; // never opened here before: what it has now is what's in the file
     if (opts.tab) {
       // the drawing on screen goes on in its tab, just as it is
       if (state.doc && !(await leaveDrawing())) {
@@ -763,8 +771,10 @@
       state.docKey = hashBytes(bytes);
       state.scaleAsked = new Set(); // a new drawing: its sheets haven't been asked about their scale
       docLoading = true;
-      const saved = await docStore.get(state.docKey).catch(() => null);
+      const saved = opts.fresh ? null : await docStore.get(state.docKey).catch(() => null);
       docLoading = false;
+      first = !saved;
+      if (opts.before) opts.before(); // (from here on it's the new one's)
       state.annots = (saved && saved.annots) || [];
       state.scales = (saved && saved.scales) || { all: G.DEFAULT_SCALE, pages: {} };
       state.importedIds = (saved && saved.imported) || [];
@@ -959,6 +969,7 @@
       state.cloud = null;
       state.sync = null;
       autoReset();
+      if (first) keepBase(state.docKey, state.docKey, JSON.stringify(allWork()));
     }
     showDrawing(keepPage);
     return true;
@@ -23029,6 +23040,7 @@
      For another iPad, the app at another address (each keeps its own), or Safari and the Home Screen app. The file:
      a line "PDFSMITH-BACKUP 1 <n>", n bytes of JSON (every record of the app's database, its settings), then the
      photos and PDFs the JSON points at (offset, size). */
+  const howMany = (l) => (l || []).filter((o) => !/^base:/.test(o.id)).length; // (a drawing's work as it's in its file: beside it, not another drawing)
   const BACKUP_STORES = ['projects', 'files', 'docs', 'media', 'outbox'];
   async function backupBlob() {
     const parts = [];
@@ -23062,7 +23074,7 @@
       if (/^pe:/.test(k)) local[k] = localStorage.getItem(k);
     }
     const head = new TextEncoder().encode(JSON.stringify({ app: 'PDFSmith', backup: 1, version: APP_VERSION, made: new Date().toISOString(), from: location.origin + location.pathname, stores, local }));
-    const counts = Object.fromEntries(BACKUP_STORES.map((k) => [k, stores[k].length]));
+    const counts = Object.fromEntries(BACKUP_STORES.map((k) => [k, howMany(stores[k])]));
     return { blob: new Blob([new TextEncoder().encode(`PDFSMITH-BACKUP 1 ${head.length}\n`), head, ...parts], { type: 'application/octet-stream' }), counts };
   }
   async function readBackup(file) {
@@ -23121,7 +23133,7 @@
     } catch (e) {
       return toast("That isn't a PDFSmith backup — pick the .pdfsmith file made with Back up everything", 5000);
     }
-    const S = b.index.stores, n = (k) => (S[k] || []).length, pl = (k, one) => `${n(k)} ${one}${n(k) === 1 ? '' : 's'}`;
+    const S = b.index.stores, n = (k) => howMany(S[k]), pl = (k, one) => `${n(k)} ${one}${n(k) === 1 ? '' : 's'}`;
     const r = await dialog({
       title: 'Restore this backup?',
       html: `<p>Made ${esc(backupDay(b.index.made))} with PDFSmith ${esc(b.index.version || '')}: the work of ${pl('docs', 'drawing')}, ${pl('projects', 'recent file')}, ${pl('media', 'photo')}${n('outbox') ? `, ${pl('outbox', 'save')} still to go to the shared drive` : ''}, and your settings (Tool Chest, stamps, preferences).</p>` +
@@ -23185,7 +23197,7 @@
     const cloud = kind === 'cloud' ? state.cloud : null;
     const entry = {
       id: outboxId(kind, cloud), kind, name: cloud ? cloud.name : state.fileName, ref: cloud,
-      projectId: state.projectId || null, queuedAt: Date.now(), blob: new Blob([out], { type: 'application/pdf' }),
+      projectId: state.projectId || null, queuedAt: Date.now(), blob: new Blob([out], { type: 'application/pdf' }), work: madeFrom.get(out) || null,
     };
     if (!(await outbox.put(entry))) {
       toast("Couldn't keep this save on the device (storage is full). Your markups are still kept in PDFSmith.", 8000);
@@ -23252,18 +23264,19 @@
     if (flushing || !navigator.onLine) return;
     flushing = true;
     if (auto.job) await auto.job;
+    const both = []; // changed there meanwhile
     try {
       const items = await outbox.list();
       for (const it of items) {
         if (it.kind !== 'cloud') continue;
         const bytes = new Uint8Array(await it.blob.arrayBuffer());
         try {
-          await uploadedFromOutbox(it, await cloudPut(it.ref, bytes, { silent: true }));
+          await uploadedFromOutbox(it, await cloudPut(it.ref, bytes, { silent: true, work: it.work }));
           toast(`Back online — ${it.name} uploaded to ${it.ref.where}`, 6000);
         } catch (e) {
           if (e.code === 'offline') break;
           if (e.code === 'conflict') {
-            if (document.visibilityState === 'visible') await outboxConflict(it, bytes, e);
+            if (document.visibilityState === 'visible') both.push([it, bytes, e]);
             continue;
           }
           if (e.code === 'needs-signin' || e.code === 'signing-in') {
@@ -23283,6 +23296,30 @@
       await refreshOutboxUI();
       renderProjects();
     }
+    for (const [it, bytes, e] of both) if (!(await waitingJoined(it))) await outboxConflict(it, bytes, e);
+    if (both.length) {
+      await refreshOutboxUI();
+      renderProjects();
+    }
+  }
+  /** A waiting save whose file was changed on another device meanwhile: its drawing is opened, and the two are put together. */
+  async function waitingJoined(it) {
+    const w = it.work, b = w && it.projectId && (await docStore.get('base:' + w.key).catch(() => null));
+    if (!b || b.id !== (it.ref.base || w.key)) return false;
+    if (state.projectId !== it.projectId) await openProject(it.projectId);
+    if (state.projectId !== it.projectId || !state.cloud || state.cloud.id !== it.ref.id) return !(await outbox.list()).some((q) => q.id === it.id); // (put together as it was opened)
+    if (bothChanged.asking) return true;
+    await notWaiting(it.id);
+    await saveHere();
+    return true;
+  }
+  /** What waited to be sent is this drawing's work, unsaved again. */
+  async function notWaiting(id) {
+    state.dirty = true;
+    await persistNow();
+    await outbox.remove(id);
+    await refreshOutboxUI();
+    updateTitle();
   }
 
   async function uploadedFromOutbox(it, ref) {
@@ -23307,9 +23344,10 @@
     try {
       if (r.how === 'overwrite') {
         const up = await PE.cloud.upload(it.ref, bytes, { silent: true });
-        await uploadedFromOutbox(it, { ...it.ref, cTag: up.cTag || it.ref.cTag, eTag: up.eTag || it.ref.eTag });
+        await uploadedFromOutbox(it, { ...it.ref, cTag: up.cTag || it.ref.cTag, eTag: up.eTag || it.ref.eTag, base: await inCloud(bytes, it.work) });
       } else {
         const copy = await PE.cloud.uploadCopy(it.ref, it.name.replace(/\.pdf$/i, '') + '-markup.pdf', bytes, true);
+        copy.base = await inCloud(bytes, it.work);
         await outbox.remove(it.id);
         if (it.projectId) await projectsDB.patch(it.projectId, { cloud: copy, name: copy.name, unsynced: false });
         if (state.cloud && state.cloud.id === it.ref.id) {
@@ -23359,8 +23397,9 @@
   }
 
   /** Keep the open PDF in Recent projects (the bytes whose fingerprint is state.docKey), before another one is shown. */
-  const rememberProject = (bytes, handle) => during(() => rememberNow(bytes, handle));
-  async function rememberNow(bytes, handle) {
+  /** joined: the entry whose work is all in this one now (combine). */
+  const rememberProject = (bytes, handle, joined) => during(() => rememberNow(bytes, handle, joined));
+  async function rememberNow(bytes, handle, joined) {
     if (!state.doc || !bytes || state.fileName === 'Sample-A-101.pdf') return;
     const id = state.docKey;
     const old = await projectsDB.list();
@@ -23389,7 +23428,7 @@
     // one entry per file name (an older copy of the same file is replaced)
     for (const p of old) {
       if (p.id === id || p.name !== meta.name || openIn(p.id)) continue; // (another drawing of that name, open in its tab: both stay)
-      await (p.unsynced ? putAside(p) : projectsDB.remove(p.id));
+      await (p.unsynced && p.id !== joined ? putAside(p) : projectsDB.remove(p.id));
     }
     await pruneProjects();
     if (!meta.thumb) makeProjectThumb(id);
@@ -23723,9 +23762,11 @@
     if (!flat) await keptHere();
     try {
       const vps = state.pages.map((p) => p.vp);
+      const work = flat ? null : workNow();
       const o = await saveOpts();
       if (flat) return await PE.pdfio.flatten(state.bytes, state.annots.filter((a) => !(a.layer && layerHidden(a.layer))), vps, scaleFor, { media: o.media, docFiles: o.docFiles, pageLabels: o.pageLabels, bookmarks: o.bookmarks, layers: o.layers, labelOf: pageLabel });
       const out = await PE.pdfio.annotate(state.bytes, state.annots, vps, scaleFor, o);
+      madeFrom.set(out, work);
       noteMissing(o.report);
       return out;
     } catch (e) {
@@ -24227,10 +24268,10 @@
   const AUTO_LOOK = { cloud: 45e3, file: 15e3 }; // how often it looks for a newer file
   const auto = {
     timer: null, job: null, manual: 0, seq: 0, since: 0, cost: 0, last: 0, savedAt: 0, looking: null, looked: 0, offered: '', newer: false, noted: false,
-    stuck: '', // why it can't save: '' | offline | retry | locked | failed (tried again) | signin | conflict | allow | gone (you're needed)
+    stuck: '', // why it can't save: '' | offline | retry | locked | failed (tried again) | joining (another device's changes) | signin | conflict | allow | gone (you're needed)
     why: '',
   };
-  const AUTO_YOU = new Set(['signin', 'conflict', 'allow', 'gone']);
+  const AUTO_YOU = new Set(['signin', 'conflict', 'allow', 'gone', 'joining']); // (joining: it goes on by itself)
   const autoOn = () => store.get('pe:autosave', null) === true;
   /** Whether the open PDF is in a file PDFSmith can save into by itself. */
   const canAuto = () => !!(state.doc && (state.cloud || (state.fileHandle && state.fileHandle.createWritable)));
@@ -24270,7 +24311,8 @@
     auto.timer = setTimeout(() => autosave(), wait);
   }
   /** In the middle of something: a stroke, a shape half drawn, a drag, another save. */
-  const midWork = () => penBusy() || !!state.draft || !!state.drag || docBusy || prebuilding || flushing || auto.manual > 0;
+  const drawingNow = () => penBusy() || !!state.draft || !!state.drag || docBusy || prebuilding || flushing;
+  const midWork = () => drawingNow() || auto.manual > 0;
 
   function autosave(now) {
     clearTimeout(auto.timer);
@@ -24308,8 +24350,10 @@
     await keptHere();
     if (!same()) return;
     auto.made = seq;
+    const work = workNow();
     const o = await saveOpts();
     const out = await PE.pdfio.annotate(state.bytes, state.annots, state.pages.map((p) => p.vp), scaleFor, o);
+    madeFrom.set(out, work);
     if (!same()) return; // another drawing opened meanwhile
     noteMissing(o.report);
     if (cloud) {
@@ -24371,7 +24415,7 @@
   function tabFailed(tab, e) {
     console.warn('Autosave', e);
     if (!tab || !tab.kept) return;
-    toast(e.code === 'conflict' ? `${tab.name} was changed on another device too — open its tab to choose what to do` : `${tab.name} isn't in its file yet — it's saved once you're back on its tab`, 6000);
+    toast(e.code === 'conflict' ? `${tab.name} was changed on another device too — the changes are put together once you're on its tab` : `${tab.name} isn't in its file yet — it's saved once you're back on its tab`, 6000);
   }
   /** Before another drawing is shown, or this one is closed: its changes into its file (no connection: kept to go later).
    *  going: it stays open in its tab, so sending them to OneDrive can finish while you're on the other one. */
@@ -24406,8 +24450,9 @@
   }
   /** This device knows the file as it is now (just opened, or just saved). */
   async function knowFile(h, bytes) {
-    const sync = (state.sync = { hash: hashBytes(bytes), stamp: null });
+    const sync = (state.sync = { hash: hashBytes(bytes), stamp: null }), w = madeFrom.get(bytes);
     sync.stamp = await stampOf(h).catch(() => null);
+    if (w) await keepBase(w.key, sync.hash, w.json);
   }
   /** The file on this computer changed since: null (it hasn't), { gone }, or { bytes }. Half written: null for now. */
   async function fileChanged(h) {
@@ -24440,7 +24485,7 @@
     if (o.pid) await projectsDB.patch(o.pid, { cloud: ref });
     let r = await PE.cloud.upload(ref, out, { silent: o.silent, onProgress: o.onProgress });
     if (!r.cTag) r = await PE.cloud.meta(ref, o.silent);
-    return { ...ref, cTag: r.cTag, eTag: r.eTag, hash: r.hash || '' };
+    return { ...ref, cTag: r.cTag, eTag: r.eTag, hash: r.hash || '', base: await inCloud(out, o.work) };
   }
 
   /* ---- the other device's changes ---- */
@@ -24448,6 +24493,7 @@
     where: ref.where, by: cur && cur.by, when: cur && cur.modified, get: () => PE.cloud.download(ref, null, true),
     copy: async (out) => {
       const copy = await PE.cloud.uploadCopy(ref, suggestedName(false), out);
+      copy.base = await inCloud(out);
       state.cloud = copy;
       state.fileName = copy.name;
       if (state.projectId) projectsDB.patch(state.projectId, { cloud: copy, name: copy.name, unsynced: false }).then(renderProjects);
@@ -24492,6 +24538,7 @@
       id = hashBytes(n.bytes);
     }
     if (!same()) return;
+    if (ref && !state.dirty && autoOn() && outboxCount && (await outbox.list()).some((i) => i.id === outboxId('cloud', ref))) await notWaiting(outboxId('cloud', ref)); // (its last save hadn't gone yet)
     if (state.dirty) return autoOn() ? void bothChanged(x) : undefined; // (autosave off: asked when you save)
     if (!autoOn()) {
       if (auto.offered === id) return;
@@ -24515,12 +24562,14 @@
     // how this device shows it (what's hidden, the scales of sheets with nothing on them) goes along
     const key = hashBytes(got.bytes);
     if (saveTimer) await persistNow();
-    if (!(await docStore.get(key).catch(() => null))) {
+    const known = !!(await docStore.get(key).catch(() => null));
+    if (!known) {
       await docStore.set(key, { annots: [], imported: [], importVersion: IMPORT_VERSION, scales: state.scales, matVis: state.matVis || {}, showIn: state.showIn || {}, activeLayer: state.activeLayer, t: Date.now() });
     }
     const at = { page: state.current, left: viewer.scrollLeft, top: viewer.scrollTop };
     state.dirty = false;
     if (!(await openBytes(got.bytes, got.ref ? got.ref.name : name, { keepPage: at.page }))) return false;
+    if (!known) keepBase(state.docKey, state.docKey, JSON.stringify(allWork()));
     state.cloud = got.ref || null;
     state.fileHandle = got.handle || null;
     state.savedInPlace = true;
@@ -24540,12 +24589,289 @@
     toast(`${state.fileName}: opened with the changes from your other device`, 4500);
     return true;
   }
-  /** Changed here and somewhere else since it was last the same: you say what happens to each. */
+  /* ---- changed here and on another device: put together (merge.js) ----
+   * Kept with a drawing's record: its work as it's in the file (base:<docKey>, with that file's hash). It's from the file as
+   * it was opened, or what was just saved into it, so what each device changed since can be told. No such record, or not of
+   * this file (a page added or turned here since, a drawing from an older PDFSmith): you're asked, as before. */
+  const madeFrom = new WeakMap(); // a PDF made here -> the work that's in it: { key, json }
+  const workNow = () => ({ key: state.docKey, json: JSON.stringify(allWork()) });
+  const keepBase = (key, id, json) => docStore.set('base:' + key, { id, json, t: Date.now() });
+  /** Just put in OneDrive: its hash, once what's in it is noted. */
+  async function inCloud(out, work) {
+    const w = work || madeFrom.get(out), hash = hashBytes(out);
+    if (w && w.json) await keepBase(w.key, hash, w.json);
+    return hash;
+  }
+  /** What's in the file, as this device knows it. */
+  async function baseNow() {
+    const id = state.cloud ? state.cloud.base || state.docKey : state.sync && state.sync.hash;
+    const b = id && (await docStore.get('base:' + state.docKey).catch(() => null));
+    return b && b.json && b.id === id ? JSON.parse(b.json) : null;
+  }
+  /** The drawing's work as merge.js compares it. Levels by their names (a level added in between moves the rest). */
+  function allWork() {
+    const tiers = spaceTiers(), from = locFrom();
+    return {
+      annots: state.annots.map((a) => (a.type === 'space' && a.space && tiers[a.space.tier] ? { ...a, space: { ...a.space, tier: tiers[a.space.tier] } } : a)),
+      tiers, locFrom: tiers[from] || from, spaceOrder: normSpaceOrder(state.spaceOrder), scales: state.scales,
+      trades: state.trades || [], cons: state.cons || [], conFor: state.conFor || {}, itemTypes: state.itemTypes || {}, phases: state.phases || null, schedules: state.schedules || [],
+      sheetIndex: state.sheetIndex || null, sheetRuns: state.sheetRuns || [], labels: state.pageLabels || null, bookmarks: state.bookmarks || null,
+      files: docFiles().map((f) => ({ id: `${f.name}|${f.size}`, desc: f.desc || '' })),
+      layers: (state.layers || []).map((l) => ({ ...l })),
+    };
+  }
+  /** The sheets of a PDF: how many, their sizes, how they're turned, and which is which in the file. */
+  async function papersIn(doc) {
+    const out = [];
+    for (let i = 1; i <= doc.numPages; i++) out.push(paperOf(await doc.getPage(i)));
+    return out;
+  }
+  const paperOf = (p) => ({ w: Math.round(p.view[2] - p.view[0]), h: Math.round(p.view[3] - p.view[1]), turn: p.rotate, no: p.ref ? p.ref.num : -1 });
+  /** The same sheets in the same places (what's on them may have changed: a newer sheet swapped in). */
+  function sameSheets(a, b) {
+    const no = new Set(a.map((s) => s.no));
+    return a.length === b.length && a.every((s, i) => s.w === b[i].w && s.h === b[i].h && s.turn === b[i].turn && (s.no === b[i].no || !no.has(b[i].no)));
+  }
+
+  /** The other device's changes and this one's put together, in place. True: done. False: it can't tell what each changed
+   *  (you're asked). Null: something else came up (the drawing closed, no connection): looked at again later. */
+  async function combine(x) {
+    if (!(await baseNow())) return false;
+    const of = () => [state.docKey, state.cloud, state.fileHandle, tabOn], was = of(), same = () => state.doc && of().every((v, i) => v === was[i]);
+    let got = null;
+    for (;;) {
+      while (same() && (inFront() || drawingNow())) await wait(400); // once you're back on the drawing
+      if (!same()) return null;
+      got = got || (await x.get());
+      if (inFront() || drawingNow()) continue;
+      const base = await baseNow(); // (a save of an earlier change may have gone in meanwhile)
+      if (!base) return false;
+      const r = await inTurn(() => (same() ? combineNow(x, got, base) : null));
+      if (r !== 'busy') return r;
+    }
+  }
+  async function combineNow(x, got, base) {
+    const h = state.fileHandle, name = state.fileName, oldKey = state.docKey, oldId = state.projectId, mySheets = state.pages.map((p) => paperOf(p.pdfPage));
+    const at = { page: state.current, left: viewer.scrollLeft, top: viewer.scrollTop }, held = new Map();
+    let mine = null, look = null, busy = false;
+    await persistNow(); // all of it kept here first
+    const ok = await openBytes(got.bytes, got.ref ? got.ref.name : name, {
+      keepPage: at.page, fresh: true,
+      /** Before anything of it is on screen: can it be told what they changed? */
+      check: (sheets, items) => {
+        if (inFront() || drawingNow()) return !(busy = true);
+        const was = base.annots.filter((a) => a.type !== 'space').length, now = items ? items.length : 0;
+        if (!sameSheets(mySheets, sheets) || (was && !now) || (was - now > 10 && now < was / 2)) return false; // (flattened, or another PDF in its place)
+        mine = allWork();
+        for (const id of [...mediaOf(state.annots), ...docFiles().map((f) => f.media)]) if (mediaStore.rec(id)) held.set(id, mediaStore.rec(id));
+        mine.files = docFiles().map((f) => ({ ...f, id: `${f.name}|${f.size}` }));
+        return true;
+      },
+      before: () => {
+        // anything done while it was being read is in too (its sheets' names, bookmarks and files are the new one's by now)
+        mine = JSON.parse(JSON.stringify({ ...allWork(), labels: mine.labels, bookmarks: mine.bookmarks, files: mine.files, layers: mine.layers }));
+        look = { matVis: state.matVis, showIn: state.showIn, spFold: state.spFold, activeLayer: state.activeLayer, scaleAsked: state.scaleAsked };
+      },
+    });
+    if (ok !== true) return busy ? 'busy' : false;
+    auto.stuck = 'joining'; // (not saved till it's all together, and what's asked is answered)
+    const theirs = JSON.parse(JSON.stringify(allWork())), r = PE.merge.run({ ...base, files: base.files || [] }, { ...mine, files: mine.files.map((f) => ({ id: f.id, desc: f.desc || '' })) }, theirs);
+    // photos that are only in the file as this device knew it
+    for (const [id, rec] of held) if (!mediaStore.rec(id)) mediaStore.mem.set(id, { ...rec, url: null, thumbUrl: null, of: new Set([tabOn]) });
+    const moved = takeWork(r, { base, mine, theirs });
+    Object.assign(state, look);
+    state.matVis = { ...look.matVis };
+    if (state.activeLayer && !layerOf(state.activeLayer)) state.activeLayer = '';
+    state.cloud = got.ref || null;
+    state.fileHandle = got.handle || null;
+    state.savedInPlace = true;
+    if (h && got.handle) await knowFile(h, got.bytes);
+    state.dirty = !PE.merge.sameWork(allWork(), theirs);
+    state.editVersion = (state.editVersion || 0) + 1;
+    auto.newer = false;
+    refreshPhaseNames();
+    drawingTools(true);
+    applyLayerVis();
+    showDrawing(at.page);
+    viewer.scrollLeft = at.left;
+    viewer.scrollTop = at.top;
+    await persistNow(); // (kept here before the old entry goes)
+    await rememberProject(got.bytes, got.handle || null, oldId);
+    await persistNow();
+    if (oldKey !== state.docKey && state.projectId && !persistFailed) {
+      await docStore.del(oldKey); // all of it is here now
+      if (oldId && oldId !== state.projectId) await projectsDB.remove(oldId);
+    }
+    updateTitle();
+    if (!$('#completion').hidden) renderCompletion();
+    if (r.clashes.length) await askClashes(r.clashes);
+    const { theirs: a, mine: b, kept } = r.news, n = (k, w) => `${k} ${w}`;
+    toast(`${state.fileName}: the changes from your other device${x.by ? ` (${x.by})` : ''} and yours are together now${a || b ? ` — ${n(a, 'from it')}, ${n(b, 'from here')}` : ''}.` +
+      (moved.length ? ` Your punch item${moved.length > 1 ? 's' : ''} ${moved.map(([p, q]) => `#${p} ${moved.length > 1 ? '→' : 'is now'} #${q}`).join(', ')}: ${moved.length > 1 ? 'those numbers were' : 'that number was'} taken there.` : '') +
+      (kept ? ` ${kept} deleted on one and changed on the other: kept.` : ''), moved.length || kept ? 9000 : 6000);
+    return true;
+  }
+  /** What came out of it, into the drawing on screen (the other device's file, just opened). Returns the punch items renumbered. */
+  function takeWork(r, { base, mine, theirs }) {
+    const level = (t) => {
+      if (typeof t === 'number') return t;
+      const i = r.tiers.indexOf(t);
+      return i >= 0 ? i : Math.max(0, Math.min(r.tiers.length - 1, Math.max(mine.tiers.indexOf(t), theirs.tiers.indexOf(t))));
+    };
+    state.annots = r.annots.filter((a) => state.pages[a.page]).map((a) => (a.type === 'space' && a.space ? { ...a, space: { ...a.space, tier: level(a.space.tier) } } : a));
+    settle(r.both);
+    state.spaceTiers = r.tiers;
+    state.spaceLocFrom = level(r.locFrom);
+    const now = new Date().toISOString();
+    Object.assign(state, {
+      spaceOrder: r.spaceOrder, scales: r.scales, trades: r.trades, tradesWhen: now, cons: r.cons, consWhen: now, conFor: r.conFor, itemTypes: r.itemTypes, phases: normPhases(r.phases) || { list: [], of: {} },
+      schedules: r.schedules.map(normSchedule).filter(Boolean), schedulesWhen: now, sheetIndex: r.sheetIndex, sheetRuns: r.sheetRuns || [],
+    });
+    schedVer++;
+    if (!PE.merge.same(r.labels, theirs.labels)) [state.pageLabels, state.labelsEdited] = [r.labels, true];
+    if (!PE.merge.same(r.bookmarks, theirs.bookmarks)) [state.bookmarks, state.bookmarksEdited] = [r.bookmarks, true];
+    // files attached to the PDF: the ones only here are added to it, the ones deleted here taken out
+    const inFile = new Map(state.docFilesFromPdf.map((f) => [`${f.name}|${f.size}`, f])), keep = new Set(r.files.map((f) => f.id));
+    state.docFilesRemoved = [...inFile].filter(([id]) => !keep.has(id)).map(([, f]) => f.key);
+    state.docFilesAdded = r.files.filter((f) => !inFile.has(f.id)).map((f) => ({ ...mine.files.find((q) => q.id === f.id), desc: f.desc || '' })).filter((f) => f.media).map(({ id, key, fromFile, ...f }) => f);
+    state.docFilesEdits = Object.fromEntries(r.files.filter((f) => inFile.has(f.id) && (inFile.get(f.id).desc || '') !== (f.desc || '')).map((f) => [inFile.get(f.id).key, f.desc || '']));
+    state.layers = r.layers.map((l) => ({ ...l, visible: (mine.layers.find((q) => q.name === l.name) || l).visible }));
+    // a punch item made here with the number of one made there: the next one (the other device's is in the file already)
+    const old = new Set([...base.annots, ...theirs.annots].map((a) => a.id)), taken = new Set(theirs.annots.filter((a) => a.punch).map((a) => +a.punch.no)), moved = [];
+    for (const a of state.annots.filter((q) => q.punch && !old.has(q.id) && taken.has(+q.punch.no)).sort((p, q) => p.punch.no - q.punch.no)) {
+      const no = nextPunchNo();
+      moved.push([a.punch.no, no]);
+      a.punch = { ...a.punch, no };
+    }
+    return moved;
+  }
+  /** Text made from a list of descriptions (each its trade and contractor), made again after the lists were put together. */
+  function settle(ids) {
+    for (const a of state.annots) {
+      if (!ids.includes(a.id)) continue;
+      if (Array.isArray(a.obs) && a.obs.length) putObs(a, 'comment', a.obs);
+      for (const p of a.photos || []) if (Array.isArray(p.obs) && p.obs.length) putObs(p, 'desc', p.obs);
+    }
+  }
+  /** Changed on both, to two different things: this device's is in till you say. */
+  const CLASH_SAYS = {
+    status: 'Status', words: 'Description', comment: 'Description', desc: 'Photo description', text: 'Text', subject: 'Name', label: 'Label', place: 'Where it is', trade: 'Trade', con: 'Contractor', forTrade: 'Trade',
+    loc: 'Location', layer: 'Layer', name: 'Name', tier: 'Level', tie: 'Ties', work: 'New or Demo', fin: 'Finishes', own: 'Own name', spec: 'Specification', due: 'Due date', who: 'Who', done: 'Done', rows: 'The table', cols: 'Headings',
+    marks: 'Drawing on the photo', scales: 'Scale', bookmarks: 'Bookmarks', phases: 'Phase', conFor: 'Contractor', after: 'After photo', bytes: 'Contents', locked: 'Locked',
+  };
+  const sheetSays = (i) => (/^\d+$/.test(pageLabel(i)) ? `sheet ${pageLabel(i)}` : pageLabel(i));
+  /** One of them in words: what it's on, what was changed, and the two it could be. */
+  function clashSays(c) {
+    const a = c.id && state.annots.find((q) => q.id === c.id), last = c.path[c.path.length - 1], inPhoto = c.path[0] === 'photos';
+    let what = '', field = CLASH_SAYS[last] || '';
+    if (a) {
+      const kind = a.punch ? `Punch #${a.punch.no}` : a.type === 'space' && a.space ? a.space.name : a.type === 'photopin' ? 'Photo pin' : a.subject || G.TYPE_NAMES[a.type] || 'Markup';
+      const where = a.type === 'space' ? '' : spaceLabel(a), words = a.punch || a.type === 'photopin' ? String(a.comment || (a.photos && a.photos[0] && a.photos[0].desc) || '').split('\n')[0].slice(0, 60) : '';
+      what = [kind, where, last === 'words' || last === 'comment' ? '' : words].filter(Boolean).join(' · ') + ` · ${sheetSays(a.page)}`;
+      if (last === 'words' && inPhoto) field = 'Photo description';
+      if (!field && c.path[0] === 'log') field = 'Note';
+    } else if (c.path[0] === 'scales') what = c.path[1] === 'all' ? 'Every sheet' : sheetSays(+c.path[1]);
+    else if (c.path[0] === 'schedules') what = ((state.schedules || []).find((q) => q.id === c.path[1]) || {}).name || 'A schedule';
+    else if (c.path[0] === 'phases') what = markupName(c.path[2]);
+    else if (c.path[0] === 'conFor' || c.path[0] === 'itemTypes') what = c.path[0] === 'conFor' ? `Trade: ${c.path[1]}` : markupName(c.path[1]);
+    if (c.path[0] === 'scales') field = 'Scale';
+    if (!field) field = String(last).replace(/([A-Z])/g, ' $1').replace(/^./, (q) => q.toUpperCase());
+    const say = (v, other) => {
+      if (last === 'status') return (v['punch.status'] || v.status || 'Open').replace('Completed', 'Done');
+      if (last === 'words') return v.comment || v.desc || 'Nothing';
+      if (last === 'place') return other ? 'Where the other device has it' : 'Where it is here now';
+      if (c.path[0] === 'scales') return v && v.name ? v.name : v ? scaleName(v) : 'None';
+      if (v == null || v === '' || v === false) return 'Nothing';
+      if (v === true) return 'Yes';
+      if (typeof v === 'string' || typeof v === 'number') return /^\d{4}-\d\d-\d\dT/.test(v) ? new Date(v).toLocaleDateString() : last === 'work' ? String(v).replace(/^./, (q) => q.toUpperCase()) : String(v);
+      return other ? 'As it is on the other device' : 'As it is on this device';
+    };
+    const m = say(c.mine), t = say(c.theirs, true), long = ['comment', 'desc', 'text', 'words'].includes(last);
+    return { what: what || field, field: what ? field : '', mine: m, theirs: t, both: long && c.mine && c.theirs && m !== 'Nothing' && t !== 'Nothing' };
+  }
+  const markupName = (k) => String(k || '').replace(/^[a-z]+:/, '') || 'An item';
+  /** Which space a markup is in, for a line about it. */
+  const spaceLabel = (a) => {
+    const p = anchorOf(a);
+    return (a.punch && a.punch.loc) || (p && spaceLocation(spacePathAt(a.page, p))) || '';
+  };
+  async function askClashes(list) {
+    const key = state.docKey, rows = [], seen = new Map();
+    for (const c of list) {
+      // a space on several sheets (tied): asked once, for all of them
+      const a = c.id && state.annots.find((q) => q.id === c.id), tie = a && a.space && a.space.tie, k = tie && JSON.stringify([tie, c.path, c.mine, c.theirs]);
+      if (k && seen.has(k)) seen.get(k).all.push(c);
+      else rows.push({ c, all: [c], s: clashSays(c) });
+      if (k && !seen.has(k)) seen.set(k, rows[rows.length - 1]);
+    }
+    const wait = dialog({
+      title: rows.length === 1 ? 'One thing was changed on both devices' : `${rows.length} things were changed on both devices`,
+      html: `<p class="muted small">Everything else is together already. Which one do you want to keep?</p>` +
+        (rows.length > 2 ? '<div class="cl-all" role="group" aria-label="All of them"><button type="button" class="btn small" data-all="mine">All from this device</button><button type="button" class="btn small" data-all="theirs">All from the other</button></div>' : '') +
+        `<div class="clashes">${rows.map(({ s }, i) => `<fieldset class="clash"><legend><b>${esc(s.what)}</b>${s.field ? ` <span class="muted">${esc(s.field)}</span>` : ''}</legend>` +
+          [['mine', 'This device', s.mine], ['theirs', 'Other device', s.theirs], ...(s.both ? [['both', 'Both', '']] : [])].map(([v, l, t], k) =>
+            `<label><input type="radio" name="clash${i}" value="${v}"${k ? '' : ' checked'}><span class="cl-from">${l}</span>${t ? `<span class="cl-say">${esc(t)}</span>` : ''}</label>`).join('') + '</fieldset>').join('')}</div>`,
+      ok: 'Keep these', cancel: false, focus: false,
+    });
+    const body = $('#dlg-body'), all = body.querySelector('.cl-all');
+    if (all) all.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-all]');
+      if (b) for (const i of body.querySelectorAll(`.clash input[value="${b.dataset.all}"]`)) i.checked = true;
+    });
+    const picks = () => rows.map((q, i) => (body.querySelector(`input[name="clash${i}"]:checked`) || {}).value);
+    let said = picks();
+    const note = () => (said = picks()); // (read as you choose: the box is empty once it's closed)
+    body.addEventListener('change', note);
+    if (all) all.addEventListener('click', note);
+    const r = await wait;
+    body.removeEventListener('change', note);
+    if (!r || state.docKey !== key || said.every((v) => v === 'mine')) return;
+    pushUndo();
+    rows.forEach(({ all: them }, i) => said[i] !== 'mine' && them.forEach((c) => {
+      let v = c.theirs;
+      if (said[i] === 'both') {
+        const join = (p, q) => (String(p).includes(q) ? p : String(q).includes(p) ? q : `${p}\n${q}`), f = c.path[c.path.length - 1];
+        if (f === 'words') {
+          const t = c.theirs.comment != null ? 'comment' : 'desc';
+          v = { ...c.mine, [t]: join(c.mine[t] || '', c.theirs[t] || '') };
+          delete v.obs;
+        } else v = join(c.mine, c.theirs);
+      }
+      const a = c.id && state.annots.find((q) => q.id === c.id);
+      if (a) PE.merge.choose(a, c, v);
+      else if (c.id) return;
+      else if (c.path[0] === 'scales') {
+        if (c.path[1] === 'all') state.scales.all = v;
+        else state.scales.pages[c.path[1]] = v;
+      } else PE.merge.choose(state, c, v);
+    }));
+    settle(list.map((c) => c.id).filter(Boolean));
+    schedVer++;
+    changed();
+    if (!$('#completion').hidden) renderCompletion();
+  }
+
+  /** Changed here and somewhere else since it was last the same: put together (combine), or, when it can't be, you say what
+   *  happens to each. */
   async function bothChanged(x) {
+    if (bothChanged.asking) return;
+    auto.stuck = x ? 'joining' : 'conflict';
+    paintAuto();
+    if (!x || $('#dlg').open) return void (auto.stuck = 'conflict');
+    bothChanged.asking = true;
+    const done = await combine(x).catch((e) => {
+      console.warn('Combining the changes', e);
+      return e.code === 'offline' || e.code === 'needs-signin' || e.code === 'signing-in' ? null : false; // (tried again)
+    });
+    if (done !== false) {
+      bothChanged.asking = false;
+      if (auto.stuck === 'joining') auto.stuck = done || navigator.onLine ? '' : 'offline';
+      paintAuto();
+      if (done && !autoOn() && state.dirty) return saveHere(); // (you tapped Save)
+      return autoSoon(done ? 300 : 5000);
+    }
     auto.stuck = 'conflict';
     paintAuto();
-    if (!x || $('#dlg').open || bothChanged.asking) return;
-    bothChanged.asking = true;
     const when = x.when ? new Date(x.when).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
     const cloud = state.cloud, h = state.fileHandle, name = state.fileName;
     const r = await dialog({
@@ -24619,12 +24945,13 @@
     failed: ["Couldn't save", ''],
     signin: ['Sign in to save', 'Microsoft wants you to sign in again. Tap to do it; your changes are kept on this device.'],
     conflict: ['Changed elsewhere too', 'The file was changed on another device while this one had changes. Tap to choose what to do.'],
+    joining: ['Combining changes…', "The file was changed on another device too: its changes and yours are put together once you're back on the drawing."],
     allow: ['Tap to allow saving', 'The browser asks once before PDFSmith saves into this file.'],
     gone: ['File not found', "The file isn't where it was (moved, renamed or deleted). Tap to save it again."],
   };
   /** The Windows program told whether changes are on their way into the file: closing it waits for them. */
   function tellDesk() {
-    const on = !!(state.doc && state.dirty && autoOn() && canAuto() && !AUTO_YOU.has(auto.stuck)) || (!!auto.job && auto.tab !== tabOn);
+    const on = !!(state.doc && state.dirty && autoOn() && canAuto() && (!AUTO_YOU.has(auto.stuck) || auto.stuck === 'joining')) || (!!auto.job && auto.tab !== tabOn);
     if (on === auto.told || !desk || !desk.autosaving) return;
     auto.told = on;
     desk.autosaving(on);
@@ -24635,6 +24962,9 @@
       toast(`Saving ${state.fileName}…`, 20000);
       if (auto.job) await auto.job;
       if (state.dirty) await autosave(true);
+      // another device's changes being put together with these: that first, then into the file
+      for (let k = 0; bothChanged.asking && !$('#dlg').open && k < 60; k++) await wait(200);
+      if (state.dirty && !bothChanged.asking) await autosave(true);
       await keptHere();
       $('#toast').hidden = true;
     });
@@ -24670,7 +25000,7 @@
         auto.stuck = '';
         return state.cloud ? autosave(true) : save();
       }
-      if (auto.stuck === 'offline') return toast(AUTO_SAYS.offline[1], 5000);
+      if (auto.stuck === 'offline' || auto.stuck === 'joining') return toast(AUTO_SAYS[auto.stuck][1], 5000);
       auto.stuck = '';
       return save();
     }
