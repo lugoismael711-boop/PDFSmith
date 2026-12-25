@@ -238,7 +238,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.99.37';
+  const APP_VERSION = '1.99.38';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -750,6 +750,7 @@
       const useFS = !!fileS && (!myS || String(fileS.when || '') > String(myS.when || ''));
       state.schedules = ((useFS ? fileS.list : myS && myS.list) || []).map(normSchedule).filter(Boolean);
       state.schedulesWhen = (useFS ? fileS.when : myS && myS.when) || null;
+      drawingTools(true); // their toolboxes, in the Tool Chest
       // the trades: this device's, or the PDF's — whichever was changed last
       const myT = saved && Array.isArray(saved.trades) ? { when: saved.tradesWhen || '', list: saved.trades } : null;
       const fileT = fileTrades && Array.isArray(fileTrades.list) ? fileTrades : null;
@@ -2529,9 +2530,12 @@
       state.sheetRuns = o.sheetRuns || [];
     }
     if ('schedules' in o && JSON.stringify(o.schedules || []) !== JSON.stringify(state.schedules || [])) {
+      const were = new Set((state.schedules || []).map((x) => x.id));
       state.schedules = o.schedules || [];
       state.schedulesWhen = new Date().toISOString();
       schedVer++;
+      state.chest = state.chest.filter((x) => !(were.has(x.sched) && !schedById(x.sched))); // (its toolbox goes with it)
+      drawingTools();
       schedulesShown();
       reviewed();
     }
@@ -3019,7 +3023,7 @@
     if (d.subtext != null) a.subtext = d.subtext;
     if (d.stamp != null) a.stamp = d.stamp;
     // made with a schedule's tool (Type A): linked to its row
-    if (preset && preset.sched) {
+    if (preset && preset.sched && schedById(preset.sched.id)) {
       a.fromSched = { id: preset.sched.id, key: preset.sched.key, tool: true }; // marked by hand: Make count markups leaves it
       const sl = leadOf(schedById(preset.sched.id));
       if (sl && sl.layer && layerOf(sl.layer)) a.layer = sl.layer; // on its schedule's layer
@@ -18195,6 +18199,9 @@
     // the words on the plans you said aren't its tags (left out of its count): page|x|y of each
     if (Array.isArray(o.skip) && o.skip.length) o.skip = [...new Set(o.skip.filter((x) => typeof x === 'string'))];
     else delete o.skip;
+    // its toolbox: the items in it, how each is marked up, their colors
+    if (o.box) o.box = normBox(o.box);
+    if (!o.box) delete o.box;
     return o;
   }
   /** A name no other schedule has: Lighting Fixture Schedule (2)… */
@@ -18686,6 +18693,7 @@
   }
   function cancelReadSchedule() {
     state.pickSchedule = false;
+    state.readBox = false;
     state.readInto = null;
     viewer.classList.remove('picking-box');
     $('#sched-bar').hidden = true;
@@ -18693,6 +18701,7 @@
   }
   async function readScheduleIn(i, box) {
     const into = state.readInto ? schedById(state.readInto) : null; // read into a schedule: a table of it
+    const boxNext = state.readBox, built = (s) => { if (boxNext) setTimeout(() => buildToolbox(s.id), 0); return s; }; // Build Toolbox: its toolbox next
     cancelReadSchedule();
     toast('Reading the schedule…', 6000);
     let t;
@@ -18754,7 +18763,7 @@
         schedChanged();
         scdJump = tablesOf(home).length > 1 ? s.id : null;
         openSchedules(s.id, { fresh: [s.id, ...more.map((x) => x.id)], note: `${fresh.length} row${fresh.length === 1 ? '' : 's'} read on ${where} added to ${s.name}${fresh.length < t.data.length ? ` (${t.data.length - fresh.length} it had already)` : ''} — check them against the drawing.${tablesNote(more, home)}` });
-        return s;
+        return built(s);
       }
     }
     pushUndo();
@@ -18769,7 +18778,7 @@
     const inIt = lead ? ` — in ${lead.name} as table ${ts.indexOf(s) + 1} of ${ts.length}, its own headings` : '';
     scdJump = lead ? s.id : null;
     openSchedules(s.id, { fresh: [s.id, ...more.map((x) => x.id)], note: `Read from ${where}: ${s.rows.length} row${s.rows.length === 1 ? '' : 's'}, ${s.cols.length} columns${joined}${inIt}. Check them against the drawing (As on the drawing, below) — type in any box to fix it.${tablesNote(more, home)}` });
-    return s;
+    return built(s);
   }
   /** A table read from the drawing as a schedule: its headings (or Key, Column 2… with none), its kind from its title,
    *  its tags in its Type / Mark / Tag column (else its first); where it was read (its parts). */
@@ -18821,7 +18830,7 @@
   }
   /** Its Tool Chest set kept up with it (when it has one). */
   function syncTools(lead) {
-    if (lead && state.chest.some((x) => x.sched === lead.id)) schedTools(lead);
+    if (lead && (lead.box || state.chest.some((x) => x.sched === lead.id))) schedTools(lead);
   }
   /** A table taken out of the schedules (deleted, or joined to another): a schedule's other tables stay — the next one
    *  heads it, its Tool Chest set its still (or they go in the schedule it's joined to). */
@@ -18840,6 +18849,7 @@
     } else {
       const to = heir && leadOf(heir) !== s ? leadOf(heir) : rest.includes(heir) ? heir : rest[0];
       mergeSkip(s, to);
+      mergeBox(s, to);
       for (const t of rest) {
         if (t === to) delete t.group;
         else t.group = to.id;
@@ -18916,7 +18926,7 @@
   /** How many of a schedule's fixtures are marked on the drawings (its count markups). */
   const markedOf = (ts) => {
     const ids = new Set(ts.map((t) => t.id));
-    return state.annots.filter((a) => a.type === 'count' && a.fromSched && ids.has(a.fromSched.id)).reduce((n, a) => n + Math.max(1, (a.points || []).length), 0);
+    return state.annots.filter((a) => a.fromSched && ids.has(a.fromSched.id)).reduce((n, a) => n + (a.type === 'count' ? Math.max(1, (a.points || []).length) : 1), 0);
   };
   function renderSchedules() {
     const list = state.schedules || [];
@@ -19019,7 +19029,7 @@
     let h = `<section class="scd-table${many ? ' scd-many' : ''}" data-sid="${esc(t.id)}"><div class="scd-thead2"><div class="scd-tleft">` +
       (many ? `<div class="scd-thead">Table ${ti + 1} of ${tables.length}</div>` : '') +
       `<input type="text" class="scd-name scd-titlein"${id('scd-name')} value="${esc(t.name)}" aria-label="${many ? 'The table\'s name' : 'The schedule\'s name'}" title="Its name — type to change it" autocomplete="off" spellcheck="false" /></div>` +
-      `<div class="scd-tacts">${from.length ? '<button type="button" class="btn small" data-scd="show" title="Where it was read — every part of it — lit up on the drawing">Show on the drawing</button>' : ''}` +
+      `<div class="scd-tacts">${first ? `<button type="button" class="btn small primary" data-scd="toolbox" title="A tool for each of its items in the Tool Chest: pick one, then mark it on the drawing">${t.box && t.box.built ? 'Edit toolbox…' : 'Build toolbox…'}</button>` : ''}${from.length ? '<button type="button" class="btn small" data-scd="show" title="Where it was read — every part of it — lit up on the drawing">Show on the drawing</button>' : ''}` +
       `<div class="menu-wrap"><button type="button" class="btn small scd-morebtn" data-menu="${esc(menu)}" aria-haspopup="true" aria-label="More for ${esc(t.name)}" title="More: its headings, join it, put it in another schedule, file it, delete it">⋯</button>` +
       `<div class="menu right scd-menu" id="menu-${esc(menu)}" role="menu" hidden>` +
       '<button type="button" role="menuitem" data-scd="hdrrow" title="Its headings are really its first row (a line item, as a schedule\'s next part has no headings of its own): down into its rows">Headings are a row</button>' +
@@ -19269,42 +19279,216 @@
     const row = sc && sc.rows.find((r) => tagKey(r[sc.key]) === f.key);
     return row ? { s: sc, row } : null;
   }
-  /** A schedule's tools in the Tool Chest: a set named for it, a tool for each of its types — its color, Type A, its
-   *  catalog number, its row — that puts one fixture where you tap. Made with it, kept up to date with it (a color
-   *  you change on a tool stays); keynotes have none. */
-  function schedTools(sc) {
-    const lead = leadOf(sc), tables = tablesOf(lead).filter((t) => t.kind !== 'keynotes');
-    if (!lead || !tables.length) return new Map();
-    // its tables' own sets (from before they were put in it) go: one set for the schedule — what was set on their tools kept
-    const ids = new Set(tablesOf(lead).map((t) => t.id));
-    const own = state.chest.filter((x) => x.sched && x.sched !== lead.id && ids.has(x.sched));
-    state.chest = state.chest.filter((x) => !own.includes(x));
-    let set = state.chest.find((x) => x.sched === lead.id);
-    if (!set) state.chest.push((set = { name: lead.name, items: [], sched: lead.id }));
-    set.name = lead.name || 'Schedule';
-    const pool = [...set.items, ...own.flatMap((x) => x.items)];
-    const items = [];
-    let base = 0;
-    for (const t of tables) {
+  /* ---- a schedule's toolbox: a set in the Tool Chest, a tool for each of its items ----
+   * What it was built with is kept with the schedule — and so in the PDF, for your other devices (box):
+   * { built: made with Build Toolbox, name, off: [items left out], as: {item: count, area or polylength}, colors: {item: #…} },
+   * an item being table|tag. Reading a schedule makes one by itself, everything counted (box: {}); keynotes only when asked. */
+  const MARK_AS = [['count', 'Count'], ['area', 'Area'], ['polylength', 'Length']];
+  const isMarkAs = (x) => MARK_AS.some(([v]) => v === x);
+  function normBox(b) {
+    if (!b || typeof b !== 'object' || Array.isArray(b)) return null;
+    const o = {}, pick = (m, ok) => Object.fromEntries(Object.entries(m && typeof m === 'object' ? m : {}).filter(([, v]) => ok(v)));
+    if (b.built) o.built = 1;
+    if (typeof b.name === 'string' && b.name.trim()) o.name = b.name.trim();
+    if (Array.isArray(b.off) && b.off.length) o.off = [...new Set(b.off.filter((x) => typeof x === 'string'))];
+    const as = pick(b.as, isMarkAs), colors = pick(b.colors, (v) => /^#[0-9a-f]{6}$/i.test(v));
+    if (Object.keys(as).length) o.as = as;
+    if (Object.keys(colors).length) o.colors = colors;
+    return o;
+  }
+  /** What was chosen for a table's items goes with it into another schedule (rows joined to one of its tables: under that one). */
+  function mergeBox(from, into, was, now) {
+    if (!from || !into || from === into || !from.box) return;
+    const key = (k) => (was && k.startsWith(`${was}|`) ? `${now}${k.slice(was.length)}` : k), keys = (m) => Object.fromEntries(Object.entries(m || {}).map(([k, v]) => [key(k), v]));
+    const a = into.box || {}, b = from.box;
+    into.box = normBox({ ...a, built: a.built || b.built, off: [...(a.off || []), ...(b.off || []).map(key)], as: { ...keys(b.as), ...a.as }, colors: { ...keys(b.colors), ...a.colors } });
+    delete from.box;
+  }
+  /** What an item is, for its tool: a door's or a window's size, a finish's material, a fixture's or equipment's name — and
+   *  its product; a light fixture's catalog number. */
+  function toolLabel(t, row) {
+    if (t.kind === 'lighting') return schedLabel(t, row);
+    const val = (re) => { const k = t.cols.findIndex((h, c) => c !== t.key && re.test(h) && String(row[c] || '').trim()); return k < 0 ? '' : String(row[k]).replace(/\s+/g, ' ').trim(); };
+    const w = val(/\bwidth\b/i), h = val(/\bheight\b/i);
+    const says = t.kind === 'door' || t.kind === 'window'
+      ? [w && h ? `${w} × ${h}` : val(/\bsize\b/i) || w || h, val(/\btype\b/i), val(/\bmaterial\b/i)]
+      : [val(/^(material|fixture|equipment|appliance|item|name|room|finish)\b|\bdescr/i), val(/product|model|catalog|colou?r/i) || val(/manufactur/i)];
+    const v = [...new Set(says.filter(Boolean))].join(' · ') || schedLabel(t, row);
+    return v.length > 90 ? v.slice(0, 88) + '…' : v;
+  }
+  /** Each item of a schedule once (its tables' rows that have a tag), in order. */
+  function boxItems(lead, all) {
+    const out = [];
+    let n = 0;
+    for (const t of tablesOf(lead)) {
+      if (t.kind === 'keynotes' && !all) continue;
       const seen = new Set();
       t.rows.forEach((row, ri) => {
         const k = tagKey(row[t.key]);
         if (!k || seen.has(k)) return;
         seen.add(k);
-        const old = pool.find((x) => x.sched && x.sched.id === t.id && x.sched.key === k);
-        const subject = `${t.cols[t.key] || 'Type'} ${row[t.key]}`.trim();
-        const fresh = { name: subject, subject, label: schedLabel(t, row) };
-        const it = old || { style: { ...clone(DEFAULT_STYLES.count), stroke: COUNT_COLORS[(base + ri) % COUNT_COLORS.length] } };
-        // what you've changed on its tool (its name, the subject or label it gives) stays; the rest keeps up with the row
-        for (const f of ['name', 'subject', 'label']) if (!old || !it.auto || it[f] === it.auto[f]) it[f] = fresh[f];
-        items.push(Object.assign(it, { tool: 'count', sched: { id: t.id, key: k }, single: true, auto: fresh }));
+        out.push({ t, row, k, id: `${t.id}|${k}`, tag: String(row[t.key]).trim(), name: `${t.cols[t.key] || 'Type'} ${row[t.key]}`.trim(), label: all ? toolLabel(t, row) : schedLabel(t, row), color: COUNT_COLORS[(n + ri) % COUNT_COLORS.length] });
       });
-      base += t.rows.length;
+      n += t.rows.length;
     }
-    set.items = items;
+    return out;
+  }
+  /** How an item is marked up: a finish by area (carpet, tile, paint) or by length (base, trim), a wall type by length, the
+   *  rest counted — until you say otherwise. */
+  function markAs({ t, row, tag }) {
+    if (/\b(wall|partition)s?\s+types?\b/i.test(t.name)) return 'polylength';
+    if (/\broom\b/i.test(t.cols[t.key] || '') || !(t.kind === 'finish' || /\b(finish(es)?|materials?|floor(ing)?s?|paints?|ceilings?|tiles?)\b/i.test(t.name))) return 'count';
+    const says = row.filter((_, c) => c !== t.key && !/location|remark|note|room|size|manufact/i.test(t.cols[c] || '')).join(' ');
+    if (/\b(base(board)?s?|cove|trim|mou?ldings?|(hand|chair|crash)?\s?rails?|railings?|edg(e|ing)|transitions?|reducers?|curbs?|thresholds?|saddles?|corner guards?)\b/i.test(says) || /^(RB|WB|VB|CB|TB|B|TR|TS)[- ]?\d/i.test(tag)) return 'polylength';
+    if (/\b(carpet(ing)?|tiles?|floor(ing)?|vct|lvt|lvp|vinyl|linoleum|epoxy|paint(ed)?|wall\s?cover(ing)?|wallpaper|acoustic(al)?|ceilings?|gypsum|gwb|concrete|sealer|terrazzo|stone|marble|hardwood|laminate|rubber|membrane|pavers?|insulation)\b/i.test(says) || /^(CPT|CT|PT|VCT|LVT|LVP|WC|ACT|ACP|EP|WD|SV|QT|ST|T|P|F|C)[- ]?\d/i.test(tag)) return 'area';
+    return 'count';
+  }
+  /** A schedule's set in the Tool Chest, made or kept up to date: named for it, a tool for each item in it — its color, Type A,
+   *  its catalog number, its row — that counts one where you tap, or measures an area or a length. What you've changed on a tool
+   *  stays. Back: every item's look as a count markup (Make count markups). */
+  function schedTools(sc) {
+    const lead = leadOf(sc), rows = lead ? boxItems(lead, !!(lead.box && lead.box.built)) : [];
+    if (!lead || (!rows.length && !lead.box)) return new Map();
+    if (!lead.box) lead.box = {};
+    const box = lead.box, off = new Set(box.off || []), as = box.as || {}, colors = box.colors || {};
+    // its tables' own sets (from before they were put in it) go: one set for the schedule — what was set on their tools kept
+    const ids = new Set(tablesOf(lead).map((t) => t.id));
+    const own = state.chest.filter((x) => x.sched && x.sched !== lead.id && ids.has(x.sched));
+    state.chest = state.chest.filter((x) => !own.includes(x));
+    let set = state.chest.find((x) => x.sched === lead.id);
+    const pool = [...(set ? set.items : []), ...own.flatMap((x) => x.items)], items = [], looks = new Map();
+    for (const r of rows) {
+      const had = pool.find((x) => x.sched && x.sched.id === r.t.id && x.sched.key === r.k);
+      const tool = as[r.id] || (box.built ? markAs(r) : 'count'), old = had && had.tool === tool ? had : null;
+      const color = colors[r.id] || (had && had.style && had.style.stroke) || r.color, fresh = { name: r.name, subject: r.name, label: r.label };
+      const it = old || { ...(had || {}), style: { ...clone(DEFAULT_STYLES[tool]), ...(tool === 'polylength' ? { width: 2 } : {}) } };
+      it.style.stroke = color;
+      if (tool === 'area') it.style.fill = color;
+      // what you've changed on its tool (its name, the subject or label it gives) stays; the rest keeps up with the row
+      for (const f of ['name', 'subject', 'label']) if (!had || !it.auto || it[f] === it.auto[f]) it[f] = fresh[f];
+      Object.assign(it, { tool, sched: { id: r.t.id, key: r.k }, single: true, auto: fresh });
+      looks.set(r.id, tool === 'count' ? it : { ...it, tool: 'count', style: { ...clone(DEFAULT_STYLES.count), stroke: color } });
+      if (!off.has(r.id)) items.push(it);
+    }
+    if (items.length) {
+      if (!set) state.chest.push((set = { name: '', items: [], sched: lead.id }));
+      set.name = box.name || lead.name || 'Schedule';
+      set.items = items;
+    } else state.chest = state.chest.filter((x) => x !== set); // nothing left in it
     persistChest();
     renderChest();
-    return new Map(items.map((it) => [`${it.sched.id}|${it.sched.key}`, it]));
+    return looks;
+  }
+  /** The toolboxes of the drawing just opened (or as Undo left them): made here from what's kept with its schedules. */
+  function drawingTools(opened) {
+    for (const s of state.schedules || []) {
+      if (leadOf(s) !== s) continue;
+      const set = state.chest.find((x) => x.sched === s.id);
+      if (opened && set && !s.box) s.box = {}; // (made before 1.99.38: kept with the schedule from now on)
+      if (s.box) schedTools(s);
+      else if (set) state.chest = state.chest.filter((x) => x !== set);
+    }
+    persistChest();
+    renderChest();
+  }
+
+  /* ---- Build Toolbox: which items, each one's color and how it's marked up ---- */
+  /** Read one from the drawing first, then its toolbox. */
+  function readThenBuild() {
+    startReadSchedule();
+    state.readBox = !!state.pickSchedule;
+  }
+  async function buildToolbox(sid) {
+    if (!state.doc) return toast('Open a PDF first');
+    const leads = (state.schedules || []).filter((x) => leadOf(x) === x).sort((a, b) => (a.kind === 'keynotes') - (b.kind === 'keynotes') || String(a.name).localeCompare(String(b.name), undefined, { numeric: true }));
+    if (!leads.length) {
+      const r = await dialog({
+        title: 'Build a toolbox from a schedule',
+        html: '<p>A toolbox has a tool for each item on a schedule — each fixture, door or finish — ready to tap onto the drawing.</p><p>This drawing has no schedules yet. Drag a box around one on its sheet and it’s read for you.</p>',
+        ok: 'Read a schedule', focus: false,
+      });
+      return r ? readThenBuild() : undefined;
+    }
+    const here = leads.find((x) => tablesOf(x).some((t) => t.parts.some((p) => p.page === state.current)));
+    let lead = (sid && leadOf(schedById(sid))) || here || leads[0], rows = [], next = '';
+    const wait = dialog({
+      title: 'Build a toolbox', ok: 'Build toolbox', focus: false,
+      html: `<label class="dlg-field">Schedule<select name="tb-s">${leads.map((x) => `<option value="${esc(x.id)}"${x === lead ? ' selected' : ''}>${esc(x.name || 'Schedule')}</option>`).join('')}<option value="~read">Read one from the drawing…</option></select></label>` +
+        '<div class="tb-top"><label class="tb-all"><input type="checkbox" data-tb="all" /><span id="tb-n"></span></label><label class="tb-asall">Mark all by<select data-tb="asall"></select></label></div>' +
+        '<div class="tb-list" id="tb-list"></div>' +
+        '<p class="muted small tb-how"><b>Count</b>: tap each one. <b>Area</b>: tap its corners. <b>Length</b>: tap along it.</p>' +
+        '<label class="dlg-field">Put new markups on<select name="tb-ly"></select></label>',
+    });
+    const body = $('#dlg-body'), ok = $('#dlg-ok'), q = (s) => body.querySelector(s);
+    const opts = (v, mixed) => (mixed ? `<option value=""${v ? '' : ' selected'} disabled>Mixed</option>` : '') + MARK_AS.map(([x, l]) => `<option value="${x}"${x === v ? ' selected' : ''}>${l}</option>`).join('');
+    const tops = () => {
+      const on = rows.filter((r) => r.on).length, all = q('[data-tb="all"]'), kinds = new Set(rows.map((r) => r.as));
+      all.checked = rows.length > 0 && on === rows.length;
+      all.indeterminate = on > 0 && on < rows.length;
+      all.disabled = !rows.length;
+      $('#tb-n').textContent = `${on} of ${rows.length} item${rows.length === 1 ? '' : 's'}`;
+      q('[data-tb="asall"]').innerHTML = opts(kinds.size === 1 ? [...kinds][0] : '', true);
+      ok.disabled = !on;
+    };
+    const fill = () => {
+      const box = lead.box || {}, off = new Set(box.off || []), set = state.chest.find((x) => x.sched === lead.id), many = tablesOf(lead).length > 1;
+      rows = boxItems(lead, true).map((r) => {
+        const it = set && set.items.find((x) => x.sched && x.sched.id === r.t.id && x.sched.key === r.k);
+        return { ...r, on: !off.has(r.id), as: (box.as && box.as[r.id]) || markAs(r), color: (box.colors && box.colors[r.id]) || (it && it.style.stroke) || r.color };
+      });
+      let t = null;
+      $('#tb-list').innerHTML = rows.map((r, i) => {
+        const head = many && r.t !== t ? `<div class="tb-tab">${esc(r.t.name)}</div>` : '';
+        t = r.t;
+        return `${head}<div class="tb-row${r.on ? '' : ' off'}" data-i="${i}"><label class="tb-it"><input type="checkbox" data-tb="on"${r.on ? ' checked' : ''} /><span><b>${esc(r.tag)}</b>${r.label ? `<small>${esc(r.label)}</small>` : ''}</span></label>` +
+          `<input type="color" data-tb="color" value="${esc(r.color)}" aria-label="Color of ${esc(r.tag)}" title="Its color" /><select data-tb="as" aria-label="How ${esc(r.tag)} is marked up">${opts(r.as)}</select></div>`;
+      }).join('') || `<p class="muted small tb-none">Nothing in its ${esc(lead.cols[lead.key] || 'tag')} column yet. Fill it in on the schedule’s page, or pick another column there (Tags in).</p>`;
+      const name = fixtureLayerName(lead), mine = layerGroups().mine.map((r) => r.l.name), cur = lead.layer != null && (lead.layer === '' || layerOf(lead.layer)) ? lead.layer : layerOf(name) ? name : '\u0001new';
+      q('[name="tb-ly"]').innerHTML = [...(layerOf(name) ? [] : [['\u0001new', `A new layer: ${name}`]]), ...mine.map((n) => [n, n]), ['', 'No layer']].map(([v, l]) => `<option value="${esc(v)}"${v === cur ? ' selected' : ''}>${esc(l)}</option>`).join('');
+      tops();
+    };
+    const change = (e) => {
+      const el = e.target, what = el.dataset.tb, line = el.closest('.tb-row'), r = line && rows[+line.dataset.i];
+      if (el.name === 'tb-s') {
+        if (el.value === '~read') { next = 'read'; return $('#dlg').close('cancel'); }
+        lead = schedById(el.value);
+        return fill();
+      }
+      if (what === 'all') { rows.forEach((x) => (x.on = el.checked)); $$('.tb-row', body).forEach((l) => { l.classList.toggle('off', !el.checked); l.querySelector('[data-tb="on"]').checked = el.checked; }); }
+      if (what === 'asall') { rows.forEach((x) => (x.as = el.value)); $$('[data-tb="as"]', body).forEach((s) => (s.value = el.value)); }
+      if (what === 'on') { r.on = el.checked; line.classList.toggle('off', !r.on); }
+      if (what === 'as') r.as = el.value;
+      if (what === 'color') r.color = el.value;
+      if (what) tops();
+    };
+    body.addEventListener('change', change);
+    fill();
+    const done = await wait;
+    body.removeEventListener('change', change);
+    ok.disabled = false;
+    if (next === 'read') return readThenBuild();
+    if (!done || !state.schedules.includes(lead)) return;
+    const ly = q('[name="tb-ly"]').value, first = !(lead.box && lead.box.built), map = (f) => Object.fromEntries(rows.map((r) => [r.id, f(r)]));
+    pushUndo();
+    lead.box = normBox({ ...(lead.box || {}), built: 1, off: rows.filter((r) => !r.on).map((r) => r.id), as: map((r) => r.as), colors: map((r) => r.color) });
+    lead.layer = ensureLayer(ly === '\u0001new' ? fixtureLayerName(lead) : ly);
+    schedTools(lead);
+    // those marked before: described as its tools do now (one line for each item in Excel, not two)
+    const now = new Map(rows.map((r) => [r.id, r])), said = [];
+    for (const a of state.annots) {
+      const r = a.fromSched && !a.locked && now.get(`${a.fromSched.id}|${a.fromSched.key}`);
+      if (r && a.label !== r.label && a.label === schedLabel(r.t, r.row)) { a.label = r.label; said.push(a.page); }
+    }
+    if (said.length) changed([...new Set(said)]);
+    const set = state.chest.find((x) => x.sched === lead.id), n = set ? set.items.length : 0;
+    if (set) set.open = true;
+    schedChanged({ keepWindow: true });
+    if (!$('#schedules').hidden) closeSchedules();
+    activateTab('chest');
+    renderChest();
+    const el = $(`#chest [data-set="${CSS.escape(lead.id)}"]`);
+    if (el) el.scrollIntoView({ block: 'start' });
+    toast(`${set ? set.name : lead.name}: ${n} tool${n === 1 ? '' : 's'} ${first ? 'in the Tool Chest' : 'in its toolbox now'}. Tap one, then mark it on the drawing`, 5000);
   }
   /** Fixtures marked from a schedule before 1.88: one count markup for each type, a point at each of its tags (picked, a
    *  dashed box across the sheet round them all; its row lumped into its comment) — made one markup for each fixture, as
@@ -19340,7 +19524,7 @@
   /** The layer a schedule's fixtures go on, named for it: Lighting Fixture Schedule → Lighting Fixtures. */
   function fixtureLayerName(s) {
     const b = String((s && s.name) || 'Schedule').replace(/\s*(schedule|list)\s*$/i, '').trim() || 'Schedule';
-    return /s$/i.test(b) ? b : `${b}s`;
+    return /s$/i.test(b) ? b : /(sh|ch|x|z)$/i.test(b) ? `${b}es` : `${b}s`; // (Doors, Finishes)
   }
   /** A layer of your own by that name, made if there's none. */
   function ensureLayer(name) {
@@ -19432,7 +19616,7 @@
     state.annots = state.annots.filter((x) => !gone.includes(x)).concat(made);
     // the ones made before and those marked by hand: on its layer too (a locked one stays)
     for (const x of state.annots) {
-      if (x.type !== 'count' || !x.fromSched || !ids.has(x.fromSched.id) || x.locked || (x.layer || '') === layer) continue;
+      if (!x.fromSched || !ids.has(x.fromSched.id) || x.locked || (x.layer || '') === layer) continue;
       if (layer) x.layer = layer;
       else delete x.layer;
       pages.add(x.page);
@@ -19603,6 +19787,7 @@
       return;
     }
     if (act === 'show') return showSchedParts(s);
+    if (act === 'toolbox') return buildToolbox(s.id);
     if (act === 'hdrrow') {
       // its headings down into its rows; headings of a schedule with as many columns (it's its next part), else its kind's
       const like = (state.schedules || []).find((x) => x !== s && x.cols.length === s.cols.length);
@@ -19623,6 +19808,7 @@
       pushUndo();
       delete s.group;
       const had = state.chest.some((x) => x.sched === lead.id);
+      if (lead.box) { s.box = clone(lead.box); delete s.box.name; } // (what was chosen for its items stays)
       syncTools(lead);
       if (had) schedTools(s); // its own set, as the schedule had one
       const was = schedFolder(lead);
@@ -19692,6 +19878,7 @@
     to.parts.push(...s.parts);
     to.notes = [...new Set([...to.notes, ...s.notes])];
     mergeSkip(s, leadOf(to));
+    mergeBox(s, leadOf(to), s.id, to.id);
     removeTable(s, to);
     schedTools(to);
     scdSel = to.id;
@@ -19715,6 +19902,7 @@
     const was = leadOf(s);
     for (const t of moving) {
       mergeSkip(t, lead);
+      mergeBox(t, lead);
       t.group = lead.id;
     }
     syncGroup(lead);
@@ -20919,15 +21107,17 @@
   }
 
   function renderChest() {
-    const wrap = $('#chest');
+    const wrap = $('#chest'), here = [], mine = [], away = [];
     wrap.innerHTML = '';
     state.chest.forEach((set, si) => {
-      const det = document.createElement('details');
+      const det = document.createElement('details'), sl = set.sched ? leadOf(schedById(set.sched)) : null;
       det.className = 'chest-set';
+      if (set.sched) det.dataset.set = set.sched;
       det.open = set.open !== false;
       det.addEventListener('toggle', () => { set.open = det.open; persistChest(); });
       const sum = document.createElement('summary');
       sum.innerHTML = `<span class="grow">${esc(set.name)} <span class="muted small">(${set.items.length})</span></span>` +
+        (sl ? '<button class="mini" data-set-act="build" title="Edit this toolbox: its items, their colors, how each is marked up"><i data-icon="pen"></i></button>' : '') +
         `<button class="mini" data-set-act="export" title="Export this tool set to share it"><i data-icon="save"></i></button>` +
         `<button class="mini" data-set-act="menu" title="Rename or delete this set"><i data-icon="more"></i></button>`;
       sum.addEventListener('click', async (e) => {
@@ -20935,6 +21125,7 @@
         if (!act) return;
         e.preventDefault();
         if (act.dataset.setAct === 'export') return exportToolSets([set], set.name);
+        if (act.dataset.setAct === 'build') return buildToolbox(sl.id);
         const r = await dialog({
           title: `Tool set: ${set.name}`,
           fields: [{ name: 'name', label: 'Name', value: set.name }, { name: 'del', label: 'Delete this tool set', type: 'checkbox', value: false }],
@@ -20942,8 +21133,13 @@
         if (!r) return;
         if (r.del) {
           if (!confirm(`Delete the "${set.name}" tool set and its ${set.items.length} tools?`)) return;
-          state.chest.splice(si, 1);
-        } else if (r.name.trim()) set.name = r.name.trim();
+          state.chest = state.chest.filter((x) => x !== set);
+          if (sl) delete sl.box;
+        } else if (r.name.trim()) {
+          set.name = r.name.trim();
+          if (sl) sl.box = normBox({ ...(sl.box || {}), name: set.name === sl.name ? '' : set.name });
+        }
+        if (sl) schedChanged({ keepWindow: true }); // (kept with its schedule)
         persistChest();
         renderChest();
       });
@@ -20955,7 +21151,7 @@
         b.className = 'chest-item';
         b.dataset.key = `${si}:${ii}`;
         b.innerHTML = `<i data-icon="${c.tool}"></i><span class="sw" style="background:${esc(c.style.fill || c.style.stroke)}"></span><span class="grow">${esc(c.name)}${c.sched && c.label ? `<small class="ci-sub">${esc(c.label)}</small>` : ''}</span>`;
-        b.title = c.sched ? `${c.name}${c.label ? ` — ${c.label}` : ''} (${set.name}): each tap marks one fixture, its row in Properties — right-click to edit or remove` : `${TOOL_LABELS[c.tool]}${c.subject ? ` · subject "${c.subject}"` : ''} — right-click to edit or remove`;
+        b.title = c.sched ? `${c.name}${c.label ? ` — ${c.label}` : ''} (${set.name}): ${c.tool === 'count' ? 'each tap marks one' : c.tool === 'area' ? 'tap the corners of each area' : 'tap along each length'}, its row in Properties — right-click to edit or remove` : `${TOOL_LABELS[c.tool]}${c.subject ? ` · subject "${c.subject}"` : ''} — right-click to edit or remove`;
         b.addEventListener('click', () => activatePreset(c));
         b.addEventListener('contextmenu', async (e) => {
           e.preventDefault();
@@ -20969,16 +21165,34 @@
             ],
           });
           if (!r) return;
-          if (r.del) set.items.splice(ii, 1);
-          else Object.assign(c, { name: r.name.trim() || c.name, subject: r.subject.trim(), label: r.label.trim() });
+          if (r.del) {
+            set.items.splice(ii, 1);
+            if (sl && c.sched) {
+              sl.box = normBox({ ...(sl.box || {}), off: [...((sl.box && sl.box.off) || []), `${c.sched.id}|${c.sched.key}`] }); // it stays out
+              schedChanged({ keepWindow: true });
+            }
+          } else Object.assign(c, { name: r.name.trim() || c.name, subject: r.subject.trim(), label: r.label.trim() });
           persistChest();
           renderChest();
         });
         list.append(b);
       });
       det.append(list);
-      wrap.append(det);
+      (sl ? here : set.sched ? away : mine).push(det);
     });
+    wrap.append(...here, ...mine);
+    if (away.length) {
+      const det = document.createElement('details');
+      det.className = 'chest-set chest-away';
+      det.open = !!state.chestAway;
+      det.addEventListener('toggle', (e) => { if (e.target === det) state.chestAway = det.open; });
+      det.innerHTML = `<summary><span class="grow">Toolboxes from other drawings <span class="muted small">(${away.length})</span></span></summary>`;
+      const box = document.createElement('div');
+      box.className = 'chest-items';
+      box.append(...away);
+      det.append(box);
+      wrap.append(det);
+    }
     PE.icons.hydrate(wrap);
     highlightChest();
   }
@@ -21030,8 +21244,11 @@
       if (!sets) throw new Error('Not a tool set file');
       let n = 0;
       for (const s of sets) {
-        const items = (s.items || []).filter((it) => it && DEFAULT_STYLES[it.tool] && it.style);
-        let target = state.chest.find((x) => x.name === s.name);
+        // (a tool of a schedule in this drawing is in its toolbox; another drawing's comes as a tool of your own)
+        const items = (s.items || []).filter((it) => it && DEFAULT_STYLES[it.tool] && it.style && !(it.sched && schedById(it.sched.id)));
+        if ((s.items || []).length && !items.length) continue;
+        items.forEach((it) => { delete it.sched; delete it.auto; });
+        let target = state.chest.find((x) => x.name === s.name && !(x.sched && schedById(x.sched)));
         if (!target) state.chest.push((target = { name: s.name || 'Imported', items: [] }));
         for (const it of items) {
           if (target.items.some((x) => x.name === it.name && x.tool === it.tool)) continue;
@@ -23971,6 +24188,7 @@
     'sheet-report': () => openSheetReport(),
     schedules: () => openSchedules(),
     'read-schedule': () => startReadSchedule(),
+    'build-toolbox': () => buildToolbox(),
     'read-schedule-cancel': () => cancelReadSchedule(),
     'show-tags': () => toggleShowTags(),
     'sheets-view': () => activateTab('sheets'),

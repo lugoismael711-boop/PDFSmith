@@ -1468,6 +1468,17 @@ like any markup. Right-click a tool to rename it or change the subject or label 
 tool. The set keeps up with the schedule (a row added, a catalog number changed: its tool too), keeping
 what you changed on a tool; join a schedule to another or delete it, and its set goes.
 
+**Build Toolbox:** make a toolbox from any schedule — read from the drawing or typed in — and choose what's in
+it. **Build toolbox…** on the schedule's page, **Build from a schedule…** in the Tool Chest, or **View › Build
+Toolbox**. Every item is listed and ticked, with its color and how it's marked up: **Count** (tap each one),
+**Area** (tap its corners) or **Length** (tap along it). Finishes start as what they are — carpet, tile and paint
+by area, base and trim by length — and everything else is counted; **Mark all by** changes them together. Pick
+the layer they go on, then **Build toolbox**: the Tool Chest opens on it, a tool for each item, and what you mark
+is linked to its row (Properties, Excel, the Completion matrix and its trade). No schedule yet? It has you drag
+a box around one first. The pencil on the toolbox (or **Edit toolbox…** on the schedule's page) opens the list
+again. A toolbox is kept in the PDF with its schedule, so it's there on your other devices; this drawing's
+toolboxes come first in the Tool Chest, and those of other drawings are folded away at the bottom.
+
 **What counts as a tag:** a word on the sheet that is one of its schedules' tags, standing alone or with
 just its circuit, *TYP* or *(E)* by it — the *A* under a fixture, the *3E* in a hexagon. The *A* in
 *SHALL BE TYPE A UNLESS NOTED* isn't one. **View › Schedules › Show Tags** outlines every tag on the
