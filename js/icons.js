@@ -105,6 +105,7 @@
     layerset: '<rect x="3" y="9" width="12" height="12" rx="1.5"/><path d="M7 9V6.5A1.5 1.5 0 0 1 8.5 5h11A1.5 1.5 0 0 1 21 6.5v9a1.5 1.5 0 0 1-1.5 1.5H15"/><path d="M11 5V2.8"/>',
     eyeoff: '<path d="M3 3l18 18"/><path d="M10.6 5.2A10.6 10.6 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.6 6.6C3.7 8.4 2 12 2 12s3.5 7 10 7a9.8 9.8 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>',
     legend: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 8h18"/><path d="M6.5 12h2.5M6.5 15.5h2.5M6.5 19h2.5" stroke-width="2.4"/><path d="M11.5 12h6M11.5 15.5h6"/>',
+    swap: '<path d="M6 3h9l4 4v6M15 3v4h4"/><path d="M5 9v9h8M10 15l3 3-3 3M5 9H9"/>',
     compare: '<rect x="3" y="3" width="12" height="14" rx="1.5"/><rect x="9" y="7" width="12" height="14" rx="1.5" stroke-dasharray="2.5 2"/>',
     unflatten: '<path d="M12 12.5V4"/><path d="M8.5 7.5 12 4l3.5 3.5"/><path d="M3 16.5 12 13l9 3.5-9 3.5z"/>',
     funnel: '<path d="M4 5h16l-6.2 7.4V19l-3.6 1.8v-8.4z"/>',

@@ -1255,6 +1255,33 @@ Like Bluebeam's **Legend**: a table on the sheet of what's marked up on it, that
   Its text, which Bluebeam's markups list shows, is the list. It opens here as a legend that keeps up
   again.
 
+## New revisions
+
+The architect sends an addendum: swap its sheets in, and keep the markups you have.
+
+- **Document › New revisions…**, then pick their PDF: one sheet, or a whole set (or several PDFs).
+  Each sheet is matched to yours by its **sheet number**, and the list says what changed on it:
+  *3 places changed*, *Only the title block changed*, *Same as yours* (left alone), *New sheet*
+  (it goes in after its neighbour). A sheet with no number it can read asks which one it is.
+- Untick what you don't want, give the revision a **name** (it's filled in from the file's), and
+  tap **Put in … sheets**. Undo takes it all back in one go.
+- **Your markups stay**: punches, photos, measurements, spaces, scales, links and bookmarks. If the
+  whole plan sits somewhere else on the new sheet, they move with it. A half-size set, or one
+  lying sideways, goes in the way yours is. Markups you flattened (and could unflatten) come back
+  as markups on the new sheet.
+- **Cloud what changed** puts a revision cloud round each place. It compares how the sheets look
+  and their words, so one digit of a dimension counts too.
+- **To check:** a card goes through just the markups where the drawing changed. **It's right**,
+  drag it if it moved, or **Delete it**. **Later** leaves them marked **Check** in the Punch and
+  Markups lists; tap one there to pick up again.
+- **New · Old · Changes**, at the top of a replaced sheet: the old sheet with your markups faint
+  over it, or the two together (red: only on the old one; blue: only on the new one). On **Old**,
+  **Put it back** undoes just that sheet, any time later.
+- The old sheets are kept in the PDF itself, as an attached PDF (*Old sheets - Addendum 2.pdf*):
+  Bluebeam and Acrobat show it under Attachments. Deleting the sheets lets go of it.
+- Schedules read from a sheet that changed stay as they were read: read them again if they changed.
+  A protected PDF's sheets can't be copied: print it to a new PDF first.
+
 ## Comparing revisions
 
 Like Bluebeam's **Overlay Pages** and **Compare Documents**: lay this sheet over another revision

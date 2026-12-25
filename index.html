@@ -478,6 +478,11 @@
           <button class="mini" data-action="view-back-close" title="Hide" aria-label="Hide">✕</button>
         </div>
         <div id="floor-tabs" class="floor-tabs" hidden></div>
+        <div id="rev-bar" class="rev-bar" role="group" aria-label="This sheet and the one it replaced" hidden>
+          <button type="button" data-rev-look="new" aria-pressed="true">New</button><button type="button" data-rev-look="old" aria-pressed="false">Old</button><button type="button" data-rev-look="both" aria-pressed="false">Changes</button><button type="button" id="rev-left" class="rev-left" title="Markups where the drawing changed" hidden></button>
+        </div>
+        <div id="rev-key" class="rev-key" hidden></div>
+        <div id="rev-card" class="rev-card" role="status" hidden></div>
       </section>
 
       <nav class="strip right" id="strip-r" aria-label="Tools"></nav>
@@ -563,6 +568,7 @@
 
   <input type="file" id="file-input" accept="application/pdf,.pdf" hidden />
   <input type="file" id="append-input" accept="application/pdf,.pdf" hidden />
+  <input type="file" id="revs-input" accept="application/pdf,.pdf" multiple hidden />
   <input type="file" id="json-input" accept="application/json,.json" hidden />
   <input type="file" id="tools-input" accept="application/json,.json" hidden />
   <input type="file" id="stp-import" accept="application/json,.json" hidden />
@@ -817,6 +823,19 @@
     <div class="pp-pages cmp-stage" id="cmp-stage"><canvas id="cmp-canvas"></canvas></div>
   </div>
 
+  <div id="revisions" class="rv" role="dialog" aria-modal="true" aria-label="New revisions" hidden>
+    <div class="rv-win">
+      <header><h2>New revisions</h2><span id="rv-file"></span><button type="button" class="rv-x" data-rv="close" title="Close (Esc)" aria-label="Close">✕</button></header>
+      <div class="rv-rows" id="rv-rows"></div>
+      <footer>
+        <label>Name <input type="text" id="rv-name" autocomplete="off" maxlength="60" /></label>
+        <label><input type="checkbox" id="rv-cloud" checked /> Cloud what changed</label>
+        <button type="button" class="btn primary" id="rv-go"></button>
+        <p>Your markups stay where they are, and the old sheets are kept. Undo takes it all back.</p>
+      </footer>
+    </div>
+  </div>
+
   <div id="completion" class="cm" role="dialog" aria-modal="true" aria-label="Completion" hidden>
     <div class="cm-bar">
       <div class="cm-title"><b>Completion</b><span id="cm-sum"></span></div>
@@ -942,6 +961,7 @@
   <script src="js/icons.js"></script>
   <script src="js/geometry.js"></script>
   <script src="js/export.js"></script>
+  <script src="js/revisions.js"></script>
   <script src="js/config.js"></script>
   <script src="js/cloud.js"></script>
   <script src="js/frame.js"></script>

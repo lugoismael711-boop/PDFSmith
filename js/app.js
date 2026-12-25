@@ -238,7 +238,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.99.40';
+  const APP_VERSION = '1.99.41';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -288,6 +288,9 @@
   const viewer = $('#viewer');
   const pagesEl = $('#pages');
   const viewHistory = []; // where you were before following a link (← Back)
+  // New revisions: the old sheets' PDFs open now; the sheet shown as its old one ('old') or what changed ('both'); the
+  // markup the check card is at
+  const oldDocs = new Map(), look = { page: -1, v: '' }, rc = { id: null };
 
   /* ---------------- small UI helpers ---------------- */
   let toastTimer = null;
@@ -302,7 +305,7 @@
   /** Clear of a bar at the foot of the drawing (New | Demo under a space…). */
   function clearBar(t) {
     t.style.bottom = '';
-    const r = t.getBoundingClientRect(), bar = [...document.querySelectorAll('.draft-bar:not([hidden])')].map((b) => b.getBoundingClientRect()).find((b) => b.height && b.top < r.bottom && b.bottom > r.top);
+    const r = t.getBoundingClientRect(), bar = [...document.querySelectorAll('.draft-bar:not([hidden]), #rev-card:not([hidden]), #rev-key:not([hidden])')].map((b) => b.getBoundingClientRect()).find((b) => b.height && b.top < r.bottom && b.bottom > r.top);
     if (bar) t.style.bottom = `${Math.round(innerHeight - bar.top + 8)}px`;
   }
   /** A note with a button on it (Undo…), or two. */
@@ -696,6 +699,22 @@
     } catch (e) {
       state.flattened = [];
     }
+    // the sheets swapped for newer ones (Document › New revisions…), and the PDFs of the old ones, kept in the file
+    look.page = -1;
+    look.v = '';
+    rc.id = null;
+    $('#rev-card').hidden = true;
+    for (const o of oldDocs.values()) o.then((x) => x.doc.destroy(), () => {});
+    oldDocs.clear();
+    state.oldPdfs = new Map();
+    try {
+      const meta = await doc.getMetadata();
+      const js = meta && meta.info && meta.info.Custom && meta.info.Custom.IshRevisions;
+      const o = js ? JSON.parse(js) : null;
+      state.revs = o && Array.isArray(o.list) ? o.list.filter((r) => r && r.id && Array.isArray(r.sheets)) : [];
+    } catch (e) {
+      state.revs = [];
+    }
     // files attached to the PDF itself (Bluebeam's and Acrobat's Attachments panel)
     state.docFilesFromPdf = [];
     try {
@@ -703,6 +722,11 @@
       for (const [key, f] of Object.entries(atts || {})) {
         if (!f || !f.content) continue;
         const name = f.filename || key;
+        const rev = state.revs.find((r) => r.old === key || r.old === name);
+        if (rev) {
+          state.oldPdfs.set(rev.old, f.content); // (not one of yours: Old and Changes on its sheets show it)
+          continue;
+        }
         const type = guessMime(name);
         const id = 'd' + hashBytes(f.content);
         mediaStore.adopt(id, { bytes: f.content, name, type });
@@ -1441,10 +1465,10 @@
       Object.assign(pg, { el, canvas, svg, layers, renderedScale: null, imgEls: new Map() });
       // (a page of a drawing being rebuilt — a flatten, a page edit — takes no input)
       svg.addEventListener('pointerdown', (e) => state.pages[i] && state.pages[i].svg === svg && onPointerDown(e, i));
-      svg.addEventListener('dblclick', (e) => state.pages[i] && state.pages[i].svg === svg && onDblClick(e, i));
+      svg.addEventListener('dblclick', (e) => state.pages[i] && state.pages[i].svg === svg && look.page !== i && onDblClick(e, i));
       svg.addEventListener('contextmenu', (e) => {
         e.preventDefault();
-        if (state.pages[i] && state.pages[i].svg === svg) rightClick(e, i);
+        if (state.pages[i] && state.pages[i].svg === svg && look.page !== i) rightClick(e, i);
       });
       pageObserver.observe(el);
       renderAnnots(i);
@@ -1493,7 +1517,7 @@
     const canvas = document.createElement('canvas');
     canvas.width = Math.floor(vp.width);
     canvas.height = Math.floor(vp.height);
-    const task = pg.pdfPage.render(renderParams(canvas.getContext('2d'), vp));
+    const task = look.page === i && revOf(i) ? drawRevised(i, look.v, canvas, s) : pg.pdfPage.render(renderParams(canvas.getContext('2d'), vp));
     pg.task = task;
     pg.renderingScale = want;
     try {
@@ -1820,6 +1844,8 @@
     $('#page-input').value = i + 1;
     updatePageLab();
     updateFloorTabs();
+    if (look.v && look.page !== i) lookAt('new'); // (another sheet: the one left is as it is again)
+    updateRevBar();
     $$('#sh-list .sh-row').forEach((r) => r.classList.toggle('cur', +r.dataset.shPage === i));
     $$('.thumb').forEach((t) => t.classList.toggle('active', +t.dataset.page === i));
     const t = $(`.thumb[data-page="${i}"]`);
@@ -2423,6 +2449,12 @@
       const a = selected();
       if (a && state.pages[a.page]) add(a.page, selSVG(a, k));
     }
+    // the one the check card is at (New revisions)
+    const ck = rc.id && state.annots.find((x) => x.id === rc.id);
+    if (ck && state.pages[ck.page]) {
+      const b = geo(ck).bbox, w = b.w + 22 * k, h = b.h + 22 * k, r = Math.max(w, h) < 90 * k ? Math.max(w, h, 50 * k) / 2 + 4 * k : 0, cx = b.x + b.w / 2, cy = b.y + b.h / 2;
+      add(ck.page, `<rect class="rv-ring" x="${cx - (r || w / 2)}" y="${cy - (r || h / 2)}" width="${r * 2 || w}" height="${r * 2 || h}" rx="${r || 10 * k}" fill="none" stroke="#f3a712" stroke-width="${4 * k}"/>`);
+    }
     // the box being drawn round markups to select them
     const mq = state.drag && state.drag.kind === 'marquee' && state.drag.end ? state.drag : null;
     if (mq) {
@@ -2439,6 +2471,7 @@
       const pg = state.pages[i];
       if (pg && pg.layers) pg.layers.sel.innerHTML = s;
     }
+    placeCard();
   }
   /** The selected markup's box and its handles. */
   function selSVG(a, k) {
@@ -2748,7 +2781,7 @@
     Object.assign(state, {
       doc: null, bytes: null, origBytes: null, prebuilt: null, fileName: '', docKey: '', fileHandle: null, projectId: null, cloud: null, sync: null, dirty: false, undo: [], redo: [],
       pages: [], current: 0, textCache: {}, pageLabels: null, labelsEdited: false, bookmarks: null, bookmarksEdited: false, bmSel: null, sheetIndex: null, sheetRuns: [],
-      annots: [], importedIds: [], colFilter: {}, scales: { all: G.DEFAULT_SCALE, pages: {} }, flattened: [], docFilesFromPdf: [], docFilesAdded: [], docFilesRemoved: [], docFilesEdits: {},
+      annots: [], importedIds: [], colFilter: {}, scales: { all: G.DEFAULT_SCALE, pages: {} }, flattened: [], revs: [], oldPdfs: new Map(), docFilesFromPdf: [], docFilesAdded: [], docFilesRemoved: [], docFilesEdits: {},
       layers: [], layersDropped: [], activeLayer: '', ocConfig: null, schedules: [], schedulesWhen: null, trades: [], tradesWhen: null, cons: [], consWhen: null,
       spaceTiers: null, spaceOrder: null, spaceLocFrom: null, matVis: {}, showIn: {}, spFold: [], itemTypes: {}, phases: { list: [], of: {} },
     });
@@ -2766,6 +2799,8 @@
     updatePageLab();
     updateFloorTabs();
     updateLinkBack();
+    closeCheck();
+    updateRevBar();
     renderBookmarks();
     refreshAll();
     updateToggleButtons();
@@ -2793,6 +2828,8 @@
     refreshProps();
     refreshScaleUI();
     updateUndoButtons();
+    checkCard();
+    updateRevBar();
     persist();
     if (placing && !placing.draw && placing.ids.length && !placedNow().length) endPlacing(); // (undone, or deleted)
   }
@@ -2827,6 +2864,7 @@
   function setTool(t) {
     const wasTool = state.tool, wasItem = state.preset && state.preset.item;
     if (t !== 'pen') penRun = { page: -1, ids: [] };
+    if (look.v && t !== 'select' && t !== 'selectbox' && t !== 'pan') lookAt('new'); // (you mark up the new sheet)
     if (state.draft && state.draft.type !== t) finishDraft();
     if (state.pasting && t !== 'select' && t !== 'selectbox' && t !== 'pan') showCopied(null);
     hideSheetMenu();
@@ -10660,6 +10698,7 @@
     if (!a) return;
     if (e.target.closest('.pl-ic') && punchPhotoId(a)) return openMarkupPhotos(a, 0);
     if (state.tool !== 'select') setTool('select');
+    if (a.check) return openCheck(a.id);
     if (state.viewMode === 'single' && a.page !== state.current) goToPage(a.page, true);
     select(a.id);
     zoomToMarkup(a);
@@ -10671,7 +10710,7 @@
     const n = (a.photos || []).length + (a.type === 'image' ? 1 : 0);
     return `<div class="pl-row${a.id === selId ? ' sel' : ''}" data-pl="${esc(a.id)}">` +
       `<span class="att-ic pl-ic" data-thumb="${esc(pid || '')}">${pid ? '' : '—'}</span>` +
-      `<span class="pl-main"><span class="pl-top"><b>#${p.no}</b><span class="pl-st" style="--st:${G.PUNCH_COLORS[st] || '#777'}">${esc(st)}</span>${obsWho(p) ? `<span class="pl-trade">${esc(obsWho(p))}</span>` : ''}</span>` +
+      `<span class="pl-main"><span class="pl-top"><b>#${p.no}</b><span class="pl-st" style="--st:${G.PUNCH_COLORS[st] || '#777'}">${esc(st)}</span>${checkChip(a)}${obsWho(p) ? `<span class="pl-trade">${esc(obsWho(p))}</span>` : ''}</span>` +
       `<span class="pl-desc">${a.comment ? esc(a.comment) : '<i class="muted">No description</i>'}</span>` +
       `<span class="muted small">${esc([pageLabel(a.page), locParts(spacePath(a)).above.map((x) => x.name).join(' › '), punchLoc(a)].filter(Boolean).join(' · '))}${hasWorks() && spacePath(a).work ? ` ${workPill(spacePath(a).work)}` : ''}${n ? ` · 📷 ${n}` : ''}</span></span></div>`;
   }
@@ -12778,6 +12817,12 @@
     // the stroke before this one still open — its lift never came (the iPad can lose one): what it drew is kept (a
     // finger's, under a hand that rested on the screen before the Pencil came down, is let go)
     closeOpenStroke(e.pointerType !== 'touch');
+    // the old sheet, or what changed: to look at (a drag moves it)
+    if (look.page === i) {
+      startPan(e);
+      capture(svg, e.pointerId);
+      return;
+    }
     // a count being checked: a tap (a click, the Pencil, a finger) on a tag lit up leaves it out, or counts it again —
     // when it's let go (a drag from it scrolls)
     if (tagReview && e.button === 0) {
@@ -14544,7 +14589,7 @@
     const list = selection().filter((a) => state.pages[a.page] && state.pages[a.page].el && markupShown(a));
     if (!list.length || (state.tool !== 'select' && state.tool !== 'selectbox')) return;
     if (state.drag || state.gesture) return (selBarT = setTimeout(showSelBar, 200)); // when it's let go
-    if (state.draft || state.inlineEditor || HW.open || placing || state.pasting) return;
+    if (state.draft || state.inlineEditor || HW.open || placing || state.pasting || (rc.id && state.sel === rc.id)) return; // (the check card has its buttons)
     const v = viewer.getBoundingClientRect(), u = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
     for (const a of list) {
       const b = geo(a).bbox, r = state.pages[a.page].el.getBoundingClientRect(), s = state.scale;
@@ -14562,6 +14607,8 @@
     selBar.style.top = `${Math.round(y)}px`;
   }
   viewer.addEventListener('scroll', placeSelBar);
+  viewer.addEventListener('scroll', placeCard);
+  window.addEventListener('resize', placeCard);
   window.addEventListener('resize', placeSelBar);
 
   /** A copy of a markup, off by `off` (or [x, y]; on `page` if given): a new markup, the current author's unless keepAuthor. */
@@ -14575,6 +14622,8 @@
     delete b.origin;
     delete b.log; // (what was written is about the other one)
     delete b.locked; // a copy is free to move
+    delete b.check;
+    delete b.fromRev;
     if (b.space) delete b.space.tie; // (tied to the one it's from by what copies it)
     if (!moved) clearDone(b);
     if (b.seq && isFinite(b.seq.n)) {
@@ -16329,7 +16378,10 @@
     } catch (e) {
       tc = { items: [] };
     }
-    const vp = pg.vp, buckets = new Map();
+    return (pg.words = layWords(pg.vp, tc));
+  }
+  function layWords(vp, tc) {
+    const buckets = new Map();
     for (const it of tc.items) {
       if (!it.str || !it.str.trim() || !it.transform) continue;
       const [a, b, c, d, e, f] = it.transform;
@@ -16384,7 +16436,7 @@
         ph.tokens.push({ t: m[0], box: spanBox(ph, a0, Math.max(a1, a0 + ph.h * 0.3)), ph });
       }
     }
-    return (pg.words = { W: vp.width, H: vp.height, phrases });
+    return { W: vp.width, H: vp.height, phrases };
   }
   /** The words on a page that could be its sheet number, best first: big, alone, in the title block corner, by "SHEET NO.". */
   function numberCandidates(pw) {
@@ -16454,12 +16506,14 @@
     lines.sort((a, b) => a.ph.base - b.ph.base);
     return { text: lines.map((x) => x.text).join(' ').replace(/\s+/g, ' ').trim().slice(0, 120), box: lines.map((x) => x.ph.box).reduce(unionBox) };
   }
-  /** Every page's sheet number and title, read where the title block keeps them (the same place on every sheet). */
-  async function findSheets(progress) {
-    const n = state.pages.length, words = [];
+  /** Every page's sheet number and title, read where the title block keeps them (the same place on every sheet). Of this
+   *  drawing, or another PDF: { n, words(i) }. */
+  async function findSheets(progress, from) {
+    const src = from || { n: state.pages.length, words: pageWords };
+    const n = src.n, words = [];
     for (let i = 0; i < n; i++) {
       if (progress && n > 6 && i % 4 === 0) progress(i, n);
-      words.push(await pageWords(i));
+      words.push(await src.words(i));
       if (i % 8 === 7) await new Promise((r) => setTimeout(r, 0)); // let the screen keep up
     }
     // text on most sheets (the firm, the project, the field names): not one sheet's title
@@ -20710,7 +20764,7 @@
     const tb = $('#markup-table tbody');
     const many = new Set(multiSel().map((a) => a.id));
     tb.innerHTML = rows
-      .map((r) => `<tr data-id="${r.a.id}" class="${r.a.id === state.sel || many.has(r.a.id) ? 'sel' : ''}"><td>${r.idx}</td><td>${esc(r.subject)}</td><td title="Page ${r.page}">${esc(r.pageLabel)}</td><td title="${esc(r.space)}">${esc(r.space)}</td>` +
+      .map((r) => `<tr data-id="${r.a.id}" class="${r.a.id === state.sel || many.has(r.a.id) ? 'sel' : ''}"><td>${r.idx}</td><td>${esc(r.subject)}${checkChip(r.a)}</td><td title="Page ${r.page}">${esc(r.pageLabel)}</td><td title="${esc(r.space)}">${esc(r.space)}</td>` +
         `<td title="${esc(r.label)}">${esc(r.label)}</td><td>${esc(r.measure)}</td><td><span class="swatch" style="background:${esc(r.a.style.stroke)}"></span></td>` +
         `<td>${esc(r.author)}</td><td>${r.date ? esc(new Date(r.date).toLocaleString()) : ''}</td><td>${esc(r.status)}</td>` +
         `<td class="ph-col">${r.photos ? `<button class="ph-count" data-list-photos="${r.a.id}" title="View photos">📷 ${r.photos}</button>` : ''}</td>` +
@@ -20867,6 +20921,7 @@
       return toggleSel(a.id);
     }
     if (state.tool !== 'select') setTool('select');
+    if (a.check) return openCheck(a.id);
     select(a.id);
     zoomToMarkup(a);
   });
@@ -23272,7 +23327,7 @@
   });
   const fromFile = (h, n) => ({ where: 'its folder', get: async () => ({ bytes: n.bytes, handle: h }), copy: (out) => saveAs(out) });
   /** Something open on top, or being typed: the drawing isn't changed under it. (The Completion matrix is drawn again.) */
-  const inFront = () => $('#dlg').open || ['#cam', '#photo-viewer', '#photo-editor', '#print-preview', '#stamps', '#stamp-studio', '#as-review', '#sheet-report', '#schedules', '#compare', '#hw'].some((q) => !$(q).hidden) ||
+  const inFront = () => $('#dlg').open || ['#cam', '#photo-viewer', '#photo-editor', '#print-preview', '#stamps', '#stamp-studio', '#as-review', '#sheet-report', '#schedules', '#compare', '#revisions', '#hw'].some((q) => !$(q).hidden) ||
     !!$('.cloud-modal:not([hidden])') || (document.activeElement && document.activeElement.matches('textarea, input[type="text"], input:not([type]), [contenteditable="true"]'));
   /** Whether another device changed the file since: the newer one is opened by itself (autosave on) or offered. */
   function lookForNewer() {
@@ -23895,6 +23950,824 @@
     composeCompare();
   });
 
+  /* ---------------- New revisions: the architect's newer sheets swapped in, the markups on them kept ----------------
+   * Document › New revisions…: their PDF (one sheet, or a whole set) read by its sheet numbers and matched to this one,
+   * what changed on each found from how the two look (js/revisions.js), and the ones ticked put in (PE.pdfio.swapSheets):
+   * on the same page, so its markups, scale, spaces, bookmark and links stay. The old sheets are kept in the PDF.
+   * Then: New · Old · Changes at the top of the sheet, and a card through the markups where the drawing changed. */
+  const rv = { open: false, run: 0, files: [], rows: [], going: false };
+  const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+  const sheetsOf = (n) => plural(n, 'sheet');
+  /** "Addendum 2" from Addendum 2.pdf, or 2026-03 Bulletin_04 - Issued.pdf ("Bulletin 04"); else the file's name. */
+  function revName(file) {
+    const f = String(file || '').replace(/\.pdf$/i, '').replace(/[_]+/g, ' ').replace(/\s+/g, ' ').trim();
+    const m = /\b(addendum|add|bulletin|asi|ccd|sketch|revision|rev)\.?\s*(?:no\.?|#|-)?\s*(\d{1,3}[a-z]?)\b/i.exec(f);
+    if (!m) return f.slice(0, 40).trim() || 'New revision';
+    const w = { add: 'Addendum', rev: 'Revision' }[m[1].toLowerCase()] || (/^(asi|ccd)$/i.test(m[1]) ? m[1].toUpperCase() : m[1][0].toUpperCase() + m[1].slice(1).toLowerCase());
+    return `${w} ${m[2]}`;
+  }
+  async function openRevisions(files) {
+    if (!state.doc) return toast('Open your drawing first, then pick the new sheets');
+    if (docBusy || !files.length) return;
+    if (await PE.pdfio.locked(state.bytes)) return toast('This drawing is a protected PDF, so sheets can\'t be swapped in it. Print it to a new PDF, and open that one.', 8000);
+    if (state.draft) await finishDraft();
+    closeRevisions();
+    const run = ++rv.run, here = state.doc, list = [];
+    toast('Reading the new sheets…', 120000);
+    for (const f of files) {
+      let doc = null;
+      try {
+        const bytes = new Uint8Array(await f.arrayBuffer());
+        doc = await loadPdfJs(bytes);
+        if (await PE.pdfio.locked(bytes)) throw new Error('locked');
+        // its own markups (the architect's clouds) come in as markups; the sheets are compared without them
+        const ex = (await hasMarkups(doc)) ? await PE.pdfio.extractMarkups(bytes) : null;
+        if (ex && ex.bytes) {
+          doc.destroy();
+          doc = await loadPdfJs(ex.bytes);
+        }
+        list.push({ name: f.name, doc, bytes, bare: (ex && ex.bytes) || null });
+      } catch (e) {
+        if (doc) doc.destroy();
+        if (run !== rv.run) return;
+        console.warn('New revisions', e);
+        toast(e.message === 'locked' ? `${f.name} is protected, so its sheets can't be copied. Print it to a new PDF, then pick that one.` : `Could not open ${f.name}`, 8000);
+        if (files.length === 1) return;
+      }
+    }
+    const drop = () => list.forEach((f) => f.doc.destroy());
+    if (run !== rv.run || here !== state.doc || !list.length) return drop();
+    try {
+      rv.files = list;
+      // flattened markups on a sheet that's replaced come back as markups (the photos among them: when they're on this device)
+      rv.flat = [];
+      for (const x of state.flattened || []) {
+        let all = !!(x.markups && x.markups.length);
+        for (const m of x.markups || []) if (m.type === 'image' && m.media && !(await mediaStore.load(m.media))) all = false;
+        if (all) rv.flat.push(x);
+      }
+      rv.rows = await matchSheets(list);
+    } catch (e) {
+      console.error(e);
+      drop();
+      return toast('Could not read those sheets: ' + (e.message || e), 6000);
+    }
+    if (run !== rv.run || here !== state.doc) return drop();
+    $('#toast').hidden = true;
+    rv.open = true;
+    rv.going = false;
+    $('#rv-file').textContent = `${list.length > 1 ? `${list.length} PDFs` : list[0].name} · ${sheetsOf(rv.rows.length)}`;
+    $('#rv-name').value = revName(list[0].name);
+    $('#rv-rows').innerHTML = '';
+    for (const r of rv.rows) $('#rv-rows').append((r.el = document.createElement('div')));
+    rv.rows.forEach(revRow);
+    $('#revisions').hidden = false;
+    $('#rv-rows').scrollTop = 0;
+    revGo();
+    rv.work = compareRows(run);
+    return undefined;
+  }
+  function closeRevisions() {
+    rv.run++;
+    rv.open = rv.going = false;
+    $('#revisions').hidden = true;
+    $('#rv-rows').innerHTML = '';
+    for (const f of rv.files) f.doc.destroy();
+    if (rv.plain) rv.plain.then((d) => d.destroy(), () => {});
+    rv.plain = null;
+    rv.files = [];
+    rv.rows = [];
+  }
+  /** The new sheets against this set's, by their numbers. A row each: page (of this set) it replaces, or `add`: a new
+   *  one, going in after page `after`; or neither: `pick`, you say which it is. */
+  async function matchSheets(files) {
+    // this set's numbers: from its page labels, and (where they don't say) read from the sheets themselves
+    const nos = [], names = [];
+    allLabels().forEach((l, i) => {
+      nos[i] = sheetNoOf(l);
+      names[i] = nos[i] ? l.slice(nos[i].length).replace(/^\s*[-–—:|]\s*/, '').trim() : '';
+    });
+    if (nos.some((n) => !n)) {
+      const read = await findSheets();
+      read.sheets.forEach((s, i) => {
+        if (nos[i] || !s.label || nos.some((n) => n && baseKey(n) === baseKey(s.label))) return;
+        nos[i] = s.label;
+        names[i] = titleCase(s.title || '');
+      });
+    }
+    rv.nos = nos;
+    const idx = sheetIndex(nos), rows = [], taken = new Set();
+    for (const [src, f] of files.entries()) {
+      const n = f.doc.numPages, cache = [];
+      const words = async (i) => {
+        if (cache[i]) return cache[i];
+        const p = await f.doc.getPage(i + 1);
+        return (cache[i] = layWords(p.getViewport({ scale: 1 }), await p.getTextContent().catch(() => ({ items: [] }))));
+      };
+      f.words = words;
+      const { sheets } = await findSheets(null, { n, words });
+      const labels = await f.doc.getPageLabels().catch(() => null);
+      sheets.forEach((s, k) => {
+        const lab = String((labels && labels[k]) || '');
+        const no = s.label || sheetNoOf(lab) || (n === 1 ? sheetNoOf(f.name.replace(/\.pdf$/i, '').replace(/_/g, ' ')) : '');
+        const page = no ? idx.find(no) : null;
+        const r = { src, from: k, no, name: titleCase(s.title || ''), num: s.numBox, tbox: s.titleBox, raw: s, page: null, on: false, state: '' };
+        if (page != null && !taken.has(page)) {
+          r.page = page;
+          r.no = nos[page];
+          r.name = names[page] || r.name;
+          r.on = true;
+          taken.add(page);
+        } else if (page != null || !no) r.pick = page != null ? `${nos[page]} is in there twice` : 'No sheet number found';
+        else {
+          r.add = r.on = true;
+          r.after = afterWhich(no, nos);
+        }
+        rows.push(r);
+      });
+    }
+    return rows;
+  }
+  /** Where a sheet the set doesn't have goes: after the last one of its discipline numbered before it. */
+  function afterWhich(no, nos) {
+    const pre = (s) => (/^[A-Z]+/.exec(sheetKey(s)) || [''])[0], before = (a, b) => sheetKey(a).localeCompare(sheetKey(b), undefined, { numeric: true }) < 0;
+    const all = nos.map((n, i) => ({ n, i })).filter((x) => x.n), same = all.filter((x) => pre(x.n) === pre(no));
+    if (same.length) {
+      const lower = same.filter((x) => before(x.n, no));
+      return lower.length ? lower[lower.length - 1].i : same[0].i - 1;
+    }
+    const rank = discRank(disciplineOf(no)), up = all.filter((x) => discRank(disciplineOf(x.n)) <= rank);
+    return up.length ? up[up.length - 1].i : nos.length - 1;
+  }
+
+  /* ---- what changed on each ---- */
+  async function compareRows(run) {
+    for (const r of rv.rows) {
+      if (run !== rv.run) return;
+      if (r.state) continue;
+      await compareRow(r, run);
+      if (run !== rv.run) return;
+      revRow(r);
+      revGo();
+      await new Promise((res) => setTimeout(res, 0)); // the screen keeps up
+    }
+  }
+  const ocLike = async (doc) => {
+    // another PDF's layers, shown or hidden as this drawing's of the same name are here
+    const cfg = await doc.getOptionalContentConfig().catch(() => null), groups = cfg && cfg.getGroups();
+    for (const [id, g] of Object.entries(groups || {})) {
+      const l = state.layers.find((x) => x.name === g.name || x.was === g.name);
+      if (l && !!g.visible !== (l.visible !== false)) cfg.setVisibility(id, l.visible !== false);
+    }
+    return cfg;
+  };
+  /** A page drawn on a canvas, without its annotations. */
+  async function drawnOn(page, vp, W, H, cfg) {
+    const c = document.createElement('canvas');
+    c.width = W;
+    c.height = H;
+    const g = c.getContext('2d', { willReadFrequently: true });
+    g.fillStyle = '#fff';
+    g.fillRect(0, 0, W, H);
+    await page.render({ canvasContext: g, viewport: vp, annotationMode: 0, ...(cfg ? { optionalContentConfigPromise: Promise.resolve(cfg) } : {}) }).promise;
+    return c;
+  }
+  const inkIn = (c) => PE.revs.inkOf(c.getContext('2d').getImageData(0, 0, c.width, c.height).data);
+  function small(c, w, h) {
+    const t = document.createElement('canvas'), k = Math.min(1, 176 / w);
+    t.width = Math.round(w * k);
+    t.height = Math.round(h * k);
+    const g = t.getContext('2d');
+    g.fillStyle = '#fff';
+    g.fillRect(0, 0, t.width, t.height);
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(c, 0, 0, w, h, 0, 0, t.width, t.height);
+    return t;
+  }
+  async function compareRow(r, run) {
+    const f = rv.files[r.src];
+    try {
+      f.cfg = f.cfg === undefined ? await ocLike(f.doc) : f.cfg;
+      const np = await f.doc.getPage(r.from + 1), raw = np.getViewport({ scale: 1 }), pg = r.page != null ? state.pages[r.page] : null;
+      if (!pg) {
+        const k = Math.min(1, 700 / raw.width), vp = np.getViewport({ scale: k }), c = await drawnOn(np, vp, Math.ceil(vp.width), Math.ceil(vp.height), f.cfg);
+        r.pics = [null, small(c, c.width, c.height)];
+        c.width = 0;
+        r.state = r.pick ? 'pick' : 'done';
+        return;
+      }
+      const live = rv.flat.flatMap((x) => x.markups.filter((a) => a.page === r.page));
+      if (live.length && !rv.plain) rv.plain = PE.pdfio.unflatten(state.bytes, rv.flat.map((x) => x.id)).then((u) => loadPdfJs(u.bytes));
+      const mine = live.length ? await (await rv.plain).getPage(r.page + 1) : pg.pdfPage; // the old sheet, without them
+      const v0 = pg.vp, near = (x, y, t) => Math.abs(x / y - 1) < t;
+      // the same sheet at another size (a half-size set), or lying the other way: compared (and put in) as this one is
+      const ways = [], size = (s) => (near(s, 1, 0.003) ? 1 : s);
+      if (near(v0.width / v0.height, raw.width / raw.height, 0.012)) {
+        ways.push({ s: size(v0.width / raw.width), turn: 0 });
+        if (ways[0].s !== 1) ways.push({ s: 1, turn: 0 });
+      } else if (near(v0.width / v0.height, raw.height / raw.width, 0.012)) for (const turn of [90, 270]) ways.push({ s: size(v0.width / raw.height), turn });
+      else ways.push({ s: 1, turn: 0 });
+      let best = null, old = null;
+      for (const w of ways) {
+        const vp1 = np.getViewport({ scale: w.s, rotation: (np.rotate + w.turn) % 360 });
+        const W0 = Math.max(v0.width, vp1.width), H0 = Math.max(v0.height, vp1.height);
+        const k = Math.min(3000 / W0, Math.sqrt(7e6 / (W0 * H0))), W = Math.ceil(W0 * k), H = Math.ceil(H0 * k);
+        if (!old || old.k !== k) {
+          const c = await drawnOn(mine, mine.getViewport({ scale: k }), W, H, live.length ? null : state.ocConfig);
+          old = { k, ink: inkIn(c), pic: small(c, v0.width * k, v0.height * k) };
+          c.width = 0;
+        }
+        const c = await drawnOn(np, np.getViewport({ scale: w.s * k, rotation: (np.rotate + w.turn) % 360 }), W, H, f.cfg);
+        if (run !== rv.run) return;
+        const ink = inkIn(c), at = (b) => b && !w.turn && { x: b.x * w.s * k, y: b.y * w.s * k, w: b.w * w.s * k, h: b.h * w.s * k };
+        const rec = state.sheetIndex && state.sheetIndex.sheets.find((x) => x.page === r.page), own = (b) => b && { x: b.x * k, y: b.y * k, w: b.w * k, h: b.h * k };
+        const strip = PE.revs.titleStrip(ink, W, H, at(r.num) || own(rec && rec.box), at(r.tbox) || own(rec && rec.tbox));
+        const m = PE.revs.lineUp(ink, old.ink, W, H, strip);
+        m.rank = m.fit - (m.dx || m.dy ? 0.15 : 0);
+        if (!best || m.rank > best.m.rank) best = { ...w, k, W, H, ink, strip, m, vp: vp1, pic: small(c, vp1.width * k, vp1.height * k) };
+        c.width = 0;
+        if (m.rank > (w.turn ? 0.85 : 0.6)) break;
+      }
+      const { k, W, H, m } = best;
+      if (old.ink.length !== W * H) {
+        const c = await drawnOn(mine, mine.getViewport({ scale: k }), W, H, live.length ? null : state.ocConfig);
+        old.ink = inkIn(c);
+        c.width = 0;
+      }
+      // words too, where the sheets have any (a turned one's are laid out another way): a changed digit hardly shows
+      const px = (l, q) => l.phrases.flatMap((ph) => ph.tokens.map((t) => ({ s: t.t, box: { x: t.box.x * q, y: t.box.y * q, w: t.box.w * q, h: t.box.h * q } })));
+      const words = best.turn ? [] : PE.revs.newWords(px(await f.words(r.from), best.s * k), px(await pageWords(r.page), k), m.dx, m.dy, 3 * k);
+      const ch = PE.revs.changes(best.ink, old.ink, W, H, k, [m.dx, m.dy], best.strip, words);
+      const mv = [r2(m.dx / k), r2(m.dy / k)];
+      r.move = Math.hypot(mv[0], mv[1]) >= 0.9 ? mv : null;
+      r.strip = r.move && best.strip ? [best.strip.x, best.strip.y, best.strip.w, best.strip.h].map((v) => r2(v / k)) : null;
+      r.fit = { s: best.s, turn: best.turn };
+      r.boxes = ch.boxes.map((b) => b.map(r2));
+      r.most = ch.most;
+      r.title = ch.title;
+      r.pics = [old.pic, best.pic];
+      if (!r.boxes.length && !r.title && !r.move) {
+        r.same = true;
+        if (!r.asked) r.on = false;
+      }
+      const on = [...state.annots, ...live].filter((a) => a.page === r.page && a.type !== 'link' && a.type !== 'viewport');
+      r.marks = on.length;
+      r.check = on.filter((a) => inChange(a, r.boxes, r.move)).map((a) => a.id);
+      r.flat = (state.flattened || []).some((x) => !rv.flat.includes(x) && (x.markups || []).some((a) => a.page === r.page));
+    } catch (e) {
+      if (run !== rv.run) return;
+      console.warn('Comparing', r.no, e);
+      Object.assign(r, { boxes: [], check: [], fit: { s: 1, turn: 0 }, marks: state.annots.filter((a) => a.page === r.page && a.type !== 'link').length, odd: true });
+    }
+    r.state = 'done';
+  }
+  // drawn as lines round or along something: to look at when one of its lines runs through a change
+  const LINED = new Set(['pen', 'highlight', 'line', 'arrow', 'rect', 'ellipse', 'cloud', 'polycloud', 'polyline', 'polygon', 'length', 'polylength', 'perimeter', 'area', 'volume', 'diameter', 'angle', 'dimension']);
+  /** Does a markup sit where the drawing changed? (boxes on the new sheet; move: how far the drawing went) */
+  function inChange(a, boxes, move) {
+    if (!boxes.length || ['link', 'viewport', 'space', 'legend'].includes(a.type) || a.fromRev) return false;
+    const [mx, my] = move || [0, 0];
+    const meets = (x0, y0, x1, y1, b) => x0 <= b[2] && x1 >= b[0] && y0 <= b[3] && y1 >= b[1];
+    const dot = (p, r) => boxes.some((b) => meets(p[0] + mx - r, p[1] + my - r, p[0] + mx + r, p[1] + my + r, b));
+    if (a.type === 'punch' || a.type === 'photopin' || a.type === 'attachment') return dot(a.points[0], 6);
+    if (a.type === 'count') return a.points.some((p) => dot(p, 6));
+    const q = geo(a).bbox, x0 = q.x + mx, y0 = q.y + my, x1 = x0 + q.w, y1 = y0 + q.h;
+    const near = boxes.filter((b) => meets(x0, y0, x1, y1, b));
+    if (!near.length || !LINED.has(a.type)) return near.length > 0;
+    const area = Math.max(1, q.w * q.h);
+    return near.some((b) => {
+      if ((Math.min(x1, b[2]) - Math.max(x0, b[0])) * (Math.min(y1, b[3]) - Math.max(y0, b[1])) > area * 0.25) return true;
+      for (const p of geo(a).ops.paths) {
+        let at = null;
+        for (const c of p.cmds) {
+          if (c[0] === 'Z') continue;
+          const to = [c[c.length - 2] + mx, c[c.length - 1] + my];
+          if (c[0] !== 'M' && at && crosses(at, to, b)) return true;
+          at = to;
+        }
+      }
+      return false;
+    });
+  }
+  /** A line from p to q through a box? */
+  function crosses(p, q, b) {
+    let t0 = 0, t1 = 1;
+    const dx = q[0] - p[0], dy = q[1] - p[1];
+    for (const [d, n] of [[-dx, p[0] - b[0]], [dx, b[2] - p[0]], [-dy, p[1] - b[1]], [dy, b[3] - p[1]]]) {
+      if (!d) { if (n < 0) return false; continue; }
+      const t = n / d;
+      if (d < 0) t0 = Math.max(t0, t);
+      else t1 = Math.min(t1, t);
+      if (t0 > t1) return false;
+    }
+    return true;
+  }
+
+  /* ---- the window ---- */
+  function revSays(r) {
+    if (r.pick && !r.got) return ['', ''];
+    if (r.add) return ['New sheet', r.after < 0 ? 'Added as the first sheet' : `Added after ${esc(rv.nos[r.after] || shortLabel(r.after))}`];
+    if (r.got === 'out') return ['', ''];
+    if (r.state !== 'done') return ['Comparing…', ''];
+    if (r.same) return ['Same as yours', r.on ? '' : 'Left as it is'];
+    const n = r.boxes.length, k = r.check.length, stay = r.marks ? `${plural(r.marks, 'markup')} ${r.move ? (r.marks === 1 ? 'moves with it' : 'move with it') : r.marks === 1 ? 'stays' : 'stay'}${k ? `, ${k} to check` : ''}` : 'No markups on it';
+    const what = r.odd ? 'Could not compare it' : r.most ? 'Most of it changed' : n ? `${plural(n, 'place')} changed` : r.move ? 'The drawing moved on the sheet' : 'Only the title block changed';
+    return [what, stay + (r.flat ? '. Flattened markups stay on the old one' : '')];
+  }
+  function revRow(r) {
+    const i = rv.rows.indexOf(r), [what, sub] = revSays(r), el = r.el;
+    if (!el) return;
+    const waits = r.pick && (!r.got || r.got === 'out');
+    el.className = `rv-row${r.same && !r.on ? ' same' : ''}`;
+    const title = r.pick ? `${rv.files.length > 1 ? `${esc(rv.files[r.src].name)}, p` : 'P'}age ${r.from + 1}` : esc(r.no);
+    const opts = !r.pick ? '' : `<select data-rv-pick="${i}" aria-label="Which sheet is ${title}?"><option value="">Which sheet is this?</option>` +
+      rv.nos.map((no, p) => (rv.rows.some((x) => x !== r && x.page === p) ? '' : `<option value="${p}"${r.got === String(p) ? ' selected' : ''}>${esc(pageLabel(p) !== String(p + 1) ? pageLabel(p) : no || `Page ${p + 1}`)}</option>`)).join('') +
+      `<option value="new"${r.got === 'new' ? ' selected' : ''}>A new sheet</option><option value="out"${r.got === 'out' ? ' selected' : ''}>Leave it out</option></select>`;
+    el.innerHTML = `<input type="checkbox" data-rv-on="${i}" aria-label="${title}"${r.on ? ' checked' : ''}${waits ? ' disabled' : ''} />` +
+      `<span class="rv-pair">${r.page == null ? `<em>${r.add ? 'not in yours' : ''}</em>` : '<span class="rv-pic"></span>'}<span>›</span><span class="rv-pic new"></span></span>` +
+      `<div class="rv-who"><b>${title}</b><span>${esc(r.pick ? r.pick : r.name)}</span></div>` +
+      `<div class="rv-what">${opts}${what ? `<b>${what}</b><span>${sub}</span>` : ''}</div>`;
+    const spots = el.querySelectorAll('.rv-pic');
+    if (r.pics) [...spots].forEach((s) => { const c = s.classList.contains('new') ? r.pics[1] : r.pics[0]; if (c) s.append(c); });
+  }
+  function revGo() {
+    const b = $('#rv-go'), n = rv.rows.filter((r) => r.on).length, left = rv.rows.filter((r) => !r.state).length;
+    b.disabled = !n || rv.going;
+    b.textContent = rv.going ? (left ? `Comparing ${rv.rows.length - left + 1} of ${rv.rows.length}…` : 'Putting them in…') : n ? `Put in ${sheetsOf(n)}` : 'Pick a sheet';
+  }
+  $('#revisions').addEventListener('change', async (e) => {
+    const on = e.target.dataset.rvOn, pick = e.target.dataset.rvPick;
+    if (on != null) {
+      const r = rv.rows[on];
+      r.on = e.target.checked;
+      r.asked = true;
+      revRow(r);
+    }
+    if (pick != null) {
+      const r = rv.rows[pick], v = e.target.value;
+      Object.assign(r, { got: v, page: /^\d+$/.test(v) ? +v : null, add: v === 'new', on: !!v && v !== 'out', asked: true, same: false, state: v === 'new' || v === 'out' || !v ? 'pick' : '', move: null });
+      if (r.add) {
+        // beside the sheet it follows in their PDF
+        const prev = rv.rows.slice(0, +pick).reverse().find((x) => x.src === r.src && (x.page != null || x.add));
+        r.after = prev ? (prev.page != null ? prev.page : prev.after) : rv.nos.length - 1;
+      }
+      rv.rows.forEach((x) => x.pick && revRow(x));
+      if (!r.state) await compareRow(r, rv.run);
+      if (rv.open) revRow(r);
+    }
+    revGo();
+  });
+  $('#revisions').addEventListener('click', (e) => {
+    if (e.target.closest('[data-rv="close"]')) return closeRevisions();
+    if (e.target.closest('#rv-go')) return putRevisions();
+    // the whole row ticks it
+    const row = e.target.closest('.rv-row');
+    if (!row || e.target.closest('select, input')) return undefined;
+    const box = row.querySelector('input[type=checkbox]');
+    if (box && !box.disabled) box.click();
+    return undefined;
+  });
+
+  /* ---- putting them in ---- */
+  /** The drawing's file swapped for a changed one, its markups with it: one step for Undo. */
+  async function changeDoc(res, page, mutate, then) {
+    docBusy = true;
+    state.editVersion = (state.editVersion || 0) + 1;
+    try {
+      pushDocUndo();
+      const was = mutate(); // where the pages of its markups were: [[page now, the viewport it had]…]
+      state.sel = null;
+      state.multi = null;
+      state.dirty = true;
+      delete state.colFilter.page;
+      state.bytes = res.bytes;
+      if (res.orig) state.origBytes = res.orig;
+      if (!(await openBytes(res.bytes, state.fileName, { keepAnnots: true, keepPage: page }))) throw new Error('the changed file did not open');
+      // another program's markup, untouched so far, on a page laid out differently now: written again where it is
+      for (const [p, vp] of was) {
+        if (vp.transform.every((v, k) => Math.abs(v - state.pages[p].vp.transform[k]) < 0.01)) continue;
+        for (const a of state.annots) if (a.page === p && a.origin) a.origin = { ...a.origin, sig: 'moved' };
+      }
+      if (then) await then();
+      afterPageEdit(res.orig);
+    } finally {
+      docBusy = false;
+      state.editVersion = (state.editVersion || 0) + 1;
+      updateUndoButtons();
+      schedulePrebuild();
+    }
+    changed();
+  }
+  async function putRevisions() {
+    if (rv.going || !rv.rows.some((r) => r.on)) return;
+    rv.going = true;
+    revGo();
+    const run = rv.run;
+    await rv.work;
+    for (const r of rv.rows) if (run === rv.run && r.on && r.page != null && r.state !== 'done') await compareRow(r, run);
+    if (run !== rv.run) return;
+    while (docBusy) await new Promise((res) => setTimeout(res, 50));
+    const name = $('#rv-name').value.trim() || revName(rv.files[0].name), cloud = $('#rv-cloud').checked;
+    const swap = rv.rows.filter((r) => r.on && r.page != null), add = rv.rows.filter((r) => r.on && r.add);
+    if (!swap.length && !add.length) {
+      rv.going = false;
+      return revGo();
+    }
+    revGo();
+    await new Promise((res) => setTimeout(res, 30)); // (the button says so first)
+    const id = uid(), when = new Date().toISOString(), was = (p) => { const o = revOf(p); return o ? o.rev.name : baseName(); };
+    let res, items = [];
+    try {
+      const plan = { rev: { id, name, file: rv.files.map((f) => f.name).join(', '), when, by: state.author || '' }, flat: rv.flat.map((x) => x.id), swap: [], add: add.map((r) => ({ after: r.after, src: r.src, from: r.from })), goes: rv.files.map(() => []) };
+      for (const r of rv.rows) if (r.page != null) plan.goes[r.src][r.from] = r.page;
+      add.forEach((r, k) => (plan.goes[r.src][r.from] = `+${k}`));
+      for (const r of swap) {
+        plan.swap.push({
+          page: r.page, src: r.src, from: r.from, fit: r.fit, no: r.no || rv.nos[r.page], was: was(r.page), places: r.boxes.length, ...(r.move ? { move: r.move, ...(r.strip ? { strip: r.strip } : {}) } : {}), ...(await pageMap(r)),
+        });
+      }
+      res = await PE.pdfio.swapSheets({ bytes: state.bytes, orig: state.origBytes }, rv.files.map((f) => ({ bytes: f.bytes, bare: f.bare })), plan);
+      if (rv.files.some((f) => f.bare)) {
+        const ex = await PE.pdfio.extractMarkups(res.bytes);
+        items = ex.items || [];
+        if (ex.bytes) res.bytes = ex.bytes;
+      }
+    } catch (e) {
+      console.error(e);
+      rv.going = false;
+      revGo();
+      return toast('Could not put them in: ' + (e.message || e), 6000);
+    }
+    if (run !== rv.run) return;
+    const order = add.map((r, k) => ({ r, k })).sort((a, b) => a.r.after - b.r.after || a.k - b.k).map((x) => x.r);
+    order.forEach((r, k) => (r.at = r.after + 1 + k));
+    const now = (p) => p + order.filter((r) => r.after < p).length, first = swap.find((r) => r.check.length) || swap[0];
+    let clouds = 0;
+    closeCheck();
+    const rows = rv.rows; // (the window closes once they're in)
+    try {
+      await changeDoc(res, first ? now(first.page) : order[0].at, () => {
+        const before = swap.map((r) => [now(r.page), state.pages[r.page].vp]), have = new Set(state.annots.map((a) => a.id));
+        for (const a of res.back) state.annots.push(have.has(a.id) ? { ...a, id: uid() } : a);
+        // the set's markups, scales, schedules, bookmarks and labels: with their sheets, as the new ones go in
+        const labels = state.pageLabels ? allLabels().map((l, i) => (l === String(i + 1) ? '' : l)) : null; // ('': its page's number)
+        state.pageLabels = null;
+        for (const r of order) {
+          state.annots.forEach((a) => a.page >= r.at && a.page++);
+          shiftScales(r.at, 1);
+          pagesShifted(r.at, 1);
+          if (labels) labels.splice(r.at, 0, '');
+        }
+        nameAdded(order, labels);
+        for (const r of swap) {
+          const p = now(r.page), ask = new Set(r.check);
+          for (const a of state.annots) {
+            if (a.page !== p) continue;
+            if (r.move) mapGeom(a, (q) => [r2(q[0] + r.move[0]), r2(q[1] + r.move[1])]);
+            if (ask.has(a.id)) a.check = id;
+          }
+          if (!cloud || r.most) continue;
+          for (const [x0, y0, x1, y1] of r.boxes) {
+            clouds++;
+            state.annots.push({
+              id: uid(), type: 'cloud', page: p, points: [[x0, y0], [x1, y1]], style: clone(state.toolStyles.cloud || DEFAULT_STYLES.cloud), subject: 'Revision Cloud', label: 'Change', author: state.author,
+              created: when, comment: `Changed in ${name}`, status: '', fromRev: id, ...(state.activeLayer && layerOf(state.activeLayer) ? { layer: state.activeLayer } : {}),
+            });
+          }
+        }
+        return before;
+      }, async () => {
+        // the architect's own markups on the new sheets (AutoCAD's hidden notes of its lettering aren't any)
+        if (items.length) {
+          const have = new Set(state.annots.map((a) => a.id));
+          for (const a of importMarkups(items.filter((x) => !/^AutoCAD SHX Text$/i.test(x.author || '')), false)) {
+            delete a.origin; // (they're only here now)
+            if (have.has(a.id)) a.id = uid();
+            have.add(a.id);
+            state.annots.push({ ...a, fromRev: id });
+          }
+        }
+        await linkRevised(swap.map((r) => ({ page: now(r.page), boxes: r.boxes, move: r.move })), order);
+      });
+    } catch (e) {
+      console.error(e);
+      rv.going = false;
+      revGo();
+      return toast('Could not put them in: ' + (e.message || e), 6000);
+    }
+    const n = swap.length + add.length;
+    if (rows === rv.rows) closeRevisions();
+    updateRevBar();
+    const say = !swap.length ? `${sheetsOf(n)} added` : `${sheetsOf(n)} put in. The old ${swap.length === 1 ? 'one is' : 'ones are'} kept.`;
+    if (toCheck().length) openCheck();
+    toastAction(say, 'Undo', undo, 6000); // (after the card: clear of it)
+    return undefined;
+  }
+  /** A new sheet's points from the old one's, for what stays on its page: {} when the two are laid out alike. */
+  async function pageMap(r) {
+    const np = await rv.files[r.src].doc.getPage(r.from + 1), v0 = state.pages[r.page].vp, v1 = np.getViewport({ scale: 1, rotation: (np.rotate + r.fit.turn) % 360 }), [mx, my] = r.move || [0, 0];
+    const to = (x, y) => {
+      const u = v0.convertToViewportPoint(x, y);
+      return v1.convertToPdfPoint((u[0] + mx) / r.fit.s, (u[1] + my) / r.fit.s).map((v) => v * r.fit.s);
+    };
+    const o = to(0, 0), i = to(100, 0), j = to(0, 100);
+    const m = [(i[0] - o[0]) / 100, (i[1] - o[1]) / 100, (j[0] - o[0]) / 100, (j[1] - o[1]) / 100, o[0], o[1]];
+    return [1, 0, 0, 1, 0, 0].every((v, k) => Math.abs(m[k] - v) < (k > 3 ? 0.05 : 1e-3)) ? {} : { map: m };
+  }
+  /** The added sheets' labels, bookmarks and place in Auto Sheets' record, as the others have theirs. */
+  function nameAdded(rows, labels) {
+    const rec = state.sheetIndex, opts = (rec && rec.opts) || {};
+    const named = (labels || []).filter((l) => sheetNoOf(l)), bare = named.filter((l) => sheetNoOf(l) === l.trim()).length;
+    const fmt = opts.format || (named.length && bare > named.length / 2 ? 'number' : 'both');
+    const has = rows.some((r) => r.no);
+    if (!labels && has) labels = new Array(state.pages.length + rows.length).fill('');
+    for (const r of rows) {
+      const label = sheetLabelOf({ label: r.no, title: r.name }, fmt);
+      if (labels) labels[r.at] = label || '';
+      if (state.bookmarks && state.bookmarks.length) {
+        // its bookmark: after the one of the sheet before it, in the same group
+        const mark = { title: withTitle(r.no, r.name) || `Page ${r.at + 1}`, page: r.at }, list = clone(state.bookmarks);
+        const put = (l) => {
+          const k = l.findIndex((b) => b.page === r.at - 1 && !(b.items && b.items.length));
+          if (k >= 0) return !!l.splice(k + 1, 0, mark);
+          return l.some((b) => b.items && put(b.items));
+        };
+        if (!put(list)) {
+          const k = list.findIndex((b) => b.page != null && b.page > r.at);
+          list.splice(k < 0 ? list.length : k, 0, mark);
+        }
+        state.bookmarks = list;
+        state.bookmarksEdited = true;
+      }
+      if (rec && r.no) {
+        const box = (b) => (b ? { x: r2(b.x), y: r2(b.y), w: r2(b.w), h: r2(b.h) } : undefined);
+        rec.sheets.push({ page: r.at, no: r.no, name: r.name, label: label || String(r.at + 1), read: r.raw.label || '', readName: r.raw.raw || '', flags: ['added'], ...(r.num ? { box: box(r.num) } : {}), ...(r.tbox ? { tbox: box(r.tbox) } : {}) });
+        rec.sheets.sort((a, b) => a.page - b.page);
+      }
+    }
+    if (labels) {
+      state.pageLabels = labels.map((l, i) => l || String(i + 1));
+      state.labelsEdited = true;
+    }
+  }
+  /** Links (when Auto Sheets made the set's): the references on what changed, and on the added sheets; and the ones that
+   *  named an added sheet before it was here. */
+  async function linkRevised(swapped, added) {
+    const rec = state.sheetIndex;
+    if (!(rec && rec.opts && rec.opts.links) && !state.annots.some((a) => a.type === 'link' && a.auto)) return;
+    const mid = (b) => [b.x + b.w / 2, b.y + b.h / 2], inBox = (p, l) => l.some((b) => p[0] >= b[0] && p[0] <= b[2] && p[1] >= b[1] && p[1] <= b[3]);
+    const at = new Map(swapped.map((s) => [s.page, s])), fresh = new Set(added.map((r) => r.at));
+    state.annots = state.annots.filter((a) => !(a.type === 'link' && a.auto && at.has(a.page) && inBox(mid(G.rectFrom(a.points[0], a.points[1])), at.get(a.page).boxes)));
+    const words = [];
+    for (let i = 0; i < state.pages.length; i++) words.push(at.has(i) || fresh.has(i) ? await pageWords(i) : { W: 1, H: 1, phrases: [] });
+    const made = scanRefs(words, allLabels(), { all: true }).links.filter((l) => (fresh.has(l.page) || fresh.has(l.target) || inBox(mid(l.box), at.get(l.page).boxes)) && !((rec && rec.left) || []).some((x) => x.page === l.page && x.text === l.text));
+    for (const r of added) {
+      for (const x of (rec && rec.unlinked) || []) if (r.no && x.box && !at.has(x.page) && baseKey(x.part || '') === baseKey(r.no)) made.push({ page: x.page, box: x.box, target: r.at, text: x.text });
+    }
+    // (none on top of one: the drawing's own, or yours)
+    await Promise.all([...new Set(made.map((l) => l.page))].map((i) => extLinksOf(i)));
+    const put = made.filter((l) => l.target !== l.page && !onLink(l.page, l.box));
+    for (const l of put) state.annots.push(linkMarkup(l.page, l.box, l.target, l.text));
+    if (!rec) return;
+    rec.links = [...rec.links, ...put.map((l) => ({ page: l.page, text: l.text, to: l.target, by: 'auto' }))];
+    rec.unlinked = (rec.unlinked || []).filter((x) => !made.some((m) => m.page === x.page && m.text === x.text));
+  }
+
+  /* ---- New · Old · Changes, at the top of a sheet that has an older one ---- */
+  /** The last revision that replaced a page's sheet: { rev, x } (x: its place in the old sheets' PDF), or null. */
+  function revOf(i) {
+    const list = state.revs || [];
+    for (let k = list.length - 1; k >= 0; k--) {
+      const x = list[k].sheets.find((s) => s.page === i);
+      if (x && state.oldPdfs.has(list[k].old)) return { rev: list[k], x };
+    }
+    return null;
+  }
+  /** The old sheets' PDF, open while its drawing is. */
+  function oldDoc(key) {
+    if (!oldDocs.has(key)) oldDocs.set(key, loadPdfJs(state.oldPdfs.get(key)).then(async (doc) => ({ doc, cfg: await ocLike(doc) })));
+    return oldDocs.get(key);
+  }
+  /** Draw a page as its old sheet, or both over each other: a task like pdf.js's (promise, cancel). */
+  function drawRevised(i, v, canvas, s) {
+    const pg = state.pages[i], { rev, x } = revOf(i), [mx, my] = x.move || [0, 0];
+    let off = false, task = null;
+    const run = (page, c, vp, cfg) => {
+      if (off) throw Object.assign(new Error('stopped'), { name: 'RenderingCancelledException' });
+      task = page.render({ canvasContext: c.getContext('2d'), viewport: vp, ...(cfg ? { optionalContentConfigPromise: Promise.resolve(cfg) } : {}) });
+      return task.promise;
+    };
+    const promise = (async () => {
+      const o = await oldDoc(rev.old), op = await o.doc.getPage(x.k + 1);
+      const ovp = op.getViewport({ scale: s, rotation: (op.rotate + (x.turn || 0)) % 360, offsetX: mx * s, offsetY: my * s });
+      if (v === 'old') return run(op, canvas, ovp, o.cfg);
+      const under = document.createElement('canvas');
+      under.width = canvas.width;
+      under.height = canvas.height;
+      await run(pg.pdfPage, canvas, pg.pdfPage.getViewport({ scale: s }), state.ocConfig);
+      await run(op, under, ovp, o.cfg);
+      if (x.move) await stayPut(under, x, s, (c) => run(op, c, op.getViewport({ scale: s, rotation: (op.rotate + (x.turn || 0)) % 360 }), o.cfg));
+      // each one's ink in its colour (grey first), then one over the other: dark where both have some
+      for (const [c, ink] of [[canvas, '#1565c0'], [under, '#d32f2f']]) {
+        const g = c.getContext('2d');
+        g.setTransform(1, 0, 0, 1, 0, 0);
+        for (const [how, fill] of [['color', '#808080'], ['lighten', ink]]) {
+          g.globalCompositeOperation = how;
+          g.fillStyle = fill;
+          g.fillRect(0, 0, c.width, c.height);
+        }
+      }
+      const g = canvas.getContext('2d');
+      g.globalCompositeOperation = 'multiply';
+      g.drawImage(under, 0, 0);
+      g.globalCompositeOperation = 'source-over';
+      under.width = 0;
+      return undefined;
+    })();
+    return { promise, cancel: () => { off = true; if (task) task.cancel(); } };
+  }
+  /** The drawing moved on its sheet, its border and title block didn't: those where they were, on the old one shown moved. */
+  async function stayPut(c, x, s, draw) {
+    const W = c.width, H = c.height, mx = W * 0.035, my = H * 0.045, dx = x.move[0] * s, dy = x.move[1] * s;
+    const still = document.createElement('canvas');
+    still.width = W;
+    still.height = H;
+    await draw(still);
+    const g = still.getContext('2d'), t = (x.strip || []).map((v) => v * s);
+    // the drawing's own part of the sheet: inside the border, without the title block
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    let x1 = W - mx, y1 = H - my;
+    if (t.length && t[3] >= H * 0.9) x1 = Math.min(x1, Math.floor(t[0]) - 1);
+    else if (t.length && t[2] >= W * 0.9) y1 = Math.min(y1, Math.floor(t[1]) - 1);
+    g.fillStyle = '#fff';
+    g.fillRect(mx, my, x1 - mx, y1 - my);
+    const a = Math.max(mx, mx + dx), b = Math.max(my, my + dy), w = Math.min(x1, x1 + dx) - a, h = Math.min(y1, y1 + dy) - b;
+    if (w > 0 && h > 0) g.drawImage(c, a, b, w, h, a, b, w, h);
+    const o = c.getContext('2d');
+    o.setTransform(1, 0, 0, 1, 0, 0);
+    o.drawImage(still, 0, 0);
+    still.width = 0;
+  }
+  /** Look at the sheet as it is ('new'), the old one ('old') or what changed ('both'). */
+  function lookAt(v) {
+    const was = look.page, i = state.current;
+    if (v === 'new' ? !look.v : look.v === v && was === i) return;
+    if (v === 'new') Object.assign(look, { page: -1, v: '' });
+    else {
+      if (!revOf(i)) return;
+      closeCheck();
+      Object.assign(look, { page: i, v });
+      select(null);
+    }
+    for (const p of new Set([was, look.page])) {
+      const pg = state.pages[p];
+      if (!pg || !pg.el) continue;
+      pg.el.classList.toggle('rv-old', look.page === p && look.v === 'old');
+      pg.el.classList.toggle('rv-both', look.page === p && look.v === 'both');
+      if (pg.task) pg.task.cancel();
+      pg.task = pg.renderingScale = pg.renderedScale = null;
+      if (visible.has(p)) renderPage(p);
+    }
+    updateRevBar();
+  }
+  function updateRevBar() {
+    const o = state.doc && state.pages.length ? revOf(state.current) : null, bar = $('#rev-bar'), key = $('#rev-key');
+    bar.hidden = !o;
+    key.hidden = !o || !look.v;
+    if (!o) return;
+    for (const b of bar.querySelectorAll('[data-rev-look]')) {
+      const on = b.dataset.revLook === (look.v || 'new');
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', String(on));
+    }
+    const n = rc.id || look.v ? 0 : toCheck().filter((a) => a.page === state.current).length;
+    $('#rev-left').hidden = !n;
+    $('#rev-left').textContent = `${n} to check`;
+    if (key.hidden || key.dataset.sig === `${o.rev.id}|${look.v}`) return;
+    key.dataset.sig = `${o.rev.id}|${look.v}`;
+    key.innerHTML = look.v === 'both' ? '<span><i class="old"></i>Only on the old one</span><span><i class="new"></i>Only on the new one</span>'
+      : `<span>This is the old sheet (${esc(o.x.was || 'before')}).</span><button type="button" class="btn" data-rev-back>Put it back</button>`;
+  }
+  $('#rev-bar').addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return undefined;
+    if (b.id === 'rev-left') return openCheck((toCheck().find((a) => a.page === state.current) || {}).id);
+    return lookAt(b.dataset.revLook);
+  });
+  $('#rev-key').addEventListener('click', (e) => e.target.closest('[data-rev-back]') && putOldBack());
+  /** The old sheet back in its place, the markups on it. (The new one's own markups go with it: Undo brings all back.) */
+  async function putOldBack() {
+    const i = state.current, o = revOf(i);
+    if (!o || docBusy) return;
+    if (state.draft) await finishDraft();
+    toast('Putting it back…', 60000);
+    const id = o.rev.id, [mx, my] = o.x.move || [0, 0];
+    try {
+      const res = await PE.pdfio.putBackSheet({ bytes: state.bytes, orig: state.origBytes }, i, id, state.oldPdfs.get(o.rev.old));
+      await changeDoc(res, i, () => {
+        state.annots = state.annots.filter((a) => !(a.page === i && a.fromRev === id));
+        for (const a of state.annots) {
+          if (a.page !== i) continue;
+          if (mx || my) mapGeom(a, (q) => [r2(q[0] - mx), r2(q[1] - my)]);
+          if (a.check === id) delete a.check;
+        }
+        return [[i, state.pages[i].vp]];
+      });
+      toastAction('The old sheet is back, with your markups', 'Undo', undo, 6000);
+    } catch (e) {
+      console.error(e);
+      toast('Could not put it back: ' + (e.message || e), 6000);
+    }
+  }
+
+  /* ---- the card that goes through the markups to look at: the ones where the drawing changed ---- */
+  const toCheck = () => (state.doc ? state.annots.filter((a) => a.check && state.pages[a.page]).sort((a, b) => a.page - b.page || (a.punch ? 0 : 1) - (b.punch ? 0 : 1) || (a.punch && b.punch ? a.punch.no - b.punch.no : 0) || a.points[0][1] - b.points[0][1]) : []);
+  function checkName(a) {
+    const note = String(a.comment || '').split('\n')[0].trim();
+    if (a.punch) return `Punch ${a.punch.no}${note ? `: ${note}` : ''}`;
+    const kind = a.subject || G.TYPE_NAMES[a.type] || 'Markup', said = a.label || (['text', 'callout', 'stamp'].includes(a.type) ? String(a.text || '').split('\n')[0] : '') || note;
+    return said && said !== kind ? `${kind}: ${said}` : kind;
+  }
+  function openCheck(id) {
+    const list = toCheck(), a = list.find((x) => x.id === id) || list[0];
+    if (!a) return closeCheck();
+    lookAt('new');
+    clearDrawing();
+    if (state.tool !== 'select') setTool('select');
+    rc.id = a.id;
+    if (a.page !== state.current) goToPage(a.page, true);
+    select(a.id);
+    showNear(a);
+    checkCard();
+    updateRevBar();
+    return undefined;
+  }
+  function closeCheck() {
+    if (!rc.id) return;
+    rc.id = null;
+    $('#rev-card').hidden = true;
+    renderSel();
+    updateRevBar();
+  }
+  /** The markup in the middle, near enough to see what's round it. */
+  function showNear(a) {
+    const pg = state.pages[a.page], b = geo(a).bbox;
+    const want = Math.min(1.5, viewer.clientWidth / (pg.vp.width * 0.5), viewer.clientWidth / Math.max(1, b.w * 1.6), viewer.clientHeight / Math.max(1, b.h * 2.2));
+    if (state.scale < want * 0.98) setZoom(want);
+    const s = state.scale;
+    viewer.scrollTo({ left: pg.el.offsetLeft + (b.x + b.w / 2) * s - viewer.clientWidth / 2, top: pg.el.offsetTop + (b.y + b.h / 2) * s - viewer.clientHeight / 2 });
+  }
+  /** The card as it is now: its markup still to check (else it goes away), and clear of it. */
+  function checkCard() {
+    if (!rc.id) return;
+    const list = toCheck(), k = list.findIndex((a) => a.id === rc.id), card = $('#rev-card');
+    if (k < 0) return list.length ? openCheck() : closeCheck(); // (deleted, or taken back: the next one)
+    const a = list[k], html = `<h3><b>${esc(checkName(a))}</b><small>${k + 1} of ${list.length} to check</small></h3><p>${a.locked ? 'The drawing changed here.' : 'The drawing changed here. Drag it if it moved.'}</p>` +
+      '<div class="rv-acts"><button type="button" class="btn primary" data-rc="ok">It’s right ›</button><button type="button" class="btn" data-rc="del">Delete it</button><button type="button" class="btn" data-rc="later">Later</button></div>';
+    if (card.dataset.sig !== html) card.innerHTML = card.dataset.sig = html;
+    card.hidden = false;
+    placeCard();
+  }
+  function placeCard() {
+    if (!rc.id || state.drag) return;
+    const a = state.annots.find((x) => x.id === rc.id), card = $('#rev-card'), pg = a && state.pages[a.page];
+    if (!pg || !pg.el || card.hidden) return;
+    const b = geo(a).bbox, r = pg.el.getBoundingClientRect(), s = state.scale;
+    const x0 = r.left + b.x * s - 14, x1 = x0 + b.w * s + 28, y0 = r.top + b.y * s - 14, y1 = y0 + b.h * s + 28;
+    card.classList.remove('top');
+    card.style.top = '';
+    const c = card.getBoundingClientRect();
+    if (!(y1 > c.top && y0 < c.bottom && x1 > c.left && x0 < c.right)) return;
+    const bar = $('#rev-bar').getBoundingClientRect(), v = viewer.getBoundingClientRect();
+    card.style.top = `${Math.round((bar.height ? bar.bottom : v.top) - v.top + 8)}px`;
+    card.classList.add('top');
+  }
+  $('#rev-card').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-rc]'), list = toCheck(), k = list.findIndex((a) => a.id === rc.id), a = list[k];
+    if (!b || !a) return undefined;
+    const next = list[k + 1], how = b.dataset.rc;
+    if (how === 'later') {
+      if (next) return openCheck(next.id);
+      closeCheck();
+      return toast('They stay marked in the Punch and Markups lists until you’ve checked them', 4500);
+    }
+    if (how === 'del' && a.locked) return lockedNote(1);
+    pushUndo();
+    if (how === 'del') {
+      keepRoomLog([a]);
+      state.annots = state.annots.filter((x) => x !== a);
+      state.sel = null;
+    } else delete a.check;
+    rc.id = next ? next.id : null;
+    if (!next) $('#rev-card').hidden = true;
+    changed([a.page]);
+    if (next) return openCheck(next.id);
+    updateRevBar();
+    const left = toCheck().length;
+    return toast(left ? `${left} left to check` : 'All checked');
+  });
+  const checkChip = (a) => (a.check ? '<span class="rv-chk" title="The drawing changed here since: tap to check it">Check</span>' : '');
+
   /* ---------------- flatten: markups burned into the drawing ---------------- */
   /** Flatten: the selected markups, this page's, every page's or some pages'. */
   async function flattenDialog() {
@@ -24395,6 +25268,7 @@
     'export-json': exportJSON,
     'import-json': () => (state.doc ? $('#json-input').click() : toast('Open a PDF first')),
     'append-pdf': () => $('#append-input').click(),
+    'new-revisions': () => (state.doc ? $('#revs-input').click() : toast('Open your drawing first, then pick the new sheets')),
     'insert-blank': () => pageOp('insert-blank'),
     'rotate-cw': () => pageOp('rotate-cw'),
     'rotate-ccw': () => pageOp('rotate-ccw'),
@@ -24797,6 +25671,11 @@
     if (e.target.files[0]) appendPdf(e.target.files[0]);
     e.target.value = '';
   });
+  $('#revs-input').addEventListener('change', (e) => {
+    const files = [...e.target.files];
+    e.target.value = '';
+    openRevisions(files);
+  });
   $('#tools-input').addEventListener('change', (e) => {
     if (e.target.files[0]) importToolSets(e.target.files[0]);
     e.target.value = '';
@@ -24961,6 +25840,12 @@
       }
       return; // the review has the keys (typing in it)
     }
+    if (!$('#revisions').hidden && !$('#dlg').open) {
+      if (e.key === 'Escape') return closeRevisions();
+      return; // (typing its name, picking a sheet)
+    }
+    if (e.key === 'Escape' && look.v && !$('#dlg').open) return lookAt('new');
+    if (e.key === 'Escape' && rc.id && !$('#dlg').open && !state.drag) return closeCheck();
     if (!$('#compare').hidden && !$('#dlg').open) {
       if (e.key === 'Escape') return closeCompare();
       const v = { ArrowLeft: '-1,0', ArrowRight: '1,0', ArrowUp: '0,-1', ArrowDown: '0,1' }[e.key];
@@ -25221,5 +26106,5 @@
   };
 
   // expose for debugging / automation
-  PE.app = { joinSpaces, looseSpaces, pasteAt, nextName, spacePath, openItems, workFromTitle, planTitles, state, auto, autosave, lookForNewer, setAuto, photoList, openMarkupPhotos, closeViewer, undo, tradeChoices, obsToMatrix, cmModel, setDone, exportCompletionExcel, editFileTrades, editFileCons, conChoices, changed, docSaved: () => docStore.get(state.docKey), keepNow: () => persistNow(), deskUpdateCheck, flushOutbox, showOutbox, openFromCloud, openBytes, openFile, save, saveAs, savePdf, buildPdf, sampleDrawing, setTool, setZoom, goToPage, exportCSV, exportExcel, activatePreset, select, selectMany, multiSel, flattenMarkups, unflattenOps, mediaStore, openCompletion, trackItems, activateTab, autoSheets, findSheets, pageWords, linkAt, followLink, goBack, titleCase, sheetNoOf, openSheetReport, sheetReportData, sheetGroups, floorOf, disciplineOf, schedules: { list: () => state.schedules, read: readScheduleIn, readTable: readTableAt, tagAt, open: openSchedules, startRead: startReadSchedule, kinds: SCHED_KINDS, tables: (id) => tablesOf(schedById(id)).map((t) => t.id) }, stamps: { list: allStamps, mine: () => myStamps, use: useStamp, current: currentStamp, standard: STD_STAMPS } };
+  PE.app = { revisions: { open: openRevisions, close: closeRevisions, rows: () => rv.rows, put: putRevisions, look: lookAt, of: revOf, toCheck, putBack: putOldBack }, joinSpaces, looseSpaces, pasteAt, nextName, spacePath, openItems, workFromTitle, planTitles, state, auto, autosave, lookForNewer, setAuto, photoList, openMarkupPhotos, closeViewer, undo, tradeChoices, obsToMatrix, cmModel, setDone, exportCompletionExcel, editFileTrades, editFileCons, conChoices, changed, docSaved: () => docStore.get(state.docKey), keepNow: () => persistNow(), deskUpdateCheck, flushOutbox, showOutbox, openFromCloud, openBytes, openFile, save, saveAs, savePdf, buildPdf, sampleDrawing, setTool, setZoom, goToPage, exportCSV, exportExcel, activatePreset, select, selectMany, multiSel, flattenMarkups, unflattenOps, mediaStore, openCompletion, trackItems, activateTab, autoSheets, findSheets, pageWords, linkAt, followLink, goBack, titleCase, sheetNoOf, openSheetReport, sheetReportData, sheetGroups, floorOf, disciplineOf, schedules: { list: () => state.schedules, read: readScheduleIn, readTable: readTableAt, tagAt, open: openSchedules, startRead: startReadSchedule, kinds: SCHED_KINDS, tables: (id) => tablesOf(schedById(id)).map((t) => t.id) }, stamps: { list: allStamps, mine: () => myStamps, use: useStamp, current: currentStamp, standard: STD_STAMPS } };
 })();
