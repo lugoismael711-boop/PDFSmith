@@ -65,7 +65,7 @@ input, textarea, [contenteditable="true"], .search-hit { -webkit-user-select: te
 .mb:first-child { padding-left: 7px; font-weight: 650; }
 .mb:hover { background: var(--tool-hover); }
 .mb.open { background: var(--on); color: #fff; }
-.docbar { display: flex; align-items: center; gap: 4px; height: 36px; padding-right: 10px; background: var(--strip); border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); font-size: 13.5px; }
+.docbar { display: flex; align-items: center; gap: 4px; height: 40px; padding-right: 10px; background: var(--strip); border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); font-size: 13.5px; }
 .doctab { flex: 0 1 auto; align-self: stretch; display: flex; align-items: center; gap: 6px; min-width: 90px; max-width: 46vw; padding: 0 5px 0 14px; background: var(--panel-2); border-top: 2px solid var(--accent); border-right: 1px solid var(--border); }
 .doctab button, .dock-head button { flex: none; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 6px; background: none; cursor: pointer; }
 .doctab button:hover, .dock-head button:hover { background: var(--tool-hover); }
@@ -223,8 +223,7 @@ textarea { resize: vertical; width: 100%; }
 .find-bar button svg { width: 18px; height: 18px; }
 .find-bar button:hover:not(:disabled) { background: var(--tool-hover); }
 .find-bar button:disabled { opacity: 0.35; cursor: default; }
-#find-bar:not([hidden]) ~ .floor-tabs, #find-bar:not([hidden]) ~ .cm-back { top: 64px; }
-#find-bar:not([hidden]) ~ .cm-back:not([hidden]) ~ .floor-tabs { top: 112px; }
+#find-bar:not([hidden]) ~ .cm-back { top: 64px; }
 .fh { fill: #ffeb3b; fill-opacity: 0.45; stroke: none; }
 .fh-mark { fill-opacity: 0; stroke: #fbc02d; stroke-width: 2px; }
 .fh.cur { fill: #ff9800; fill-opacity: 0.4; stroke: #ff6d00; stroke-width: 2.5px; }
@@ -482,6 +481,8 @@ kbd { background: var(--panel-2); border: 1px solid var(--border); border-radius
   .mb { height: 32px; }
   .menubar .tb { height: 32px; }
   .docbar { height: 32px; }
+  .ft-tab { height: 29px; line-height: 1.05; }
+  .docbar .rev-bar button { height: 24px; }
   .statusbar { height: 40px; }
   .statusbar .tb { height: 34px; }
 }
@@ -990,18 +991,22 @@ canvas.asr-crop.block.sm { height: 150px; margin: 6px 0; }
 .sh-txt { flex: 1 1 7.5em; min-width: 0; overflow-wrap: anywhere; }
 .sh-tag { display: inline-block; max-width: 100%; box-sizing: border-box; margin-left: 2px; padding: 0 6px; border-radius: 8px; background: var(--panel-2); box-shadow: inset 0 0 0 1px var(--border); color: var(--muted); font-size: 11px; line-height: 16px; vertical-align: 1px; }
 .sh-empty { padding: 14px 12px; }
-/* the floor tabs: the sheets of the same floor, one per discipline */
-.floor-tabs { position: absolute; top: 10px; left: 12px; right: 12px; margin: 0 auto; width: fit-content; max-width: calc(100% - 24px); box-sizing: border-box; z-index: 5; display: flex; align-items: center; gap: 6px; padding: 4px 4px 4px 10px; border-radius: 12px; background: var(--panel); color: var(--text); box-shadow: var(--shadow); }
+/* the floor tabs: the sheets of the same floor, one per discipline — in the row over the drawing, never on it */
+.floor-tabs { position: relative; flex: 0 1 auto; align-self: stretch; display: flex; align-items: center; gap: 7px; min-width: 0; margin-left: 6px; }
 .floor-tabs[hidden] { display: none; }
-#cm-back:not([hidden]) ~ .floor-tabs, #srp-back:not([hidden]) ~ .floor-tabs, #asr-back:not([hidden]) ~ .floor-tabs { top: 58px; }
 .ft-floor { font-size: 12px; font-weight: 700; white-space: nowrap; }
 .ft-tabs { display: flex; gap: 4px; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; min-width: 0; }
 .ft-tabs::-webkit-scrollbar { display: none; }
-.ft-tab { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; padding: 3px 10px; min-height: 38px; border: 1px solid var(--border); border-radius: 8px; background: none; color: var(--text); cursor: pointer; white-space: nowrap; font: inherit; }
+.ft-tab { flex: none; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; height: 36px; padding: 0 10px; border: 1px solid var(--border); border-radius: 7px; background: none; color: var(--text); cursor: pointer; white-space: nowrap; font: inherit; line-height: 1.2; }
 .ft-tab b { font-size: 12px; }
 .ft-tab span { font-size: 11px; color: var(--muted); }
 .ft-tab.on { background: var(--on); border-color: var(--on); color: #fff; }
 .ft-tab.on span { color: rgba(255, 255, 255, 0.85); }
+.ft-pick { display: none; min-width: 0; max-width: 100%; height: 28px; padding: 0 4px; border: 1px solid var(--border); border-radius: 7px; background: var(--panel-2); color: var(--text); font-size: 13px; font-weight: 600; }
+/* (the tab of the sheet you're on says which it is: its name only where there's room for both) */
+@media (max-width: 1250px) { .docbar.has-bar .page-lab { display: none; } }
+@media (max-width: 1250px) { .docbar.has-bar .doctab { flex-shrink: 6; } }
+@media (max-width: 620px) { .ft-floor, .ft-tabs { display: none; } .ft-pick { display: block; } }
 /* the review's Disciplines tab */
 .asr-drow { display: grid; grid-template-columns: 64px minmax(0, 1.3fr) minmax(130px, 0.8fr) minmax(110px, 0.6fr); grid-template-areas: 'pg sheet disc floor' 'pg note note note'; gap: 4px 12px; align-items: center; padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel); }
 .asr-drow .asr-pg { grid-area: pg; padding-top: 0; }
@@ -1932,20 +1937,13 @@ button.ob-th { cursor: pointer; }
 .rv-win footer .btn { margin-left: auto; min-width: 150px; height: 44px; padding: 0 18px; font-size: 15px; font-weight: 600; }
 .rv-win footer .btn:disabled { opacity: 0.55; cursor: default; }
 .rv-win footer p { width: 100%; margin: 0; color: var(--muted); }
-.rev-bar { position: absolute; top: 10px; left: 12px; right: 12px; z-index: 5; display: flex; width: fit-content; max-width: calc(100% - 24px); margin: 0 auto; padding: 3px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel); color: var(--text); box-shadow: var(--shadow); }
-.rev-bar button { min-height: 38px; padding: 0 15px; border: 0; border-radius: 7px; background: none; font-size: 14px; white-space: nowrap; cursor: pointer; }
+.rev-bar { flex: none; display: flex; padding: 2px; border: 1px solid var(--border); border-radius: 9px; background: var(--panel); color: var(--text); }
+.rev-bar button { height: 30px; padding: 0 12px; border: 0; border-radius: 7px; background: none; font-size: 13.5px; white-space: nowrap; cursor: pointer; }
 .rev-bar button.on { background: var(--on); color: #fff; font-weight: 600; }
 .rev-bar .rev-left, .rv-chk { background: #f3a712; color: #2b1b00; font-weight: 650; }
 .rev-bar .rev-left { margin-left: 3px; }
 .rv-chk { display: inline-block; margin-left: 6px; padding: 0 7px; border-radius: 9px; font-size: 10.5px; line-height: 16px; white-space: nowrap; }
 .pl-top .rv-chk { margin-left: 0; }
-.floor-tabs:not([hidden]) ~ .rev-bar { top: 66px; }
-.cm-back:not([hidden]) ~ .rev-bar { top: 58px; }
-#find-bar:not([hidden]) ~ .rev-bar { top: 64px; }
-.cm-back:not([hidden]) ~ .floor-tabs:not([hidden]) ~ .rev-bar { top: 114px; }
-#find-bar:not([hidden]) ~ .floor-tabs:not([hidden]) ~ .rev-bar { top: 120px; }
-#find-bar:not([hidden]) ~ .cm-back:not([hidden]) ~ .rev-bar { top: 112px; }
-#find-bar:not([hidden]) ~ .cm-back:not([hidden]) ~ .floor-tabs:not([hidden]) ~ .rev-bar { top: 168px; }
 .rev-key, .rev-card { position: absolute; left: 12px; right: 12px; bottom: 16px; margin: 0 auto; border: 1px solid var(--border); background: var(--panel); color: var(--text); box-shadow: var(--shadow); font-size: 14px; }
 .rev-key { z-index: 5; display: flex; align-items: center; gap: 14px; width: fit-content; max-width: calc(100% - 24px); padding: 10px 12px 10px 16px; border-radius: 11px; }
 .rev-key .btn, .rv-acts .btn { min-height: 40px; padding: 0 15px; border-radius: 8px; font-size: 14px; white-space: nowrap; }
@@ -1973,6 +1971,9 @@ button.ob-th { cursor: pointer; }
   .rv-what { grid-column: 2; }
   .rv-win footer { padding: 10px 14px; }
   .rv-win footer .btn { width: 100%; margin: 0; }
-  .rev-bar button { padding: 0 13px; }
   .rev-key { flex-wrap: wrap; justify-content: center; gap: 8px 14px; }
 }
+/* a phone has no room for it in that row: at the foot of the drawing, under what it says */
+.viewer-wrap > .rev-bar { position: absolute; left: 12px; right: 12px; bottom: 10px; z-index: 5; width: fit-content; max-width: calc(100% - 24px); margin: 0 auto; box-shadow: var(--shadow); }
+.viewer-wrap > .rev-bar button { height: 38px; padding: 0 13px; font-size: 14px; }
+.viewer-wrap > .rev-bar:not([hidden]) ~ :is(.rev-key, .rev-card:not(.top)) { bottom: 62px; }

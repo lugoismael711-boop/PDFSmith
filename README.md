@@ -1013,11 +1013,12 @@ Each sheet shows its whole number and name, *A-801.00 Window, Door & Hardware Sc
 Details*: a long name goes on as many lines as it takes, beside the number, or under it when the
 panel is narrow (an iPad held sideways), and is never cut off.
 
-**Floor tabs:** on a floor plan, tabs at the top of the drawing show the sheets of the same floor,
+**Floor tabs:** on a floor plan, tabs in the row over the drawing show the sheets of the same floor,
 one per discipline: *1st Floor · Architectural A-101 · Plumbing P-101 · Electrical E-101…* A tab
 goes to that sheet at the same zoom, showing the same spot, so you can go from the architectural
 plan to the electrical one and back over the same room. A range of floors (*2nd–4th Floor Plans*)
-has a tab on each of them. **View › Floor tabs** (or **✕** on them) hides or shows them.
+has a tab on each of them. On a phone they're a list to pick from. **View › Floor tabs** hides or
+shows them.
 
 They come from Auto Sheets, as you checked them in the review, and are kept in the PDF with its
 record. On a set that hasn't been through Auto Sheets, they're worked out from the page labels.
@@ -1274,7 +1275,7 @@ The architect sends an addendum: swap its sheets in, and keep the markups you ha
 - **To check:** a card goes through just the markups where the drawing changed. **It's right**,
   drag it if it moved, or **Delete it**. **Later** leaves them marked **Check** in the Punch and
   Markups lists; tap one there to pick up again.
-- **New · Old · Changes**, at the top of a replaced sheet: the old sheet with your markups faint
+- **New · Old · Changes**, in the row over a replaced sheet (on a phone, under it): the old sheet with your markups faint
   over it, or the two together (red: only on the old one; blue: only on the new one). On **Old**,
   **Put it back** undoes just that sheet, any time later.
 - The old sheets are kept in the PDF itself, as an attached PDF (*Old sheets - Addendum 2.pdf*):

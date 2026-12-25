@@ -238,7 +238,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.99.41';
+  const APP_VERSION = '1.99.42';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -305,8 +305,12 @@
   /** Clear of a bar at the foot of the drawing (New | Demo under a space…). */
   function clearBar(t) {
     t.style.bottom = '';
-    const r = t.getBoundingClientRect(), bar = [...document.querySelectorAll('.draft-bar:not([hidden]), #rev-card:not([hidden]), #rev-key:not([hidden])')].map((b) => b.getBoundingClientRect()).find((b) => b.height && b.top < r.bottom && b.bottom > r.top);
-    if (bar) t.style.bottom = `${Math.round(innerHeight - bar.top + 8)}px`;
+    const bars = [...document.querySelectorAll('.draft-bar:not([hidden]), #rev-card:not([hidden]), #rev-key:not([hidden]), .viewer-wrap > .rev-bar:not([hidden])')].map((b) => b.getBoundingClientRect());
+    for (let k = 0; k < 4; k++) {
+      const r = t.getBoundingClientRect(), bar = bars.find((b) => b.height && b.top < r.bottom && b.bottom > r.top);
+      if (!bar) return;
+      t.style.bottom = `${Math.round(innerHeight - bar.top + 8)}px`; // (over it; then over the next one up)
+    }
   }
   /** A note with a button on it (Undo…), or two. */
   function toastAction(msg, label, fn, ms, label2, fn2) {
@@ -16810,27 +16814,26 @@
     const el = $('#floor-tabs');
     if (!el) return;
     const m = state.floorTabs !== false && state.doc && state.pages.length ? floorMates(state.current) : null;
-    if (!m) {
-      el.hidden = true;
-      el.dataset.sig = '';
-      return;
-    }
+    el.hidden = !m;
+    barRoom();
+    if (!m) return void (el.dataset.sig = '');
     const sig = `${state.current}|${m.floor}|${m.list.map((x) => `${x.page}:${x.no}:${x.disc}`).join(',')}`;
-    el.hidden = false;
     if (el.dataset.sig === sig) return;
     el.dataset.sig = sig;
     el.innerHTML = `<span class="ft-floor" title="The sheets of this floor">${esc(m.floor)}</span><div class="ft-tabs" role="tablist">` +
       m.list.map((x) => `<button type="button" class="ft-tab${x.page === state.current ? ' on' : ''}" role="tab" aria-selected="${x.page === state.current}" data-ft-page="${x.page}" title="${esc(pageLabel(x.page))}"><b>${esc(x.disc || 'Other')}</b><span>${esc(x.no || `Page ${x.page + 1}`)}</span></button>`).join('') +
-      '</div><button type="button" class="mini ft-x" data-ft-hide title="Hide the floor tabs (View › Sheets › Floor Tabs shows them)" aria-label="Hide the floor tabs">✕</button>';
+      `</div><select class="ft-pick" aria-label="${esc(m.floor)}: which discipline">${m.list.map((x) => `<option value="${x.page}"${x.page === state.current ? ' selected' : ''}>${esc(`${x.no || `Page ${x.page + 1}`} ${x.disc || 'Other'}`)}</option>`).join('')}</select>`; // (a phone: a list)
     const tabs = el.querySelector('.ft-tabs'), on = el.querySelector('.ft-tab.on');
     if (tabs && on) tabs.scrollLeft = on.offsetLeft - tabs.clientWidth / 2 + on.offsetWidth / 2;
   }
+  /** The row over the drawing: the sheet's name makes room for the floor tabs, and New · Old · Changes. */
+  const barRoom = () => $('.docbar').classList.toggle('has-bar', !$('#floor-tabs').hidden || !$('#rev-bar').hidden);
   function setFloorTabs(on) {
     state.floorTabs = !!on;
     store.set('pe:floorTabs', state.floorTabs);
     updateFloorTabs();
     updateToggleButtons();
-    toast(on ? 'Floor tabs: on a floor plan, the other disciplines\' sheets of the same floor — one tap goes there, at the same spot' : 'Floor tabs hidden — View › Sheets › Floor Tabs shows them again', 4000);
+    toast(on ? 'Floor tabs: on a floor plan, the other disciplines\' sheets of the same floor — one tap goes there, at the same spot' : 'Floor tabs hidden — View › Floor tabs shows them again', 4000);
   }
   /** Another sheet at the same zoom, showing the same part of it: the same spot of the same floor, in another
    *  discipline. */
@@ -20537,10 +20540,10 @@
   });
   // the floor tabs, the Sheets panel
   $('#floor-tabs').addEventListener('click', (e) => {
-    if (e.target.closest('[data-ft-hide]')) return setFloorTabs(false);
     const b = e.target.closest('[data-ft-page]');
     if (b) switchSheetKeepView(+b.dataset.ftPage);
   });
+  $('#floor-tabs').addEventListener('change', (e) => e.target.matches('.ft-pick') && switchSheetKeepView(+e.target.value));
   $('#sh-list').addEventListener('click', (e) => {
     const g = e.target.closest('[data-sh-grp]');
     if (g) {
@@ -24633,6 +24636,7 @@
   function updateRevBar() {
     const o = state.doc && state.pages.length ? revOf(state.current) : null, bar = $('#rev-bar'), key = $('#rev-key');
     bar.hidden = !o;
+    barRoom();
     key.hidden = !o || !look.v;
     if (!o) return;
     for (const b of bar.querySelectorAll('[data-rev-look]')) {
@@ -24647,6 +24651,12 @@
     key.dataset.sig = `${o.rev.id}|${look.v}`;
     key.innerHTML = look.v === 'both' ? '<span><i class="old"></i>Only on the old one</span><span><i class="new"></i>Only on the new one</span>'
       : `<span>This is the old sheet (${esc(o.x.was || 'before')}).</span><button type="button" class="btn" data-rev-back>Put it back</button>`;
+  }
+  {
+    // in the row over the drawing; on a phone, at its foot
+    const phone = matchMedia('(max-width: 620px)'), place = () => (phone.matches ? $('#rev-key') : $('#st-net')).before($('#rev-bar'));
+    phone.addEventListener('change', place);
+    place();
   }
   $('#rev-bar').addEventListener('click', (e) => {
     const b = e.target.closest('button');
@@ -24738,8 +24748,7 @@
     card.style.top = '';
     const c = card.getBoundingClientRect();
     if (!(y1 > c.top && y0 < c.bottom && x1 > c.left && x0 < c.right)) return;
-    const bar = $('#rev-bar').getBoundingClientRect(), v = viewer.getBoundingClientRect();
-    card.style.top = `${Math.round((bar.height ? bar.bottom : v.top) - v.top + 8)}px`;
+    card.style.top = '10px';
     card.classList.add('top');
   }
   $('#rev-card').addEventListener('click', (e) => {
