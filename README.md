@@ -343,14 +343,20 @@ from markups as attachments of the PDF.
   counts there, under the floor and apartment the room is in. A space can have as many outlines as it needs.
   - **On another page:** only the space you copied goes, not the ones inside it, and it stays connected: rename it once and it's
     renamed everywhere. For a new space like it, use **Duplicate** (or **Make it a separate space** on the note).
-  - **A building on several floors** is one building, and each floor's work stays under its own floor: a light in *Building A*
-    on the 1st floor's sheets is in *1st Floor › Building A*, one on the cellar's in *Cellar › Building A*. The floor is the one
-    drawn around it (**Whole sheet** draws one). An apartment or a room stays on the floor it was first drawn on.
-    - **Listed once.** Outlines of a building with the same name are one building by themselves, whichever sheets they're on: the
-      Spaces list has one row for it, with its sheets, and its rooms under the floor they're on. An outline on a site or plot
-      plan is that building too; what's marked up there counts for the building, on no floor. (With floors at the top of your
-      levels and nothing over them, the list goes by floor, and each floor shows the buildings on it.)
-    - **Its page** (› on its row) has what's to do on all of its floors, floor by floor.
+  - **Connected by itself, at every level:** the same name, in the same place, on another sheet is the same space. *Building A* on
+    the architectural, mechanical and plumbing sheets is one Building A; so is *1st Floor A* in it, *34 Oak* on that floor, *1L* in
+    34 Oak, and its *Kitchen*. What's marked up on any of those sheets counts there once. (*1L* in 34 Oak and *1L* in 60 Elm are
+    two apartments. When a sheet has two of a name in one place, such as two closets, they're left for you.)
+  - **Listed in the order of your levels:** *Building A › 1st Floor A › 34 Oak › 1L › Kitchen*. A building or an address on several
+    floors is in each of them, with that floor's apartments and rooms, and it's still one space: rename it once and it's renamed
+    everywhere.
+    - **On a site or plot plan** it isn't listed again: its sheet is on the rows it has, and what's marked up there counts for it,
+      on no floor.
+    - **A floor that isn't drawn:** when *Building B* is on the cellar's sheet with no floor round its spaces, the list has
+      *Cellar B* there all the same. **＋ Add** draws it, the size of the building.
+    - **A stair the outline goes round:** drawn beside an address whose outline steps around it, it's in that address.
+    - **Its page** (› on its row) has what's to do on that floor. The buttons by its name go to its other floors, or **All floors**.
+    - **Deleting it** from the list takes it off that floor; on one floor only, off every sheet.
     - Two buildings of one name in different buildings or projects stay two. If one on a site plan could be either's, it's left
       for you: **Same space as…**. **None: make this outline a space of its own** keeps one apart for good.
   - **Drawing one round a detail:** the box that asks its name lists the spaces you have, when it's drawn outside every
