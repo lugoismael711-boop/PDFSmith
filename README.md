@@ -548,10 +548,43 @@ your name.
 - They're saved in the PDF, so your other devices have them. Bluebeam doesn't show them. A copied markup starts
   with none.
 
+### Completion report and picture report
+
+Everything on the completion list, done or still open, for the owner, the architect or the next meeting. Open it with
+**📋 Completion report…** in the matrix, or **Completion › Completion report…**. **Completion | Pictures** at the top
+switches between the two; an item has the same number on both.
+
+- **Completion report:** the first page says how many items are done and what's overdue or ready to check, lists the action
+  items (the first due on top), and shows the progress by trade and by building (or by floor). Then come the items, space by
+  space under a dark bar with how many are done: what it is, its contractor, how many of them are done (*5 of 6*), its status and
+  its notes with their dates. In each space, what's open is first.
+- **Picture report:** the same items with their pictures, two across, before and after side by side.
+- **Status:** *Overdue* (an action item on it is past its day), *Ready to check* (its contractor says it's done), *Open* or
+  *Complete*, always in words as well as color.
+- **For** makes it for one trade or one contractor, with the same numbers. **⇅ Spaces…** is the order of the floors, apartments
+  and rooms, and **Logo and names…** is what's at the top.
+- It has everything, whatever tab or search the matrix is on. What it leaves out (a column you hid, for example) is said above
+  the pages.
+
+#### Sign-off
+
+The owner or the super signs for a room, an apartment or a floor, on the iPad:
+
+1. Open its page and tap **✍ Sign off…** (or **Completion › Sign off a space…**).
+2. The list is on the left, with what's still open on top. Pick who's signing, type their name, and have them sign in the box
+   with the Pencil, a finger or the mouse. Tap **Sign**.
+
+- The **signed page** has what was on the list at that moment, the signature, the name and the time. It's at the end of the
+  Completion Report; **Signed page…** on the room's page prints it alone. Two people who sign the same list are on one page.
+- Work goes on after it's signed: the signed page stays as it was, and the room's page says when the list has changed since.
+- **Remove** takes a signature off (it asks first, and Undo puts it back). A floor's page shows the rooms signed inside it.
+- Signatures are saved in the PDF, so your other devices have them. It's a drawn signature with a name and a time, like one on
+  paper; it isn't a certificate-based digital signature.
+
 ### Open items report
 
 A printed report of what's still open on the completion list, with its photos and what you wrote about them. Open it with
-**🖨 Open items report…** in the matrix, or **Completion › Open items report…**.
+**🖨 Open items…** in the matrix, or **Completion › Open items report…**.
 Finished items are left out.
 
 - **Photo log:** a summary by trade and floor, then up to three items to a page: a large photo, what needs to be done, the

@@ -749,6 +749,23 @@
     </div>
   </div>
 
+  <div id="signoff" class="rv" role="dialog" aria-modal="true" aria-labelledby="sg-title" hidden>
+    <div class="rv-win sg-win">
+      <header><h2 id="sg-title">Sign off</h2><span id="sg-where"></span><button type="button" class="rv-x" data-sg="close" title="Close (Esc)" aria-label="Close">✕</button></header>
+      <div class="sg-body">
+        <div class="sg-list" id="sg-list" tabindex="0" aria-label="What’s being signed for"></div>
+        <div class="sg-form">
+          <p><b id="sg-said"></b><br /><span id="sg-words"></span></p>
+          <div class="work-sw sg-roles" role="group" aria-label="Who signs"><button type="button" data-sg-role="Owner">Owner</button><button type="button" data-sg-role="Superintendent">Superintendent</button><button type="button" data-sg-role="Other">Other</button></div>
+          <input type="text" id="sg-role" placeholder="Who they are, e.g. Architect" aria-label="Who they are" autocomplete="off" maxlength="60" hidden />
+          <input type="text" id="sg-name" placeholder="Name" aria-label="Name" autocomplete="off" autocapitalize="words" maxlength="80" />
+          <div class="sg-pad"><canvas id="sg-canvas" aria-label="Sign here"></canvas><i>Sign here</i><button type="button" class="linkish" data-sg="clear">Clear</button></div>
+          <button type="button" class="btn primary" data-sg="sign" disabled>Sign</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div id="print-preview" class="pp" role="dialog" aria-modal="true" aria-label="Print preview" hidden>
     <div class="pp-bar">
       <b id="pp-title">Print preview</b>
@@ -760,6 +777,7 @@
         <label><input type="checkbox" id="pp-plan" checked /> Location on drawing</label>
       </div>
       <div class="pp-opts pp-ropts" id="pp-ropts" hidden>
+        <div class="so-by only-full" role="group" aria-label="Which report"><button type="button" class="btn small" data-pp-full="complete" title="Every item, its notes and action items, space by space">Completion</button><button type="button" class="btn small" data-pp-full="pics" title="The same items, with their pictures">Pictures</button></div>
         <div class="so-by only-open" role="group" aria-label="Layout"><button type="button" class="btn small" data-pp-layout="log" title="A summary, then three items to a page with large photos">Photo log</button><button type="button" class="btn small" data-pp-layout="trade" title="A sheet for each trade, to check off and sign">By trade</button></div>
         <label class="only-week">Week <select id="pp-week" class="cm-sel" aria-label="Week"></select></label>
         <label class="pp-sort">Order <select id="pp-sort" class="cm-sel"></select></label>
@@ -902,7 +920,8 @@
       <button class="btn small" id="cm-order" title="The order of the floors, apartments and rooms: by floor, or your own">⇅ Order…</button>
       <button class="btn small" id="cm-cols" title="Choose which items (subjects) are columns">Columns…</button>
       <button class="btn small" id="cm-punch" title="Make punch items for everything shown that isn't done">📍 Punch open items…</button>
-      <button class="btn small" id="cm-report" title="What's still open, with its photos and descriptions: a photo log, or a sheet for each trade — print it or save it as a PDF">🖨 Open items report…</button>
+      <button class="btn small" id="cm-full" title="Everything on the list, done or still open, with its notes, space by space; or its pictures">📋 Completion report…</button>
+      <button class="btn small" id="cm-report" title="What's still open, with its photos and descriptions: a photo log, or a sheet for each trade — print it or save it as a PDF">🖨 Open items…</button>
       <button class="btn small primary" id="cm-excel" title="The matrix and every item in Excel">Excel</button>
       <button class="pv-x" id="cm-close" title="Close (Esc)" aria-label="Close">✕</button>
     </div>

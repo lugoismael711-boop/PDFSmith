@@ -59,6 +59,9 @@
     'action:obs-matrix': ['matrix', 'Observations to Matrix', "What your photos show, in the Completion matrix: each observation to check off in its room, under its trade"],
     'action:export-completion': ['excel', 'Matrix Excel', "The completion matrix as an Excel workbook: every space, what's in it, how much and what's done"],
     'action:open-report': ['printer', 'Open Items', "Open items report: what's still open on the completion list, with its photos and descriptions — a photo log, or a sheet for each trade"],
+    'action:complete-report': ['report', 'Completion Report', "Completion report: everything on the list, done or still open, with its notes and action items, space by space. The signed pages are at the end"],
+    'action:picture-report': ['camera', 'Picture Report', 'Picture report: the same items with their pictures, two across, space by space'],
+    'action:sign-off': ['sign', 'Sign Off', 'The owner or the super signs for a room, an apartment or a floor, here on the screen. The signed page goes in the Completion Report'],
     'action:before-after': ['beforeafter', 'Before & After', 'Finished work: each completed item with its photo before and after, side by side, to print or send'],
     'action:week': ['progress', 'Weekly Progress', 'How far along each floor and trade is, and what got done this week: a page to print or send'],
     'action:room-page': ['matrix', 'Room Page', "One room on one screen: what's to do in it, its photos, notes and products"],
@@ -160,7 +163,7 @@
       ['action:spaces', 'Space list'], ['action:room-page', 'Room page'], ['action:space-levels', 'Levels…'],
     ]],
     ['completion', 'Completion', [
-      ['action:completion', 'Completion matrix…'], ['action:room-lists', 'Room checklists…'], ['action:obs-matrix', 'Photo observations to the matrix…'], ['action:open-report', 'Open items report…'], ['action:con-lists', 'One list per contractor…'], ['action:before-after', 'Before and after photos…'], ['action:week', 'Weekly progress…'], ['action:export-completion', 'Matrix to Excel'], '-',
+      ['action:completion', 'Completion matrix…'], ['action:room-lists', 'Room checklists…'], ['action:obs-matrix', 'Photo observations to the matrix…'], '-', ['action:complete-report', 'Completion report…'], ['action:picture-report', 'Picture report…'], ['action:sign-off', 'Sign off a space…'], '-', ['action:open-report', 'Open items report…'], ['action:con-lists', 'One list per contractor…'], ['action:before-after', 'Before and after photos…'], ['action:week', 'Weekly progress…'], ['action:export-completion', 'Matrix to Excel'], '-',
       ['punch', 'New punch item'], ['action:punch-list', 'Punch list'], ['action:export-punch', 'Punch list to Excel'], ['action:punch-pdf', 'Punch list PDF…'],
     ]],
     ['help', 'Help', [['action:shortcuts', 'Keyboard shortcuts'], ['action:copy-link', 'Copy link to this app'], '@app-version']],

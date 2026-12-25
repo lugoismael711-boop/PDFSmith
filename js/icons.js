@@ -6,6 +6,8 @@
     grid: '<rect x="4" y="4" width="6.5" height="6.5"/><rect x="13.5" y="4" width="6.5" height="6.5"/><rect x="4" y="13.5" width="6.5" height="6.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5"/>',
     file: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/><path d="M12 11v6M9 14h6"/>',
     open: '<path d="M3 7h6l2 2h10v10H3z"/><path d="M3 7V5h6l2 2"/>',
+    report: '<path d="M6 3h8.5L19 7.5V21H6z"/><path d="M14 3v5h5"/><path d="M9 12.5l1.3 1.3 2.2-2.6M14.5 13H16M9 17.5h7"/>',
+    sign: '<path d="M3.5 19.5h17"/><path d="M4.5 15.5c2.6-2.2 5.4-6.6 5.2-9.3-.1-1.6-1.9-1.5-2.4.4-.8 3 .1 8.6 2 8.6 1.4 0 1.9-3.4 3.1-3.4s.7 2.9 2 2.9c1 0 1.3-1.3 2.3-1.3 1 0 1.2 1 3.3 1"/>',
     folder: '<path d="M3.5 6.5h6l2 2h9v10.5h-17z"/><path d="M3.5 10.5h17"/>',
     folderopen: '<path d="M3.5 18.5V6.5h6l2 2h8v2.5"/><path d="M3.5 18.5l3-7.5h15l-3 7.5z"/>',
     save: '<path d="M5 3h11l3 3v15H5z"/><path d="M8 3v5h8V3"/><rect x="8" y="13" width="8" height="6"/>',

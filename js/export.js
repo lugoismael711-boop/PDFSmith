@@ -2788,12 +2788,313 @@
       if (y - note.length * 12.5 >= BOTTOM - 6) lines(note, M, y, 9.4, 12.5, font, mid);
     };
 
+    /* ---------- the Completion Report, the Picture Report and the signed pages ----------
+     * Everything on the completion list, done or not, space by space, under a dark bar each. The two reports have the same
+     * items with the same numbers. A signed page has what was on the list when it was signed, and the signature. */
+    const FULL = { complete: 1, pics: 1, sign: 1 }[data.layout], RED = hexToRgb('#c00000'), GOOD = hexToRgb('#00863d'), AMBER = hexToRgb('#ffc000'), GRAY = hexToRgb('#8b949c'), STATE = { late: 'Overdue', said: 'Ready to check', open: 'Open', done: 'Complete' };
+    const headed = (t) => `${data.project ? `${data.project} - ` : ''}${t}`;
+    /** Words of several looks, one after the other, in lines no wider than maxW. runs: [{ t, b: bold, c: color }]. */
+    const flow = (runs, size, maxW) => {
+      const out = [[]];
+      let w = 0;
+      for (const r of runs) {
+        const f = r.b ? bold : font, sp = wide(' ', f, size);
+        String(r.t == null ? '' : r.t).replace(/\r\n?/g, '\n').trim().split('\n').forEach((para, n) => {
+          if (n) { out.push([]); w = 0; }
+          for (let word of T(para, f).split(/\s+/).filter(Boolean)) {
+            for (;;) {
+              const line0 = out[out.length - 1], gap = w ? sp : 0, ww = wide(word, f, size), last = line0[line0.length - 1];
+              if (w + gap + ww <= maxW || (!w && word.length < 2)) {
+                if (last && last.r === r) last.t += ' ' + word;
+                else line0.push({ r, t: word, f, c: r.c, x: w + gap });
+                w += gap + ww;
+                break;
+              }
+              if (w) { out.push([]); w = 0; continue; }
+              let k = word.length - 1; // (a word too long for a line is broken)
+              while (k > 1 && wide(word.slice(0, k), f, size) > maxW) k--;
+              line0.push({ r, t: word.slice(0, k), f, c: r.c, x: 0 });
+              word = word.slice(k);
+              out.push([]);
+            }
+          }
+        });
+      }
+      return out.filter((l, i) => l.length || i < out.length - 1);
+    };
+    /** …as lines of a table's cell: { p: its pieces, size, h: how tall, g: the space over it }. */
+    const cell = (runs, w, o) => { const { size = 9, h = 11.8, g = 0 } = o || {}; return flow((Array.isArray(runs) ? runs : [{ t: runs }]).filter((r) => r && r.t !== '' && r.t != null), size, w).map((p, i) => ({ p, size, h, g: i ? 0 : g })); };
+    const tall = (l) => l.reduce((t, x, i) => t + x.h + (i ? x.g || 0 : 0), 0);
+    /** Where something stands: a dot, and always the word beside it. */
+    const mark2 = (st, x, yy) => {
+      page.drawCircle({ x: x + 3, y: yy - 4.2, size: st === 'open' ? 2.5 : 3.1, ...(st === 'open' ? { color: white, borderColor: GRAY, borderWidth: 1.3 } : { color: { late: RED, said: AMBER, done: GOOD }[st], ...(st === 'said' ? { borderColor: hexToRgb('#c98f00'), borderWidth: 0.8 } : {}) }) });
+    };
+    const stateCell = (st, w) => cell([{ t: STATE[st], b: st === 'late', c: st === 'late' ? RED : ink }], w - 10).map((l, i) => ({ ...l, dot: i ? '' : st, in: 10 }));
+    const put = (l, x, yy) => {
+      if (l.dot) mark2(l.dot, x, yy);
+      for (const p of l.p) text(p.t, (l.right ? x - l.p.reduce((m, q) => Math.max(m, q.x + wide(q.t, q.f, l.size)), 0) : x + (l.in || 0)) + p.x, yy, l.size, p.f, p.c);
+    };
+    /** A row: cells [{ x, l: lines }]. A line longer than what's left of the page goes on, on the next. more(): the next page, with its heads. */
+    const tableRow = (cells, more, o) => {
+      const { pad = 5.5, rule: under = true } = o || {};
+      let left = cells.map((c) => c.l.slice());
+      const need = () => Math.max(...left.map(tall)) + 2 * pad;
+      if (y - need() < BOTTOM && (need() < 560 || y - BOTTOM < 70)) more();
+      for (;;) {
+        const y0 = y - pad;
+        let low = y0;
+        left = left.map((l, i) => {
+          let yy = y0, k = 0;
+          for (; k < l.length; k++) {
+            const g = k ? l[k].g || 0 : 0;
+            if (k && yy - g - l[k].h < BOTTOM) break;
+            put(l[k], cells[i].x, yy - g);
+            yy -= g + l[k].h;
+          }
+          low = Math.min(low, yy);
+          return l.slice(k);
+        });
+        y = low - pad;
+        if (under) line(M, W - M, y);
+        if (!left.some((l) => l.length)) return;
+        more();
+      }
+    };
+    const heads = (list, o) => {
+      const { from = M, to = W - M } = o || {};
+      y -= 6;
+      for (const [t, x, r] of list) (r ? right : text)(T(t, bold), x, y, 8.4, bold, mid);
+      y -= 13.5;
+      line(from, to, y, 0.9, GRAY);
+    };
+    /** A space's dark bar: where it is, and how far along. */
+    const barOf = (name, said) => { const l = flow(name.split(' › ').flatMap((t, i) => [...(i ? [{ t: '›', c: hexToRgb('#9aa3ab') }] : []), { t, b: true, c: white }]), 10, CW - wide(T(said), font, 9) - 34); return { l, h: 19 + (l.length - 1) * 13 }; };
+    const spaceBar = (name, said) => {
+      const { l, h } = barOf(name, said);
+      page.drawRectangle({ x: M, y: y - h, width: CW, height: h, color: ink });
+      page.drawRectangle({ x: M, y: y - h, width: 5, height: h, color: red });
+      l.forEach((p, i) => put({ p, size: 10 }, M + 12, y - 5.8 - i * 13));
+      right(T(said), W - M - 8, y - 6.2, 9, font, white);
+      y -= h;
+    };
+    /** The top of the first page: the logo, the report's name, the day, who it's from and what's in it. */
+    const topOf = (title, sub) => {
+      add('');
+      letterhead(162);
+      for (const l of wrap(title, bold, 17, CW)) { text(l, (W - wide(l, bold, 17)) / 2, y, 17, bold); y -= 21; }
+      y -= 1;
+      for (const l of wrap(sub, font, 9.6, CW)) { text(l, (W - wide(l, font, 9.6)) / 2, y, 9.6, font, mid); y -= 13; }
+      y -= 8;
+      line(M, W - M, y, 1.6, ink);
+      y -= 12;
+    };
+    const said2 = (runs, size, lead) => { for (const p of flow(runs, size, CW)) { put({ p, size }, M, y); y -= lead; } };
+    const heading = (t, need) => { if (y - need < BOTTOM) add(''); text(T(t, bold), M, y, 11.5, bold); y -= 14; };
+    /** What's written on an item: the action items first, in bold, then the notes, each with its day. */
+    const noteRuns = (n) => [{ t: n.t, b: n.b }, { t: n.r, b: true, c: RED }, { t: n.p }, { t: n.d, c: mid }].filter((r) => r.t);
+    const noteLines = (notes, w) => notes.flatMap((n) => cell(noteRuns(n), w, { g: 4 }));
+    const nameRuns = (it) => [it.where && { t: `${it.where}:` }, { t: it.name, b: true }].filter(Boolean);
+
+    const complete = () => {
+      topOf(headed('Completion Report'), data.sub);
+      said2([{ t: data.said[0], b: true }], 11, 15);
+      if (data.said.length > 1 || data.late) said2([data.late && { t: data.late, b: true, c: RED }, ...data.said.slice(1).map((t) => ({ t }))].filter(Boolean), 9.8, 13.5);
+      y -= 4;
+      line(M, W - M, y);
+      y -= 20;
+      if (data.actions.length) {
+        const X = [M + 4, M + 82, M + 274, M + 366, W - M - 4], top = () => heads([['Due', X[0]], ['Action', X[1]], ['Contractor', X[2]], ['Location', X[3]], ['No.', X[4], true]]);
+        heading('Action items', 60);
+        top();
+        for (const a of data.actions) {
+          tableRow([
+            { x: X[0], l: cell([{ t: a.due ? `${a.due}${a.late ? ' overdue' : ''}` : '–', b: a.late, c: a.late ? RED : ink }], 74) }, { x: X[1], l: cell([{ t: a.text, b: true }], 184) },
+            { x: X[2], l: cell(a.con, 86) }, { x: X[3], l: cell(a.where, W - M - 30 - X[3]) }, { x: X[4], l: cell(a.no ? String(a.no) : '', 26).map((l) => ({ ...l, right: true })) },
+          ], () => { add(''); heading('Action items, continued', 0); top(); });
+        }
+        y -= 20;
+      }
+      // how far along: by trade and by building, beside each other
+      if (data.tables.length) {
+        const gap = 26, w = data.tables.length > 1 ? (CW - gap) / 2 : CW * 0.6, at = (i) => M + i * (w + gap), most = Math.max(...data.tables.map((t) => t.rows.length)), nw = w - 8 - 3 * 38;
+        const top = () => {
+          const y0 = y;
+          data.tables.forEach((t, i) => {
+            y = y0;
+            text(T(t.title, bold), at(i), y, 11.5, bold);
+            y -= 14;
+            heads([[t.head, at(i) + 4], ...['Items', 'Open', 'Done'].map((h, k) => [h, at(i) + w - 4 - (2 - k) * 38, true])], { from: at(i), to: at(i) + w });
+          });
+        };
+        if (y - 34 - Math.min(most, 6) * 18 < BOTTOM) add('');
+        top();
+        for (let k = 0; k < most; k++) {
+          const row = data.tables.map((t) => t.rows[k]), ls = row.map((r) => (r ? wrap(r.name, font, 9.2, nw).slice(0, 3) : [])), h = 6.5 + Math.max(1, ...ls.map((l) => l.length)) * 11.8;
+          if (y - h < BOTTOM) { add(''); top(); }
+          row.forEach((r, i) => {
+            if (!r) return;
+            lines(ls[i], at(i) + 4, y - 5, 9.2, 11.8);
+            [String(r.n), String(r.n - r.done), r.pct].forEach((v, j) => right(v, at(i) + w - 4 - (2 - j) * 38, y - 5, 9.2, j === 2 ? bold : font));
+            line(at(i), at(i) + w, y - h);
+          });
+          y -= h;
+        }
+        y -= 20;
+      }
+      if (data.every.length) {
+        heading('Notes that apply everywhere', 34);
+        y -= 3;
+        for (const n of data.every) tableRow([{ x: M, l: cell([{ t: `${n.of}:`, b: true }, ...noteRuns(n.note)], CW) }], () => add(''), { pad: 2.5, rule: false });
+      }
+      if (!data.sections.length) return;
+      const X = [M + 4, M + 30, M + 168, M + 258, M + 304, M + 386], XW = [22, 132, 84, 42, 78, W - M - 4 - (M + 386)];
+      add('');
+      text('Items by space', M, y, 11.5, bold);
+      y -= 15;
+      data.sections.forEach((s, n) => {
+        const top = (on2) => {
+          spaceBar(s.name, s.said + (on2 ? ', continued' : ''));
+          if (s.items.length) heads([['No.', X[0]], ['Item', X[1]], ['Contractor', X[2]], ['Done', X[3]], ['Status', X[4]], ['Notes', X[5]]]);
+        }, more = () => { add(''); top(true); };
+        if (y - (n ? 12 : 0) - barOf(s.name, s.said).h - 59 < BOTTOM) add('');
+        else if (n) y -= 12;
+        top();
+        for (const r of s.notes) {
+          const l = cell([{ t: `${r.of}:`, b: true }, ...noteRuns(r.note)], CW - 12), h = tall(l) + 10;
+          if (y - h < BOTTOM && h < 500) more();
+          if (y - h >= BOTTOM) page.drawRectangle({ x: M, y: y - h, width: CW, height: h, color: hexToRgb('#f4f4f4') });
+          tableRow([{ x: M + 6, l }], more, { pad: 5 });
+        }
+        for (const it of s.items) {
+          tableRow([
+            { x: X[0], l: cell(String(it.no), XW[0]) }, { x: X[1], l: [...cell(nameRuns(it), XW[1]), ...cell([{ t: it.sub, c: mid }], XW[1], { size: 8, h: 10.6 })] },
+            { x: X[2], l: cell(it.con, XW[2]) }, { x: X[3], l: cell(`${it.done} of ${it.n}`, XW[3]) }, { x: X[4], l: stateCell(it.st, XW[4]) }, { x: X[5], l: noteLines(it.notes, XW[5]) },
+          ], more);
+        }
+      });
+    };
+
+    /* the pictures: two across; an item with one shares its line, one with more has the line to itself */
+    const pictures = async () => {
+      const GAP = 18, PW = (CW - GAP) / 2;
+      topOf(headed('Picture Report'), data.sub);
+      said2([{ t: data.said[0], b: true }], 11, 15);
+      for (const t of data.said.slice(1)) said2([{ t, c: mid }], 9.8, 13.5);
+      y -= 4;
+      line(M, W - M, y);
+      y -= 14;
+      const sized = async (p) => { const img = await picture(p), w = img ? img.width : 4, h = img ? img.height : 3, k = Math.min(PW / w, (h > w ? 190 : 146) / h); return { p, img, w: w * k, h: h * k }; };
+      const capOf = (p, w) => cell([p.tag && { t: `${p.tag}:`, b: true }, { t: p.text }, { t: p.day, c: mid }].filter(Boolean), w, { h: 12 });
+      const drawPic = (s, x) => {
+        if (s.img) page.drawImage(s.img, { x, y: y - s.h, width: s.w, height: s.h });
+        else {
+          page.drawRectangle({ x, y: y - s.h, width: s.w, height: s.h, color: pale, borderColor: rule, borderWidth: 0.6 });
+          text(fit("This photo isn't on this device", font, 9, s.w - 8), x + 6, y - s.h / 2 + 4, 9, font, mid);
+        }
+      };
+      const headOf = (it, w) => { const l = cell([it.no && { t: `${it.no}.` }, ...nameRuns(it)].filter(Boolean), w - 84, { size: 9.6, h: 12.6 }); return { l, draw: (x) => { l.forEach((q, i) => put(q, x, y - i * 12.6)); if (it.st) { const e = l.length === 1 ? l[0].p.reduce((m, q) => Math.max(m, q.x + wide(q.t, q.f, 9.6)), 0) : w - 80, sx = x + e + 12; mark2(it.st, sx, y - 0.5); text(STATE[it.st], sx + 10, y - 0.3, 9, it.st === 'late' ? bold : font, it.st === 'late' ? RED : ink); } } }; };
+      const wordsOf = (it, w) => [...noteLines(it.notes, w), ...cell([{ t: it.facts, c: mid }], w, { size: 8.2, h: 11, g: 3 })];
+      for (const [n, s] of data.sections.entries()) {
+        const top = (on2) => { spaceBar(s.name, s.said + (on2 ? ', continued' : '')); y -= 11; }, more = () => { add(''); top(true); };
+        // the lines of the section: two with a picture each, or one with several
+        const rows = [];
+        for (const it of s.items) {
+          const last = rows[rows.length - 1];
+          if (it.pics.length === 1 && last && last.length === 1 && last[0].pics.length === 1) last.push(it);
+          else rows.push([it]);
+        }
+        for (const [k, row] of rows.entries()) {
+          const one = row[0].pics.length === 1, ps = await Promise.all((one ? row.map((it) => it.pics[0]) : row[0].pics).map(sized)), hs = row.map((it) => headOf(it, one ? PW : CW)), hh = Math.max(...hs.map((h) => h.l.length)) * 12.6 + 3;
+          const caps = ps.map((q) => capOf(q.p, PW)), first = ps.slice(0, 2), words = row.map((it) => wordsOf(it, one ? PW : CW)), need = hh + Math.max(...first.map((q) => q.h)) + 6 + Math.max(...first.map((q, i) => tall(caps[i]))) + Math.min(60, Math.max(...words.map(tall)));
+          const bar = k ? 11 : (n ? 14 : 0) + barOf(s.name, s.said).h + 11;
+          if (y - bar - need < BOTTOM && y < TOP - 40) { add(''); top(!!k); }
+          else if (!k) { if (n) y -= 14; top(); }
+          else { line(M, W - M, y); y -= 11; }
+          hs.forEach((h, i) => h.draw(M + i * (PW + GAP)));
+          y -= hh;
+          for (let i = 0; i < ps.length; i += 2) {
+            const two = ps.slice(i, i + 2), h = Math.max(...two.map((q) => q.h)), ch = Math.max(...two.map((q, j) => tall(caps[i + j])));
+            if (i && y - h - 6 - ch < BOTTOM) more();
+            two.forEach((q, j) => drawPic(q, M + j * (PW + GAP)));
+            y -= h;
+            tableRow(two.map((q, j) => ({ x: M + j * (PW + GAP), l: caps[i + j] })), more, { pad: 3, rule: false });
+            if (i + 2 < ps.length) y -= 5;
+          }
+          if (words.some((l) => l.length)) tableRow(words.map((l, i) => ({ x: M + i * (PW + GAP), l })), more, { pad: 1, rule: false });
+          y -= 6;
+        }
+      }
+    };
+
+    /** What was signed for a space, as it was then, and who signed. */
+    const signed = (g) => {
+      const run = `Sign-off: ${g.name}`, X = [M + 4, M + 306, M + 430], more = (t) => () => { add(run); y -= 2; text(T(`${run}, continued`, bold), M, y, 11.5, bold); y -= 18; if (t) list(t); };
+      add(run);
+      letterhead(140);
+      for (const l of wrap(run, bold, 17, CW)) { text(l, (W - wide(l, bold, 17)) / 2, y, 17, bold); y -= 21; }
+      const sub = [g.path !== g.name && g.path, data.project].filter(Boolean).join(' · ');
+      for (const l of sub ? wrap(sub, font, 9.6, CW) : []) { text(l, (W - wide(l, font, 9.6)) / 2, y, 9.6, font, mid); y -= 13; }
+      y -= 8;
+      line(M, W - M, y, 1.6, ink);
+      y -= 12;
+      said2([{ t: g.said, b: true }], 11, 15);
+      said2([{ t: g.words }], 9.8, 13.5);
+      y -= 8;
+      const list = (title) => {
+        text(T(title, bold), M, y, 11.5, bold);
+        y -= 14;
+        heads([['Item', X[0]], ['Contractor', X[1]], ['Done', X[2]]]);
+      };
+      for (const [title, l] of [['Still open', g.open], ['Complete', g.done]]) {
+        if (!l.length) continue;
+        if (y - 60 < BOTTOM) more()();
+        list(title);
+        for (const r of l) tableRow([{ x: X[0], l: [...cell([r.w && { t: `${r.w}:` }, { t: r.t, b: true }].filter(Boolean), 292), ...cell([{ t: r.o, c: mid }], 292, { size: 8.4, h: 11 })] }, { x: X[1], l: cell(r.c, 118) }, { x: X[2], l: cell(r.n ? `${r.d} of ${r.n}` : 'Open', 90) }], more(title), { pad: 4 });
+        y -= 16;
+      }
+      // the signatures: each in one piece, two across
+      const SW = (CW - 40) / 2, SH = 62;
+      for (let i = 0; i < g.by.length; i += 2) {
+        if (y - SH - 62 < BOTTOM) { more()(); said2([{ t: g.said, b: true }, { t: g.words }], 9.8, 13.5); y -= 6; } // (what they sign for is on the page they sign)
+        const two = g.by.slice(i, i + 2);
+        y -= 8;
+        two.forEach((s, j) => {
+          const x = M + j * (SW + 40), k = Math.min((SW - 10) / s.ink.w, SH / s.ink.h), y1 = y - SH;
+          for (const st of s.ink.s) {
+            const q = [];
+            for (let m = 0; m + 1 < st.length; m += 2) q.push([st[m] * k, st[m + 1] * k]);
+            if (q.length < 2) { if (q[0]) page.drawCircle({ x: x + 5 + q[0][0], y: y - q[0][1], size: 1, color: ink }); continue; }
+            let d = `M ${q[0][0].toFixed(2)} ${q[0][1].toFixed(2)}`;
+            for (let m = 1; m < q.length - 1; m++) d += ` Q ${q[m][0].toFixed(2)} ${q[m][1].toFixed(2)} ${((q[m][0] + q[m + 1][0]) / 2).toFixed(2)} ${((q[m][1] + q[m + 1][1]) / 2).toFixed(2)}`;
+            d += ` L ${q[q.length - 1][0].toFixed(2)} ${q[q.length - 1][1].toFixed(2)}`;
+            page.drawSvgPath(d, { x: x + 5, y, borderColor: hexToRgb('#1a237e'), borderWidth: 1.35, borderLineCap: LineCapStyle.Round });
+          }
+          line(x, x + SW, y1, 0.9, ink);
+          let yy = y1 - 6;
+          yy = lines(wrap(s.name, bold, 10.5, SW), x, yy, 10.5, 13, bold);
+          yy = lines(wrap(s.role, font, 9.6, SW), x, yy, 9.6, 12.5);
+          text(T(`Signed ${s.when}`), x, yy, 9.2, font, mid);
+        });
+        y -= SH + 54;
+      }
+    };
+
     if (data.layout === 'week') week();
+    else if (data.layout === 'complete') {
+      complete();
+      for (const g of data.signs) signed(g);
+    } else if (data.layout === 'pics') await pictures();
+    else if (data.layout === 'sign') for (const g of data.signs) signed(g);
     else if (data.layout === 'trade') for (const t of data.trades) await tradeSheet(t, data.items.filter((it) => it.trade === t), data.actions.filter((a) => a.trade === t), data.bare.filter((b) => b.trade === t));
     else if (data.layout === 'done') await log(doneItem, 'completed');
     else await log();
     for (const p of pages) {
       page = p.page;
+      if (FULL) {
+        text(fit(`${headed(p.run || data.title)}, ${data.date}`, font, 8.3, CW - 90), M, 31.5, 8.3, font, mid);
+        right(`Page ${pages.indexOf(p) + 1} of ${pages.length}`, W - M, 31.5, 8.3, font, mid);
+        continue;
+      }
       const run = pages.filter((x) => x.run === p.run), a = fit([p.run || data.title, data.project].filter(Boolean).join(' · '), font, 8.3, CW * 0.36);
       line(M, W - M, 38);
       text(a, M, 31.5, 8.3, font, mid);

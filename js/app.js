@@ -241,7 +241,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.99.50';
+  const APP_VERSION = '1.99.51';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -955,7 +955,7 @@
           state.annots.push({
             id: sp.id, type: 'space', page: sp.page, points: sp.points, style: { ...DEFAULT_STYLES.space, ...(sp.style || {}) },
             space: { name: sp.name || 'Space', tier: +sp.tier || 0, ...(typeof sp.tie === 'string' && sp.tie ? { tie: sp.tie } : {}), ...(cleanWork(sp.work) ? { work: cleanWork(sp.work) } : {}), ...(sp.own ? { own: sp.own === 2 ? 2 : 1 } : {}), ...(sp.fin && typeof sp.fin === 'object' ? { fin: sp.fin } : {}), ...(sp.chk && typeof sp.chk === 'object' ? { chk: sp.chk } : {}) },
-            subject: 'Space', label: '', author: sp.author || '', created: sp.created || new Date().toISOString(), comment: '', status: '', ...(Array.isArray(sp.log) && sp.log.length ? { log: sp.log } : {}),
+            subject: 'Space', label: '', author: sp.author || '', created: sp.created || new Date().toISOString(), comment: '', status: '', ...(Array.isArray(sp.log) && sp.log.length ? { log: sp.log } : {}), ...(Array.isArray(sp.signs) && sp.signs.length ? { signs: sp.signs } : {}),
           });
           (state.importedIds = state.importedIds || []).push(sp.id);
         }
@@ -2905,7 +2905,7 @@
         if (HW.edit || padInkMarkup() || padTextMarkup()) placePad(); // what's written goes on the drawing
         closePad();
       }
-      for (const [id, close] of [['#schedules', closeSchedules], ['#sheet-report', closeSheetReport], ['#compare', closeCompare], ['#revisions', closeRevisions], ['#as-review', closeReview], ['#con-lists', closeConLists], ['#room-lists', closeRoomLists], ['#print-preview', closePreview], ['#photo-viewer', closeViewer]]) if (!$(id).hidden) close();
+      for (const [id, close] of [['#schedules', closeSchedules], ['#sheet-report', closeSheetReport], ['#compare', closeCompare], ['#revisions', closeRevisions], ['#as-review', closeReview], ['#con-lists', closeConLists], ['#room-lists', closeRoomLists], ['#print-preview', closePreview], ['#signoff', closeSignOff], ['#photo-viewer', closeViewer]]) if (!$(id).hidden) close();
       closeReview();
       closeSheetReport();
       closeCompletion();
@@ -8030,9 +8030,9 @@
   /** A room's outline deleted: what's written about the room goes to its outline on another sheet, when there is one. */
   function keepRoomLog(gone) {
     for (const a of gone) {
-      if (a.type !== 'space' || !a.log) continue;
+      if (a.type !== 'space' || (!a.log && !a.signs)) continue;
       const k = spKey(spacePath(a)), to = state.annots.find((x) => x.type === 'space' && !gone.includes(x) && spKey(spacePath(x)) === k);
-      if (to) to.log = [...(to.log || []), ...a.log];
+      if (to) for (const f of ['log', 'signs']) if (a[f]) to[f] = [...(to[f] || []), ...a[f]];
     }
   }
   /** Properties: the notes and action items of the markup (or the space) selected. */
@@ -10862,6 +10862,7 @@
       right += '<section class="rp-card rp-where"><button type="button" class="rp-plan" data-room-go title="Show it on the drawing" aria-label="Show it on the drawing"></button><div class="cm-room-acts"><button type="button" class="btn small" data-room-go title="This room on the drawing">🗺 Show on plan</button>' +
         `<button type="button" class="btn small cm-showin${on ? ' on' : ''}" data-showin="${esc(row.key)}" aria-pressed="${on}" title="Every markup in this room on the drawing — even what's hidden elsewhere">👁 ${on ? "Showing what's marked up here" : "Show what's marked up here"}</button></div></section>`;
     }
+    right += signCardHTML(row);
     const cap = (s) => [s.after ? 'After' : '', kids ? pathText(restOf(row, s.path)) : '', s.desc.split('\n')[0]].filter(Boolean).join(' · ') || cmDay(s.added);
     right += card('rp-photos', 'Photos', shots.length, row.spaces.length ? '<button type="button" class="btn small" data-rp-photo title="Take photos, or choose some: they’re pinned in this room">＋ Photo</button>' : '',
       shots.length ? `<div class="rp-phs">${few.map((s) => `<button type="button" class="rp-ph" data-rp-shot="${esc(s.a.id)}" data-i="${s.i}" title="${esc(s.desc || 'Full screen')}"><span data-ob-thumb="${esc(s.media)}"></span><small>${esc(cap(s))}</small></button>`).join('')}</div>${few.length < shots.length ? `<button type="button" class="linkish small rp-morep" data-rp-shots>Show all ${shots.length}</button>` : ''}` : '<p class="muted small">None yet.</p>');
@@ -11246,6 +11247,7 @@
   });
   $('#cm-excel').addEventListener('click', exportCompletionExcel);
   $('#cm-report').addEventListener('click', () => openPreview('open'));
+  $('#cm-full').addEventListener('click', () => openPreview('complete'));
   $('#cm-wrap').addEventListener('click', (e) => {
     const vb = e.target.closest('[data-vis]');
     if (vb) {
@@ -12897,17 +12899,18 @@
   /* ---------------- print preview: punch list report and the marked-up drawing ---------------- */
   const pp = { kind: null, file: null, doc: null, seq: 0, io: null, timer: 0, spots: new Map() };
   const reportImgCache = new Map();
-  async function reportJpeg(id) {
-    if (reportImgCache.has(id)) return reportImgCache.get(id);
+  async function reportJpeg(id, size = 1000) {
+    const key = `${id}:${size}`;
+    if (reportImgCache.has(key)) return reportImgCache.get(key);
     const r = await mediaStore.load(id);
     let out = null;
     if (r && /^image\//.test(r.type || '')) {
       try {
-        const j = await toJpeg(await decodeImage(r.blob), 1000, 0.82);
+        const j = await toJpeg(await decodeImage(r.blob), size, 0.82);
         out = { bytes: new Uint8Array(await j.blob.arrayBuffer()), w: j.w, h: j.h };
       } catch (e) { out = null; }
     }
-    reportImgCache.set(id, out);
+    reportImgCache.set(key, out);
     return out;
   }
   /** Draw markup shapes (page units) onto a canvas already scaled to page units. */
@@ -13099,27 +13102,31 @@
     for (const c of [...conChoices(true), ...Object.values(state.conFor || {})]) if (!m.has(c.toLowerCase())) m.set(c.toLowerCase(), c);
     return (c) => { const t = String(c || '').trim(); return m.get(t.toLowerCase()) || t; };
   }
+  /** The matrix's model with everything in it, whatever tab, search or phase it's on. */
+  function wholeModel() {
+    const was = { filter: cm.filter, phase: cm.phase, trade: cm.trade };
+    Object.assign(cm, { filter: '', phase: '', trade: '' });
+    try {
+      return cmModel(true);
+    } finally {
+      Object.assign(cm, was);
+    }
+  }
+  /** An item's trade, who does it (its own, its punch item's, its trade's) and its punch number. */
+  function itemWho(it, pins, name) {
+    const pin = cmPinOf(it, pins), a = it.a, trade = (it.ob ? it.ob.trade || it.tr : it.tr || a.trade || (a.punch && a.punch.trade) || '').trim();
+    return { trade: trade || NO_TRADE, con: name((it.ob ? it.ob.con : a.con || (a.punch && a.punch.con)) || (pin && pin.punch.con) || tradeCon(trade)) || NO_CON, punch: pin ? pin.punch.no : 0 };
+  }
+  /** A markup's own photos: not after ones, nor one with observations in the matrix (those are items of their own). */
+  const ownShots = (a) => obsHolders(a).filter((h) => isPicture(h.media) && !h.x.after && !obsOf(h.x, h.key).some((o) => o.track));
   /** What's open on the completion list, in the order of the matrix: `list` the items with a photo, `bare` the ones without;
    *  `left`: what isn't in them, and why; `done`: the finished ones. `whole` (a contractor's list): whatever tab, search or
    *  phase the matrix is on, and `pins`: the open punch items put down on their own. */
   function openItems(whole) {
-    const was = { filter: cm.filter, phase: cm.phase, trade: cm.trade };
-    let M;
-    if (whole) Object.assign(cm, { filter: '', phase: '', trade: '' });
-    try {
-      M = cmModel(true);
-    } finally {
-      if (whole) Object.assign(cm, was);
-    }
+    const M = whole ? wholeModel() : cmModel(true);
     const out = [], bare = [], done = [], closed = [], seen = new Map(), pins = cmPins(), used = new Set(), name = conNamer(), left = { photo: 0, hidden: 0, loose: looseObs().length, said: [] };
-    const holds = (a) => obsHolders(a).filter((h) => isPicture(h.media)), own = (a) => holds(a).filter((h) => !h.x.after && !obsOf(h.x, h.key).some((o) => o.track));
-    const photosOf = (it) => (it.ob ? (isPicture(it.ph.media) ? [it.ph] : [])
-      // a markup's own photos (one with observations in the matrix: those are items of their own)
-      : it.fin ? [] : own(it.a));
-    const who = (it) => {
-      const pin = cmPinOf(it, pins), a = it.a, trade = (it.ob ? it.ob.trade || it.tr : it.tr || a.trade || (a.punch && a.punch.trade) || '').trim();
-      return { trade: trade || NO_TRADE, con: name((it.ob ? it.ob.con : a.con || (a.punch && a.punch.con)) || (pin && pin.punch.con) || tradeCon(trade)) || NO_CON, punch: pin ? pin.punch.no : 0 };
-    };
+    const own = ownShots, who = (it) => itemWho(it, pins, name);
+    const photosOf = (it) => (it.ob ? (isPicture(it.ph.media) ? [it.ph] : []) : it.fin ? [] : own(it.a));
     const add = (it) => {
       const ph = photosOf(it), a = it.a;
       if (!ph.length && it.fin) return; // (a room's finishes never have one)
@@ -13196,7 +13203,7 @@
   function openPart(e) {
     const names = e.path.map((x) => x.name), tiers = spaceTiers(), apt = tiers.findIndex((t) => /apart|\bapt|unit|suite|dwelling|flat/i.test(t)), fl = tiers.findIndex((t) => /floor|level|stor(e?)y/i.test(t));
     const to = apt > 0 ? apt : Math.max(0, fl) + 1, n = e.path.findIndex((x) => x.tier >= to) + 1 || names.length;
-    return { name: names.length ? names.slice(0, n).join(' › ') : 'Not in a space', rest: names.slice(n).join(' › ') };
+    return { name: names.length ? names.slice(0, n).join(' › ') : 'Not in a space', rest: names.slice(n).join(' › '), n };
   }
   const tradeRank = () => { const tr = (state.trades || []).map((t) => t.toLowerCase()), rank = (t) => (t === NO_TRADE ? 2e6 : tr.includes(t.toLowerCase()) ? tr.indexOf(t.toLowerCase()) : 1e6); return (x, y) => rank(x) - rank(y) || cmCmp(x, y); };
   const conRank = () => { const cl = conChoices(true).map((c) => c.toLowerCase()), rank = (c) => { const i = cl.indexOf(c.toLowerCase()); return c === NO_CON ? 1e6 : i < 0 ? 9e5 : i; }; return (x, y) => rank(x) - rank(y) || cmCmp(x, y); };
@@ -13262,8 +13269,8 @@
   }
   /** The action items still to do, the soonest due first, each with its trade and who does it: the one written on it, else
    *  the contractor of what it's on, else its trade's. */
-  function openActs(whole) {
-    if (openPref().show.log === false) return [];
+  function openActs(whole, always) {
+    if (!always && openPref().show.log === false) return [];
     const name = conNamer(), of = (r) => {
       if (!r.a || r.a.type === 'space') return '';
       const ob = r.e.ob && obsHolders(r.a).flatMap((h) => obsOf(h.x, h.key)).find((o) => o.track && o.track.id === r.e.ob);
@@ -13416,15 +13423,7 @@
    * end of any week can be worked out, the weeks before this was here too. Nothing is kept for it. Weeks are Monday to Sunday. */
   /** What the matrix has (all of it, whatever it's showing; not its hidden columns): [{ floor, trade, path, page, from, to }], as times. */
   function weekItems() {
-    const was = { filter: cm.filter, phase: cm.phase, trade: cm.trade };
-    let M;
-    Object.assign(cm, { filter: '', phase: '', trade: '' });
-    try {
-      M = cmModel(true);
-    } finally {
-      Object.assign(cm, was);
-    }
-    const tiers = spaceTiers(), fl = Math.max(0, tiers.findIndex((t) => /floor|level|stor(e?)y/i.test(t))), out = [], ms = (iso) => { const t = Date.parse(iso || ''); return isNaN(t) ? 0 : t; };
+    const M = wholeModel(), tiers = spaceTiers(), fl = Math.max(0, tiers.findIndex((t) => /floor|level|stor(e?)y/i.test(t))), out = [], ms = (iso) => { const t = Date.parse(iso || ''); return isNaN(t) ? 0 : t; };
     for (const r of M.rows) for (const part of rowParts(r)) for (const c of M.cols) for (const it of (part.cells.get(c.key) || { items: [] }).items) {
       const up = (it.path || []).filter((x) => x.tier <= fl), path = up.length ? up : (it.path || []).slice(0, 1), from = it.fin ? 0 : it.todo ? Math.max(ms(it.todo.at), ms(it.a.created)) : ms((it.ob ? it.ph.added : it.a.created) || it.a.created), to = it.done ? ms(doneInfo(it).when) || from || 1 : Infinity;
       out.push({ floor: path.length ? path.map((x) => x.name).join(' › ') : 'Not in a space', path, page: it.page || 0, trade: it.fin ? 'Finishes' : (it.ob ? it.ob.trade || it.tr : it.tr || it.a.trade || '').trim() || NO_TRADE, from: Math.min(from, to), to });
@@ -13477,6 +13476,406 @@
       note: 'Counted from the Completion matrix: each item from the day it was put on the list, and complete from the day it was checked off. A week runs Monday to Sunday.',
     });
   }
+  /* ---------- the completion report, the picture report and the signed pages ----------
+   * Everything on the Completion list, done or not, space by space: a line for each thing, or for several alike in one room
+   * (its 6 cabinets). The reports have the same lines, so an item has the same number on both. Where things stand is the
+   * matrix's: how many are done, what a contractor says is done (Ready to check), an action item past its day (Overdue). */
+  const mdy = (v) => { const d = /^\d{4}-\d\d-\d\d$/.test(v || '') ? ymdDate(v) : new Date(v || NaN); return d && !isNaN(d) ? `${d.getMonth() + 1}/${d.getDate()}/${String(d.getFullYear()).slice(2)}` : ''; };
+  const ended = (t) => { t = String(t || '').trim(); return !t || /[.!?…:;]["”’)]?$/.test(t) ? t : `${t}.`; };
+  const much = (n, t) => `${n} ${t}${n === 1 ? '' : 's'}`;
+  /** One note or action item, for a report: [{ t: words, b: bold, r: words in red, p: words after, d: its day }]. con: whose item it's on. */
+  function reportNotes(e, con) {
+    const says = (by, what, at) => ({ t: ended(`${by || 'The contractor'} says it’s done${what ? `: ${what}` : ''}`), b: 1, d: mdy(at) });
+    if (e.kind === 'act') {
+      const who = e.who && !sameWord(e.who, con || '') ? e.who : '', due = e.due ? mdy(e.due) : '', p = [who, !e.done && due && !lateAct(e) ? `${who ? 'due' : 'Due'} ${due}` : ''].filter(Boolean).join(', ');
+      return [{ t: ended(e.text), b: 1, ...(!e.done && due && lateAct(e) ? { r: `Was due ${due}.` } : {}), ...(p ? { p: ended(p) } : {}), ...(e.done ? { d: ended(`Done ${mdy(e.done)}`) } : {}) }, ...(e.back && !e.done ? [says(e.back.by, e.back.said, e.back.at)] : [])];
+    }
+    if (e.says) return saysOpen(e) ? [says(e.by, e.said, e.at)] : e.ans === 'ok' && !e.said ? [] : [{ ...says(e.by, e.said, e.at), b: 0 }];
+    return [{ t: e.from && e.by ? `${e.by}: ${e.text}` : e.text, d: mdy(e.at) }];
+  }
+  /** Everything on the list, whatever tab, search or phase the matrix is on: { sections: [{ name, path, lines, notes }], lines,
+   *  every: the notes on every one of an item, hidden: how many are in columns it hides }. `pics`: with the photos of each, and
+   *  the photos that are of nothing on it. */
+  function reportList(pics) {
+    const M = wholeModel(), pins = cmPins(), name = conNamer(), like = new Map(), shown = new Set(), lines = [], secs = new Map(), used = new Set();
+    const section = (path) => {
+      const part = openPart({ path }), k = part.name;
+      if (!secs.has(k)) secs.set(k, { name: k, path: path.slice(0, part.n), page: Infinity, lines: [], notes: [] });
+      return secs.get(k);
+    };
+    const line = (o) => { const l = { its: [], n: 0, done: 0, said: 0, pages: new Set(), punch: new Set(), log: [], ...o }; lines.push(l); section(l.path).lines.push(l); l.rest = openPart(l).rest; return l; };
+    for (const r of M.rows) for (const part of rowParts(r)) for (const c of M.cols) for (const it of (part.cells.get(c.key) || { items: [] }).items) {
+      const one = it.ob || it.todo || it.fin, who = itemWho(it, pins, name), title = one ? cmItemName(it) : [it.subject, it.a.label].filter(Boolean).join(' – '), desc = one ? '' : String(it.a.comment || '').trim();
+      const k = one ? null : JSON.stringify([spKey(it.path), it.work, it.key, title.toLowerCase(), desc, who.trade, who.con]);
+      let l = k && like.get(k);
+      if (!l) {
+        l = line({ path: it.path, work: it.work, key: it.key, name: title, desc, trade: it.fin ? 'Finishes' : who.trade, con: who.con });
+        if (k) like.set(k, l);
+      }
+      shown.add(it);
+      l.its.push(it);
+      l.n++;
+      const pin = cmPinOf(it, pins);
+      if (it.done) l.done++;
+      else if (saysOf(it) || (pin && pin.punch.status === 'Ready for review')) l.said++;
+      l.pages.add(it.page);
+      if (who.punch) l.punch.add(who.punch);
+      if (pin) used.add(pin);
+      for (const e of itemLog(it)) if (!l.log.some((x) => x.id === e.id || (e.from && x.from === e.from && x.row === e.row && x.text === e.text))) l.log.push(e);
+    }
+    // what's written on a space: on its line, when it's about an item there
+    for (const a of state.annots) if (a.type === 'space' && a.log) {
+      const path = spacePath(a);
+      for (const e of a.log) {
+        if (e.fin || taskOf(e)) continue;
+        const l = e.key && lines.find((x) => x.key === e.key && spKey(x.path) === spKey(path));
+        if (l) l.log.push(e);
+        else section(path).notes.push({ of: [a.space.name || 'Space', e.key ? itemTypeName(e.key) : e.tr].filter(Boolean).join(', '), e, path });
+      }
+    }
+    const every = [];
+    for (const [key, t] of Object.entries(state.itemTypes || {})) for (const e of ((t && t.log) || []).slice().sort(logOrder)) every.push({ key, of: itemTypeName(key), e });
+    for (const l of lines) {
+      l.log.sort(logOrder);
+      l.st = l.done === l.n ? 'done' : l.said === l.n - l.done ? 'said' : l.log.some(lateAct) ? 'late' : 'open';
+    }
+    if (pics) {
+      const got = new Set(), shot = (l, a, h, after) => { const id = h.media || h.id; if (!l.pics.some((p) => p.id === id)) l.pics.push({ id, after, text: String((h.x ? h.x[h.key] : h.desc) || '').trim(), day: h.added || '' }); got.add(a.id + ':' + id); };
+      for (const l of lines) {
+        l.pics = [];
+        for (const it of l.its) {
+          const pin = cmPinOf(it, pins);
+          if (it.ob ? isPicture(it.ph.media) && !it.ph.x.after : false) shot(l, it.a, { ...it.ph, x: null, desc: '' });
+          else if (!it.ob && !it.fin && !it.todo) for (const h of ownShots(it.a)) shot(l, it.a, h);
+          if (pin && pin !== it.a) for (const h of ownShots(pin)) shot(l, pin, h);
+          if (!it.fin && !it.todo) for (const p of afterShots(it.a, it.ob ? it.ob.track.id : '')) shot(l, it.a, p, 1);
+          if (pin && pin !== it.a) for (const p of afterShots(pin, '')) shot(l, pin, p, 1);
+        }
+        for (const p of l.pics) if (sameWord(p.text, l.name) || sameWord(p.text, l.desc)) p.text = '';
+      }
+      // photos of nothing on the list: on the punch list, or just taken there
+      for (const a of state.annots) {
+        if (!a.points || !a.points.length || used.has(a) || isTracked(a)) continue;
+        const l0 = obsHolders(a).filter((h) => isPicture(h.media) && !got.has(a.id + ':' + h.media) && !obsOf(h.x, h.key).some((o) => o.track));
+        if (!l0.length) continue;
+        const p = a.punch, ob = l0.flatMap((h) => obsOf(h.x, h.key)).find((o) => o.trade || o.con) || {}, trade = String((p && p.trade) || ob.trade || '').trim(), path = spacePath(a);
+        const l = line({ path, work: path.work || '', key: '', loose: 1, name: p ? `Punch #${p.no}` : l0.length > 1 ? 'Pictures' : 'Picture', desc: p ? String(a.comment || '').trim() : '', trade: trade || NO_TRADE, con: name((p && p.con) || ob.con || tradeCon(trade)) || NO_CON, pics: [] });
+        l.st = !p ? '' : p.status === 'Closed' ? 'done' : p.status === 'Ready for review' ? 'said' : 'open';
+        l.pages.add(a.page);
+        for (const h of l0) shot(l, a, h, !!h.x.after);
+        for (const q of l.pics) if (sameWord(q.text, l.desc)) q.text = '';
+      }
+    }
+    // in the order of the spaces; in each, what's open and then what's finished
+    const bySpace = spaceSorter(), sections = [...secs.values()].sort((x, y) => !x.path.length - !y.path.length || bySpace(x.path, y.path, x.page, y.page));
+    let no = 0;
+    for (const s of sections) {
+      s.lines.sort((x, y) => !!x.loose - !!y.loose || (x.st === 'done') - (y.st === 'done'));
+      for (const l of s.lines) l.no = l.loose ? 0 : ++no;
+      s.notes.sort((x, y) => logOrder(x.e, y.e));
+    }
+    return { sections, lines: lines.filter((l) => !l.loose), every, hidden: M.items.filter((it) => !shown.has(it)).length };
+  }
+  const lineSheets = (l) => { const p = [...l.pages].sort((x, y) => x - y).map(sheetShort); return p.length > 3 ? `${p.slice(0, 2).join(', ')} and ${p.length - 2} more` : p.join(', '); };
+  const lineWhere = (l) => [l.rest, l.work && `(${l.work})`].filter(Boolean).join(' ');
+  const lineNotes = (l) => { const con = l.con === NO_CON ? '' : l.con; return [...(l.desc ? [{ t: l.desc }] : []), ...l.log.flatMap((e) => reportNotes(e, con))]; };
+  const doneOf = (d, n) => (d === n ? (n > 1 ? `All ${n} done` : 'Done') : `${d} of ${n} done`);
+  /** The whole report's PDF: `kind` 'complete' (every item, its notes) or 'pics' (their pictures). null: nothing to print. */
+  async function fullReportBytes(step, kind) {
+    const o = openPref(), sel = $('#pp-trade'), pics = kind === 'pics', d = reportList(true), acts0 = openActs(true, true), now = new Date(), all = [...d.sections.flatMap((s) => s.lines), ...acts0];
+    fillFor(sel, [...new Set(all.map((e) => e.trade))].sort(tradeRank()), [...new Set(all.map((e) => e.con))].sort(conRank()));
+    const only = sel.value.replace(/^con:/, ''), ofCon = sel.value !== only, mine = (e) => !only || (ofCon ? e.con : e.trade) === only;
+    const lines = d.lines.filter(mine), bySpace = spaceSorter(), acts = acts0.filter(mine).sort((x, y) => String(x.e.due || '9').localeCompare(String(y.e.due || '9')) || !x.path.length - !y.path.length || bySpace(x.path, y.path, x.page || 0, y.page || 0)), loose = looseObs().filter((x) => !x.h.x.after).length, punch = punchItems().filter((a) => !isTracked(a) && !a.punchOf).length;
+    const off = [
+      d.hidden && `${much(d.hidden, 'item')} in columns the matrix hides (Columns…)`,
+      !pics && loose && `${much(loose, 'photo description')} not in the matrix yet (📷 Observations… puts ${loose > 1 ? 'them' : 'it'} there)`,
+      !pics && punch && `${much(punch, 'punch item')} on the punch list only`,
+    ].filter(Boolean);
+    $('#pp-note').textContent = off.length ? `Not in this report: ${off.join(' · ')}.` : '';
+    $('#pp-note').hidden = !off.length;
+    const sections = d.sections.map((s) => ({ ...s, lines: s.lines.filter(mine) })).filter((s) => (pics ? s.lines.some((l) => l.pics.length) : s.lines.some((l) => !l.loose) || (!only && s.notes.length)));
+    const signs = pics || only ? [] : signGroups();
+    if (!sections.length && !acts.length && !signs.length) return null;
+    const got = new Map();
+    if (pics) {
+      const ids = [...new Set(sections.flatMap((s) => s.lines.flatMap((l) => l.pics.map((p) => p.id))))];
+      for (const [i, id] of ids.entries()) {
+        if (!step(`Picture ${i + 1} of ${ids.length}…`)) return null;
+        got.set(id, { id, ...((await reportJpeg(id, 760)) || {}) });
+      }
+    }
+    if (!step('Putting the pages together…')) return null;
+    const sum = (l, k) => l.reduce((t, e) => t + e[k], 0), n = sum(lines, 'n'), done = sum(lines, 'done'), pct = (a, b) => (a === b ? 100 : Math.min(99, Math.round((a / b) * 100))), firsts = [...new Set(sections.filter((s) => s.path.length).map((s) => s.path[0].name))];
+    const from = o.by || state.author, con = (e) => (e.con === NO_CON ? '' : e.con), noOf = new Map(d.lines.flatMap((l) => l.log.map((e) => [e.id, l.no])));
+    const said1 = (s) => { const l = s.lines.filter((x) => !x.loose); return l.length ? doneOf(sum(l, 'done'), sum(l, 'n')) : ''; };
+    const table = (title, head, of) => {
+      const rows = new Map();
+      for (const l of lines) { const k = of(l), r = rows.get(k) || rows.set(k, { name: k, n: 0, done: 0 }).get(k); r.n += l.n; r.done += l.done; }
+      return { title, head, rows: [...rows.values()].map((r) => ({ ...r, pct: `${pct(r.done, r.n)}%` })) };
+    };
+    const at = (l, kind2) => { const x = l.path.filter((y) => levelKind(tierName(y.tier)) === kind2).pop(); return x ? x.name : ''; }, both = ['bldg', 'floor'].find((k) => new Set(lines.map((l) => at(l, k)).filter(Boolean)).size > 1);
+    const byTrade = table('Progress by trade', 'Trade', (l) => l.trade), tr = tradeRank();
+    byTrade.rows.sort((x, y) => tr(x.name, y.name));
+    const spaces = sections.filter((s) => s.path.length && s.lines.some((l) => !l.loose)), full = spaces.filter((s) => s.lines.every((l) => l.loose || l.st === 'done')).length;
+    const base = {
+      layout: kind, title: pics ? 'Picture Report' : 'Completion Report', project: reportProject(), date: now.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }), logo: o.logo, tagline: o.line, show: {}, items: [], actions: [], bare: [], trades: [], tables: [], file: state.fileName, by: '',
+    };
+    base.sub = [base.date, from && from !== 'User' && `Prepared by ${from}`, [firsts.length && firsts.length < 5 ? andList(firsts) : '', only ? `${only} only` : byTrade.rows.length > 1 ? 'all trades' : ''].filter(Boolean).join(', ')].filter(Boolean).join(' · ');
+    if (pics) {
+      const shots = sections.flatMap((s) => s.lines.filter((l) => l.pics.length)), items = shots.filter((l) => !l.loose), open = items.filter((l) => l.st !== 'done').length, np = (l) => l.reduce((t, x) => t + x.pics.length, 0), other = np(shots) - np(items);
+      return PE.pdfio.openItemsReport({
+        ...base,
+        said: [
+          items.length ? `${much(np(items), 'picture')} of ${much(items.length, 'item')}. ${!open ? (items.length > 1 ? 'All of these items are done.' : 'It’s done.') : open === items.length ? (open > 1 ? 'All of these items are still open.' : 'It’s still open.') : `${open} of these items ${open > 1 ? 'are' : 'is'} still open.`}` : `${much(other, 'picture')}, by space.`,
+          ...(items.length ? [`Item numbers match the Completion Report.${other ? ` ${other > 1 ? `Another ${other} pictures are` : 'One more picture is'} of things that aren’t on the completion list.` : ''}`] : []),
+        ],
+        sections: sections.map((s) => ({
+          name: s.name, said: said1(s),
+          items: s.lines.filter((l) => l.pics.length).map((l) => {
+            const after = l.pics.some((p) => p.after);
+            return {
+              no: l.no, where: lineWhere(l), name: l.name, st: l.st, notes: lineNotes(l), facts: [con(l), lineSheets(l), l.n > 1 && `${l.done} of ${l.n} done`].filter(Boolean).join(' · '),
+              pics: l.pics.slice().sort((x, y) => !!x.after - !!y.after).map((p) => ({ ...got.get(p.id), tag: p.after ? 'After' : after ? 'Before' : '', text: p.text, day: mdy(p.day) })),
+            };
+          }),
+        })),
+      });
+    }
+    const late = acts.filter((r) => lateAct(r.e)).length, ready = sum(lines, 'said'), kinds = new Set(lines.map((l) => l.key));
+    return PE.pdfio.openItemsReport({
+      ...base,
+      said: [
+        !n ? 'Nothing is on the completion list yet.' : done === n ? `${n > 1 ? `All ${n} items are` : 'The item is'} done.` : `${done} of ${much(n, 'item')} ${done === 1 ? 'is' : 'are'} done (${pct(done, n)}%). ${n - done} ${n - done > 1 ? 'are' : 'is'} still open.`,
+        ...(ready ? [`${much(ready, 'item')} ${ready > 1 ? 'are' : 'is'} ready to check.`] : []),
+        ...(spaces.length > 1 ? [`${full} of ${spaces.length} spaces ${full === 1 ? 'is' : 'are'} finished.`] : []),
+      ],
+      late: late ? `${much(late, 'action item')} ${late > 1 ? 'are' : 'is'} overdue.` : '',
+      actions: acts.map((r) => ({ due: r.e.due ? mdy(r.e.due) : '', late: lateAct(r.e), text: r.e.text, con: con(r), where: r.a ? (r.path.length ? r.path.slice(-3).map((x) => x.name).join(' › ') + (r.path.work ? ` (${r.path.work})` : '') : 'Not in a space') : `Every ${r.item}`, no: noOf.get(r.e.id) || 0 })),
+      tables: !n ? [] : [...(byTrade.rows.length > 1 || byTrade.rows[0].name !== NO_TRADE ? [byTrade] : []), ...(both ? [table(both === 'bldg' ? 'Progress by building' : 'Progress by floor', both === 'bldg' ? 'Building' : 'Floor', (l) => at(l, both) || 'Other spaces')] : [])],
+      every: d.every.filter((x) => !only || kinds.has(x.key)).flatMap((x) => reportNotes(x.e, '').map((note) => ({ of: x.of, note }))),
+      sections: sections.map((s) => ({
+        name: s.name, said: said1(s), notes: s.notes.flatMap((x) => reportNotes(x.e, '').map((note) => ({ of: x.of, note }))),
+        items: s.lines.filter((l) => !l.loose).map((l) => ({ no: l.no, where: lineWhere(l), name: l.name, sub: [lineSheets(l), l.punch.size && `punch #${[...l.punch].sort((x, y) => x - y).join(', #')}`, l.pics.length && much(l.pics.length, 'picture')].filter(Boolean).join(' · '), con: con(l), done: l.done, n: l.n, st: l.st, notes: lineNotes(l) })),
+      })),
+      signs,
+    });
+  }
+  /* ---------- sign-off ----------
+   * The owner, or the super, signs for a room, an apartment or a floor. What was on its list then, done or still open, is kept
+   * with the signature, on the space: a.signs = [{ id, name, role, at, by, title, path, n, done, list: [{ w: the room in it, t:
+   * what, c: contractor, d: done, n: of how many (0: an action item), o: what's left }], ink: { w, h, s: [[x, y, x, y…]…] } }].
+   * The signed page is that, however the list looks now; the signed pages are at the end of the Completion Report. */
+  const signOpen = (x) => x.n === 0 || x.d < x.n;
+  const signSig = (l) => JSON.stringify(l.map((x) => [x.w, x.t, x.d, x.n]).sort());
+  /** What's on a space's list now, its rooms' too: { list, n, done } */
+  function signList(row) {
+    const d = reportList(), is = (path) => (row.kids ? rowHas(row, path) : spKey(path) === row.key), where = (path, work) => [pathText(restOf(row, path)), work && `(${work})`].filter(Boolean).join(' '), out = [];
+    for (const s of d.sections) for (const l of s.lines) if (is(l.path)) {
+      const left = l.done === l.n ? '' : [...new Set([l.desc, ...l.log.filter((e) => openAct(e) || saysOpen(e)).flatMap((e) => reportNotes(e, '').map((x) => x.t))].map(ended).filter(Boolean))].join(' ');
+      out.push({ w: where(l.path, l.work), t: l.name, c: l.con === NO_CON ? '' : l.con, d: l.done, n: l.n, o: left.length > 260 ? `${left.slice(0, 259).trim()}…` : left });
+    }
+    for (const s of d.sections) for (const x of s.notes) if (openAct(x.e) && is(x.path)) out.push({ w: where(x.path), t: x.e.text, c: x.e.who || '', d: 0, n: 0, o: '' });
+    const n = out.reduce((t, x) => t + x.n, 0), done = out.reduce((t, x) => t + (x.n ? x.d : 0), 0);
+    return { list: [...out.filter(signOpen), ...out.filter((x) => !signOpen(x))], n, done };
+  }
+  const signSaid = (s, past) => {
+    const left = s.n - s.done, acts = s.list.filter((x) => !x.n).length, is = (k) => (past ? (k > 1 ? 'were' : 'was') : k > 1 ? 'are' : 'is');
+    const signed = past ? ' when this was signed' : '', plus = acts ? much(acts, 'action item') : '';
+    if (!s.n) return `${plus} ${is(acts)} open${signed}.`;
+    if (left) return `${s.done} of ${much(s.n, 'item')} ${is(s.done || 2)} done${signed}. ${left} ${is(left)} still open${plus && `, and ${plus}`}.`;
+    return `${s.n > 1 ? `All ${s.n} items` : 'The item'} ${is(s.n)} done${signed}.${plus && ` ${plus} ${is(acts)} still open.`}`;
+  };
+  const signWords = (s) => (!s.done && s.list.every(signOpen) ? 'This list was reviewed. Everything on it is still open.' : s.list.some(signOpen) ? 'The work listed here is complete, except the items listed as still open.' : 'The work listed here is complete.');
+  /** The signed pages, in the order of the spaces: one for each list that was signed, with everyone who signed it. `ids`: only those spaces'. */
+  function signGroups(ids) {
+    const all = [], by = spaceSorter(), out = new Map();
+    for (const a of state.annots) if (a.type === 'space' && a.signs && (!ids || ids.includes(a.id))) for (const s of a.signs) all.push({ s, a, path: spacePath(a) });
+    all.sort((x, y) => by(x.path, y.path, x.a.page, y.a.page) || String(x.s.at).localeCompare(String(y.s.at)));
+    for (const { s } of all) {
+      const k = JSON.stringify([s.path, signSig(s.list)]), rows = (l) => l.map((x) => ({ ...x }));
+      if (!out.has(k)) out.set(k, { name: s.title, path: s.path, said: signSaid(s, true), words: signWords(s), open: rows(s.list.filter(signOpen)), done: rows(s.list.filter((x) => !signOpen(x))), by: [] });
+      out.get(k).by.push({ name: s.name, role: s.role, when: new Date(s.at).toLocaleString('en-US', { month: 'long', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }), ink: s.ink });
+    }
+    return [...out.values()];
+  }
+  async function signBytes() {
+    const o = openPref(), signs = signGroups(pp.signs);
+    $('#pp-note').hidden = true;
+    if (!signs.length) return null;
+    return PE.pdfio.openItemsReport({
+      layout: 'sign', title: 'Sign-off', project: reportProject(), date: new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }), logo: o.logo, tagline: o.line, show: {}, items: [], actions: [], bare: [], trades: [], tables: [], said: [], file: state.fileName, by: '', signs,
+    });
+  }
+  /** A signature, to show: its strokes as one line each. */
+  function inkSVG(ink) {
+    const d = ink.s.map((q) => { let t = `M${q[0]} ${q[1]}`; for (let i = 2; i + 1 < q.length; i += 2) t += `L${q[i]} ${q[i + 1]}`; return q.length < 4 ? `${t}h.1` : t; }).join('');
+    return `<svg viewBox="-4 -4 ${ink.w + 8} ${ink.h + 8}" aria-hidden="true"><path d="${d}"/></svg>`;
+  }
+  /** On a space's page: who signed for it, and the button; on an apartment's or a floor's, its rooms' too. */
+  function signCardHTML(row) {
+    if (!row.spaces.length) return '';
+    const ids = new Set(row.spaces.map((s) => s.id)), own = [], inside = [];
+    for (const a of state.annots) if (a.type === 'space' && a.signs && a.signs.length) {
+      if (ids.has(a.id)) own.push(...a.signs);
+      else if (row.kids && rowHas(row, spacePath(a))) inside.push(a);
+    }
+    own.sort((x, y) => String(y.at).localeCompare(String(x.at)));
+    const now = own.length ? signSig(signList(row).list) : '', bySpace = spaceSorter();
+    const one = (s) => `<div class="sg-one"><span class="sg-ink">${inkSVG(s.ink)}</span><span class="sg-by"><b>✓ ${esc(s.name)}, ${esc(s.role)}</b><small>${esc(logStamp(s.at))} · ${esc(s.n ? doneOf(s.done, s.n).toLowerCase() : 'signed')}</small>${signSig(s.list) === now ? '' : '<small class="sg-old">The list has changed since it was signed</small>'}</span>` +
+      `<button type="button" class="linkish small" data-sg-del="${esc(s.id)}">Remove</button></div>`;
+    return `<section class="rp-card rp-sign"><h3><span>Sign-off</span><button type="button" class="btn small" data-sg-open="${esc(row.key)}" title="The owner or the super signs for it, here">✍ Sign off…</button></h3>` +
+      `${own.length ? own.map(one).join('') + `<button type="button" class="linkish small sg-page" data-sg-page="${esc(row.spaces.map((s) => s.id).join(' '))}">Signed page…</button>` : '<p class="muted small">Not signed yet.</p>'}` +
+      `${inside.length ? `<div class="sg-in"><b>Signed inside it</b>${inside.sort((x, y) => bySpace(spacePath(x), spacePath(y), x.page, y.page)).map((a) => { const s = a.signs[a.signs.length - 1]; return `<button type="button" class="linkish small" data-rp-go="${esc(spKey(spacePath(a)))}">✓ ${esc(pathText(restOf(row, spacePath(a))))}</button> <small class="muted">${esc([...new Set(a.signs.map((x) => x.name))].join(', '))} · ${esc(mdy(s.at))}</small><br />`; }).join('')}</div>` : ''}</section>`;
+  }
+  const SG = { row: null, key: '', got: null, role: 'Owner', strokes: [], cur: null, raf: 0 }, sgCanvas = $('#sg-canvas'), SG_W = 600, SG_H = 200;
+  const signNames = () => store.get('pe:signNames', {});
+  /** The window to sign in: what's open and what's done, who signs, and the box for it. */
+  function openSignOff(key) {
+    if (!cm.model) cmModel(true);
+    const row = scopeRow(wholeModel(), key);
+    if (!row || !row.spaces.length) return toast('Pick a space to sign for: open its page in the Completion matrix', 4000);
+    const got = signList(row);
+    if (!got.list.length) return toast(`Nothing on ${rowTitle(row)}’s list yet, so there’s nothing to sign for`, 5000);
+    Object.assign(SG, { row, key, got, strokes: [], cur: null, role: signNames().last || 'Owner' });
+    $('#sg-title').textContent = `Sign off ${rowTitle(row)}`;
+    $('#sg-where').textContent = pathText(row.path.slice(0, -1));
+    $('#sg-said').textContent = signSaid(got);
+    $('#sg-words').textContent = signWords(got);
+    const li = (x) => `<div class="sg-it${signOpen(x) ? ' open' : ''}"><i aria-hidden="true"></i><span>${x.w ? `${esc(x.w)}: ` : ''}<b>${esc(x.t)}</b>${x.o ? `<small>${esc(x.o)}</small>` : ''}</span><em>${x.n ? (x.n > 1 ? `${x.d} of ${x.n}` : '') : 'Action item'}</em></div>`;
+    const open = got.list.filter(signOpen), done = got.list.filter((x) => !signOpen(x));
+    $('#sg-list').innerHTML = `${open.length ? `<h3>Still open</h3>${open.map(li).join('')}` : ''}${done.length ? `<h3>Complete</h3>${done.map(li).join('')}` : ''}`;
+    $('#toast').hidden = true; // (it would be over the button)
+    $('#signoff').hidden = false;
+    $('#sg-list').scrollTop = 0;
+    setSignRole(SG.role);
+    sizeSign();
+  }
+  function closeSignOff() {
+    $('#signoff').hidden = true;
+    Object.assign(SG, { row: null, got: null, strokes: [], cur: null });
+  }
+  function setSignRole(r) {
+    const known = ['Owner', 'Superintendent'].includes(r), names = signNames();
+    SG.role = r;
+    $$('#signoff [data-sg-role]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.sgRole === (known ? r : 'Other')));
+    $('#sg-role').hidden = known;
+    if (!known) $('#sg-role').value = r === 'Other' ? names.role || '' : r;
+    $('#sg-name').value = names[known ? r : 'Other'] || '';
+    showSign();
+  }
+  function sizeSign() {
+    const r = sgCanvas.getBoundingClientRect(), k = Math.min(3, window.devicePixelRatio || 1);
+    if (r.width) Object.assign(sgCanvas, { width: Math.round(r.width * k), height: Math.round(r.height * k) });
+    drawSign();
+  }
+  function drawSign() {
+    SG.raf = 0;
+    const g = sgCanvas.getContext('2d'), k = sgCanvas.width / SG_W;
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.clearRect(0, 0, sgCanvas.width, sgCanvas.height);
+    g.setTransform(k, 0, 0, k, 0, 0);
+    Object.assign(g, { lineWidth: 2.6, lineCap: 'round', lineJoin: 'round', strokeStyle: '#1a237e' });
+    for (const s of [...SG.strokes, ...(SG.cur ? [SG.cur.pts] : [])]) {
+      g.beginPath();
+      g.moveTo(...s[0]);
+      if (s.length === 1) g.lineTo(s[0][0] + 0.1, s[0][1]);
+      for (let i = 1; i < s.length - 1; i++) g.quadraticCurveTo(...s[i], (s[i][0] + s[i + 1][0]) / 2, (s[i][1] + s[i + 1][1]) / 2);
+      if (s.length > 1) g.lineTo(...s[s.length - 1]);
+      g.stroke();
+    }
+    $('#signoff .sg-pad').classList.toggle('on', SG.strokes.length > 0 || !!SG.cur);
+  }
+  const signSoon = () => SG.raf || (SG.raf = requestAnimationFrame(drawSign));
+  const signed = () => SG.strokes.reduce((t, s) => t + s.reduce((m, p, i) => (i ? m + G.dist(p, s[i - 1]) : 0), 0), 0) > 40; // (more than a dot)
+  function showSign() {
+    $('#signoff [data-sg="sign"]').disabled = !signed() || !$('#sg-name').value.trim() || (!$('#sg-role').hidden && !$('#sg-role').value.trim());
+    signSoon();
+  }
+  const signPt = (e) => { const r = sgCanvas.getBoundingClientRect(); return [((e.clientX - r.left) / r.width) * SG_W, ((e.clientY - r.top) / r.height) * SG_H].map((v, i) => Math.round(Math.max(0, Math.min(i ? SG_H : SG_W, v)) * 10) / 10); };
+  sgCanvas.addEventListener('pointerdown', (e) => {
+    if (e.button > 0) return;
+    e.preventDefault();
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); // (the keyboard away)
+    if (SG.cur) { // the pen down on a hand resting there: the pen writes; a lift that was lost: that stroke's kept
+      if (e.pointerType === 'pen' && SG.cur.type !== 'pen') SG.cur = null;
+      else if (e.pointerType === 'touch' && SG.cur.type === 'pen') return;
+      else signUp();
+    }
+    try { sgCanvas.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+    SG.cur = { id: e.pointerId, type: e.pointerType, pts: [signPt(e)] };
+    signSoon();
+  });
+  sgCanvas.addEventListener('pointermove', (e) => {
+    if (!SG.cur || e.pointerId !== SG.cur.id) return;
+    e.preventDefault();
+    const evs = (e.getCoalescedEvents && e.getCoalescedEvents()) || [];
+    for (const ev of evs.length ? evs : [e]) SG.cur.pts.push(signPt(ev));
+    signSoon();
+  });
+  function signUp() {
+    if (!SG.cur) return;
+    SG.strokes.push(G.simplify(SG.cur.pts, 0.5));
+    SG.cur = null;
+    showSign();
+  }
+  for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) sgCanvas.addEventListener(t, (e) => SG.cur && e.pointerId === SG.cur.id && signUp());
+  for (const t of ['touchstart', 'touchmove']) sgCanvas.addEventListener(t, (e) => e.preventDefault(), { passive: false }); // (Safari: no selection, loupe or scrolling)
+  window.addEventListener('resize', () => $('#signoff').hidden || sizeSign());
+  function saveSign() {
+    const { row, got, strokes } = SG, name = $('#sg-name').value.trim(), role = $('#sg-role').hidden ? SG.role : $('#sg-role').value.trim();
+    const a = row && finSpace(row.spaces.filter((s) => state.annots.includes(s)));
+    if (!a) return closeSignOff();
+    const b = G.bbox(strokes.flat()), r1 = (v) => Math.round(v * 10) / 10;
+    const ink = { w: Math.max(1, r1(b.w)), h: Math.max(1, r1(b.h)), s: strokes.map((s) => s.flatMap((p) => [r1(p[0] - b.x), r1(p[1] - b.y)])) };
+    const known = $('#sg-role').hidden;
+    store.set('pe:signNames', { ...signNames(), last: known ? role : 'Other', [known ? role : 'Other']: name, ...(known ? {} : { role }) });
+    pushUndo();
+    a.signs = [...(a.signs || []), { id: uid(), name, role, at: new Date().toISOString(), by: state.author || '', title: rowTitle(row), path: pathText(row.path), n: got.n, done: got.done, list: got.list, ink }];
+    changed([a.page]);
+    closeSignOff();
+    toastAction(`${rowTitle(row)} signed by ${name}`, 'Signed page…', () => openPreview('sign', [a.id]), 7000);
+  }
+  /** One taken off: asked first, and Undo puts it back. */
+  async function removeSign(id) {
+    const a = state.annots.find((x) => x.signs && x.signs.some((s) => s.id === id)), s = a && a.signs.find((x) => x.id === id);
+    if (!s || !(await dialog({ title: 'Remove this signature?', html: `<p>${esc(s.name)}, ${esc(s.role)}, signed for ${esc(s.title)} on ${esc(logStamp(s.at))}.</p>`, fields: [], ok: 'Remove' }))) return;
+    if (!state.annots.includes(a)) return;
+    pushUndo();
+    a.signs = a.signs.filter((x) => x.id !== id);
+    if (!a.signs.length) delete a.signs;
+    changed([a.page]);
+    toastAction('Signature removed', 'Undo', undo, 5000);
+  }
+  /** Sign off… in the menu: the space selected, or the page that's open; else which one. */
+  async function signOffSpace() {
+    if (!state.doc) return toast('Open a PDF first');
+    const a = selected(), at = !$('#completion').hidden && cm.drawer && cm.drawer.row && !cm.drawer.col ? cm.drawer.row : '';
+    if (at) return openSignOff(at);
+    const sg = spaceGroups(), whole = wholeBldgs(sg), by = spaceSorter();
+    if (a && a.type === 'space') { const k = spKey(spacePath(a)); return openSignOff((asOne(a) && whole.of.get(k)) || k); }
+    const list = [...sg.byKey.values()].map((e) => ({ key: whole.of.get(e.key) || e.key, path: whole.of.has(e.key) ? whole.get(whole.of.get(e.key)).path : e.path, page: e.spaces[0].page })).filter((x, i, l) => l.findIndex((y) => y.key === x.key) === i).sort((x, y) => by(x.path, y.path, x.page, y.page));
+    if (!list.length) return toast('Draw the spaces first (Spaces menu): each room, apartment or floor can then be signed for', 5000);
+    const r = await dialog({ title: 'Sign off', html: '<p class="muted small">The owner or the super signs for a room, an apartment or a floor. The signed page goes at the end of the Completion Report.</p>', fields: [{ name: 'k', label: 'Which space?', type: 'select', value: list[0].key, options: list.map((x) => ({ value: x.key, label: pathText(x.path) })) }], ok: 'Next', focus: false });
+    if (r) openSignOff(r.k);
+  }
+  $('#signoff').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-sg], [data-sg-role]');
+    if (!b) return;
+    if (b.dataset.sgRole) {
+      setSignRole(b.dataset.sgRole);
+      if (b.dataset.sgRole === 'Other') $('#sg-role').focus();
+    } else if (b.dataset.sg === 'close') closeSignOff();
+    else if (b.dataset.sg === 'clear') { SG.strokes = []; SG.cur = null; showSign(); }
+    else if (b.dataset.sg === 'sign') { signUp(); saveSign(); }
+  });
+  for (const id of ['#sg-name', '#sg-role']) $(id).addEventListener('input', showSign);
+  $('#cm-drawer').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-sg-open], [data-sg-page], [data-sg-del]');
+    if (!b) return;
+    if (b.dataset.sgOpen != null) openSignOff(b.dataset.sgOpen);
+    else if (b.dataset.sgPage != null) openPreview('sign', b.dataset.sgPage.split(' '));
+    else removeSign(b.dataset.sgDel);
+  });
   /** For: everyone, one trade, or one contractor (con:…); what was picked stays. */
   function fillFor(sel, names, cons) {
     const sig = JSON.stringify([names, cons]), was = sel.value;
@@ -13558,8 +13957,10 @@
     if (setOpenPref({ logo, line: r.line.trim(), by: r.by.trim(), projects: Object.fromEntries(Object.entries(projects).slice(-200)) })) buildPreview();
   }
   $('#pp-ropts').addEventListener('click', async (e) => {
-    const l = e.target.closest('[data-pp-layout]');
-    if (l) {
+    const l = e.target.closest('[data-pp-layout]'), full = e.target.closest('[data-pp-full]');
+    if (full) {
+      if (full.dataset.ppFull !== pp.kind) await openPreview(full.dataset.ppFull, 'same');
+    } else if (l) {
       setOpenPref({ layout: l.dataset.ppLayout });
       showOpenPref();
       buildPreview();
@@ -14105,14 +14506,25 @@
       if (loose) return obsToMatrix();
       return toast(trackItems().some((it) => !it.done && tradeHit(it.tk)) ? 'None of the open items has a photo yet — attach one, or use the Photo Pin' : 'Nothing is open on the completion list — describe your photos, then put them in the matrix with 📷 Observations…', 6000);
     }
+    if ((kind === 'complete' || kind === 'pics') && !trackItems().length && !logRows().length && !state.annots.some((a) => a.photos || a.media || a.signs)) return toast('Nothing on the completion list yet. Mark things up in your spaces (cabinets, windows, lights…): each is an item to check off, and the report comes from that', 7000);
     if (kind === 'week' && !weekItems().length) return toast('Nothing in the Completion matrix yet: that’s where the progress comes from', 5000);
     if (kind === 'done' && !openItems(true).closed.some((e) => e.after.length)) return toast('No after photos yet. Check an item off and tap 📷 After photo, or open its photo and tap it there', 7000);
     pp.kind = kind;
     $('#print-preview').hidden = false;
-    $('#pp-title').textContent = kind === 'open' ? 'Open items report' : kind === 'done' ? 'Before and after photos' : kind === 'week' ? 'Weekly progress' : kind === 'punch' ? 'Punch list — print preview' : kind === 'index' ? 'Sheet index — print preview' : 'Drawing with markups — print preview';
+    $('#pp-title').textContent = kind === 'complete' ? 'Completion report' : kind === 'pics' ? 'Picture report' : kind === 'sign' ? 'Signed page' : kind === 'open' ? 'Open items report' : kind === 'done' ? 'Before and after photos' : kind === 'week' ? 'Weekly progress' : kind === 'punch' ? 'Punch list — print preview' : kind === 'index' ? 'Sheet index — print preview' : 'Drawing with markups — print preview';
     $('#pp-opts').hidden = kind !== 'punch';
-    $('#pp-ropts').hidden = kind !== 'open' && kind !== 'done' && kind !== 'week';
-    $('#pp-ropts').classList.toggle('week', kind === 'week');
+    const full = kind === 'complete' || kind === 'pics';
+    $('#pp-ropts').hidden = !['open', 'done', 'week', 'sign'].includes(kind) && !full;
+    for (const [c, on] of [['week', kind === 'week'], ['sign', kind === 'sign'], ['full', full]]) $('#pp-ropts').classList.toggle(c, on);
+    if (kind === 'sign') pp.signs = forCon;
+    if (full) {
+      if (!forCon) { // ('same': the other of the two, for the same trade or contractor)
+        $('#pp-trade').value = '';
+        $('#pp-trade').dataset.sig = '';
+      }
+      $('#pp-floors').hidden = false;
+      $$('#pp-ropts [data-pp-full]').forEach((b) => { b.classList.toggle('active', b.dataset.ppFull === kind); b.setAttribute('aria-pressed', b.dataset.ppFull === kind); });
+    }
     if (kind === 'week') $('#pp-week').innerHTML = '';
     $('#pp-ropts').classList.toggle('done', kind === 'done');
     $('#pp-note').hidden = true;
@@ -14149,16 +14561,17 @@
     };
     let bytes;
     try {
-      bytes = pp.kind === 'open' ? await openReportBytes(step) : pp.kind === 'done' ? await doneReportBytes(step) : pp.kind === 'week' ? await weekReportBytes() : pp.kind === 'punch' ? await punchReportBytes(previewOpts()) : pp.kind === 'index' ? await PE.pdfio.indexReport(sheetIndexPdfData()) : await drawingPrintBytes();
+      bytes = pp.kind === 'complete' || pp.kind === 'pics' ? await fullReportBytes(step, pp.kind) : pp.kind === 'sign' ? await signBytes() : pp.kind === 'open' ? await openReportBytes(step) : pp.kind === 'done' ? await doneReportBytes(step) : pp.kind === 'week' ? await weekReportBytes() : pp.kind === 'punch' ? await punchReportBytes(previewOpts()) : pp.kind === 'index' ? await PE.pdfio.indexReport(sheetIndexPdfData()) : await drawingPrintBytes();
     } catch (e) {
       console.error(e);
       if (seq === pp.seq) $('#pp-pages').innerHTML = `<div class="pp-wait">Couldn't make the PDF: ${esc(e.message || e)}</div>`;
       return;
     }
     if (seq !== pp.seq || $('#print-preview').hidden) return;
-    if (!bytes) return void ($('#pp-pages').innerHTML = `<div class="pp-wait">${pp.kind === 'done' ? 'No finished items with an after photo here' : 'Nothing open to print here'}</div>`);
+    if (!bytes) return void ($('#pp-pages').innerHTML = `<div class="pp-wait">${pp.kind === 'done' ? 'No finished items with an after photo here' : pp.kind === 'pics' ? 'No pictures here yet. Attach them to your markups, or use the Photo Pin' : pp.kind === 'complete' ? 'Nothing on the completion list here' : pp.kind === 'sign' ? 'The signature was taken off' : 'Nothing open to print here'}</div>`);
     const base2 = baseName().replace(/-(markup|flattened)$/i, ''), tr = inFileName($('#pp-trade').value.replace(/^con:/, ''));
-    pp.file = new File([bytes], pp.kind === 'week' ? `${base2}-progress-${$('#pp-week').value}.pdf` : pp.kind === 'done' ? `${base2}-before-after${tr ? `-${tr}` : ''}.pdf` : pp.kind === 'open' ? `${base2}-open-items${tr ? `-${tr}` : openPref().layout === 'trade' ? '-by-trade' : ''}.pdf` : pp.kind === 'punch' ? `${base2}-punch-list.pdf` : pp.kind === 'index' ? `${base2}-sheet-index.pdf` : `${base2}-print.pdf`, { type: 'application/pdf' });
+    const full = { complete: 'completion-report', pics: 'picture-report' }[pp.kind], sgOf = pp.kind === 'sign' && (state.annots.find((a) => pp.signs.includes(a.id) && a.signs) || {}).signs;
+    pp.file = new File([bytes], full ? `${base2}-${full}${tr ? `-${tr}` : ''}.pdf` : sgOf ? `${base2}-sign-off-${inFileName(sgOf[0].title)}.pdf` : pp.kind === 'week' ? `${base2}-progress-${$('#pp-week').value}.pdf` : pp.kind === 'done' ? `${base2}-before-after${tr ? `-${tr}` : ''}.pdf` : pp.kind === 'open' ? `${base2}-open-items${tr ? `-${tr}` : openPref().layout === 'trade' ? '-by-trade' : ''}.pdf` : pp.kind === 'punch' ? `${base2}-punch-list.pdf` : pp.kind === 'index' ? `${base2}-sheet-index.pdf` : `${base2}-print.pdf`, { type: 'application/pdf' });
     $('#pp-save').disabled = $('#pp-print').disabled = false;
     if (pp.doc) pp.doc.destroy();
     pp.doc = null;
@@ -16493,7 +16906,8 @@
     mapGeom(b, (p) => [p[0] + dx, p[1] + dy]);
     b.created = new Date().toISOString();
     delete b.origin;
-    delete b.log; // (what was written is about the other one)
+    delete b.log; // (what was written, and signed, is about the other one)
+    delete b.signs;
     delete b.locked; // a copy is free to move
     delete b.check;
     delete b.fromRev;
@@ -16548,6 +16962,7 @@
         (cut.put = cut.put || new Map()).set(src.id, b.id);
         const log = (src.log || []).filter((e) => !findLog(e.id)), mate = b.space && state.annots.find((x) => (cut.ties.get(src.id) || []).includes(x.id));
         if (log.length) b.log = clone(log);
+        if (src.signs && !state.annots.some((x) => x.signs && x.signs.some((s) => s.id === src.signs[0].id))) b.signs = clone(src.signs);
         spaceReindex();
         if (mate) tieTogether([mate, b]);
       } else if (b.space) spaces.push([src, b]);
@@ -24719,7 +25134,7 @@
     const spaces = state.annots.filter((a) => a.type === 'space' && a.space);
     const spacesJson = spaces.length || state.spaceTiers ? JSON.stringify({
       v: 1, tiers: spaceTiers(), locFrom: locFrom(), order: normSpaceOrder(state.spaceOrder) || undefined,
-      spaces: spaces.map((a) => ({ id: a.id, page: a.page, points: a.points, name: a.space.name, tier: a.space.tier, tie: a.space.tie || undefined, work: a.space.work || undefined, own: a.space.own || undefined, fin: a.space.fin || undefined, chk: a.space.chk || undefined, log: a.log || undefined, style: a.style, author: a.author, created: a.created })),
+      spaces: spaces.map((a) => ({ id: a.id, page: a.page, points: a.points, name: a.space.name, tier: a.space.tier, tie: a.space.tie || undefined, work: a.space.work || undefined, own: a.space.own || undefined, fin: a.space.fin || undefined, chk: a.space.chk || undefined, log: a.log || undefined, signs: a.signs || undefined, style: a.style, author: a.author, created: a.created })),
     }) : null;
     const punchWhere = (a) => { const path = spacePath(a); return { loc: punchLoc(a), above: [aboveText(path), path.work && `Work: ${path.work}`].filter(Boolean).join(' · ') }; };
     const phases = normPhases(state.phases);
@@ -25511,7 +25926,7 @@
   });
   const fromFile = (h, n) => ({ where: 'its folder', get: async () => ({ bytes: n.bytes, handle: h }), copy: (out) => saveAs(out) });
   /** Something open on top, or being typed: the drawing isn't changed under it. (The Completion matrix is drawn again.) */
-  const inFront = () => $('#dlg').open || ['#cam', '#photo-viewer', '#photo-editor', '#print-preview', '#con-lists', '#room-lists', '#stamps', '#stamp-studio', '#as-review', '#sheet-report', '#schedules', '#compare', '#revisions', '#hw'].some((q) => !$(q).hidden) ||
+  const inFront = () => $('#dlg').open || ['#cam', '#photo-viewer', '#photo-editor', '#print-preview', '#con-lists', '#room-lists', '#signoff', '#stamps', '#stamp-studio', '#as-review', '#sheet-report', '#schedules', '#compare', '#revisions', '#hw'].some((q) => !$(q).hidden) ||
     !!$('.cloud-modal:not([hidden])') || (document.activeElement && document.activeElement.matches('textarea, input[type="text"], input:not([type]), [contenteditable="true"]'));
   /** Whether another device changed the file since: the newer one is opened by itself (autosave on) or offered. */
   function lookForNewer() {
@@ -27896,6 +28311,9 @@
     'export-punch': () => exportPunchExcel(),
     'punch-pdf': () => openPreview('punch'),
     'open-report': () => openPreview('open'),
+    'complete-report': () => openPreview('complete'),
+    'picture-report': () => openPreview('pics'),
+    'sign-off': () => signOffSpace(),
     'con-lists': () => openConLists(),
     'room-lists': () => openRoomLists(),
     'before-after': () => openPreview('done'),
@@ -28375,6 +28793,13 @@
         e.preventDefault();
         if (e.shiftKey) redo();
         else undo();
+      }
+      return;
+    }
+    if (!$('#signoff').hidden && !$('#dlg').open) {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        closeSignOff();
       }
       return;
     }

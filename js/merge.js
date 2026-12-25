@@ -28,7 +28,7 @@
 
   /* ---- what tells the things in a list apart; other lists are taken whole ---- */
   const KEYS = {
-    photos: (x) => x.id, log: (x) => x.id, schedules: (x) => x.id, tasks: (x) => x.id, files: (x) => x.id,
+    photos: (x) => x.id, log: (x) => x.id, signs: (x) => x.id, schedules: (x) => x.id, tasks: (x) => x.id, files: (x) => x.id,
     obs: (x) => (x.track && x.track.id) || `${x.trade || ''}|${x.con || ''}|${x.text || ''}`,
   };
   const QUIET = new Set(['doneAt', 'doneBy', 'closed', 'created', 'author', 'at', 'by', 'when', 'added', 'ed', 'locFrom']); // (both changed them: not worth asking about)

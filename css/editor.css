@@ -746,6 +746,7 @@ body.cam-on .toast { bottom: auto; top: calc(66px + env(safe-area-inset-top)); z
 .pv-seg button.active[data-ba='before'] { background: #55606b; color: #fff; }
 .pv-seg button.active[data-ba='after'] { background: #2e7d32; color: #fff; }
 .pp-ropts.done .only-open { display: none; }
+.pp-ropts:not(.full) .only-full, .pp-ropts.full > :is(.only-open, .pp-sort), .pp-ropts.sign > :not(.in-week) { display: none; }
 .pp-ropts:not(.week) .only-week, .pp-ropts.week > :not(.only-week):not(.in-week) { display: none; }
 .pv-seg button.active[data-st='Open'] { background: #d32f2f; color: #fff; }
 .pv-seg button.active[data-st='Ready for review'] { background: #ef6c00; color: #fff; }
@@ -1547,6 +1548,48 @@ body.osk-on .toast { bottom: calc(var(--osk-h, 0px) + 12px); z-index: 311; }
 .rp-plan canvas { display: block; width: 100%; height: 100%; }
 .rp .cm-room-acts { margin: 10px 0 0; }
 .rp .cm-room-acts .btn { min-height: 38px; }
+/* sign-off: on a space's page, and the window to sign in */
+.sg-one { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-top: 1px solid var(--border); }
+.sg-ink { flex: none; width: 118px; height: 46px; padding: 3px; border: 1px solid var(--border); border-radius: 7px; background: #fff; }
+.sg-ink svg { display: block; width: 100%; height: 100%; }
+.sg-ink path { fill: none; stroke: #1a237e; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.sg-by { flex: 1; min-width: 0; }
+.sg-by b, .sg-by small { display: block; overflow-wrap: anywhere; }
+.sg-by small { color: var(--muted); font-size: 12.5px; }
+.sg-by .sg-old { color: #b45309; font-weight: 600; }
+:root[data-theme='dark'] .sg-by .sg-old { color: #f3b04b; }
+.rp-sign .linkish { min-height: 40px; }
+.sg-in { margin-top: 6px; padding-top: 8px; border-top: 1px solid var(--border); }
+.sg-in b { display: block; }
+.rv .sg-win { width: min(980px, 100%); }
+.sg-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); }
+.sg-list { min-height: 0; max-height: 62vh; overflow: auto; overscroll-behavior: contain; padding: 4px 0 12px; border-right: 1px solid var(--border); }
+.sg-list h3 { position: sticky; top: 0; margin: 0; padding: 10px 18px 6px; background: var(--panel); font-size: 14px; }
+.sg-it { display: flex; align-items: baseline; gap: 10px; padding: 8px 18px; border-bottom: 1px solid var(--border); }
+.sg-it i { flex: none; width: 9px; height: 9px; border-radius: 50%; background: #2e7d32; }
+.sg-it.open i { background: none; box-shadow: inset 0 0 0 2px var(--muted); }
+.sg-it span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.sg-it small { display: block; color: var(--muted); }
+.sg-it em { flex: none; color: var(--muted); font-style: normal; font-size: 13px; }
+.sg-form { display: flex; flex-direction: column; gap: 10px; min-width: 0; overflow: auto; padding: 14px 18px 18px; }
+.sg-form p { margin: 0 0 2px; line-height: 1.45; }
+.sg-roles { --wk: var(--on); align-self: flex-start; }
+.sg-roles button { flex: 0 1 auto; min-height: 40px; padding: 0 14px; font-size: 14.5px; }
+.sg-form input { height: 44px; padding: 0 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel-2); color: inherit; font: inherit; font-size: 16px; }
+.sg-form input[hidden] { display: none; }
+.sg-pad { position: relative; border: 1px solid var(--border); border-radius: 10px; background: #fff; overflow: hidden; }
+.sg-pad canvas { display: block; width: 100%; aspect-ratio: 3 / 1; touch-action: none; cursor: crosshair; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.sg-pad i { position: absolute; left: 7%; right: 7%; bottom: 20%; padding: 2px 4px; border-top: 1.5px solid #9aa3ab; color: #59636c; font-style: normal; font-size: 13px; line-height: 1.2; transform: translateY(100%); pointer-events: none; }
+.sg-pad button { position: absolute; top: 2px; right: 4px; min-width: 60px; min-height: 40px; color: #0b57a4; visibility: hidden; }
+.sg-pad.on button { visibility: visible; }
+.sg-form > .btn { min-height: 48px; font-size: 16px; font-weight: 600; }
+.sg-form > .btn:disabled { opacity: 0.55; cursor: default; }
+@media (max-width: 760px) {
+  .sg-body { display: flex; flex-direction: column; overflow: auto; }
+  .sg-list { flex: 0 0 auto; max-height: 30vh; border-right: 0; border-bottom: 1px solid var(--border); }
+  .sg-form { overflow: visible; padding: 12px 14px 16px; }
+  .sg-roles button { padding: 0 10px; font-size: 13.5px; }
+}
 .rp-phs { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; }
 .rp-ph { min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .rp-ph span { display: block; aspect-ratio: 4 / 3; border-radius: 8px; background: var(--panel-2); overflow: hidden; }
