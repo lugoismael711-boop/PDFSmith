@@ -2,11 +2,11 @@
 // Libraries in vendor/ never change for a given version, so they are served from cache first;
 // everything else is fetched fresh when online and falls back to the cached copy offline.
 // one whole number more every release: the Windows app reads it to know a newer version is on the website
-const CACHE = 'pdfsmith-v141';
+const CACHE = 'pdfsmith-v142';
 const SHELL = [
   './', './index.html', './manifest.webmanifest', './css/editor.css',
-  './js/icons.js', './js/config.js', './js/cloud.js', './js/frame.js', './js/geometry.js', './js/export.js', './js/revisions.js', './js/xlsx.js', './js/keyboard.js', './js/speech.js', './js/speech-worker.js', './js/app.js',
-  './vendor/pdf.min.js', './vendor/pdf.worker.min.js', './vendor/pdf-lib.min.js', './vendor/ort.wasm.bundle.min.mjs',
+  './js/icons.js', './js/config.js', './js/cloud.js', './js/frame.js', './js/geometry.js', './js/export.js', './js/revisions.js', './js/xlsx.js', './js/keyboard.js', './js/speech.js', './js/scan.js', './js/scan-worker.js', './js/speech-worker.js', './js/app.js',
+  './vendor/pdf.min.js', './vendor/pdf.worker.min.js', './vendor/pdf-lib.min.js', './vendor/ort.wasm.bundle.min.mjs', './vendor/tesseract-core.js',
   './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png', './icons/apple-touch-icon.png',
 ];
 
@@ -28,6 +28,7 @@ self.addEventListener('fetch', (e) => {
   if (req.method !== 'GET' || url.origin !== location.origin) return;
   if (url.searchParams.has('net')) return; // the app asking the website itself (is it still here?)
   if (url.pathname.includes('/speech/')) return; // the speech model: fetched once by js/speech-worker.js, which keeps it
+  if (url.pathname.includes('/scan/')) return; // the reader for scanned drawings: the same, by js/scan-worker.js
   if (url.pathname.includes('/vendor/')) {
     e.respondWith(caches.match(req).then((hit) => hit || fetch(req).then((res) => {
       const copy = res.clone();

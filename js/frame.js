@@ -44,6 +44,7 @@
     'action:page-labels': ['tag', 'Page Labels', 'Page labels: sheet numbers (A-101, A-102…) instead of 1, 2, 3 — by range, from the title block, or page by page. Saved in the PDF for Bluebeam'],
     'action:bookmarks': ['bookmark', 'Bookmarks', 'Bookmarks: add, rename, nest and reorder them, or create one per sheet. Saved in the PDF for Bluebeam'],
     'action:auto-sheets': ['autosheets', 'Auto Sheets', 'Auto Sheets: every sheet\'s number and name read from its title block, and every detail, section and callout that names another sheet — then a review to check and fix the index and the links before the page labels, bookmarks and links are made'],
+    'action:read-scans': ['readscans', 'Read Scans', 'Read scanned sheets: a sheet with no text of its own (a scan, lettering drawn as lines) is read on this device, so Find, Auto Sheets and schedules work on it. The words are saved in the PDF; the drawing looks the same'],
     'action:sheet-report': ['indexreport', 'Index Report', 'Index Report: the record of what Auto Sheets indexed — every sheet\'s number and name (and what was read on its title block), every hyperlink, what isn\'t linked, and when it was indexed and by whom. Export it to Excel or PDF'],
     'action:sheets-view': ['sheetsdisc', 'Sheets', 'Sheets by discipline (A Architectural, E Electrical, P Plumbing…) or by floor, in the left panel — tap one to go to it'],
     'action:floor-tabs': ['floortabs', 'Floor Tabs', 'Floor tabs: on a floor plan, tabs at the top for the other disciplines\' sheets of the same floor — one tap goes there, at the same spot'],
@@ -138,7 +139,7 @@
       ['action:snap-markup', 'Snap to markups'], ['action:snap-drawing', 'Snap to the drawing'], ['action:repeat-tool', 'Repeat the tool'],
     ]],
     ['document', 'Document', [
-      ['action:auto-sheets', 'Auto Sheets…'], ['action:sheet-report', 'Index Report…'], ['action:page-labels', 'Page labels…'], ['action:new-revisions', 'New revisions…'], ['action:compare', 'Compare revisions…'], '-',
+      ['action:auto-sheets', 'Auto Sheets…'], ['action:read-scans', 'Read scanned sheets…'], ['action:sheet-report', 'Index Report…'], ['action:page-labels', 'Page labels…'], ['action:new-revisions', 'New revisions…'], ['action:compare', 'Compare revisions…'], '-',
       ['action:append-pdf', 'Append pages from a PDF…'], ['action:insert-blank', 'Insert blank page after this one'], ['action:rotate-ccw', 'Rotate left'], ['action:rotate-cw', 'Rotate right'], ['action:delete-page', 'Delete page'], '-',
       ['action:attachments', 'Attachments'], ['action:file-trades', 'Trades in this file…'], ['action:file-cons', 'Contractors in this file…'], ['action:reload-markups', 'Reload markups from the PDF…'], ['action:lengths-to-dimensions', 'Lengths into dimensions…'],
     ]],

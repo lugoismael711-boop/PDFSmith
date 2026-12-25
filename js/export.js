@@ -200,6 +200,27 @@
     return doc.save();
   }
 
+  /** The words read on scanned sheets, put on their pages unseen, each where it is on the sheet: Find, copying and other
+   *  programs have them as they have any text. list: [{ page, words: [{ t, from: [x, y], to: [x, y], size }] }], PDF points. */
+  async function addText(bytes, list) {
+    const doc = await PDFDocument.load(bytes, { ignoreEncryption: true }), font = await doc.embedFont(StandardFonts.Helvetica), n = (v) => +v.toFixed(3);
+    for (const { page: i, words } of list) {
+      if (!words.length) continue;
+      const page = doc.getPage(i);
+      isolate(doc, page);
+      const f = page.node.newFontDictionary('Read', font.ref).toString();
+      let cs = 'q BT 3 Tr\n';
+      for (const w of words) {
+        const t = sanitize(w.t, font), dx = w.to[0] - w.from[0], dy = w.to[1] - w.from[1], len = Math.hypot(dx, dy), wide = font.widthOfTextAtSize(t, w.size);
+        if (!t || !(len > 0) || !(wide > 0)) continue;
+        const c = dx / len, s = dy / len;
+        cs += `${f} ${n(w.size)} Tf ${n((len / wide) * 100)} Tz ${n(c)} ${n(s)} ${n(-s)} ${n(c)} ${n(w.from[0])} ${n(w.from[1])} Tm ${font.encodeText(t).toString()} Tj\n`;
+      }
+      page.node.addContentStream(doc.context.register(doc.context.flateStream(cs + 'ET Q\n')));
+    }
+    return doc.save();
+  }
+
   async function deletePage(bytes, index) {
     const doc = await PDFDocument.load(bytes, { ignoreEncryption: true });
     doc.removePage(index);
@@ -2829,5 +2850,5 @@
     return doc.save();
   }
 
-  PE.pdfio = { obsTag, indexReport, punchReport, openItemsReport, flatten, unflatten, annotate, extractMarkups, layerUse, extractViewports, rotatePage, deletePage, appendPdf, insertBlank, swapSheets, putBackSheet, locked, newDocument, updateEmbeddedFiles, attachmentDescriptions, labelNumber, labelRanges, rangeLabel, setPageLabels, setOutlines };
+  PE.pdfio = { addText, obsTag, indexReport, punchReport, openItemsReport, flatten, unflatten, annotate, extractMarkups, layerUse, extractViewports, rotatePage, deletePage, appendPdf, insertBlank, swapSheets, putBackSheet, locked, newDocument, updateEmbeddedFiles, attachmentDescriptions, labelNumber, labelRanges, rangeLabel, setPageLabels, setOutlines };
 })();

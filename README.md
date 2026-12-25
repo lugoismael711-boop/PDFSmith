@@ -768,7 +768,7 @@ the punch list and every export. Open them with **Labels…** in the Pages panel
 - **From the title block:** tap **📐 From the title block…** and drag a box around the sheet number
   on the page. PDFSmith reads the text in that box on every page, including text turned sideways,
   and lists what it found so you can check and fix it before applying. Scanned sheets have no text
-  to read; type those labels instead.
+  until they're [read](#reading-scanned-sheets).
 - **Page by page:** every page in a list to type or fix (*COVER*, *A-101*…). An empty box goes back
   to the page number. **Reset to 1, 2, 3** removes the labels.
 - Deleting or inserting pages keeps each label with its sheet, and an appended PDF brings its own
@@ -1035,8 +1035,7 @@ when the file is opened here again. Deleting or inserting pages keeps every link
 and a link to a deleted sheet goes with it.
 
 Auto Sheets needs the text in the PDF. Scanned sheets, and CAD exports whose lettering is drawn as
-lines (SHX fonts), have none to read. Type those labels in **Labels… › Page by page**, then run Auto
-Sheets for the bookmarks and links.
+lines (SHX fonts), have none: it says how many, and offers to [read them](#reading-scanned-sheets).
 
 ### Disciplines and floors: the Sheets view and the floor tabs
 
@@ -1573,7 +1572,8 @@ just its circuit, *TYP* or *(E)* by it — the *A* under a fixture, the *3E* in 
 sheet, so you see which have a row. The schedules are kept in the PDF itself: open it on the iPad or the
 computer and they're there. Inserting or deleting pages keeps each with its sheets.
 
-A schedule whose lettering is drawn as lines (a scan, or SHX fonts) has no text to read: make it and type
+A schedule on a scan, or with its lettering drawn as lines (SHX fonts), has no text yet: PDFSmith offers to [read the
+sheet](#reading-scanned-sheets), then the schedule. Or make it and type
 it in instead.
 
 ## Line ends, text alignment and numbered markups
@@ -1863,7 +1863,24 @@ everything that matches lights up, starting with the sheet you're on.
   written: text boxes, notes, labels, photo descriptions and spaces' names. Capitals don't matter.
 - **The list button** opens the **Search** panel on the left with every one, sheet by sheet. Tap one to go to it.
 - **Esc** or **✕** closes it and clears the highlights. In the Completion matrix, Ctrl+F goes to its own **Find a space**.
-- A scanned drawing, or one whose lettering is drawn as lines, has no text to find: the bar says **No text**.
+- A scanned sheet, or one whose lettering is drawn as lines, has no text to find: the bar says how many of those there are, and
+  offers to read them.
+
+## Reading scanned sheets
+
+A scanned drawing is only a picture of its words. **Document › Read scanned sheets…** reads them, on your device, and
+puts each word into the PDF where it is on the sheet, unseen. From then on **Find**, **Auto Sheets** (numbers, names,
+links) and **schedules** (Read from the drawing, Build Toolbox, tags on the plans) work on that sheet as on any other, here,
+on your other devices, and in Bluebeam's own search. The drawing looks just the same.
+
+- It finds the sheets with no text: scans, and CAD sheets whose lettering is drawn as lines (SHX fonts). Read all of them, or
+  only the one you're on. **Find**, **Auto Sheets** and a schedule's box offer it too when they come to a sheet with no text.
+- It takes about 20 seconds a sheet, and you can keep working. **Stop** keeps what's been read. If PDFSmith closes halfway, it
+  goes on from there the next time.
+- Nothing is sent anywhere. The reader (4 MB) is downloaded the first time and stays on the device; after that it works offline.
+- A clean scan comes out nearly whole. Small, faint or sideways lettering can be missed or misread, dimensions most of all, so
+  check a dimension on the drawing itself. Handwriting isn't read.
+- A protected PDF can't be changed, so words can't be put in it: print it to a new PDF first.
 
 ## Keyboard shortcuts
 
@@ -1906,7 +1923,7 @@ in either view. **Alt+←** goes back after following a link to another sheet.
   Images placed with Bluebeam's own tools are view-only here (see above).
 - Replies made in Bluebeam are merged into the markup's comment, so they go back to Bluebeam as
   part of the comment rather than as separate replies.
-- Text search and **Auto Sheets** need a text layer, so scanned drawings must go through OCR first.
+- Find and **Auto Sheets** need text in the PDF: a scanned sheet has to be [read](#reading-scanned-sheets) first.
 - Markup text uses Helvetica in the saved PDF, which supports Latin characters only.
 
 ## Libraries
@@ -1914,3 +1931,7 @@ in either view. **Alt+←** goes back after following a link to another sheet.
 [pdf.js](https://mozilla.github.io/pdf.js/) (Apache-2.0) for rendering and
 [pdf-lib](https://pdf-lib.js.org/) (MIT) for writing PDFs. Both are vendored in `vendor/`
 so the app works offline.
+
+[Tesseract](https://github.com/tesseract-ocr/tesseract), compiled for the web by
+[tesseract.js-core](https://github.com/naptha/tesseract.js-core) (both Apache-2.0), reads scanned sheets
+(`scan/NOTICE.txt`).

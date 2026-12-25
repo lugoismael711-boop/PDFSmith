@@ -99,6 +99,7 @@
             <button class="mini" type="submit" title="Search"><i data-icon="search"></i></button>
           </form>
           <div id="search-status" class="muted small"></div>
+          <button type="button" id="search-read" data-find="read" hidden></button>
           <div id="search-results"></div>
         </div>
         <div class="tab-body layers-body" data-body="layers" hidden>
@@ -437,6 +438,7 @@
           <button type="button" data-find="next" title="The next one (Enter)" aria-label="The next one">›</button>
           <button type="button" data-find="list" title="List every one, by sheet" aria-label="List every one"><i data-icon="list"></i></button>
           <button type="button" data-find="close" title="Close (Esc)" aria-label="Close">✕</button>
+          <button type="button" class="find-read" data-find="read" hidden></button>
         </form>
         <div id="srp-back" class="cm-back asr-back" hidden>
           <button class="btn small primary" data-srp="back">↩ Back to the Index Report</button>
@@ -970,6 +972,7 @@
   <div id="toast" class="toast" hidden></div>
   <div id="outbox-bar" class="update-bar outbox-bar" hidden><span id="outbox-msg"></span> <button class="btn small primary" id="outbox-go" data-outbox-share="">Save to Files</button><button class="btn small primary" id="outbox-signin" data-action="outbox-signin" hidden>Sign in</button><button class="btn small" data-action="outbox-later">Later</button></div>
   <div id="auto-bar" class="update-bar outbox-bar" hidden><span id="auto-msg"></span> <button class="btn small primary" data-action="auto-yes">Turn on autosave</button><button class="btn small" data-action="auto-no">Not now</button></div>
+  <div id="scan-bar" class="update-bar outbox-bar scan-bar" hidden><span id="scan-msg" role="status"></span> <button type="button" class="btn small" data-scan="stop">Stop</button></div>
   <div id="moved-bar" class="update-bar moved-bar" hidden>PDFSmith isn't at this web address any more. Your work is still on this device: back it up, then restore it in PDFSmith at its new address. <button class="btn small primary" data-action="backup-all">Back up everything</button></div>
   <div id="update-bar" class="update-bar" hidden>A new version of PDFSmith is ready. <button class="btn small primary" data-action="reload-app">Reload</button></div>
   <div id="desk-update-bar" class="update-bar" hidden>A newer PDFSmith is out, with the latest fixes. <button class="btn small primary" data-action="desk-update">Update</button><button class="btn small" data-action="desk-update-later">Not now</button></div>
@@ -985,6 +988,7 @@
   <script src="js/frame.js"></script>
   <script src="js/keyboard.js"></script>
   <script src="js/speech.js"></script>
+  <script src="js/scan.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

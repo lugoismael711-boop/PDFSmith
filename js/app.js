@@ -238,7 +238,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.99.45';
+  const APP_VERSION = '1.99.46';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -16656,7 +16656,7 @@
     startRegion('Drag a box around the sheet number in the title block', async (page, r) => {
       const texts = await regionTexts(r, 'Reading sheet numbers:');
       const found = texts.filter(Boolean).length;
-      if (!found) return toast('No text in that box. Scanned sheets have no text to read — type the labels in Labels… › Page by page', 7000);
+      if (!found) return offerScan('No text in that box. Is it a scan?', labelsFromRegion);
       const cur = allLabels();
       const proposed = texts.map((t, i) => t.slice(0, 60) || cur[i]);
       labelsByPage(proposed, `Found on ${found} of ${texts.length} page${texts.length > 1 ? 's' : ''}. Check them and fix any, then Apply. Pages where nothing was found keep their label.`);
@@ -16898,7 +16898,7 @@
     startRegion('Drag a box around the sheet title in the title block', async (page, rr) => {
       const texts = await regionTexts(rr, 'Reading sheet titles:');
       const found = texts.filter(Boolean).length;
-      if (!found) return toast('No text in that box. Scanned sheets have no text to read', 6000);
+      if (!found) return offerScan('No text in that box. Is it a scan?');
       const res = await dialog({
         title: 'Bookmarks from the title block',
         html: `<p class="muted small">Found on ${found} of ${texts.length} page${texts.length > 1 ? 's' : ''}. Check the titles and fix any, then Create.</p>` +
@@ -17809,23 +17809,30 @@
   /** One click: every title block and every reference read — then the review, to check and fix it all before anything changes. */
   async function autoSheets() {
     if (!state.doc) return toast('Open a PDF first');
-    if (asr.open && asr.doc === state.doc) return showReview(); // still being reviewed
+    if (asr.open && asr.doc === state.pages) return showReview(); // still being reviewed
     if (autoBusy) return;
     autoBusy = true;
-    const doc = state.doc;
+    const doc = state.pages;
     try {
       toast('Auto Sheets: reading the title blocks…', 8000);
       const found = await findSheets((k, n) => toast(`Auto Sheets: reading sheet ${k + 1} of ${n}…`, 8000));
-      if (state.doc !== doc) return; // another drawing on screen now
+      if (state.pages !== doc) return; // another drawing on screen now
       if (!found.words.some((pw) => pw.phrases.length)) {
-        toast('Auto Sheets: these sheets have no text to read (scans, or lettering drawn as lines) — set the labels in Labels… › Page by page', 9000);
+        offerScan('Auto Sheets: these sheets have no text (scans, or lettering drawn as lines)', autoSheets);
         return;
       }
       await Promise.all(state.pages.map((_, i) => extLinksOf(i))); // links already in the PDF stay: none made on top of them
       $('#toast').hidden = true;
-      if (state.doc === doc) openReview(found);
+      if (state.pages !== doc) return;
+      openReview(found);
+      const scans = found.words.filter((pw, i) => noText(i, pw)).length;
+      if (scans) offerScan(`${sheets(scans)} ${scans > 1 ? 'have no text (scans)' : 'has no text (a scan)'}`, () => {
+        if (asr.open && asr.dirty) return toast(`${sheets(scans)} read. Finish this review, then run Auto Sheets again for ${scans > 1 ? 'them' : 'it'}`, 8000); // (what you've fixed here stays)
+        if (asr.open) closeReview();
+        autoSheets();
+      });
     } catch (e) {
-      if (state.doc === doc) throw e;
+      if (state.pages === doc) throw e;
     } finally {
       autoBusy = false;
     }
@@ -17855,7 +17862,7 @@
       };
     });
     Object.assign(asr, {
-      open: true, doc: state.doc, found, rows, tab: 'index', dirty: false, stale: false,
+      open: true, doc: state.pages, found, rows, tab: 'index', dirty: false, stale: false,
       opts: { labels: true, bookmarks: true, links: true, group: !!pr.group, format: pr.format === 'number' ? 'number' : 'both', titleCase: tc },
       keep: new Map(), aim: new Map(), // links taken out, and links aimed elsewhere (by where they are)
     });
@@ -18109,7 +18116,7 @@
   }
   function showReview() {
     if (!asr.open) return;
-    if (asr.doc !== state.doc) return closeReview(); // another drawing now
+    if (asr.doc !== state.pages) return closeReview(); // another drawing now
     $$('.l-flash').forEach((g) => (g.innerHTML = ''));
     $('#asr-back').hidden = true;
     $('#as-review').hidden = false;
@@ -18130,7 +18137,7 @@
     toast('Auto Sheets: nothing changed', 2500);
   }
   function applySheetsReview() {
-    if (asr.doc !== state.doc) {
+    if (asr.doc !== state.pages) {
       closeReview();
       return toast('The drawing changed since — run Auto Sheets again');
     }
@@ -18756,7 +18763,7 @@
     const runs = [...(state.sheetRuns || [])];
     if (rec) runs.push({ when: rec.when, by: rec.by, sheets: rec.sheets.length, numbered: rec.sheets.filter((x) => x.no).length, links: rec.links.length });
     // what isn't linked: read from the drawings (the last reading while a new one's made), less what was left out
-    const sc = scanFresh() || (refScan && refScan.doc === state.doc ? refScan : null);
+    const sc = scanFresh() || (refScan && refScan.doc === state.pages ? refScan : null);
     const notLinked = sc ? sc.links.filter((l) => state.pages[l.page] && state.pages[l.target] && !onLink(l.page, l.box) && !(rec && (rec.left || []).some((x) => sameSpot(x, l)))) : null;
     return {
       file: state.fileName || 'Drawing', rec, sheets, links, sheetOf, notIndexed, notLinked, scan: sc, scanning: !scanFresh(),
@@ -18777,22 +18784,22 @@
   /* the references with no hyperlink on them, read from the drawings as they are now (for the Index Report) */
   let refScan = null, refScanP = null;
   const scanKey = () => `${state.editVersion || 0}|${state.annots.filter((a) => a.type === 'link').length}|${allLabels().join('\n')}`;
-  const scanFresh = () => (refScan && refScan.doc === state.doc && refScan.key === scanKey() ? refScan : null);
+  const scanFresh = () => (refScan && refScan.doc === state.pages && refScan.key === scanKey() ? refScan : null);
   /** Every place the drawings name a sheet of this set with no hyperlink on it (yours, Auto Sheets' and the PDF's own
    *  all count), page by page. */
   function scanUnlinked(progress) {
     if (scanFresh()) return Promise.resolve(refScan);
     if (refScanP) return refScanP;
-    const doc = state.doc;
+    const doc = state.pages;
     refScanP = (async () => {
       const words = [];
       for (let i = 0; i < state.pages.length; i++) {
         words.push(await pageWords(i));
-        if (state.doc !== doc) return null; // another drawing now
+        if (state.pages !== doc) return null; // another drawing now
         if (progress) progress(i + 1, state.pages.length);
       }
       await Promise.all(state.pages.map((_, i) => extLinksOf(i)));
-      if (state.doc !== doc) return null;
+      if (state.pages !== doc) return null;
       const labels = allLabels(), r = scanRefs(words, labels, { all: true });
       return (refScan = { doc, key: scanKey(), numbered: labels.some((l) => sheetNoOf(l)), links: r.links, missing: r.missing });
     })().finally(() => (refScanP = null));
@@ -18835,7 +18842,7 @@
     const rec = state.sheetIndex;
     if (rec) rec.links = [...rec.links, ...todo.map((l) => ({ page: l.page, text: l.text, to: l.target, by: 'you' }))];
     changed([...new Set(todo.map((l) => l.page))]);
-    if (refScan && refScan.doc === state.doc) {
+    if (refScan && refScan.doc === state.pages) {
       refScan.links = refScan.links.filter((l) => !todo.includes(l)); // linked now — the rest as read
       refScan.key = scanKey();
     }
@@ -19289,6 +19296,13 @@
         }
       }
     }
+    if (!H.length && !V.length && PE.scan && state.pages[i]) { // a scan: its lines are in the picture
+      try {
+        const l = await PE.scan.lines(state.pages[i].pdfPage, box);
+        H.push(...l.hs);
+        V.push(...l.vs);
+      } catch (e) { console.warn('Could not look for lines', e); }
+    }
     return { hs: lineGroups(H), vs: lineGroups(V) };
   }
   /** The words inside a box, upright (as a schedule's are). */
@@ -19692,8 +19706,12 @@
     }
     $('#toast').hidden = true;
     if (t.error) {
+      if (t.error === 'notext' && !scn.job && PE.scan && PE.scan.can) {
+        toastAction('No text in that box: a scan, or lettering drawn as lines', 'Read this sheet', () => readSheets([i], () => { state.readInto = into ? into.id : null; state.readBox = boxNext; readScheduleIn(i, box); }), 12000);
+        return null;
+      }
       const why = t.error === 'notext'
-        ? 'No text in that box: its lettering may be drawn as lines (a scan, or SHX fonts), so it can\'t be read — make the schedule and type it in instead (New schedule…)'
+        ? 'No text in that box — make the schedule and type it in instead (New schedule…)'
         : t.error === 'norows' ? 'No rows found in that box — draw it round the whole table, its headings too' : 'Couldn\'t read that box';
       toast(why, 6000);
       return null;
@@ -22264,10 +22282,173 @@
     return state.textCache[i];
   }
 
+  /* ---- Sheets with no text of their own (a scan, lettering drawn as lines), read on this device ----
+   * js/scan.js reads them; the words go into the PDF itself, unseen, each where it is on the sheet: Find, Auto Sheets,
+   * schedules, your other devices and other programs have them from then on, as they have any drawing's text. */
+  const scn = { job: null };
+  const lettersIn = (pw) => pw.phrases.reduce((n, p) => n + (p.text.match(/[\p{L}\p{N}]/gu) || []).length, 0);
+  /** Sheets read already (a page of photos has nothing to read: not asked about again). */
+  const sheetsRead = () => (store.get('pe:scanRead', {}) || {})[state.docKey] || [];
+  const noText = (i, pw) => lettersIn(pw) < 40 && !sheetsRead().includes(i);
+  async function sheetsNoText() {
+    const pages = state.pages, keep = pages.length <= 300, out = [];
+    let t = performance.now();
+    for (let i = 0; i < pages.length; i++) {
+      const had = pages[i].words, pw = await pageWords(i);
+      if (pages !== state.pages) return null;
+      if (noText(i, pw)) out.push(i);
+      if (!keep && !had) { delete pages[i].words; delete state.textCache[i]; }
+      if (performance.now() - t > 24) { await wait(0); t = performance.now(); }
+    }
+    return out;
+  }
+  const sheets = (n) => `${n} sheet${n === 1 ? '' : 's'}`;
+  /** Read scanned sheets…: which ones have no text, and a word about it; then it reads them while you work. then(): what it was for. */
+  async function readScans(then) {
+    if (!state.doc) return toast('Open a PDF first');
+    if (scn.job) return toast('Still reading: how far it is shows at the foot of the drawing');
+    if (!PE.scan || !PE.scan.can) return toast('This browser is too old to read scanned sheets: update it, or use the Windows app', 6000);
+    if (await PE.pdfio.locked(state.bytes)) return toast('This drawing is a protected PDF, so words can’t be put in it. Print it to a new PDF, and open that one.', 8000);
+    const pages = state.pages, n = pages.length, here = state.current;
+    if (n > 20) toast('Looking for sheets with no text…', 20000);
+    const none = await sheetsNoText();
+    if (!none || pages !== state.pages) return;
+    if (n > 20) $('#toast').hidden = true;
+    if (!none.length) return toastAction(n > 1 ? 'Every sheet has text already' : 'This sheet has text already', n > 1 ? 'Read this one anyway' : 'Read it anyway', () => readSheets([here], then), 7000);
+    const many = none.length > 1, all = none.length === n;
+    const r = await dialog({
+      title: 'Read scanned sheets',
+      html: `<p>${n === 1 ? 'This sheet has' : `<b>${all ? `${n === 2 ? 'Both' : `All ${n}`} sheets` : `${none.length} of ${n} sheets`}</b> ${many ? 'have' : 'has'}`} no text: a scan, or lettering drawn as lines. Once read, Find, Auto Sheets and schedules work on ${many ? 'them' : 'it'}.</p>`
+        + `<p class="muted small">Read on this device, nothing is sent anywhere. About 20 seconds a sheet, and you can keep working. The drawing looks the same; its words are saved in the PDF. Small or sideways numbers can be misread, so check a dimension on the drawing itself.</p>`,
+      fields: many && none.includes(here) ? [{ name: 'which', type: 'select', label: 'Read', value: 'all', options: [{ value: 'all', label: `${all ? 'All' : 'The'} ${sheets(none.length)}${all ? '' : ' with no text'}` }, { value: 'here', label: `Only this one (${pageLabel(here) === String(here + 1) ? `page ${here + 1}` : pageLabel(here)})` }] }] : [],
+      ok: 'Read',
+      focus: false,
+    });
+    if (r && pages === state.pages) return readSheets(r.which === 'here' ? [here] : none, then);
+  }
+  /** "No text here" — with the way to get some. */
+  const offerScan = (msg, then) => toastAction(msg, 'Read them…', () => readScans(then), 12000);
+  async function readSheets(list, then) {
+    if (scn.job) return;
+    const job = (scn.job = { stop: false }), doc = state.doc, tab = tabOn, key = state.docKey, name = state.fileName, got = new Map(), n = list.length;
+    const on = () => !job.stop && state.doc === doc, say = (t) => { $('#scan-msg').textContent = t; };
+    let failed = null, put = null;
+    say('Getting the reader ready…');
+    $('#scan-bar').hidden = false;
+    showFound(); // (nothing more to offer)
+    try {
+      await PE.scan.start((f) => on() && f < 1 && say(`Getting the reader, only the first time: ${Math.round(f * 100)}%`));
+      for (let k = 0; k < n && on(); k++) {
+        const i = list[k], l = pageLabel(i);
+        say(`Reading ${l === String(i + 1) ? `page ${l}` : l}${n > 1 ? ` (${k + 1} of ${n})` : ''}…`);
+        const words = (await PE.scan.kept(`${key}|${i}`)) || (await PE.scan.read(state.pages[i].pdfPage, on));
+        if (!words) break;
+        got.set(i, words);
+        await PE.scan.keep(`${key}|${i}`, words);
+      }
+    } catch (e) {
+      if (on()) { failed = e; console.error(e); }
+    } finally {
+      PE.scan.rest(); // (its memory goes back)
+    }
+    if (got.size && state.doc === doc) {
+      say('Putting the words into the PDF…');
+      $('#scan-bar [data-scan]').hidden = true;
+      try {
+        put = await putWords(doc, got);
+        if (put) PE.scan.forget(key);
+      } catch (e) {
+        failed = e;
+        console.error(e);
+      }
+    }
+    $('#scan-bar').hidden = true;
+    $('#scan-bar [data-scan]').hidden = false;
+    scn.job = null;
+    if (!put) {
+      showFound();
+      if (failed) return toast(navigator.onLine === false || /fetch|network|load/i.test(failed.message) ? 'The reader couldn’t be downloaded: check the connection, then try again' : `Couldn’t read ${n > 1 ? 'these sheets' : 'this sheet'}: ${failed.message || failed}`, 7000);
+      if (state.doc !== doc) return toast(`Stopped reading ${tabOn === tab ? 'this drawing: it changed' : `${name}: another drawing is on screen`}. Document › Read scanned sheets goes on from there`, 7000);
+      return;
+    }
+    if (fnd.q) findNow(fnd.q, false);
+    if (state.showTags) state.pages.forEach((_, i) => visible.has(i) && renderTagMarks(i));
+    const left = n - got.size, says = `${got.size < n ? `Read ${got.size} of ${sheets(n)}` : `Read ${sheets(n)}`}: ${put.words ? `${put.words.toLocaleString()} word${put.words === 1 ? '' : 's'} to find` : 'no lettering found'}${failed ? '. Then it stopped' : ''}`;
+    if (then && !left) { toast(says, 4000); return then(); }
+    if (put.words && state.pages.length > 1 && !state.sheetIndex) return toastAction(says, 'Auto Sheets…', autoSheets, 9000);
+    toast(says, 5000);
+  }
+  /** The same drawing under a new fingerprint: what was chosen for it goes along. */
+  function sameDrawing(from, to) {
+    if (state.clipCut && state.clipCut.doc === from) state.clipCut.doc = to;
+    for (const k of ['pe:cmTrade', 'pe:joinNo']) {
+      const m = store.get(k, {}) || {};
+      if (m[from] !== undefined) store.set(k, { ...m, [to]: m[from] });
+    }
+    const no = store.get('pe:levelsNo', []) || [], mine = no.filter((x) => String(x).startsWith(from)).map((x) => to + String(x).slice(from.length));
+    if (mine.length) store.set('pe:levelsNo', [...no, ...mine].slice(-40));
+    const o = openPref(), of = (m) => (m && m[from] !== undefined ? { ...m, [to]: m[from] } : null), projects = of(o.projects), due = of(o.due);
+    if (projects || due) setOpenPref({ ...(projects ? { projects } : {}), ...(due ? { due } : {}) });
+  }
+  /** The words read, into the PDF: the same drawing on screen, nothing drawn again. */
+  async function putWords(doc, got) {
+    const busy = () => docBusy || working || auto.manual || state.draft || state.drag || yoursFirst() || rv.going || state.pages.some((p) => p.task); // (not in the middle of something you're doing)
+    for (;;) {
+      while (state.doc === doc && busy()) await wait(120);
+      if (state.doc !== doc) return null;
+      const was = state.bytes, wasO = state.origBytes, list = [];
+      let words = 0;
+      for (const [i, read] of got) {
+        const vp = state.pages[i].vp, has = (await pageWords(i)).phrases.map((p) => p.box), out = [];
+        for (const w of read) {
+          const cx = w.up ? w.x - w.h * 0.3 : w.x + w.w / 2, cy = w.up ? w.y - w.w / 2 : w.y - w.h * 0.3;
+          if (!(w.w > 0) || has.some((b) => cx >= b.x && cx <= b.x + b.w && cy >= b.y && cy <= b.y + b.h)) continue; // (text already there)
+          const from = vp.convertToPdfPoint(w.x, w.y), to = w.up ? vp.convertToPdfPoint(w.x, w.y - w.w) : vp.convertToPdfPoint(w.x + w.w, w.y);
+          out.push({ t: w.t, from, to, size: (w.h * Math.hypot(to[0] - from[0], to[1] - from[1])) / w.w });
+        }
+        words += out.length;
+        list.push({ page: i, words: out });
+      }
+      const bytes = words ? await PE.pdfio.addText(was, list) : was, orig = wasO && words ? await PE.pdfio.addText(wasO, list) : wasO;
+      const next = words ? await loadPdfJs(bytes) : null, fresh = [];
+      for (let i = 1; next && i <= next.numPages; i++) fresh.push(await next.getPage(i));
+      while (state.doc === doc && busy()) await wait(120);
+      if (state.doc !== doc || state.bytes !== was || state.origBytes !== wasO) { // changed meanwhile
+        if (next) next.destroy();
+        if (state.doc !== doc) return null;
+        continue;
+      }
+      const read = [...new Set([...sheetsRead(), ...got.keys()])];
+      if (next) {
+        state.doc = next;
+        state.bytes = bytes;
+        state.origBytes = orig;
+        state.pages.forEach((pg, i) => { pg.pdfPage = fresh[i]; delete pg.words; });
+        state.textCache = {};
+        const was1 = state.docKey;
+        state.docKey = hashBytes(orig || bytes);
+        sameDrawing(was1, state.docKey);
+        setTimeout(() => doc.destroy(), 8000); // (a little picture of a page may still be on its way)
+        docMetaChanged();
+      }
+      const all = store.get('pe:scanRead', {}) || {};
+      delete all[state.docKey];
+      store.set('pe:scanRead', Object.fromEntries([...Object.entries(all).slice(-40), [state.docKey, read]]));
+      if (next) await rememberProject(orig || bytes, state.fileHandle);
+      return { words };
+    }
+  }
+  $('#scan-bar').addEventListener('click', (e) => {
+    if (!e.target.closest('[data-scan]') || !scn.job) return;
+    scn.job.stop = true;
+    PE.scan.stop();
+    $('#scan-msg').textContent = 'Stopping…';
+  });
+
   /* ---- Find (Ctrl+F): a bar over the drawing, and the Search panel with every result ----
    * The drawings' words (a name on two lines too, and sideways ones), and what you've written: text boxes, notes, labels,
    * photo descriptions, spaces' names. The sheet you're on first, then the ones after it. */
-  const fnd = { q: '', re: null, stacks: null, words: new Map(), marks: null, cur: '', run: 0, busy: false, seen: 0, timer: 0, list: [] };
+  const fnd = { q: '', re: null, stacks: null, words: new Map(), marks: null, cur: '', run: 0, busy: false, seen: 0, blank: 0, timer: 0, list: [] };
   const findIns = () => [$('#find-input'), $('#search-input')];
   /** What to look for: any spaces between its words, either kind of quote or dash, capitals or not. */
   function findFor(q) {
@@ -22392,6 +22573,12 @@
     $('#find-n').textContent = says;
     $('#find-n').title = tip;
     $('#find-bar').classList.toggle('none', none);
+    const scans = fnd.q && !fnd.busy && !scn.job && PE.scan && PE.scan.can ? fnd.blank : 0, all = scans === state.pages.length;
+    for (const b of $$('[data-find="read"]')) {
+      b.hidden = !scans;
+      b.textContent = scans ? `${all ? (scans > 1 ? 'These sheets have' : 'This sheet has') : `${sheets(scans)} ${scans > 1 ? 'have' : 'has'}`} no text (${scans > 1 ? 'scans' : 'a scan'}). Read ${scans > 1 ? 'them' : 'it'}…` : '';
+    }
+    $('#find-bar').classList.toggle('more', !!scans);
     for (const b of $$('#find-bar [data-find="prev"], #find-bar [data-find="next"]')) b.disabled = !n;
     $('#search-status').textContent = tip || says;
     if ($('[data-body="search"]').hidden) return;
@@ -22431,7 +22618,7 @@
     const run = ++fnd.run, pages = state.pages;
     clearTimeout(fnd.timer);
     q = q.trim();
-    Object.assign(fnd, { q, cur: '', words: new Map(), marks: null, busy: !!q && pages.length > 0, seen: 0 });
+    Object.assign(fnd, { q, cur: '', words: new Map(), marks: null, busy: !!q && pages.length > 0, seen: 0, blank: 0 });
     if (q) findFor(q);
     pages.forEach((_, i) => lightFound(i));
     showFound();
@@ -22445,6 +22632,7 @@
       fnd.words.set(pg, findWords(linesIn(pw)));
       const here = findOn(i);
       fnd.seen += pw.phrases.length + here.length;
+      if (noText(i, pw)) fnd.blank++;
       if (here.length) {
         // (zoomed in on part of the sheet: the first one there, if there is one)
         const part = k === 0 && (pg.el.offsetHeight > viewer.clientHeight * 1.1 || pg.el.offsetWidth > viewer.clientWidth * 1.1);
@@ -22515,11 +22703,13 @@
     const b = e.target.closest('[data-find]'), act = b && b.dataset.find;
     if (act === 'prev' || act === 'next') findStep(act === 'next' ? 1 : -1);
     if (act === 'close') closeFind();
+    if (act === 'read') readScans();
     if (act === 'list') {
       activateTab('search', true);
       showFound();
     }
   });
+  $('#search-read').addEventListener('click', () => readScans());
   $('#search-form').addEventListener('submit', (e) => {
     e.preventDefault();
     findStep(1);
@@ -24631,8 +24821,9 @@
     document.documentElement.classList.add('desktop-app');
     desk.onOpenFile((f) => openFile(new File([f.bytes], f.name, { type: 'application/pdf' }), new DeskHandle(f.path, f.name)));
     desk.onMenu((name) => ACTIONS[name] && ACTIONS[name]());
-    setTimeout(() => desk.ready().then((r) => { if (r && /^https?:\/\//.test(r.site || '')) deskSite = r.site.replace(/\/?$/, '/'); PE.speech.from(deskSite); }).catch(() => {}), 0);
+    setTimeout(() => desk.ready().then((r) => { if (r && /^https?:\/\//.test(r.site || '')) deskSite = r.site.replace(/\/?$/, '/'); PE.speech.from(deskSite); PE.scan.from(deskSite); }).catch(() => {}), 0);
     PE.speech.from(deskSite); // the speech model isn't in the program: from the website, once
+    PE.scan.from(deskSite); // (nor what reads a scan)
     defaultAppItem();
     // PDFSmith › Check for updates… (and which version this is); every hour a look at the website (a PC asleep: when it wakes)
     $('#menu-app [data-action="check-updates"]').hidden = !desk.checkForUpdates;
@@ -24914,7 +25105,7 @@
     if (await PE.pdfio.locked(state.bytes)) return toast('This drawing is a protected PDF, so sheets can\'t be swapped in it. Print it to a new PDF, and open that one.', 8000);
     if (state.draft) await finishDraft();
     closeRevisions();
-    const run = ++rv.run, here = state.doc, list = [];
+    const run = ++rv.run, here = state.pages, list = [];
     toast('Reading the new sheets…', 120000);
     for (const f of files) {
       let doc = null;
@@ -24938,7 +25129,7 @@
       }
     }
     const drop = () => list.forEach((f) => f.doc.destroy());
-    if (run !== rv.run || here !== state.doc || !list.length) return drop();
+    if (run !== rv.run || here !== state.pages || !list.length) return drop();
     try {
       rv.files = list;
       // flattened markups on a sheet that's replaced come back as markups (the photos among them: when they're on this device)
@@ -24954,7 +25145,7 @@
       drop();
       return toast('Could not read those sheets: ' + (e.message || e), 6000);
     }
-    if (run !== rv.run || here !== state.doc) return drop();
+    if (run !== rv.run || here !== state.pages) return drop();
     $('#toast').hidden = true;
     rv.open = true;
     rv.going = false;
@@ -26302,6 +26493,7 @@
     'page-labels': pageLabelsDialog,
     'bookmarks': () => activateTab('bookmarks'),
     'auto-sheets': () => autoSheets(),
+    'read-scans': () => readScans(),
     'sheet-report': () => openSheetReport(),
     schedules: () => openSchedules(),
     'read-schedule': () => startReadSchedule(),

@@ -1,0 +1,9 @@
+PDFSmith's text reader for scanned drawings, used by js/scan-worker.js when you ask it to read a sheet that has no text of
+its own. It is downloaded once to your device, and the drawing is read there: nothing is sent anywhere.
+
+core   Tesseract OCR 5, compiled for the web (tesseract.js-core 7.0.0; its other half is vendor/tesseract-core.js)
+       https://github.com/naptha/tesseract.js-core   Apache License 2.0 (vendor/LICENSE-tesseract.txt)
+eng    Tesseract's English data (tessdata_best, integer)
+       https://github.com/tesseract-ocr/tessdata_best   Apache License 2.0 (vendor/LICENSE-tesseract.txt)
+
+Each is gzip-compressed (js/scan.js lists them, with their SHA-256).

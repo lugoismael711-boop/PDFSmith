@@ -234,6 +234,10 @@ textarea { resize: vertical; width: 100%; }
 .find-bar button:hover:not(:disabled) { background: var(--tool-hover); }
 .find-bar button:disabled { opacity: 0.35; cursor: default; }
 #find-bar:not([hidden]) ~ .cm-back { top: 64px; }
+#find-bar.more { flex-wrap: wrap; }
+#find-bar.more:not([hidden]) ~ .cm-back { top: 104px; }
+#search-read { display: block; width: 100%; min-height: 38px; margin: 4px 0; padding: 6px 0; border: 0; background: none; color: var(--accent); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+.find-bar .find-read { flex: 1 0 100%; width: auto; min-height: 38px; height: auto; margin: 2px 0 0; padding: 6px 4px; border-top: 1px solid var(--border); border-radius: 0 0 8px 8px; justify-content: start; text-align: left; color: var(--accent); font-size: 14px; line-height: 1.25; }
 .fh { fill: #ffeb3b; fill-opacity: 0.45; stroke: none; }
 .fh-mark { fill-opacity: 0; stroke: #fbc02d; stroke-width: 2px; }
 .fh.cur { fill: #ff9800; fill-opacity: 0.4; stroke: #ff6d00; stroke-width: 2.5px; }
@@ -600,6 +604,9 @@ dialog ol.steps li { margin: 4px 0; }
 :root[data-theme='dark'] .st-pill.auto.on { color: #7ee2a0; border-color: #2f6b43; }
 :root[data-theme='dark'] .st-pill.auto.stuck { background: #4a3a10; color: #ffd98a; border-color: #7a6120; }
 .outbox-bar { top: auto; bottom: 64px; flex-wrap: wrap; max-width: calc(100vw - 32px); }
+.scan-bar { flex-wrap: nowrap; }
+.scan-bar .btn { min-height: 36px; min-width: 64px; justify-content: center; flex: none; }
+.outbox-bar:not([hidden]) ~ .scan-bar { bottom: 120px; } /* (over the one that asks something) */
 .update-bar .btn:not(.primary) { background: transparent; color: #fff; border-color: rgba(255, 255, 255, 0.5); } /* Later: readable on the dark bar */
 .outbox-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 0; border-top: 1px solid var(--border); flex-wrap: wrap; }
 .outbox-row .row.gap { margin-top: 0; }
