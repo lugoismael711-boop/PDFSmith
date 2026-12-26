@@ -241,7 +241,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.99.54';
+  const APP_VERSION = '1.99.55';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -1003,6 +1003,7 @@
     renderSheetsPanel();
     renderSchedPanel();
     updateToggleButtons();
+    setRoom();
     setZoom(state.zoomMode || state.scale, null, true);
     state.prebuilt = null;
     schedulePrebuild();
@@ -1649,15 +1650,62 @@
   }
 
   /* ---------------- zoom & navigation ---------------- */
-  function pointAtClient(cx, cy) {
+  /** The spot of the drawing at a point of the screen. `near`: beside the sheets too (the nearest one's, beyond its edge). */
+  function pointAtClient(cx, cy, near) {
+    let best = null, far = Infinity;
     for (const pg of state.pages) {
       if (!pg.el.offsetParent) continue; // hidden in single page view
-      const r = pg.el.getBoundingClientRect();
-      if (cy >= r.top - 8 && cy <= r.bottom + 8) {
-        return { page: pg.index, pt: [(cx - r.left) / state.scale, (cy - r.top) / state.scale] };
-      }
+      const r = pg.el.getBoundingClientRect(), off = Math.max(r.top - cy, cy - r.bottom, 0);
+      if (off > 8 && !near) continue;
+      if (off >= far) break;
+      best = { page: pg.index, pt: [(cx - r.left) / state.scale, (cy - r.top) / state.scale] };
+      if ((far = off) <= 8) break;
     }
-    return null;
+    return best;
+  }
+
+  /* Room all round the sheets, as in Bluebeam: most of a screenful past every edge, so any side or corner can be brought to
+   * the middle of the screen (and a bit of the sheet always stays in view). Where a sheet rests by itself — opened, fitted,
+   * turned to — is as if there were none: its side a little in from the screen's, or centred when it's narrower. */
+  const ROOM = 0.75, room = { x: 0, y: 0, w: 0, h: 0 };
+  /** As much room as the window's size asks for; what's on the screen stays where it is. */
+  function setRoom() {
+    const w = viewer.offsetWidth, h = viewer.offsetHeight;
+    if (!w || !h) return;
+    const x = Math.round(w * ROOM), y = Math.round(h * ROOM), left = viewer.scrollLeft + x - room.x, top = viewer.scrollTop + y - room.y;
+    Object.assign(room, { x, y, w: viewer.clientWidth, h: viewer.clientHeight });
+    pagesEl.style.padding = `${y + 20}px ${x + 20}px`;
+    if (Math.abs(viewer.scrollLeft - left) > 0.5) viewer.scrollLeft = left;
+    if (Math.abs(viewer.scrollTop - top) > 0.5) viewer.scrollTop = top;
+  }
+  /** Between where and where the view scrolls with the sheets at rest: { x0, x1, y0, y1 }. */
+  function home(w = viewer.clientWidth, h = viewer.clientHeight) {
+    const W = pagesEl.offsetWidth - 2 * room.x, H = pagesEl.offsetHeight - 2 * room.y, x0 = room.x - Math.max(0, w - W) / 2;
+    return { x0, x1: x0 + Math.max(0, W - w), y0: room.y, y1: room.y + Math.max(0, H - h), fitsX: W <= w, fitsY: H <= h };
+  }
+  /** How far past that it is now: [across, down], 0 at rest. */
+  function away(h = home()) {
+    const past = (v, a, b) => (v < a ? v - a : v > b ? v - b : 0);
+    return [past(viewer.scrollLeft, h.x0, h.x1), past(viewer.scrollTop, h.y0, h.y1)];
+  }
+  /** Back to rest — each way by itself (`x`, `y`), or no further from it than so much. */
+  function rest(x = 0, y = 0, glide) {
+    const h = home(), a = away(h), left = Math.abs(a[0]) > x + 0.5 ? viewer.scrollLeft - a[0] + Math.sign(a[0]) * x : null, top = Math.abs(a[1]) > y + 0.5 ? viewer.scrollTop - a[1] + Math.sign(a[1]) * y : null;
+    if (glide && (left != null || top != null)) return viewer.scrollTo({ left: left == null ? viewer.scrollLeft : left, top: top == null ? viewer.scrollTop : top, behavior: 'smooth' });
+    if (left != null) viewer.scrollLeft = left;
+    if (top != null) viewer.scrollTop = top;
+  }
+  /** How much of a sheet is off the screen to its right (1) or left (-1), scrolled to `left`. */
+  function hiddenSide(dir, left = viewer.scrollLeft, i = state.current) {
+    const el = state.pages[i].el;
+    return dir > 0 ? el.offsetLeft + el.offsetWidth - left - viewer.clientWidth : left - el.offsetLeft;
+  }
+  /** After a zoom about a spot, from scale s0 and so far from rest (`was`). In: about the pointer it's just as it fell. Out: it
+   *  comes to rest by the time the whole sheet is in view. With the buttons, at rest it stays at rest. */
+  function restAfter(was, s0, pointer) {
+    const s = state.scale, f = s < s0 ? fitScale('fit-page') : 0, k = s < s0 ? Math.max(0, Math.min(1, s0 > f ? (s - f) / (s0 - f) : 0)) : 0;
+    const most = (a) => (s < s0 ? Math.abs(a) * k : pointer || Math.abs(a) > 1 ? Infinity : 0);
+    rest(most(was[0]), most(was[1]));
   }
 
   /** How wide a scrollbar is here: 0 where they lie over the page (iPad, iPhone, most Macs). */
@@ -1669,22 +1717,20 @@
     d.remove();
     return w;
   }
-  /** The scale that fits the page (or its width) in the viewer. Worked out from the whole viewer and the scrollbars the
-   *  sheets will need — not the ones it has now: a sheet about as tall as the window needs one at the full width but not
-   *  a scrollbar narrower, and it would shake, going from one to the other for good. */
+  /** The scale that fits the page (or its width) in the viewer. Worked out from the whole viewer less its scrollbars, not
+   *  from what they leave now (none, before the first sheets are in): it would shake, going from one to the other. */
   function fitScale(mode) {
     const bar = scrollbarSize(), one = state.pages[state.current] || state.pages[0], shown = state.viewMode === 'single' ? [one] : state.pages;
-    const tall = shown.reduce((n, p) => n + p.vp.height, 0), wide = Math.max(...shown.map((p) => p.vp.width), 1);
+    const wide = Math.max(...shown.map((p) => p.vp.width), 1);
     let w = viewer.offsetWidth, h = viewer.offsetHeight;
     const fit = () => Math.max(0.05, mode === 'fit-width' ? (w - 48) / wide : Math.min((w - 48) / one.vp.width, (h - 48) / one.vp.height));
-    if (!bar) return fit();
-    // (24 around and 16 between the sheets; a few pixels to spare)
-    if (fit() * tall + 44 + 16 * (shown.length - 1) > h) w -= bar;
-    if (fit() * wide + 44 > w) h -= bar;
+    // (with room all round the sheets, there's always more to scroll to: both are there)
+    w -= bar;
+    h -= bar;
     return fit();
   }
 
-  function setZoom(mode, focal, noAnchor) {
+  function setZoom(mode, focal, noAnchor, stay) {
     if (!state.pages.length) return;
     let s = mode === 'fit-width' || mode === 'fit-page' ? fitScale(mode) : +mode;
     s = Math.max(0.05, Math.min(16, s || 1));
@@ -1692,7 +1738,7 @@
     const vr = viewer.getBoundingClientRect();
     const fx = focal ? focal.x : viewer.clientWidth / 2;
     const fy = focal ? focal.y : viewer.clientHeight / 2;
-    const anchor = noAnchor ? null : pointAtClient(vr.left + fx, vr.top + fy);
+    const anchor = noAnchor ? null : pointAtClient(vr.left + fx, vr.top + fy, true), s0 = state.scale, was = noAnchor ? null : away();
     state.scale = s;
     applyScale();
     if (anchor) {
@@ -1700,7 +1746,18 @@
       viewer.scrollLeft = el.offsetLeft + anchor.pt[0] * s - fx;
       viewer.scrollTop = el.offsetTop + anchor.pt[1] * s - fy;
     }
+    if (state.zoomMode && !stay) rest();
+    else if (anchor && !stay) restAfter(was, s0, !!focal);
     updateZoomUI();
+  }
+  /** The window (or what the panels leave of it) changed size: fitted again, and at rest if it was; moved about, it stays. */
+  function viewResized() {
+    if (!state.pages.length) return;
+    const free = room.w && away(home(room.w, room.h)).some((n) => Math.abs(n) > 1);
+    setRoom();
+    if (!state.zoomMode) return free ? undefined : rest();
+    if (!free) return setZoom(state.zoomMode, null, true);
+    if (Math.abs(fitScale(state.zoomMode) - state.scale) > 1e-6) setZoom(state.zoomMode, null, false, true);
   }
 
   function updateZoomUI() {
@@ -1733,11 +1790,13 @@
       const changedPage = i !== state.current || !pg.el.classList.contains('current');
       setCurrent(i);
       if (changedPage && state.zoomMode) setZoom(state.zoomMode, null, true); // pages can differ in size
-      viewer.scrollTop = 0;
+      viewer.scrollTop = home().y0;
+      rest();
       return;
     }
+    const h = home();
     wentTo = { i, top: Math.max(0, Math.min(viewer.scrollHeight - viewer.clientHeight, pg.el.offsetTop - 18)) };
-    viewer.scrollTo({ top: pg.el.offsetTop - 18, behavior: instant ? 'auto' : 'smooth' });
+    viewer.scrollTo({ left: Math.max(h.x0, Math.min(h.x1, viewer.scrollLeft)), top: pg.el.offsetTop - 18, behavior: instant ? 'auto' : 'smooth' });
     setCurrent(i);
   }
 
@@ -1767,15 +1826,15 @@
   }
 
   /** To the sheet after (step 1) or before (-1): from the one you're at, or `from`. False when there's none. */
-  function turnPage(step, from = state.current) {
+  function turnPage(step, from = state.current, left = viewer.scrollLeft) {
     const to = from + step;
     if (!state.pages[to]) {
       toast(step > 0 ? 'This is the last page' : 'This is the first page', 1400);
       return false;
     }
-    const left = viewer.scrollLeft;
     goToPage(to, true);
     viewer.scrollLeft = left; // zoomed in: the same side of the next sheet
+    rest(0, Infinity);
     pagesEl.classList.remove('turn-next', 'turn-prev');
     void pagesEl.offsetWidth;
     pagesEl.classList.add(step > 0 ? 'turn-next' : 'turn-prev');
@@ -1804,6 +1863,11 @@
     }
     return push.way;
   }
+  /** How far there still is to go to the sheet's side at rest, to the right (d > 0) or the left. */
+  function moreSide(d) {
+    const h = home();
+    return Math.max(0, d > 0 ? h.x1 - viewer.scrollLeft : viewer.scrollLeft - h.x0);
+  }
   /** Two fingers sideways on a trackpad: zoomed in, they move across the sheet; past its side they turn it — one sheet a push. */
   let wp = { t: 0 };
   function wheelPage(e, w) {
@@ -1822,12 +1886,12 @@
       }
       wp = fresh();
     }
-    const max = viewer.scrollWidth - viewer.clientWidth, more = d > 0 ? max - viewer.scrollLeft : viewer.scrollLeft;
+    const more = moreSide(d);
     if (more > 2) {
       if (more > 40) wp.moved = true;
       wp.acc = 0;
       wp.edge = 0;
-      viewer.scrollLeft += d; // more of this sheet that way
+      viewer.scrollLeft += Math.sign(d) * Math.min(a, more); // more of this sheet that way
       return;
     }
     if (state.draft || placing) return; // something half drawn, or being put in place here
@@ -1840,28 +1904,39 @@
     Object.assign(wp, { spent: true, dir: Math.sign(d), turned: now, low: a, acc: 0 });
   }
 
-  /** Two fingers moved sideways together on the screen (not a pinch), single page view: pulled past the sheet's side, it
-   *  turns. Zoomed in, they move around the sheet first. `want`: where the fingers would have it scrolled to. */
-  function fingersTurn(g, want, mid) {
+  /* On the screen the sheet goes wherever the fingers take it, past its edges too; only a quick flick sideways turns it: from
+   * its side (zoomed in, with more of the sheet that way, it's moved), still moving as the fingers lift. */
+  /** When the finger was there — not when it's dealt with: a sheet being drawn holds that up. */
+  const timeOf = (e) => (e && e.timeStamp > 0 ? e.timeStamp : performance.now());
+  /** How fast it's going sideways, in pixels a millisecond: over the last tenth of a second. */
+  function speedOf(trail, x, now) {
+    const from = trail.find((q) => now - q[0] < 110);
+    return from ? Math.abs(x - from[1]) / Math.max(8, now - from[0]) : 0;
+  }
+  /** A flick that turns the sheet, `d` sideways from where it was scrolled to (`left`)? Zoomed in, a plainer one. */
+  function flicked(d, left, i, ms, speed) {
+    const near = home().fitsX;
+    return ms < 600 && speed > (near ? 0.45 : 0.5) && Math.abs(d) >= (near ? 45 : 80) && hiddenSide(d < 0 ? 1 : -1, left, i) <= 20;
+  }
+  /** Two fingers flicked sideways together on the screen (not a pinch), single page view: the sheet turns. */
+  function fingersTurn(g, mid) {
     const mx = mid[0] - g.mid0[0], my = mid[1] - g.mid0[1];
-    if (Math.abs(mx) <= Math.abs(my) * 1.4 || state.draft || placing || state.pages.length < 2) return;
-    const past = want[0] - viewer.scrollLeft;
-    if (Math.abs(past) < (Math.abs(viewer.scrollLeft - g.sl) > 40 ? 150 : 70)) return;
-    turnPage(past > 0 ? 1 : -1);
-    // one sheet each time, until they're lifted; this one they move about on
+    if (Math.abs(mx) < 70 || Math.abs(mx) <= Math.abs(my) * 1.4 || state.draft || placing || state.pages.length < 2) return;
+    if (!flicked(mx, g.sl, state.current, fingersT - g.trail[0][0], speedOf(g.trail, mid[0], fingersT))) return;
+    if (!turnPage(mx < 0 ? 1 : -1, state.current, g.sl)) return void (g.turned = true); // (no sheet that way)
+    // one sheet each time, until they're lifted; the rest of the flick doesn't take this one along
     startPinch();
     state.gesture.turned = true;
   }
 
-  /** A finger (or the Pencil) that swiped sideways across the drawing: the next page, or the one before. Only past the side
-   *  it was at already: zoomed in, a drag moves the drawing until its side is reached. True when it turned (or there was no
-   *  page to turn to). */
+  /** A finger (or the Pencil) that swiped sideways across the drawing: the next page, or the one before. True when it turned
+   *  (or there was no page to turn to). */
   function swipePage(dg, e) {
     if (e.type !== 'pointerup' || e.pointerType === 'mouse' || state.draft || state.pages.length < 2 || touches.size) return false;
-    const d = e.clientX - dg.x, quick = performance.now() - dg.t0 < 700;
-    if (Math.abs(d) <= Math.abs(e.clientY - dg.y) * 1.7 || Math.abs(d) < (quick ? 45 : viewer.clientWidth * 0.3)) return false;
-    if ((d < 0 ? viewer.scrollWidth - viewer.clientWidth - dg.sl : dg.sl) > 40) return false; // more of this page that way: it scrolled (a sliver doesn't count)
-    turnPage(d < 0 ? 1 : -1, dg.page); // (from the sheet it began on: with several in view, a wavering finger can scroll to another)
+    const d = e.clientX - dg.x;
+    if (Math.abs(d) <= Math.abs(e.clientY - dg.y) * 1.7) return false;
+    if (!flicked(d, dg.sl, dg.page, timeOf(e) - dg.trail[0][0], speedOf(dg.trail, e.clientX, timeOf(e)))) return false;
+    turnPage(d < 0 ? 1 : -1, dg.page, dg.sl); // (from the sheet it began on: with several in view, a wavering finger can scroll to another)
     return true;
   }
 
@@ -2929,7 +3004,7 @@
 
   /** The drawing on screen into its tab, just as it is. */
   function park() {
-    const k = { view: { page: state.current, scale: state.scale, zoomMode: state.zoomMode, left: viewer.scrollLeft, top: viewer.scrollTop, w: viewer.clientWidth, h: viewer.clientHeight } };
+    const k = { view: { page: state.current, scale: state.scale, zoomMode: state.zoomMode, left: viewer.scrollLeft - room.x, top: viewer.scrollTop - room.y, w: viewer.clientWidth, h: viewer.clientHeight } };
     for (const f of Object.keys(noDrawing())) k[f] = state[f];
     k.prebuilt = null;
     k.auto = Object.fromEntries(AUTO_KEPT.map((f) => [f, auto[f]]));
@@ -3078,8 +3153,8 @@
     if (!$('[data-body="layers"]').hidden) renderLayers();
     showDrawing(view.page);
     if (Math.abs(state.scale - view.scale) < 1e-6 && (view.zoomMode || view.h === viewer.clientHeight || view.w === viewer.clientWidth)) {
-      viewer.scrollLeft = view.left;
-      viewer.scrollTop = view.top;
+      viewer.scrollLeft = view.left + room.x;
+      viewer.scrollTop = view.top + room.y;
     }
     updateLinkBack();
     updateUndoButtons();
@@ -5503,14 +5578,22 @@
       return pt[1] >= c.y && pt[1] <= c.y + c.h && c.h <= b.h * 0.8 && c.y >= b.y - tol && c.y + c.h <= b.y + b.h + tol && sameWord(up(f), up(x));
     }) || null;
   }
+  /** The building in a path (what's above the Floor level), and a floor's key in its building ("1st Floor B" → F1). */
+  const bldgIn = (p) => (p.filter((y) => y.tier < floorTier()).pop() || {}).name;
+  const floorKey = (a) => floorWord(a.space.name, bldgIn(spacePath(a)));
   /** An address on one of its floors: the path it has on that floor's plan. Not drawn there yet: { on: its key }, a row all the same. */
   function onFloor(b, f) {
     const idx = spaceIdx(), head = tieHead(f), k = `${b.space.tie || b.id}|${head.id}`, had = idx.onfl.get(k);
     if (had) return had;
-    const fl = floorTier();
-    let path = tieAll(b).length < 2 ? null : [...new Set(tieAll(b).map(tieHead))].map(tiedPath).find((p) => p.some((y) => y.tier === fl && sameWord(y.name, head.space.name)));
+    const fl = floorTier(), its = bldgIn(upPath(b)), of = bldgIn(spacePath(f)), word = floorWord(head.space.name, of);
+    const same = (p) => p.some((y) => y.tier === fl && (sameWord(y.name, head.space.name) || (word && floorWord(y.name, bldgIn(p)) === word)));
+    let path = tieAll(b).length < 2 ? null : [...new Set(tieAll(b).map(tieHead))].map(tiedPath).find(same);
     if (!path) {
-      const up = [...spacePath(f)], me = tieHead(b), last = { tier: b.space.tier || 0, name: me.space.name, id: me.id };
+      // (drawn across two buildings: the floor of the one the address is in)
+      const other = its && of && !sameWord(its, of), own = other && state.annots.find((x) => x.type === 'space' && x.space && x !== f && isFloor(x.space.tier || 0) && sameWord(bldgIn(spacePath(x)), its) && same(spacePath(x)));
+      const up = other && !own ? [...upPath(b).filter((y) => y.tier < fl), { tier: fl, name: word ? floorFromInput(head.space.name).name : head.space.name, id: head.id }] : [...spacePath(own || f)];
+      if (other && !own) up[up.length - 1].on = `~${spKey(up)}`;
+      const me = tieHead(b), last = { tier: b.space.tier || 0, name: me.space.name, id: me.id };
       path = [...up, ...upPath(b).filter((y) => y.tier !== fl && !up.some((z) => z.tier === y.tier))].sort((x, y) => x.tier - y.tier);
       path.push(...roomsIn(b), last);
       last.on = `~${spKey(path)}`;
@@ -5524,22 +5607,91 @@
     if (idx.virt) return idx.virt;
     const of = (id) => { const h = state.annots.find((x) => x.id === id); return tieMembers(h).find(isTall) || h; };
     const out = (idx.virt = new Map()), all = [...idx.map.values()].flat().map((x) => x.a).filter(isTall), add = (path, sp) => {
-      const i = path.findIndex((x) => x.on);
-      if (i < 0) return;
-      const p = path.slice(0, i + 1), key = spKey(p), it = out.get(key) || out.set(key, { id: p[i].on, key, path: p, sp: sp || of(p[i].id), spaces: [], pages: new Set() }).get(key);
-      if (sp) it.pages.add(sp.page);
+      path.forEach((x, i) => {
+        if (!x.on) return;
+        const p = path.slice(0, i + 1), key = spKey(p), its = isFloor(x.tier) ? of(x.id) : sp, it = out.get(key) || out.set(key, { id: x.on, key, path: p, sp: its || of(x.id), spaces: [], pages: new Set() }).get(key);
+        if (its) it.pages.add(its.page);
+      });
     };
     if (!all.length) return out;
     for (const a of all) for (const f of bandsOf(a)) add(onFloor(a, f), a);
     for (const a of state.annots) if (a.type === 'space' || idx.map.has(a.page)) for (const p of a.type === 'count' ? a.points.map((pt) => spacePathAt(a.page, pt)) : [spacePath(a)]) add(p);
     return out;
   }
+  /** The outlines listed only by those rows: an address's on an elevation; a floor's with no building of its own round it. */
+  const bandIds = (rows) => new Set([...rows].filter((v) => !isFloor(v.sp.space.tier || 0) || !bldgIn(spacePath(v.sp))).flatMap((v) => tieMembers(v.sp).map((x) => x.id)));
   /** The floor a name says and nothing more, as a key: "1st Floor", "First floor", "Cellar" (in Building B: "1st Floor B"). '' for others. */
   function floorWord(name, up) {
     const w = String(name || '').trim().toLowerCase().split(/\s+/), last = String(up || '').trim().toLowerCase().split(/\s+/).pop();
     if (w.length > 1 && last && w[w.length - 1] === last) w.pop();
     const t = w.join(' ');
-    return new RegExp(`^((\\d{1,3}(st|nd|rd|th)|${ORDINALS.slice(1).join('|')}|ground|typical)( (floor|flr|fl\\.?|level|story|storey))?|(sub-?)?cellar( floor)?|basement( \\d)?( floor)?|mezzanine( floor| level)?|roof( floor| level)?|attic( floor)?|(floor|flr|level) \\d{1,3})$`).test(t) ? floorFromInput(t).key : '';
+    return new RegExp(`^((\\d{1,3}(st|nd|rd|th)|${ORDINALS.slice(1).join('|')}|ground|typical)( (floor|flr|fl\\.?|level|story|storey))?|(sub-?)?cellar( floor)?|basement( \\d)?( floor)?|mezz(anine|\\.)?( floor| level)?|roof( floor| level)?|attic( floor)?|(floor|flr|level) \\d{1,3})$`).test(t) ? floorFromInput(t).key : '';
+  }
+  /** What an outline goes across on an elevation, from side to side: the addresses there (the building, where none is drawn). It's
+   *  a floor then. [] when it isn't one: a window, an apartment, an address. */
+  function goesAcross(t) {
+    const fl = floorTier();
+    if (fl < 0 || !isElev(t.page)) return [];
+    const b = G.bbox(t.points), on = spacesOnPage(t.page).map((x) => x.a).filter((a) => a !== t);
+    const over = (l, most) => l.filter((a) => { const c = G.bbox(a.points); return lapOf(b, c)[0] >= c.w * 0.75 && lapOf(b, c)[1] >= b.h * 0.3 && b.h <= c.h * most; });
+    const its = over(on.filter(isAddress), 0.6);
+    return its.length ? its : over(on.filter((a) => (a.space.tier || 0) < fl), 0.45);
+  }
+  /** How far two boxes lap over each other, across and down (less than 0: the gap between them). */
+  const lapOf = (b, c) => [Math.min(b.x + b.w, c.x + c.w) - Math.max(b.x, c.x), Math.min(b.y + b.h, c.y + c.h) - Math.max(b.y, c.y)];
+  /** Is an outline another floor than this one: above or below where it's drawn, on the same elevation? */
+  function floorOver(s, t) {
+    if (!isFloor(s.space.tier || 0)) return false;
+    const b = G.bbox(t.points), elev = isElev(t.page), on = spacesOnPage(t.page).map((x) => x.a).filter(isAddress), cross = (a, c) => { const [w, h] = lapOf(G.bbox(a.points), c); return w >= c.w * 0.2 && h > 0; };
+    return tieAll(s).some((y) => {
+      if (y.page !== t.page) return false;
+      const c = G.bbox(y.points), [w, h] = lapOf(b, c), low = Math.min(b.h, c.h);
+      if (w < Math.min(b.w, c.w) * 0.5 || h > low * 0.4) return false;
+      return (elev && -h <= low * 0.5) || on.some((x) => cross(x, b) && cross(x, c) && (elev || bandsOf(x).includes(y)));
+    });
+  }
+  /** A floor by its key, called what its building's plans call it ("1st Floor B"). */
+  function floorCalled(key, name, t) {
+    const its = bldgIn(spacePathAt(t.page, anchorOf(t)));
+    if (new Set(goesAcross(t).map((a) => (bldgIn(upPath(a)) || '').trim().toLowerCase()).filter(Boolean)).size > 1) return name; // (two buildings': each has its own)
+    const own = state.annots.find((x) => x.type === 'space' && x.space && isFloor(x.space.tier || 0) && floorKey(x) === key && ((of) => !its || !of || sameWord(of, its))(bldgIn(spacePath(x))));
+    return own ? own.space.name : name;
+  }
+  /** The floor printed beside the foot of an outline on an elevation ("MEZZANINE EL: 37'-4\""): { key, name }, or null. */
+  async function floorPrinted(t) {
+    const b = G.bbox(t.points), foot = b.y + b.h, { W, phrases } = await pageWords(t.page);
+    let best = null;
+    for (const p of phrases) {
+      if (!p.box || p.text.length > 60 || !/fl|level|lvl|cellar|basement|mezz|roof|attic|stor/i.test(p.text)) continue;
+      const says = p.text.toLowerCase().replace(/\s+/g, ' ').replace(/\bel(ev(ation)?)?\b.*$/, '').replace(/[+±]? ?\d+ ?'.*$/, '').replace(/^(t\. ?o\.|t\/o|to|top of)( slab| of)*(?! ?roof) /, '').replace(/ (f\.?f\.?e?\.?|slab|line)$/, '').replace(/[\s.:,;–-]+$/, '').trim(), key = floorWord(says);
+      if (!key) continue;
+      const q = p.box, dy = Math.max(q.y - foot, foot - q.y - q.h, 0), dx = Math.max(q.x - b.x - b.w, b.x - q.x - q.w, 0), far = dy / b.h + dx / (W * 4);
+      if (dy <= b.h * 0.35 && (!best || far < best.far)) best = { far, key, name: floorFromInput(says).name };
+    }
+    return best && { key: best.key, name: floorCalled(best.key, best.name, t) };
+  }
+  /** The floor an outline should be, by the one drawn right under it (or over it) on the elevation: the next one up (or down). */
+  function floorNext(t) {
+    const b = G.bbox(t.points), known = new Map();
+    for (const g of sheetGroups()) if (g && g.fkey && /^(F\d+|CELLAR|GROUND|MEZZ|ATTIC|ROOF)$/.test(g.fkey)) known.set(g.fkey, g.floor);
+    for (const a of state.annots) if (a.type === 'space' && a.space && isFloor(a.space.tier || 0)) { const k = floorKey(a); if (/^(F\d+|CELLAR|GROUND|MEZZ|ATTIC|ROOF)$/.test(k) && !known.has(k)) known.set(k, floorFromInput(k[0] === 'F' ? k.slice(1) : k.toLowerCase()).name); }
+    for (const { a } of spacesOnPage(t.page)) {
+      const c = G.bbox(a.points), k = isFloor(a.space.tier || 0) && lapOf(b, c)[0] >= Math.min(b.w, c.w) * 0.5 ? floorKey(a) : '', up = k && Math.abs(c.y - b.y - b.h) <= b.h * 0.35, down = k && Math.abs(b.y - c.y - c.h) <= b.h * 0.35;
+      if (!up && !down) continue;
+      const r = floorRank(known.get(k) || a.space.name), l = [...known].map(([key, name]) => [floorRank(name), key, name]).filter((x) => (up ? x[0] > r : x[0] < r)).sort((x, y) => (x[0] - y[0]) * (up ? 1 : -1)), n = +(/^F(\d+)$/.exec(k) || [])[1], to = l[0];
+      if (to && !(up && n && to[0] > n + 1 && to[1] !== 'MEZZ' && to[0] < 800)) return floorCalled(to[1], to[2], t);
+      if (up && n) return `${nth(n + 1)} Floor`;
+    }
+    return '';
+  }
+  /** The floor drawn as high up the address as an outline is, on another elevation. '' when there's none. */
+  function floorLevel(t) {
+    const high = (x) => {
+      const b = G.bbox(x.points), a = spacesOnPage(x.page).map((y) => y.a).find((y) => isAddress(y) && lapOf(b, G.bbox(y.points)).every((n) => n > 0)), c = a && G.bbox(a.points);
+      return c ? (b.y + b.h - c.y) / c.h : NaN;
+    };
+    const me = high(t), l = state.annots.filter((a) => a.type === 'space' && a.space && isFloor(a.space.tier || 0) && isElev(a.page)).map((a) => [Math.abs(high(a) - me), a]).filter(([d]) => d < 0.07).sort((x, y) => x[0] - y[0]), a = l[0] && l[0][1], k = a && floorKey(a);
+    return a ? floorCalled(k, k ? floorFromInput(a.space.name).name : a.space.name, t) : '';
   }
   /** The floor of a sheet where a building is drawn with no floor in it: the building's floor on another sheet of that floor. */
   function floorHere(page, b) {
@@ -6028,12 +6180,27 @@
     ];
     if (init.pages != null) fields.push({ name: 'pages', label: 'On these pages (numbers or sheet names, e.g. 4, 12-13)', value: init.pages });
     const at = init.at, fl = floorTier(); // (the outline just drawn)
+    if (init.across) fields[0].attrs.placeholder = 'e.g. Mezzanine';
     if (at) fields.push({ name: 'work', label: 'New or demo', type: 'work', value: workFrom(at, Infinity) });
     const wait = dialog({ title, html: init.html || '', fields, ok: init.ok || 'Add space' });
     if (at) {
       // "1st Floor" is a floor, whatever it's drawn in (an address, on an elevation), till you pick the level
       const name = $('#dlg-body [name="name"]'), level = $('#dlg-body [name="tier"]');
       level.addEventListener('change', () => { level.dataset.mine = '1'; });
+      // drawn all across an elevation: the floor printed beside it there, else the next one up from the one under it
+      if (init.across) {
+        let mine = false, auto = false;
+        name.addEventListener('input', () => { mine = mine || !auto; });
+        const put = (says) => {
+          if (!says || mine || !name.isConnected) return;
+          auto = true;
+          name.value = says;
+          name.dispatchEvent(new Event('input', { bubbles: true }));
+          auto = false;
+          if (document.activeElement === name) name.select();
+        };
+        floorPrinted(at).catch(() => null).then((says) => put((says && says.name) || floorNext(at) || floorLevel(at)));
+      }
       if (fl >= 0) name.addEventListener('input', () => { if (!level.dataset.mine) level.value = String(floorWord(name.value, (spacePathAt(at.page, anchorOf(at)).filter((x) => x.tier < fl).pop() || {}).name) ? fl : init.tier); });
       // Demo, when its plan's title says demolition
       const work = $('#dlg-body [name="work"]');
@@ -6126,10 +6293,16 @@
     const pts = d.points;
     if (placing && placing.draw && d.page === placing.page) return placedDrawn(pts);
     const tmp = { type: 'space', page: d.page, points: pts, space: { tier: 99, name: '' } }, more = isSpaceTool(state.tool);
-    if (more && drawAgain(tmp)) return;
-    const parents = spacePathAt(d.page, anchorOf(tmp));
-    const tier = parents.length ? parents[parents.length - 1].tier + 1 : 0;
-    const r = await spaceDialog('New space', { tier, at: tmp, html: parents.length ? `<p class="muted small">Inside: <b>${esc(spaceText([...parents]))}</b></p>` : '' });
+    const across = goesAcross(tmp), run = more ? runList()[0] : null;
+    // (floors, one after another on an elevation: the same one again only where the sheet says it's that floor. Else it asks)
+    if (run && across.length && isFloor(run.space.tier || 0)) {
+      const doc = state.doc, says = await floorPrinted(tmp).catch(() => null);
+      if (state.doc !== doc) return;
+      if (says && says.key === floorKey(run) && drawAgain(tmp)) return;
+    } else if (more && drawAgain(tmp)) return;
+    const parents = spacePathAt(d.page, anchorOf(tmp)), names = [...new Set(across.map((x) => x.space.name))];
+    const tier = across.length ? floorTier() : parents.length ? parents[parents.length - 1].tier + 1 : 0;
+    const r = await spaceDialog('New space', { tier, at: tmp, across: across.length > 0, html: across.length ? `<p class="muted small">Goes across: <b>${esc(andList(names))}</b></p>` : parents.length ? `<p class="muted small">Inside: <b>${esc(spaceText([...parents]))}</b></p>` : '' });
     if (!r) return;
     const a = newSpace(d.page, pts, r.name, r.tier);
     if (r.own) a.space.own = r.own; // (offered as one there is, and it isn't: not asked again)
@@ -6140,6 +6313,10 @@
       if (r.same && state.annots.includes(r.same)) joinSpaces(r.same, [a]);
       else if (hasWorks()) tieTwins(a.page);
     });
+    if (across.length && r.tier === floorTier()) {
+      const b = G.bbox(pts), n = state.annots.filter((x) => x.page === a.page && isTracked(x) && ((q) => q[0] >= b.x && q[0] <= b.x + b.w && q[1] >= b.y && q[1] <= b.y + b.h)(anchorOf(x))).length;
+      return toast(`${a.space.name} goes across ${andList(names)}. ${n ? `${n} markup${n > 1 ? 's' : ''} in it ${n > 1 ? 'are' : 'is'} on that floor` : 'What’s marked up in it is on that floor'}`, 4500);
+    }
     if (r.same && tieAll(a).includes(r.same)) return saidSame(a);
     const both = tieMembers(a).filter((x) => x.page === a.page);
     const said = both.length > 1 ? `${a.space.name} is one space on both plans, ${andList(both.map(workOf))}: what's marked up in each says which` : `Space added: ${spaceText(spacePath(a))} — anything drawn in it shows this`;
@@ -6152,11 +6329,13 @@
   let spaceRun = null, runAt = 0; // { ids: [the outlines drawn] }; when its bar came up
   const isSpaceTool = (t) => t === 'space' || t === 'spacerect';
   const runList = () => (spaceRun ? spaceRun.ids.map((id) => state.annots.find((a) => a.id === id && a.space)).filter(Boolean) : []);
-  /** One more outline of it. false: it's something else (nothing being drawn, or one's in the other: a room of it, or what it's in). */
+  /** One more outline of it. false: it's something else (nothing being drawn, one's in the other: a room of it, or what it's in; or
+   *  another floor of an elevation). */
   function drawAgain(tmp) {
     const l = runList(), s = l[0], page = tmp.page, pts = tmp.points, c = anchorOf(tmp), size = (x) => Math.abs(G.polyArea(x.points));
     const within = (x, y) => G.pointInPoly(anchorOf(x), y.points) && size(x) < size(y) * 0.9;
     if (!s || tieAll(s).some((y) => y.page === page && (within(tmp, y) || within(y, tmp)))) return false;
+    if (floorOver(s, tmp)) return false; // (the 2nd Floor, over the 1st on an elevation)
     const up = spacePathAt(page, c), to = l.find((x) => !atOdds(up, spacePath(x).slice(0, -1))) || s;
     const a = newSpace(page, pts, s.space.name, s.space.tier);
     a.style = clone(s.style);
@@ -6184,7 +6363,7 @@
     const bar = $('#run-bar'), l = runList(), was = bar.hidden;
     bar.hidden = !l.length || !isSpaceTool(state.tool);
     if (bar.hidden) return;
-    $('#run-info').innerHTML = `<b>${esc(l[0].space.name || 'Space')}:</b> <span>${l.length > 1 ? `${l.length} drawn. Draw` : 'draw'} it again, on any sheet</span>`;
+    $('#run-info').innerHTML = `<b>${esc(l[0].space.name || 'Space')}:</b> <span>${l.length > 1 ? `${l.length} drawn. Draw` : 'draw'} it again, ${isFloor(l[0].space.tier || 0) && isElev(l[l.length - 1].page) ? 'or the next floor' : 'on any sheet'}</span>`;
     if (was) runAt = performance.now();
     if (was && !$('#toast').hidden) clearBar($('#toast'));
   }
@@ -6526,7 +6705,7 @@
       return;
     }
     // (an address on a floor that only its elevation has: a row of its own there)
-    const virt = [...bandRows().values()], onBands = new Set(virt.flatMap((v) => tieMembers(v.sp).map((x) => x.id))), idAt = (x) => x.on || x.id;
+    const virt = [...bandRows().values()], onBands = bandIds(virt), idAt = (x) => x.on || x.id;
     const counts = new Map(), punches = new Map();
     for (const a of state.annots) {
       if (a.type === 'space') continue;
@@ -6549,6 +6728,12 @@
     // (…and the outline there isn't another one, listed beside its floors)
     const bare = new Set();
     for (const v of virt) {
+      if (isFloor(v.sp.space.tier || 0)) {
+        if (onBands.has(v.sp.id)) more.add(v.sp.id);
+        v.row = { ...v.sp, id: v.id, band: v.sp.id, space: { ...v.sp.space, name: v.path[v.path.length - 1].name } };
+        rows.set(v.id, { parts: [{ id: v.id }], on: [v.sp], whole: false });
+        continue;
+      }
       const its = v.sp.space.tie && ties.get(v.sp.space.tie), all = tieAll(v.sp), real = (its || []).some((sp) => rows.has(sp.id) && !onBands.has(sp.id));
       if (!real) for (const x of all) more.add(x.id);
       const k = v.sp.space.tie || v.sp.id, rest = !real && !bare.has(k) ? all.map(tieHead).filter((x, i, l) => l.indexOf(x) === i) : [];
@@ -6601,7 +6786,7 @@
       const inside = under(sp), folded = inside > 0 && shut.has(sp.id);
       const f = rows.get(sp.id), sum = (m) => (f ? f.parts : [sp]).reduce((k, x) => k + (m.get(x.id) || 0), 0), n = sum(counts), pn = sum(punches), on = (f ? f.on : tieMembers(sp)).slice().sort((x, y) => x.page - y.page), sheets = [...new Set(on.map((x) => sheetShort(x.page)))], works = hasWorks() ? [...new Set(on.map(workOf))].filter((w, i, l) => l.length > 1 || w === 'Demo').sort(byWork) : [];
       html += `<div class="sp-row${on.some((x) => x.id === state.sel) ? ' sel' : folded && inSel.has(sp.id) ? ' has-sel' : ''}" data-sp="${esc(sp.band || sp.id)}"${sp.band ? ` data-sp-band="${esc(sp.id)}"` : ''} style="--d:${depth}">` +
-        `<button type="button" class="sp-del" data-sp-del="${esc(sp.band || sp.id)}" tabindex="-1" title="Delete this space (the markups inside stay)">Delete</button><div class="sp-slide">` +
+        `<button type="button" class="sp-del" data-sp-del="${esc(sp.band && !isFloor(sp.space.tier || 0) ? sp.band : sp.id)}" tabindex="-1" title="Delete this space (the markups inside stay)">Delete</button><div class="sp-slide">` +
         (inside ? `<button type="button" class="sp-fold" data-sp-fold="${esc(sp.id)}" aria-expanded="${!folded}" aria-label="${folded ? 'Show' : 'Hide'} the spaces in ${esc(sp.space.name)}" title="${folded ? 'Show' : 'Hide'} the spaces in it"><i style="border-top-color:${esc(sp.style.stroke)}"></i></button>` : `<span class="sp-dot" style="background:${esc(sp.style.stroke)}"></span>`) +
         `<span class="sp-name"><b>${esc(sp.space.name)}</b><span class="muted small${works.length ? ' wks' : ''}">${esc(tierName(sp.space.tier))}${folded ? ` · ${inside} space${inside > 1 ? 's' : ''} in it` : ''}${works.length ? ` ${works.map((w) => workPill(w)).join(' ')}` : ''}${sheets.length > 1 ? ` · <b class="sp-on" title="The same space on these sheets">${esc(sheets.join(', '))}</b>` : pagesUsed.size > 1 && !depth ? ' · ' + esc(pageLabel(sp.page)) : ''}</span></span>` +
         `<span class="sp-n muted small">${n ? n + ' markup' + (n > 1 ? 's' : '') : ''}${pn ? ` · 📍${pn}` : ''}</span><button type="button" class="sp-room" data-sp-room="${esc(sp.id)}" title="What’s in ${esc(sp.space.name)}: to do, photos, notes" aria-label="What’s in ${esc(sp.space.name)}">›</button></div></div>`;
@@ -6703,10 +6888,10 @@
   }
   /** Delete a space (one undo step); the markups inside it stay. */
   function deleteSpace(id) {
-    const a = state.annots.find((x) => x.id === id && x.type === 'space');
+    const row = id[0] === '~' && spRows.get(id), a = row ? row.on[0] : state.annots.find((x) => x.id === id && x.type === 'space'); // (a floor drawn across another building too: that outline)
     if (!a) return;
     // (its outline on an elevation: that, and not the site plan's)
-    const its = spRows.get(id), all = new Set(isTall(a) && bandRows().size ? tieMembers(a).filter(isTall) : (!its || its.whole ? tieAll : tieMembers)(a)), rest = tieAll(a).length > all.size, fl = rest && spacePath(a).find((x) => isFloor(x.tier)); // in the list it's one space: gone from each of its sheets (a building on more floors: from that one's)
+    const its = spRows.get(id), all = new Set(row ? row.on : isTall(a) && bandRows().size ? tieMembers(a).filter(isTall) : (!its || its.whole ? tieAll : tieMembers)(a)), rest = tieAll(a).length > all.size, fl = rest && spacePath(a).find((x) => isFloor(x.tier)); // in the list it's one space: gone from each of its sheets (a building on more floors: from that one's)
     pushUndo();
     keepRoomLog([...all]);
     state.annots = state.annots.filter((x) => !all.has(x));
@@ -7404,17 +7589,54 @@
   /** Where a floor is in the building, by its name (Cellar, Ground Floor, 5th Floor, Level 2, Roof…); others after them. */
   const FLOOR_RANK = { SITE: -9, SUBCELLAR: -8, CELLAR: -1, GROUND: 0.5, MEZZ: 1.5, TYP: 800, PH: 900, ATTIC: 910, ROOF: 920 };
   const floorRanks = new Map();
+  /** The place of a floor whose name doesn't say it (Mezzanine, Loft…): as the sheets go — after the floor whose sheet comes
+   *  before its own (A-104 4th Floor, A-105 Mezzanine) — else over the floor it's drawn over on an elevation. Null: neither. */
+  let oddFloors = {};
+  function oddRank(key) {
+    const g = sheetGroups();
+    if (oddFloors.arr !== state.annots || oddFloors.v !== state.editVersion || oddFloors.g !== g) {
+      // the floor of each sheet: what it's called, else the one drawn on it
+      const drawn = new Map(), over = new Map();
+      for (const f of state.annots) {
+        if (f.type !== 'space' || !f.space || !isFloor(f.space.tier || 0)) continue;
+        const k = (floorFromInput(f.space.name) || {}).key || '';
+        if (!isElev(f.page)) drawn.set(f.page, drawn.has(f.page) && drawn.get(f.page) !== k ? '' : k);
+        else if (sureRank(k) == null) {
+          const b = G.bbox(f.points);
+          for (const { a } of spacesOnPage(f.page)) if (isFloor(a.space.tier || 0)) { const c = G.bbox(a.points), r = sureRank((floorFromInput(a.space.name) || {}).key); if (r != null && c.y >= b.y + b.h * 0.6 && lapOf(b, c)[0] > 0) over.set(k, Math.max(r, over.has(k) ? over.get(k) : r)); }
+        }
+      }
+      oddFloors = { arr: state.annots, v: state.editVersion, g, of: new Map(), over, sheets: g.map((x, i) => ({ disc: x.disc || '', key: isElev(i) ? '' : x.fkey || drawn.get(i) || '' })) };
+    }
+    const { of, over, sheets } = oddFloors;
+    if (!of.has(key)) {
+      const i = sheets.findIndex((x) => x.key === key), near = (step) => { for (let j = i + step; sheets[j] && sheets[j].disc === sheets[i].disc; j += step) { const r = sureRank(sheets[j].key, step < 0); if (r != null) return r; } return null; };
+      const before = i < 0 ? null : near(-1), after = i < 0 || before != null ? null : near(1), at = i / 1e5;
+      of.set(key, before != null ? before + 0.5 + at : after != null ? after - 0.5 + at : over.has(key) ? over.get(key) + 0.5 : null);
+    }
+    return of.get(key);
+  }
+  /** Where a floor is by its name alone, or null (`top`: of a range of them, 2nd–4th, the highest). */
+  function sureRank(key, top) {
+    if (!key || key === 'MEZZ') return null;
+    if (key in FLOOR_RANK) return FLOOR_RANK[key];
+    const m = /^([FB])(\d+)(?:-(\d+))?/.exec(key);
+    return m ? (m[1] === 'F' ? +(top && m[3] ? m[3] : m[2]) : -1 - +m[2] / 2) : null;
+  }
   function floorRank(name) {
     const k = String(name || '');
     if (!floorRanks.has(k)) {
-      const f = floorFromInput(k), key = f ? f.key : '', m = /^([FB])(\d+)/.exec(key);
-      floorRanks.set(k, key in FLOOR_RANK ? FLOOR_RANK[key] : m ? (m[1] === 'F' ? +m[2] : -1 - +m[2] / 2) : 1000);
+      const key = (floorFromInput(k) || {}).key || '', r = sureRank(key);
+      floorRanks.set(k, r == null ? key : r);
     }
-    return floorRanks.get(k);
+    const r = floorRanks.get(k);
+    if (typeof r === 'number') return r;
+    const by = r ? oddRank(r) : null;
+    return by != null ? by : r === 'MEZZ' ? FLOOR_RANK.MEZZ : 1000;
   }
   /** Two spaces' paths in the order chosen: (path, path, sheet, sheet) → before or after. A floor's own row before its rooms'. */
   function spaceSorter(order) {
-    const o = order || state.spaceOrder || { by: 'up', list: [] };
+    const o = order || state.spaceOrder || { by: 'up', list: [] }, turned = o.by === 'down', floors = turned && spaceTiers().some((t, i) => isFloor(i));
     const at = o.by === 'mine' ? new Map(o.list.map((k, i) => [k, i])) : null;
     // (put in order before there was another of its name: without the room it's in)
     const put = (l) => { const i = at.get(spKey(l)); return i != null ? i : at.get(spKey(l.filter((x, n) => !l[n + 1] || l[n + 1].tier !== x.tier))); };
@@ -7431,7 +7653,7 @@
         if (!k && o.by === 'page' && gx !== gy) return gx - gy;
         if (a.tier !== b.tier) return a.tier - b.tier; // side by side: the upper level first (Project Building before Building)
         const up = floorRank(a.name) - floorRank(b.name) || cmCmp(a.name, b.name);
-        return !k && o.by === 'down' ? -up : up;
+        return turned && (isFloor(a.tier) || (!k && !floors)) ? -up : up; // (the floors, in their building too)
       }
     };
   }
@@ -8702,8 +8924,8 @@
       r.page = Math.min(r.page, it.page);
       add(r, it, ck);
     }
-    const onBands = new Set([...sg.virt.values()].flatMap((v) => tieMembers(v.sp).map((x) => x.id)));
-    const noFloor = (path) => !path.some((x) => isFloor(x.tier)), site = (r) => inParts(r.spaces[0]) && noFloor(r.path) && (tieAll(r.spaces[0]).some((x) => !noFloor(spacePath(x))) || r.spaces.some((x) => onBands.has(x.id))) || (r.spaces.length > 0 && noFloor(r.path) && r.spaces.every((x) => onBands.has(x.id))); // (a building's outline on a sheet of no floor: nothing to list till there's something in it)
+    const onBands = bandIds(sg.virt.values());
+    const noFloor = (path) => !path.some((x) => isFloor(x.tier)), site = (r) => inParts(r.spaces[0]) && noFloor(r.path) && (tieAll(r.spaces[0]).some((x) => !noFloor(spacePath(x))) || r.spaces.some((x) => onBands.has(x.id))) || (r.spaces.length > 0 && (noFloor(r.path) || r.path.length < 2) && r.spaces.every((x) => onBands.has(x.id))); // (a building's outline on a sheet of no floor: nothing to list till there's something in it)
     const allRows = [...rows.values()].filter((r) => (r.spaces.length && r.leaf && !site(r)) || r.items.length);
     // a room on two plans of a sheet: one row, and under it a line for its Demo and one for its New
     const works = [], marked = hasWorks();
@@ -15029,13 +15251,15 @@
 
   /* ---------------- pointer interaction ---------------- */
   function startPan(e) {
-    state.drag = { kind: 'pan', x: e.clientX, y: e.clientY, sl: viewer.scrollLeft, st: viewer.scrollTop, page: state.current, pointerId: e.pointerId, t0: performance.now() };
+    state.drag = { kind: 'pan', x: e.clientX, y: e.clientY, sl: viewer.scrollLeft, st: viewer.scrollTop, page: state.current, pointerId: e.pointerId, t0: performance.now(), trail: [[timeOf(e), e.clientX]] };
     holdSheet(state.drag, e);
     viewer.classList.add('panning');
   }
   /** The sheet follows the finger from here (x, y: where it went down stay as they are, for a tap or a swipe). */
   const holdSheet = (dg, e) => Object.assign(dg, { ax: e.clientX, ay: e.clientY, al: viewer.scrollLeft, at: viewer.scrollTop });
   function panTo(dg, e) {
+    dg.trail.push([timeOf(e), e.clientX]);
+    if (dg.trail.length > 60) dg.trail.splice(1, 30);
     const left = dg.al - (e.clientX - dg.ax), top = dg.at - (e.clientY - dg.ay);
     viewer.scrollLeft = left;
     viewer.scrollTop = top;
@@ -15219,9 +15443,9 @@
     edgeRaf = 0;
     const dg = state.drag, t = edgeTo;
     if (!t || !dg || (dg.kind !== 'move' && dg.kind !== 'movemany')) return void (edgeTo = null);
-    const sl = viewer.scrollLeft, st = viewer.scrollTop;
-    viewer.scrollLeft = sl + t.x * 13;
-    viewer.scrollTop = st + t.y * 13;
+    const sl = viewer.scrollLeft, st = viewer.scrollTop, h = home(), by = (n, back, on) => (n < 0 ? -Math.min(-n, Math.max(0, back)) : Math.min(n, Math.max(0, on)));
+    viewer.scrollLeft = sl + by(t.x * 13, sl - h.x0, h.x1 - sl); // (as far as there's sheet)
+    viewer.scrollTop = st + by(t.y * 13, st - h.y0, h.y1 - st);
     if (viewer.scrollLeft !== sl || viewer.scrollTop !== st) onPointerMove(t.e);
     if (edgeTo && !edgeRaf) edgeRaf = requestAnimationFrame(edgeStep);
   }
@@ -15765,6 +15989,7 @@
     }
     if (e.pointerType === 'touch' && touches.has(e.pointerId)) {
       touchAt(e);
+      fingersT = timeOf(e);
       const st0 = multiTap && multiTap.start.get(e.pointerId);
       if (st0) multiTap.moved = Math.max(multiTap.moved, Math.hypot(e.clientX - st0[0], e.clientY - st0[1]));
       // a hand resting on the screen while the Pencil writes (or just after) doesn't zoom — moved on purpose after, it does
@@ -15786,7 +16011,7 @@
       if (dg.pointerType === 'touch' && palmMoves()) {
         // a hand resting on the screen while the Pencil writes (or just after): the page stays put — moved on purpose
         // after, it scrolls from there
-        Object.assign(dg, { x: e.clientX, y: e.clientY, sl: viewer.scrollLeft, st: viewer.scrollTop });
+        Object.assign(dg, { x: e.clientX, y: e.clientY, sl: viewer.scrollLeft, st: viewer.scrollTop, trail: [[timeOf(e), e.clientX]] });
         return void holdSheet(dg, e);
       }
       return void panTo(dg, e);
@@ -15968,12 +16193,18 @@
       touchFrom.delete(e.pointerId);
       if (state.gesture && touches.size > 1) startPinch(); // (of three: from where the other two are)
       else if (state.gesture) {
+        pinchedOut = state.scale < state.gesture.s0 * 0.98 ? performance.now() : 0;
         state.gesture = null;
         const [id, q] = [...touches][0] || [];
         if (q && !state.drag && !(multiTap && multiTap.n > 1 && multiTap.moved < 14 && performance.now() - multiTap.t0 < 450)) goOn(id, q);
         else if (q) restFinger = id;
       }
       if (restFinger === e.pointerId) restFinger = null;
+      if (!touches.size && pinchedOut) {
+        const h = home();
+        if (performance.now() - pinchedOut < 300) rest(h.fitsX ? 0 : Infinity, h.fitsY ? 0 : Infinity, true);
+        pinchedOut = 0;
+      }
       if (!touches.size && multiTap) {
         const t = multiTap;
         multiTap = null;
@@ -15989,7 +16220,7 @@
     viewer.classList.remove('panning');
     if (refitPending) {
       refitPending = false;
-      if (state.zoomMode && state.pages.length) requestAnimationFrame(() => setZoom(state.zoomMode, null, true));
+      requestAnimationFrame(viewResized);
     }
     if (dg && (dg.kind === 'handle' || dg.kind === 'draw')) renderSnap(null);
     if (!dg) return;
@@ -16619,6 +16850,8 @@
 
   /** Of two fingers, the one still down: it moves the sheet from where it is (no tap, and no swipe to the next sheet). */
   let restFinger = null;
+  let fingersT = 0; // when the fingers were last heard from
+  let pinchedOut = 0; // when two fingers that zoomed out were lifted
   function goOn(id, q) {
     restFinger = null;
     startPan({ pointerId: id, clientX: q[0], clientY: q[1] });
@@ -16627,7 +16860,7 @@
   function startPinch() {
     const [a, b] = [...touches.values()];
     const mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
-    state.gesture = { d0: Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, s0: state.scale, anchor: pointAtClient(mid[0], mid[1]), mid0: mid, sl: viewer.scrollLeft, st: viewer.scrollTop, one: state.viewMode === 'single', zooming: false, turned: false };
+    state.gesture = { d0: Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, s0: state.scale, anchor: pointAtClient(mid[0], mid[1], true), mid0: mid, sl: viewer.scrollLeft, st: viewer.scrollTop, trail: [[fingersT, mid[0]]], one: state.viewMode === 'single', zooming: false, turned: false };
   }
   let pinchRaf = 0;
   function pinchMove() {
@@ -16661,22 +16894,21 @@
       }
       viewer.scrollLeft = want[0];
       viewer.scrollTop = want[1];
+      if (g.turned) rest();
       if (Math.abs(s / g.s0 - 1) < 0.02) {
-        // at an edge: from there, the way back starts at once (past its side the sheet turns: how far they went counts,
-        // until they come back)
+        // as far as it goes: from there, the way back starts at once
         const past = want[0] - viewer.scrollLeft, over = want[1] - viewer.scrollTop;
-        g.far = Math.sign(past) === Math.sign(g.far || 0) && Math.abs(past) < Math.abs(g.far) ? g.far : past;
-        const back = Math.abs(past) > 1 && (!g.one || g.turned || Math.abs(g.far) - Math.abs(past) > 8);
         if (g.anchor && state.pages[g.anchor.page]) {
-          if (back) g.anchor.pt[0] -= past / state.scale;
+          if (Math.abs(past) > 1) g.anchor.pt[0] -= past / state.scale;
           if (Math.abs(over) > 1) g.anchor.pt[1] -= over / state.scale;
         } else {
-          if (back) g.sl -= past;
+          if (Math.abs(past) > 1) g.sl -= past;
           if (Math.abs(over) > 1) g.st -= over;
         }
-        if (back) g.far = 0;
       }
-      if (g.one && !g.zooming && !g.turned) fingersTurn(g, want, mid);
+      g.trail.push([fingersT, mid[0]]);
+      if (g.trail.length > 60) g.trail.splice(1, 30);
+      if (g.one && !g.zooming && !g.turned) fingersTurn(g, mid);
     });
   }
 
@@ -16777,6 +17009,7 @@
         state.gesture = multiTap = null;
       }
       touches.set(e.pointerId, [e.clientX, e.clientY]);
+      fingersT = timeOf(e);
       touchFrom.set(e.pointerId, { x: e.clientX, y: e.clientY, t: performance.now(), seen: performance.now() });
       // a quick tap with two fingers undoes, three fingers redoes (remember how things were before it)
       const now = performance.now();
@@ -16942,12 +17175,13 @@
         const w = wheelAnchor, vr = viewer.getBoundingClientRect();
         // the same stream: soon after, at the same spot, nothing else zoomed or scrolled since
         const keep = w && now - w.t < 300 && Math.abs(w.x - z.at.x) < 4 && Math.abs(w.y - z.at.y) < 4 && state.pages[w.a.page] && Math.abs(w.s - state.scale) < 1e-9 && Math.abs(w.sl - viewer.scrollLeft) < 1.5 && Math.abs(w.st - viewer.scrollTop) < 1.5;
-        const an = keep ? w.a : pointAtClient(vr.left + z.at.x, vr.top + z.at.y);
+        const an = keep ? w.a : pointAtClient(vr.left + z.at.x, vr.top + z.at.y, true), was = away(), s0 = state.scale;
         if (!an) return zoomBy(z.f, z.at);
         setZoom(state.scale * z.f, null, true);
         const el = state.pages[an.page].el;
         viewer.scrollLeft = el.offsetLeft + an.pt[0] * state.scale - z.at.x;
         viewer.scrollTop = el.offsetTop + an.pt[1] * state.scale - z.at.y;
+        restAfter(was, s0, true);
         wheelAnchor = { t: now, x: z.at.x, y: z.at.y, a: an, s: state.scale, sl: viewer.scrollLeft, st: viewer.scrollTop };
       });
     }
@@ -16973,7 +17207,7 @@
       const sideways = Math.abs(w.dx) > Math.abs(w.dy);
       if (state.viewMode !== 'single') {
         // continuous: the wheel scrolls (sideways, with no more of the sheet that way: the next page, or the one before)
-        if (w.mode !== 0 || !w.dx || pushWay(w) !== 'x' || (w.dx > 0 ? viewer.scrollWidth - viewer.clientWidth - viewer.scrollLeft : viewer.scrollLeft) > 2) return;
+        if (w.mode !== 0 || !w.dx || pushWay(w) !== 'x') return;
         e.preventDefault();
         return wheelPage(e, w);
       }
@@ -18727,7 +18961,7 @@
       toast("The sheet it goes to isn't in this file");
       return true;
     }
-    viewHistory.push({ page: state.current, scale: state.scale, zoomMode: state.zoomMode, sl: viewer.scrollLeft, st: viewer.scrollTop });
+    viewHistory.push({ page: state.current, scale: state.scale, zoomMode: state.zoomMode, sl: viewer.scrollLeft - room.x, st: viewer.scrollTop - room.y });
     if (viewHistory.length > 50) viewHistory.shift();
     showWholePage(t);
     updateLinkBack();
@@ -18739,8 +18973,9 @@
     else setCurrent(t);
     setZoom('fit-page', null, true);
     const pg = state.pages[t];
-    viewer.scrollLeft = Math.max(0, pg.el.offsetLeft - Math.max(0, (viewer.clientWidth - pg.el.offsetWidth) / 2));
-    viewer.scrollTop = Math.max(0, pg.el.offsetTop - Math.max(0, (viewer.clientHeight - pg.el.offsetHeight) / 2));
+    viewer.scrollLeft = pg.el.offsetLeft - Math.max(0, (viewer.clientWidth - pg.el.offsetWidth) / 2);
+    viewer.scrollTop = pg.el.offsetTop - Math.max(0, (viewer.clientHeight - pg.el.offsetHeight) / 2);
+    rest();
     setCurrent(t);
   }
   /** Back to where you were before following the link (the sheet, the zoom, the spot). */
@@ -18750,8 +18985,8 @@
       if (state.viewMode === 'single') goToPage(v.page, true);
       else setCurrent(v.page);
       setZoom(v.zoomMode || v.scale, null, true);
-      viewer.scrollLeft = v.sl;
-      viewer.scrollTop = v.st;
+      viewer.scrollLeft = v.sl + room.x;
+      viewer.scrollTop = v.st + room.y;
       setCurrent(v.page);
     }
     updateLinkBack();
@@ -28889,7 +29124,7 @@
         refitPending = true;
         return;
       }
-      if (state.zoomMode && state.pages.length) setZoom(state.zoomMode, null, true);
+      viewResized();
     });
   }).observe(viewer);
   // the drawing touched: what lies over it goes (the tools under a button; on small screens, the panel)
@@ -29301,5 +29536,5 @@
   };
 
   // expose for debugging / automation
-  PE.app = { tabs: { list: () => tabs.map((t) => ({ name: t === tabOn ? state.fileName : t.name, on: t === tabOn, later: t.later, dirty: t === tabOn ? state.dirty : !!(t.kept && t.kept.dirty), asleep: !!(t.kept && !t.kept.doc) })), show: (i) => inTurn(() => showTab(tabs[i])), close: (i) => closeTab(tabs[i]), keep: () => keepTabs(), live: (n) => (TABS_LIVE = n), room: (n) => ((tabsRoom = n), inTurn(makeRoom)) }, revisions: { open: openRevisions, close: closeRevisions, rows: () => rv.rows, put: putRevisions, look: lookAt, of: revOf, toCheck, putBack: putOldBack }, joinSpaces, looseSpaces, pasteAt, nextName, spacePath, openItems, workFromTitle, planTitles, state, auto, autosave, lookForNewer, setAuto, photoList, openPreview, openMarkupPhotos, closeViewer, undo, tradeChoices, obsToMatrix, cmModel, setDone, exportCompletionExcel, editFileTrades, editFileCons, conChoices, lists: { said: saidDone, settle: settleSaid, read: async (bytes) => listBack(await loadPdfJs(bytes), 'x.pdf', bytes), take: (b) => (lists.push(b), takeLists()), waiting: () => lists.length }, roomLists: { open: openRoomLists, kinds: () => roomKinds().map((k) => ({ key: k.key, title: k.title, rooms: k.rooms.length, tasks: k.tasks.length })), kind: roomKind, items: () => taskItems().map((it) => ({ id: it.todo.id, text: it.todo.text, room: pathText(it.path), done: it.done, by: it.by })) }, openRoom, conLists: { open: openConLists, rows: () => cl.rows.map((r) => ({ con: r.con, n: r.n, acts: r.acts, late: r.late, name: r.file ? r.file.name : '' })), none: () => cl.none && { n: cl.none.n, acts: cl.none.acts }, data: conData }, changed, docSaved: () => docStore.get(state.docKey), keepNow: () => persistNow(), deskUpdateCheck, flushOutbox, showOutbox, openFromCloud, openBytes, openFile, save, saveAs, savePdf, buildPdf, sampleDrawing, setTool, setZoom, goToPage, exportCSV, exportExcel, activatePreset, select, selectMany, multiSel, flattenMarkups, unflattenOps, mediaStore, openCompletion, trackItems, activateTab, autoSheets, findSheets, pageWords, linkAt, followLink, goBack, titleCase, sheetNoOf, openSheetReport, sheetReportData, sheetGroups, floorOf, disciplineOf, schedules: { list: () => state.schedules, read: readScheduleIn, readTable: readTableAt, tagAt, open: openSchedules, startRead: startReadSchedule, kinds: SCHED_KINDS, tables: (id) => tablesOf(schedById(id)).map((t) => t.id) }, stamps: { list: allStamps, mine: () => myStamps, use: useStamp, current: currentStamp, standard: STD_STAMPS } };
+  PE.app = { viewHome: home, tabs: { list: () => tabs.map((t) => ({ name: t === tabOn ? state.fileName : t.name, on: t === tabOn, later: t.later, dirty: t === tabOn ? state.dirty : !!(t.kept && t.kept.dirty), asleep: !!(t.kept && !t.kept.doc) })), show: (i) => inTurn(() => showTab(tabs[i])), close: (i) => closeTab(tabs[i]), keep: () => keepTabs(), live: (n) => (TABS_LIVE = n), room: (n) => ((tabsRoom = n), inTurn(makeRoom)) }, revisions: { open: openRevisions, close: closeRevisions, rows: () => rv.rows, put: putRevisions, look: lookAt, of: revOf, toCheck, putBack: putOldBack }, joinSpaces, looseSpaces, pasteAt, nextName, spacePath, openItems, workFromTitle, planTitles, state, auto, autosave, lookForNewer, setAuto, photoList, openPreview, openMarkupPhotos, closeViewer, undo, tradeChoices, obsToMatrix, cmModel, setDone, exportCompletionExcel, editFileTrades, editFileCons, conChoices, lists: { said: saidDone, settle: settleSaid, read: async (bytes) => listBack(await loadPdfJs(bytes), 'x.pdf', bytes), take: (b) => (lists.push(b), takeLists()), waiting: () => lists.length }, roomLists: { open: openRoomLists, kinds: () => roomKinds().map((k) => ({ key: k.key, title: k.title, rooms: k.rooms.length, tasks: k.tasks.length })), kind: roomKind, items: () => taskItems().map((it) => ({ id: it.todo.id, text: it.todo.text, room: pathText(it.path), done: it.done, by: it.by })) }, openRoom, conLists: { open: openConLists, rows: () => cl.rows.map((r) => ({ con: r.con, n: r.n, acts: r.acts, late: r.late, name: r.file ? r.file.name : '' })), none: () => cl.none && { n: cl.none.n, acts: cl.none.acts }, data: conData }, changed, docSaved: () => docStore.get(state.docKey), keepNow: () => persistNow(), deskUpdateCheck, flushOutbox, showOutbox, openFromCloud, openBytes, openFile, save, saveAs, savePdf, buildPdf, sampleDrawing, setTool, setZoom, goToPage, exportCSV, exportExcel, activatePreset, select, selectMany, multiSel, flattenMarkups, unflattenOps, mediaStore, openCompletion, trackItems, activateTab, autoSheets, findSheets, pageWords, linkAt, followLink, goBack, titleCase, sheetNoOf, openSheetReport, sheetReportData, sheetGroups, floorOf, disciplineOf, schedules: { list: () => state.schedules, read: readScheduleIn, readTable: readTableAt, tagAt, open: openSchedules, startRead: startReadSchedule, kinds: SCHED_KINDS, tables: (id) => tablesOf(schedById(id)).map((t) => t.id) }, stamps: { list: allStamps, mine: () => myStamps, use: useStamp, current: currentStamp, standard: STD_STAMPS } };
 })();

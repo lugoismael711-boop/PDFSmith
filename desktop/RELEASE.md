@@ -12,6 +12,7 @@
 ### What it does
 
 - Its own window and icon; works offline from the start.
+- **Room to move:** the sheet doesn't stop at the edges of the screen. Bring any side or corner of it to the middle, at any zoom, like in Bluebeam. **Fit page** puts it back.
 - **A new layout, dark to start:** menus along the top, a strip of panels on the left (one open at a time), the tools on the right, and page, zoom and scale along the bottom, so the drawing gets the room. The moon at the top changes to light; **View › Tool names** puts a name under every button.
 - **Several drawings open:** each PDF in a tab of its own, as you left it. Copy markups from one to another; **Ctrl+Tab** goes to the next.
 - **Scanned sheets:** **Document › Read scanned sheets…** reads the words on a scan, on your PC, so Find, Auto Sheets and schedules work on it. It downloads its reader once (4 MB).
@@ -27,7 +28,7 @@
 - **One sheet at a time:** two fingers left or right on the trackpad change the sheet; up and down, they zoom.
 - **The same space on every discipline's sheet:** draw the room once, add it to the plumbing, mechanical and electrical sheets, and the matrix, Excel and the reports count it as one.
 - **Draw a space as often as you need:** name *34 Oak* once, and each outline you draw after it, on any sheet, is 34 Oak too, until you tap **✓ Done**. The next one is a new space.
-- **Connected by itself:** *Building A*, its floors, addresses, apartments and rooms are the same spaces on every sheet they're drawn on, so nothing is counted twice. The Spaces list goes in the order of your levels: *Building A › 1st Floor A › 34 Oak › 1L › Kitchen*. On an elevation, draw *1st Floor* across the address: what's in it counts on the 1st floor's plan row.
+- **Connected by itself:** *Building A*, its floors, addresses, apartments and rooms are the same spaces on every sheet they're drawn on, so nothing is counted twice. The Spaces list goes in the order of your levels: *Building A › 1st Floor A › 34 Oak › 1L › Kitchen*. On an elevation, draw *1st Floor* or *Mezzanine* all across: what's in it counts on that floor of each address. The floors go in the order of your sheets.
 - **Levels your way:** add a level (a Project Building above a Building) and every space stays on its own; hide the spaces inside a floor or a building in the Spaces list.
 - **New or Demo:** a room that's on a sheet's demolition plan and its new work plan stays one space. Copy the outline and paste it as New or Demo onto the other plan, or tap New or Demo on each outline, and the matrix, Excel, the punch list and the reports keep the two clear.
 - **Find (Ctrl+F):** words on the drawings, your notes and spaces, on every sheet, lit up as you type. Enter goes to the next one.

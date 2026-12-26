@@ -353,6 +353,10 @@ from markups as attachments of the PDF.
     - **On an elevation or a section** the floors are bands *in* an address, the other way around from a floor plan. Draw *34 Oak*
       its full height, then *1st Floor* across it, and a window in that band is in *Building A › 1st Floor A › 34 Oak*: the same row
       as on the 1st floor's plan.
+      - **Draw a floor all across:** one band over every address there, and every space and markup in it is on that floor, each
+        under its own address. The box that asks its name has it filled in, from the level mark printed beside the elevation
+        (*MEZZANINE*, *2ND FLOOR*) or the floor drawn under it; type over it if it's another. Then draw the next floor.
+      - Across two buildings, it's the floor of each. A floor that isn't on any plan, such as a mezzanine, counts all the same.
       - A band counts all along the building at its height: drawn across one address, it's the 1st floor of the ones beside it too.
       - *1st Floor* there is the plan's *1st Floor A* (or *First Floor*), and takes its name.
       - A floor with no plan drawn yet has its row all the same, from the elevation. Where no band is drawn, there's no floor.
@@ -428,7 +432,8 @@ the kitchens. When the work is nearly done, what's left becomes the punch list.
   subjects the same everywhere.
 - **Open it:** **▦ Completion matrix** at the top of the space list on the left, or **Completion ›
   Completion matrix…**. **Completion › Matrix to Excel** saves the workbook without opening the matrix.
-- **The order of the floors:** from the lowest up (Cellar, Ground, 2nd, 3rd… Roof), each floor's
+- **The order of the floors:** from the lowest up (Cellar, Ground, 2nd, 3rd… Roof). A floor whose name doesn't say where it is
+  goes where its sheet is in the set: the *Mezzanine* of A-105 comes after the *4th Floor* of A-104. Each floor's
   apartments and rooms by name, whatever order you drew them in, with an upper level before a lower one beside it (a
   Project Building before a Building). **⇅ Order…** on the bar (or tap the
   *Floor* heading; also in the Spaces list) changes it: **Highest floor first**, **As on the sheets**, or
@@ -1903,11 +1908,13 @@ Works with Apple Pencil (iPad), Surface Pen, Wacom and other styluses in Chrome,
     selected), and on the iPad ½ ¼ ¾ ° ×.
   - The key in the corner with a small keyboard on it puts it away for that box; **🌐** goes back to the
     iPad's own. The writing pad's **Keyboard** key brings it up too.
-- **Swipe to turn the page:** swipe left for the next page, right for the one before, in single page and
-  continuous view. Up and down never turns it. Zoomed in, a finger moves the drawing first; at its
-  side, the next swipe turns the page. Once a Pencil has been used, it works with any tool.
-- **Moving around a sheet** keeps going for as long as your fingers do: with the Pencil still in your hand, after you lift one of two
-  fingers, back from the sheet's edge, and on a sheet you just turned to. A hand resting while you write doesn't move it.
+- **Swipe to turn the page:** a quick flick to the left for the next page, to the right for the one before, with one finger or
+  two, in single page and continuous view. Up and down never turns it. A slower drag moves the sheet instead. Zoomed in, flick
+  from the sheet's side. Once a Pencil has been used, it works with any tool.
+- **Moving around a sheet** keeps going for as long as your fingers do, and it doesn't stop at the sheet's edges: there's empty
+  space all around, like in Bluebeam, so you can bring any side or corner to the middle of the screen, at any zoom. **Fit page**
+  or **Fit width** puts the sheet back. It keeps going with the Pencil still in your hand, and after you lift one of two fingers.
+  A hand resting while you write doesn't move it.
 - **A markup selected** has **Cut**, **Copy** and **Delete** beside it (tablets and phones); a deleted one
   comes back with **Undo**. After Copy or Cut, tap where it goes. A finger drags what's selected, even once a Pencil
   has been used; anywhere else it scrolls.
@@ -2024,9 +2031,11 @@ in either view. **Alt+←** goes back after following a link to another sheet.
   - **Two fingers up and down on a touchpad** zoom in and out about the pointer, as the mouse wheel does. Out, they
     stop at the whole sheet.
   - **Two fingers left or right** change the page, one sheet a swipe: to the left for the next one, to the right for the one
-    before. It works on a touchpad and on the iPad's screen (spread or pinched, they zoom). Zoomed in, they
-    move across the sheet first; swiped again at its side, it turns. A sheet doesn't turn while a shape is half drawn on it.
-  - **To move around** while zoomed in, press and drag on empty paper.
+    before. It works on a touchpad and on the iPad's screen (a quick flick there: slower, they move the sheet; spread or pinched,
+    they zoom). Zoomed in on a touchpad, they move across the sheet first; swiped again at its side, it turns. A sheet doesn't
+    turn while a shape is half drawn on it.
+  - **To move around,** press and drag on empty paper, or press the wheel and drag. The sheet goes past the screen's edges, so
+    its bottom or a corner can sit in the middle of the screen.
   - **View › Continuous** scrolls all the sheets instead; the app keeps the view you pick.
 - **The mouse wheel in this view** zooms in and out about the pointer, like Bluebeam, out to the whole sheet (**Ctrl + −** goes smaller). In continuous
   scrolling the wheel (and two fingers up and down) scrolls the pages.
