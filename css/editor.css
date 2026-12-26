@@ -1018,6 +1018,10 @@ canvas.asr-crop.block.sm { height: 150px; margin: 6px 0; }
 .sh-txt { flex: 1 1 7.5em; min-width: 0; overflow-wrap: anywhere; }
 .sh-tag { display: inline-block; max-width: 100%; box-sizing: border-box; margin-left: 2px; padding: 0 6px; border-radius: 8px; background: var(--panel-2); box-shadow: inset 0 0 0 1px var(--border); color: var(--muted); font-size: 11px; line-height: 16px; vertical-align: 1px; }
 .sh-empty { padding: 14px 12px; }
+.sh-new { display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--accent); }
+/* a typical sheet's floors, offered there */
+.sh-typ { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; margin: 8px 8px 6px; padding: 4px 4px 10px 12px; border-radius: 9px; background: var(--accent-soft); font-size: 13px; }
+.sh-typ .btn { grid-column: 1 / -1; min-height: 40px; margin: 4px 8px 0 0; font-size: 14px; font-weight: 600; }
 /* the floor tabs: the sheets of the same floor, one per discipline — in the row over the drawing, never on it */
 .floor-tabs { position: relative; flex: 0 1 auto; align-self: stretch; display: flex; align-items: center; gap: 7px; min-width: 0; margin-left: 6px; }
 .floor-tabs[hidden] { display: none; }
@@ -2167,6 +2171,29 @@ button.ob-th { cursor: pointer; }
 .rv-who span, .rv-what span { color: var(--muted); overflow-wrap: anywhere; }
 .rv-what select { width: 100%; height: 38px; padding: 0 8px; border: 1px solid var(--accent); border-radius: 7px; background: var(--panel-2); font-size: 14px; }
 .rv-what select + b { margin-top: 5px; }
+/* Typical floors: a row per sheet, its floors as they're written, one to tap for each */
+.ty-win { width: min(660px, 100%); }
+.ty-discs { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 18px; padding: 8px 18px; border-bottom: 1px solid var(--border); }
+.ty-discs label, .ty-top { display: flex; align-items: center; gap: 9px; min-height: 40px; cursor: pointer; }
+.ty-row { padding: 6px 18px 12px; border-bottom: 1px solid var(--border); }
+.ty-top b { flex: none; font-size: 15px; }
+.ty-name { flex: 1 1 auto; min-width: 0; color: var(--muted); overflow-wrap: anywhere; }
+.ty-n { flex: none; margin-left: auto; color: var(--accent); }
+.ty-n.none { color: var(--muted); }
+.ty-set { display: flex; align-items: flex-start; gap: 8px 14px; margin: 2px 0 0 31px; }
+.ty-fl { flex: none; display: flex; align-items: center; gap: 8px; color: var(--muted); }
+.ty-fl input { width: 92px; height: 42px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel-2); color: var(--text); font-size: 16px; }
+.ty-chips { display: flex; flex-wrap: wrap; gap: 7px; min-width: 0; }
+.ty-chip { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 44px; height: 42px; padding: 0 12px; border: 1.5px solid var(--accent); border-radius: 9px; background: var(--accent-soft); font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; cursor: pointer; }
+.ty-chip.off { border: 1.5px dashed var(--border); background: none; color: var(--muted); font-weight: 400; text-decoration: line-through; }
+.ty-chip.theirs { text-decoration: none; }
+.ty-chip.own { border-color: transparent; background: var(--panel-2); cursor: default; }
+.ty-chip small { display: inline-block; color: var(--muted); font-size: 12.5px; font-weight: 400; }
+.ty-nums { margin: 8px 0 0 31px; color: var(--muted); font-size: 13.5px; }
+.ty-nums:empty, .ty-row.off .ty-set, .ty-row.off .ty-nums { display: none; }
+.ty-more { display: block; padding: 12px 18px; }
+.ty-more select { width: 100%; max-width: 420px; height: 42px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel-2); font-size: 15px; }
+.ty-none { margin: 0; padding: 16px 18px 2px; }
 .rv-win footer { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; padding: 12px 18px; border-top: 1px solid var(--border); }
 .rv-win footer label { display: flex; align-items: center; gap: 9px; }
 .rv-win footer input[type='text'] { width: 170px; height: 38px; padding: 0 10px; border: 1px solid var(--border); border-radius: 7px; background: var(--panel-2); font-size: 16px; }
@@ -2206,6 +2233,10 @@ button.ob-th { cursor: pointer; }
   .rv-pair { display: none; }
   .rv-what { grid-column: 2; }
   .rv-win footer { padding: 10px 14px; }
+  .ty-row, .ty-discs, .ty-more { padding-left: 14px; padding-right: 14px; }
+  .ty-top { flex-wrap: wrap; row-gap: 0; }
+  .ty-name { flex-basis: 100%; order: 3; margin-left: 31px; }
+  .ty-set { flex-direction: column; }
   .rv-win footer .btn { width: 100%; margin: 0; }
   .rev-key { flex-wrap: wrap; justify-content: center; gap: 8px 14px; }
 }

@@ -73,6 +73,7 @@
     'action:print-preview': ['printer', 'Print / PDF', 'Print preview of the drawing with its markups, then print or save as PDF'],
     'action:add-photo': ['cameraplus', 'Attach Photo', 'Attach photos to the selected markup (they open in Bluebeam too)'],
     'action:attachments': ['clip', 'Attachments', 'Photos and files attached to this PDF and its markups'],
+    'action:typ-floors': ['floors', 'Typical Floors', 'Typical floors: a sheet that covers several floors (4th–10th Floor Plan) gets a page for each of them, numbered A-104.00-5F, -6F…'],
     'action:new-revisions': ['swap', 'New Revisions', 'New revisions: swap in the architect\'s newer sheets (one, or a whole set). Your markups stay, and the old sheets are kept'],
     'action:compare': ['compare', 'Compare', 'Compare revisions: lay this page over another (an older revision): what changed shows red and blue — then cloud the changes'],
     'action:layers': ['layerset', 'Layers', "Layers: show or hide the drawing's own layers (from CAD) and your markup layers; make layers and put markups on them, like Bluebeam's Layers panel"],
@@ -144,7 +145,7 @@
       ['action:snap-markup', 'Snap to markups'], ['action:snap-drawing', 'Snap to the drawing'], ['action:repeat-tool', 'Repeat the tool'],
     ]],
     ['document', 'Document', [
-      ['action:auto-sheets', 'Auto Sheets…'], ['action:read-scans', 'Read scanned sheets…'], ['action:sheet-report', 'Index Report…'], ['action:page-labels', 'Page labels…'], ['action:new-revisions', 'New revisions…'], ['action:compare', 'Compare revisions…'], '-',
+      ['action:auto-sheets', 'Auto Sheets…'], ['action:read-scans', 'Read scanned sheets…'], ['action:sheet-report', 'Index Report…'], ['action:page-labels', 'Page labels…'], ['action:typ-floors', 'Typical floors…'], ['action:new-revisions', 'New revisions…'], ['action:compare', 'Compare revisions…'], '-',
       ['action:append-pdf', 'Append pages from a PDF…'], ['action:insert-blank', 'Insert blank page after this one'], ['action:rotate-ccw', 'Rotate left'], ['action:rotate-cw', 'Rotate right'], ['action:delete-page', 'Delete page'], '-',
       ['action:attachments', 'Attachments'], ['action:file-trades', 'Trades in this file…'], ['action:file-cons', 'Contractors in this file…'], ['action:reload-markups', 'Reload markups from the PDF…'], ['action:lengths-to-dimensions', 'Lengths into dimensions…'],
     ]],

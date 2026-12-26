@@ -245,6 +245,77 @@
     return doc.save();
   }
 
+  /** Pages with the same drawing as a sheet's (a typical floor's plan, once for each of its floors): the drawing is in the file
+   *  once. list: [{ src, at, tag }] in the order they go in — src: the sheet's page as it is now, at: the new page's place then,
+   *  tag: the floor, written on it (writeFloor). files: { bytes, orig }, changed alike. */
+  async function floorPages(files, list) {
+    const out = [];
+    for (const b of [files.bytes, files.orig]) {
+      if (!b) {
+        out.push(null);
+        continue;
+      }
+      const doc = await PDFDocument.load(b, { ignoreEncryption: true, updateMetadata: false });
+      const font = await doc.embedFont(StandardFonts.HelveticaBold), pages = doc.getPages().slice();
+      for (const x of list) {
+        const page = twinPage(doc, pages[x.src].node, (d) => subOf(d) === 'Link' && !d.has(N(APP_KEY)));
+        if (x.tag) writeFloor(doc, page, x.tag, font);
+        doc.insertPage(x.at, page);
+        shiftRevs(doc, x.at, 1);
+        shiftFlat(doc, x.at, 1);
+      }
+      out.push(await doc.save());
+    }
+    return { bytes: out[0], orig: out[1] };
+  }
+  /** Another page with a page's drawing: the drawing itself is shared, the rest is its own (what's written on one isn't on the
+   *  other). Markups flattened into the page stay on that one. keep(d): the annotations it gets a copy of. */
+  function twinPage(doc, node, keep) {
+    const ctx = doc.context, map = new Map(), not = new Set(['Parent', 'Annots', 'B', 'AA', 'StructParents', 'Thumb', 'PresSteps']);
+    for (const [k, v] of node.entries()) if (!not.has(k.decodeText())) map.set(k, v);
+    for (const k of ['Resources', 'MediaBox', 'CropBox', 'Rotate']) {
+      const v = node.getInheritableAttribute(N(k)); // (the page tree's, where the page has none of its own)
+      if (v) map.set(N(k), v);
+    }
+    const c = node.lookup(N('Contents')), raws = c instanceof PDFArray ? c.asArray() : node.get(N('Contents')) ? [node.get(N('Contents'))] : [];
+    map.set(N('Contents'), ctx.obj(raws.filter((raw) => { const st = ctx.lookup(raw); return !(st && st.dict && st.dict.has(N(FLAT_KEY))); })));
+    const r = ctx.lookup(map.get(N('Resources')));
+    if (r instanceof PDFDict) {
+      const own = r.clone(ctx);
+      for (const k of ['Font', 'XObject', 'ExtGState', 'Properties']) if (own.lookup(N(k)) instanceof PDFDict) own.set(N(k), own.lookup(N(k)).clone(ctx));
+      map.set(N('Resources'), own);
+    }
+    if (map.get(N('VP')) && ctx.lookup(map.get(N('VP'))) instanceof PDFArray) map.set(N('VP'), ctx.lookup(map.get(N('VP'))).clone(ctx));
+    const leaf = PDFPageLeaf.fromMapWithContext(map, ctx), ref = ctx.register(leaf), page = PDFPage.of(leaf, ref, doc), arr = node.Annots(), mine = [];
+    for (const raw of arr ? arr.asArray() : []) {
+      const d = ctx.lookup(raw);
+      if (!(d instanceof PDFDict) || !keep(d)) continue;
+      const own = d.clone(ctx);
+      own.set(N('P'), ref);
+      own.delete(N('StructParent'));
+      mine.push(ctx.register(own));
+    }
+    if (mine.length) leaf.set(N('Annots'), ctx.obj(mine));
+    return page;
+  }
+  /** The floor on a typical sheet's page: "-5F" by the title block's number (or A-104.00-5F, where that has no room after it), its own
+   *  title over the sheet's, and a bar saying the page was added. tag: [{ quad (its corners), bar, text: [{ t, from, to (its line, in the
+   *  page's points), size }] }]. */
+  function writeFloor(doc, page, tag, font) {
+    const n = (v) => +v.toFixed(3), light = '0.859 0.918 0.996 rg', dark = '0.071 0.29 0.612 rg';
+    isolate(doc, page);
+    const f = page.node.newFontDictionary('Floor', font.ref).toString(), out = [];
+    for (const b of tag) {
+      out.push(`q ${b.bar ? dark : light} ${b.quad.map((p, k) => `${n(p[0])} ${n(p[1])} ${k ? 'l' : 'm'}`).join(' ')} h f ${b.bar ? '1 g' : dark}`);
+      for (const x of b.text) {
+        const t = sanitize(x.t, font), dx = x.to[0] - x.from[0], dy = x.to[1] - x.from[1], len = Math.hypot(dx, dy), wide = font.widthOfTextAtSize(t, x.size), c = dx / len, s = dy / len;
+        if (t && len > 0 && wide > 0) out.push(`BT ${f} ${n(x.size)} Tf ${n((len / wide) * 100)} Tz ${n(c)} ${n(s)} ${n(-s)} ${n(c)} ${n(x.from[0])} ${n(x.from[1])} Tm ${font.encodeText(t).toString()} Tj ET`);
+      }
+      out.push('Q');
+    }
+    page.node.addContentStream(doc.context.register(doc.context.flateStream(out.join(' ') + '\n')));
+  }
+
   async function newDocument() {
     const doc = await PDFDocument.create();
     doc.addPage([1224, 792]); // 17x11 tabloid landscape
@@ -260,7 +331,7 @@
    * annotation carries an appearance stream drawn from the same shape ops
    * as the screen, so it looks identical in every viewer.
    * ------------------------------------------------------------------ */
-  const { PDFName, PDFString, PDFHexString, PDFArray, PDFDict, PDFNumber, PDFBool, PDFRef } = PDFLib;
+  const { PDFName, PDFString, PDFHexString, PDFArray, PDFDict, PDFNumber, PDFBool, PDFRef, PDFPage, PDFPageLeaf } = PDFLib;
   const APP_KEY = 'IshMarkup';
   const r1 = (v) => Math.round(v * 10) / 10;
   const r3 = (v) => Math.round(v * 1000) / 1000;
@@ -1495,7 +1566,7 @@
   /** Swap sheets for newer ones, and add the ones the set doesn't have.
    *  files: { bytes, orig } — the drawing, and the file as it was opened (with other programs' own markups), changed alike.
    *  others: the new PDFs, [{ bytes, bare }] (bare: without its markups; those come in as markups of `bytes` only).
-   *  plan: { rev: {id, name, file, when, by}, swap: [{page, src, from, fit, map, move, no, was}], add: [{after, src, from, fit}],
+   *  plan: { rev: {id, name, file, when, by}, swap: [{page, src, from, fit, map, move, no, was, tag}], add: [{after, src, from, fit}],
    *  flat: the flattens whose markups on the replaced sheets come back as markups, goes: [src][page] → the page of the set (as it is now; "+k" for the k-th added) its links to that sheet go to }.
    *  Returns { bytes, orig, key, back }: key, the old sheets' file name in the PDF; back: those markups. */
   async function swapSheets(files, others, plan) {
@@ -1553,13 +1624,18 @@
         idx.forEach((i, k) => got.set(`${src}|${i}`, pages[k]));
       }
       const pages = doc.getPages().slice(); // (as they are before any is added)
+      const fitted = new Set(), font = plan.swap.some((w) => w.tag) ? await doc.embedFont(StandardFonts.HelveticaBold) : null;
       for (const w of plan.swap) {
-        const page = pages[w.page], copied = got.get(`${w.src}|${w.from}`);
+        const page = pages[w.page], key = `${w.src}|${w.from}`, sheet = got.get(key);
+        if (!fitted.has(key)) fitCopied(doc, sheet, w.fit);
+        fitted.add(key);
+        // (a typical sheet: on each of its floors' pages too, the drawing there once)
+        const copied = plan.swap.some((x) => x !== w && x.src === w.src && x.from === w.from) ? twinPage(doc, sheet.node, () => true) : sheet;
         const stay = annotsOf(doc, page).filter((e) => !ofDrawing(e.d));
         // markups this app can't change (another program's sticky notes, stamps) follow the drawing when it moved
         if (w.map) for (const { d } of stay) if (!IMPORTABLE.has(subOf(d)) || (subOf(d) === 'Stamp' && !d.has(N(APP_KEY)))) moveRect(doc.context, d, w.map);
-        fitCopied(doc, copied, w.fit);
         putDrawing(doc, page, copied, stay.map((e) => e.raw), plan.rev.id);
+        if (w.tag) writeFloor(doc, page, w.tag, font);
       }
       for (const a of add) {
         const copied = got.get(`${a.src}|${a.from}`);
@@ -3211,5 +3287,5 @@
     return doc.save();
   }
 
-  PE.pdfio = { addText, obsTag, indexReport, punchReport, openItemsReport, flatten, unflatten, annotate, extractMarkups, layerUse, extractViewports, rotatePage, deletePage, appendPdf, insertBlank, swapSheets, putBackSheet, locked, newDocument, updateEmbeddedFiles, attachmentDescriptions, labelNumber, labelRanges, rangeLabel, setPageLabels, setOutlines };
+  PE.pdfio = { addText, obsTag, indexReport, punchReport, openItemsReport, flatten, unflatten, annotate, extractMarkups, layerUse, extractViewports, rotatePage, deletePage, appendPdf, insertBlank, floorPages, swapSheets, putBackSheet, locked, newDocument, updateEmbeddedFiles, attachmentDescriptions, labelNumber, labelRanges, rangeLabel, setPageLabels, setOutlines };
 })();

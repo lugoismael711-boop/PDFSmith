@@ -241,7 +241,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.99.55';
+  const APP_VERSION = '1.99.56';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -1972,7 +1972,11 @@
     updateFloorTabs();
     if (look.v && look.page !== i) lookAt('new'); // (another sheet: the one left is as it is again)
     updateRevBar();
-    $$('#sh-list .sh-row').forEach((r) => r.classList.toggle('cur', +r.dataset.shPage === i));
+    $$('#sh-list .sh-row').forEach((r) => {
+      r.classList.toggle('cur', +r.dataset.shPage === i);
+      const dot = +r.dataset.shPage === i && r.querySelector('.sh-new');
+      if (dot) { dot.remove(); ty.fresh.delete(r.querySelector('.sh-no').textContent); } // (seen)
+    });
     $$('.thumb').forEach((t) => t.classList.toggle('active', +t.dataset.page === i));
     const t = $(`.thumb[data-page="${i}"]`);
     if (t) {
@@ -2980,7 +2984,7 @@
         if (HW.edit || padInkMarkup() || padTextMarkup()) placePad(); // what's written goes on the drawing
         closePad();
       }
-      for (const [id, close] of [['#schedules', closeSchedules], ['#sheet-report', closeSheetReport], ['#compare', closeCompare], ['#revisions', closeRevisions], ['#as-review', closeReview], ['#con-lists', closeConLists], ['#room-lists', closeRoomLists], ['#print-preview', closePreview], ['#signoff', closeSignOff], ['#photo-viewer', closeViewer]]) if (!$(id).hidden) close();
+      for (const [id, close] of [['#schedules', closeSchedules], ['#sheet-report', closeSheetReport], ['#compare', closeCompare], ['#revisions', closeRevisions], ['#typfloors', closeTypical], ['#as-review', closeReview], ['#con-lists', closeConLists], ['#room-lists', closeRoomLists], ['#print-preview', closePreview], ['#signoff', closeSignOff], ['#photo-viewer', closeViewer]]) if (!$(id).hidden) close();
       closeReview();
       closeSheetReport();
       closeCompletion();
@@ -19057,7 +19061,8 @@
 
   /* ---------------- Auto Sheets: page labels, bookmarks and links from the drawings' own text, in one click ---------------- */
   // a sheet number as drawings write it: A-101, A101, A1.01, A-501A, FP-101, S2.1, G-001…
-  const SHEET_NO_RE = /^[A-Z]{1,3}[-.]?\d{1,4}(?:[.-]\d{1,3})?[A-Z]{0,2}$/;
+  // (A-104.00-5F: the 5th floor's page of a typical sheet, A-104.00)
+  const SHEET_NO_RE = /^[A-Z]{1,3}[-.]?\d{1,4}(?:[.-]\d{1,3})?[A-Z]{0,2}(?:-\d{1,3}F)?$/;
   const isSheetNo = (s) => SHEET_NO_RE.test(String(s || '').toUpperCase());
   const sheetKey = (s) => String(s || '').toUpperCase().replace(/[‐-―−]/g, '-').replace(/\s+/g, '');
   const looseKey = (s) => sheetKey(s).replace(/[-._]/g, '');
@@ -19070,8 +19075,13 @@
   function sheetNoOf(l) {
     const s = String(l || '').trim();
     if (isSheetNo(s)) return s;
-    const m = /^([A-Z]{1,3}[-.]?\d{1,4}(?:[.-]\d{1,3})?[A-Z]{0,2})(?:\s*[-–—:|]\s*|\s+)\S/i.exec(s);
+    const m = /^([A-Z]{1,3}[-.]?\d{1,4}(?:[.-]\d{1,3})?[A-Z]{0,2}(?:-\d{1,3}F)?)(?:\s*[-–—:|]\s*|\s+)\S/i.exec(s);
     return m && isSheetNo(m[1]) ? m[1] : '';
+  }
+  /** The page of one floor of a typical sheet, by its number: "A-104.00-5F" → { base: 'A-104.00', f: 5 }; null for any other. */
+  function floorCopy(no) {
+    const m = /^(.*\d[A-Z]{0,2})-(\d{1,3})F$/i.exec(String(no || '').trim());
+    return m && isSheetNo(m[1]) ? { base: m[1], f: +m[2] } : null;
   }
   /** "A-200.00 - North Elevation": the sheet number, then its name (just the one when it already says the other). */
   function withTitle(no, title) {
@@ -19297,17 +19307,17 @@
    *  drawing, or another PDF: { n, words(i) }. */
   async function findSheets(progress, from) {
     const src = from || { n: state.pages.length, words: pageWords };
-    const n = src.n, words = [];
-    for (let i = 0; i < n; i++) {
-      if (progress && n > 6 && i % 4 === 0) progress(i, n);
+    const count = src.n, words = [], homes = from ? new Map() : floorHomes(), n = count - homes.size; // (a typical sheet's floors: its drawing again)
+    for (let i = 0; i < count; i++) {
+      if (progress && count > 6 && i % 4 === 0) progress(i, count);
       words.push(await src.words(i));
       if (i % 8 === 7) await new Promise((r) => setTimeout(r, 0)); // let the screen keep up
     }
     // text on most sheets (the firm, the project, the field names): not one sheet's title
     const seen = new Map();
-    for (const pw of words) new Set(pw.phrases.map((ph) => normText(ph.text))).forEach((k) => seen.set(k, (seen.get(k) || 0) + 1));
+    for (const [i, pw] of words.entries()) if (!homes.has(i)) new Set(pw.phrases.map((ph) => normText(ph.text))).forEach((k) => seen.set(k, (seen.get(k) || 0) + 1));
     const common = (t) => n >= 3 && (seen.get(normText(t)) || 0) >= Math.max(3, n * 0.6);
-    let cands = words.map(numberCandidates);
+    let cands = words.map((pw, i) => (homes.has(i) ? [] : numberCandidates(pw)));
     // a sheet's number is on that sheet only: one in the same place on most sheets (the project's, a revision's) isn't
     if (n >= 3) {
       const at = new Map();
@@ -19337,6 +19347,7 @@
       return { page: i, label: p ? p.t : '', raw, title: raw, numBox: p ? p.tk.box : null, titleBox: tt ? tt.box : null };
     });
     const completed = sameDecimals(sheets);
+    for (const [i, h] of homes) Object.assign(sheets[i], sheets[h.page], { page: i, label: sheetNoOf(pageLabel(i)), read: '', copy: h.f });
     return { sheets, words, numbered: sheets.filter((s) => s.label).length, completed };
   }
   /** A set's own way of numbering: when most sheets end in .00 (A-200.00), one whose title block says A-200 gets its
@@ -19448,13 +19459,14 @@
       prefixes.add(sh.pre);
     }
     const kept = state.annots.filter((a) => a.type === 'link' && (all || !a.auto)); // yours stay; Auto Sheets' own are made again
+    const homes = floorHomes(labels), onFloor = new Map([...homes].map(([i, h]) => [`${h.page}|${h.f}`, i])); // (a typical sheet's floors: A-104.00-5F is A-104.00, and goes to the 5th floor's pages of the others)
     words.forEach((pw, i) => {
       const taken = [...kept.filter((a) => a.page === i).map((a) => G.rectFrom(a.points[0], a.points[1])), ...sheetLinksOf(state.pages[i])];
       const own = sheetNoOf(labels[i]);
       const mine = [], miss = [];
       for (const ph of pw.phrases) {
         for (const tk of ph.tokens) {
-          const t = targetOf(tk.t, idx);
+          const here = homes.get(i), to = targetOf(tk.t, idx), mate = here && to != null ? onFloor.get(`${to}|${here.f}`) : null, t = mate != null ? mate : to;
           if (t === i) continue;
           const part = t == null ? refPart(tk.t) : '';
           const sh = part && numShape(part);
@@ -19501,7 +19513,8 @@
     const s = String(text || '').toLowerCase().replace(/[‐-―−]/g, '-').replace(/\s+/g, ' ');
     const fl = '(?:floor|flr|fl\\.?|level|lvl|story|storey)';
     let m;
-    if ((m = new RegExp(`\\b(\\d{1,3})(?:st|nd|rd|th)? ?(?:-|–|to|thru|through) ?(\\d{1,3})(?:st|nd|rd|th) ${fl}s?\\b`).exec(s)) && +m[2] > +m[1]) return { key: `F${+m[1]}-${+m[2]}`, name: `${nth(+m[1])}–${nth(+m[2])} Floor` };
+    const all = floorsIn(text), run = all && all.list;
+    if (run && run[run.length - 1] - run[0] === run.length - 1) return { key: `F${run[0]}-${run[run.length - 1]}`, name: `${nth(run[0])}–${nth(run[run.length - 1])} Floor` };
     if ((m = new RegExp(`\\b(\\d{1,3})(?:st|nd|rd|th) ${fl}\\b`).exec(s))) return { key: `F${+m[1]}`, name: `${nth(+m[1])} Floor` };
     if ((m = new RegExp(`\\b(${ORDINALS.slice(1).join('|')}) ${fl}\\b`).exec(s))) return { key: `F${ORDINALS.indexOf(m[1])}`, name: `${nth(ORDINALS.indexOf(m[1]))} Floor` };
     if ((m = /\b(?:level|lvl) ?(\d{1,3})\b/.exec(s))) return { key: `F${+m[1]}`, name: `Level ${+m[1]}` };
@@ -19517,6 +19530,65 @@
     if (/\btypical (floor|level)s?\b/.test(s)) return { key: 'TYP', name: 'Typical Floor' };
     if (/\bsite\b/.test(s)) return { key: 'SITE', name: 'Site' };
     return null;
+  }
+  const F_NUM = `(?:\\d{1,3}(?:st|nd|rd|th)?|${ORDINALS.slice(1).join('|')})`, F_TO = '(?:[-‐-―−]|\\bto\\b|\\bthru\\b|\\bthrough\\b)', F_AND = '(?:,\\s*(?:and\\b|&)?|&|\\+|/|\\band\\b)';
+  const F_WORD = '(?:floors?|flrs?\\.?|fls?\\.?|levels?|lvls?\\.?|stor(?:y|ey|ies|eys))';
+  const F_LIST = `${F_NUM}(?:\\s*(?:${F_WORD}\\s*)?(?:${F_TO}|${F_AND})\\s*${F_NUM})+`;
+  /** Floors written as people do: "4-10", "4th thru 10th", "4-6, 8", "2 & 3" → [4, 5, … 10]; null when they aren't. */
+  function floorList(text) {
+    const s = String(text || '').trim().toLowerCase(), re = new RegExp(`(${F_NUM})|(${F_TO})|(${F_AND})|(\\s+|${F_WORD})|(.)`, 'g'), out = [];
+    let m, prev = null, sep = 'and';
+    while ((m = re.exec(s))) {
+      if (m[5]) return null;
+      if (m[2] || m[3]) {
+        if (sep || prev == null) return null;
+        sep = m[2] ? 'to' : 'and';
+      }
+      if (!m[1]) continue;
+      const n = /^\d/.test(m[1]) ? parseInt(m[1], 10) : ORDINALS.indexOf(m[1]);
+      if (!sep || n < 1 || n > 150 || (prev != null && n <= prev)) return null;
+      if (sep === 'to') for (let k = prev + 1; k < n; k++) out.push(k);
+      out.push(n);
+      prev = n;
+      sep = '';
+    }
+    return out.length && !sep && out.length <= 80 ? out : null;
+  }
+  /** The floors a typical sheet's name gives — "4th–10th Floor Plan", "FLOORS 4 THRU 10", "2nd, 3rd & 5th Floor Plan", "Typical Floor
+   *  Plan (4-10)" → { list: [4, … 10], from, to: where it says so, whole: with its "floor", level: it says Level }. Null when it names
+   *  one floor, or none. (1st & 2nd Floor Plans: two plans on one sheet, not a typical one.) */
+  function floorsIn(name) {
+    const s = String(name || ''), typ = /\btyp(?:ical\b|\.|\b)/i.test(s);
+    const ok = (txt, at, whole, noun) => {
+      const list = floorList(txt);
+      if (!list || list.length < 2 || (!typ && !new RegExp(F_TO, 'i').test(txt) && /\bplans\b/i.test(s))) return null;
+      return { list, from: at, to: at + (whole || txt).length, whole: !!whole, level: /^l/i.test(noun || '') };
+    };
+    // (Stair 1 - 2nd Floor, Level 2 - 3 Bedroom: a dash between two things)
+    let m = new RegExp(`(^|[^\\w/.])((${F_LIST})\\s*(${F_WORD}))(?![a-z])`, 'i').exec(s);
+    if (m) {
+      const at = m.index + m[1].length, two = /^\d{1,3}\s+[-‐-―−]\s+\d{1,3}(?:st|nd|rd|th)/i.test(m[3]) || /\b(?:stairs?|building|bldg\.?|phase|part|unit|type|area|section|option|scheme|wing|tower|zone|no\.?|#)\s*$/i.test(s.slice(0, at));
+      const r = two ? null : ok(m[3], at, m[2], m[4]);
+      if (r) return r;
+    }
+    m = new RegExp(`\\b(${F_WORD})\\s*(?:nos?\\.?\\s*)?[:#]?\\s*(${F_LIST})(?![\\d'"”/]|\\s*(?:hr|hour|bed|br\\b))`, 'i').exec(s);
+    if (m) {
+      const r = !typ && !/s\.?$/i.test(m[1]) && /\s[-‐-―−]\s/.test(m[2]) ? null : ok(m[2], m.index, m[0], m[1]);
+      if (r) return r;
+    }
+    m = typ && new RegExp(`(^|[^\\w/.])(${F_LIST})(?![\\d'"”/]|\\s*(?:hr|hour|bed|br\\b))`, 'i').exec(s);
+    return m ? ok(m[2], m.index + m[1].length, '', '') : null;
+  }
+  /** A typical sheet's name on the page of one of its floors: "4th–10th Floor Plan" → "5th Floor Plan"; "Typical Floor Plan" → "Typical
+   *  Floor Plan - 5th Floor". In capitals when it is. */
+  function floorTitle(name, f) {
+    const s = String(name || '').trim(), caps = !/[a-z]/.test(s.replace(/(\d)(?:st|nd|rd|th)\b/g, '$1')) && /[A-Z]/.test(s), all = floorsIn(s);
+    const say = (level) => { const t = level ? `Level ${f}` : `${nth(f)} Floor`; return caps ? t.toUpperCase() : t; };
+    const one = all ? null : new RegExp(`\\b(\\d{1,3}(?:st|nd|rd|th)|${ORDINALS.slice(1).join('|')})\\s+(floor|flr|fl\\.?|level|lvl|story|storey)(?![a-z])|\\b(level|lvl|floor|flr)\\s*(\\d{1,3})(?![\\da-z])`, 'i').exec(s);
+    const at = all && all.whole ? [all.from, all.to, all.level] : one ? [one.index, one.index + one[0].length, /^l/i.test(one[3] || '')] : null;
+    if (at) return `${s.slice(0, at[0]).replace(/\btyp(?:ical|\.)?\s*(?:of\s*)?$/i, '')}${say(at[2])}${s.slice(at[1])}`.trim();
+    const bare = all ? `${s.slice(0, all.from).replace(/[\s(,:–—-]+$/, '')}${s.slice(all.to).replace(/^\s*\)/, '')}`.trim() : s;
+    return bare ? `${bare} - ${say()}` : say();
   }
   /** A floor as you typed it: "1st", "3", "ground", "Cellar" — or your own name for it. */
   function floorFromInput(v) {
@@ -19547,11 +19619,25 @@
       if (o.from || !o.no) continue;
       const core = numCore(o.no);
       const pref = (d) => (d === 'Architectural' ? -1 : discRank(d)); // said as the architectural sheet's, first
-      const same = out.filter((x) => x !== o && x.from === 'name' && x.disc !== o.disc && core && numCore(x.no) === core).sort((a, b) => pref(a.disc) - pref(b.disc));
+      const same = out.filter((x) => x !== o && x.from === 'name' && x.disc !== o.disc && core && numCore(x.no) === core && !floorCopy(x.no)).sort((a, b) => pref(a.disc) - pref(b.disc));
       if (same.length && new Set(same.map((x) => x.fl.key)).size === 1) {
         o.fl = same[0].fl;
         o.from = `as ${same[0].no}`;
       }
+    }
+    // a typical sheet with a page for each of its floors (A-104.00-5F…): each is its floor's, and the sheet itself its first floor's
+    const made = new Map(), one = (f) => ({ key: `F${f}`, name: `${nth(f)} Floor` });
+    for (const o of out) {
+      const c = floorCopy(o.no);
+      if (!c) continue;
+      (made.get(baseKey(c.base)) || made.set(baseKey(c.base), []).get(baseKey(c.base))).push(c.f);
+      if (o.from !== 'set') Object.assign(o, { fl: one(c.f), from: 'name' });
+    }
+    if (made.size) for (const o of out) {
+      const l = !floorCopy(o.no) && o.no && made.get(baseKey(o.no));
+      if (!l || (o.fl && !/^F\d+-|^TYP$/.test(o.fl.key))) continue;
+      const all = floorsIn(o.name) || (o.fl && floorsIn(o.fl.name)), left = all ? all.list.filter((f) => !l.includes(f)) : [], f = left.length ? left[0] : Math.min(...l) - 1;
+      if (f > 0) Object.assign(o, { fl: one(f), from: o.from || 'name' });
     }
     return out.map((o) => ({ ...o, floor: o.fl ? o.fl.name : '', fkey: o.fl ? o.fl.key : '' }));
   }
@@ -19632,6 +19718,452 @@
     viewer.scrollTop = b.el.offsetTop + fy * b.vp.height * state.scale - viewer.clientHeight / 2;
     setCurrent(t);
   }
+  /* ---------------- Typical floors: a page for every floor a typical sheet covers ----------------
+   * "4th–10th Floor Plan" is one sheet for seven floors. Document › Typical floors… (offered in the Sheets panel) makes the pages the
+   * set doesn't have: the same drawing (in the file once), right after the sheet, in floor order, each numbered with its floor
+   * (A-104.00-5F, floorCopy: the sheet itself stays A-104.00, for its first floor). The spaces come along as that floor's, the
+   * fixtures as not done; what was found on a floor (punch, photos, notes) stays on its page. One step for Undo. */
+  const ty = { open: false, rows: [], fresh: new Map(), things: true };
+  const NOT_PLAN = /\b(elevations?|sections?|details?|schedules?|notes?|risers?|partitions?|assembl(?:y|ies))\b/i;
+  /** The pages of a typical sheet's floors that are in the set: [{ page, f }], the lowest first. */
+  function floorPagesOf(no, g = sheetGroups()) {
+    const k = baseKey(no), out = [];
+    if (no && !floorCopy(no)) for (const x of g) { const c = floorCopy(x.no); if (c && baseKey(c.base) === k) out.push({ page: x.page, f: c.f }); }
+    return out.sort((a, b) => a.f - b.f);
+  }
+  /** Each page that's a floor of a typical sheet → that sheet's page. */
+  function floorHomes(labels = allLabels()) {
+    const idx = sheetIndex(labels), out = new Map();
+    labels.forEach((l, i) => { const c = floorCopy(sheetNoOf(l)), t = c && idx.find(c.base); if (t != null && t !== i) out.set(i, { page: t, f: c.f }); });
+    return out;
+  }
+  /** [4, 5, 6, 8] → "4-6, 8". */
+  const floorsText = (l) => l.filter((f, i) => l[i - 1] !== f - 1).map((f) => { let to = f; while (l.includes(to + 1)) to++; return to > f ? `${f}-${to}` : `${f}`; }).join(', ');
+  /** What a plan is, its floor aside: "5th Floor Reflected Ceiling Plan" → "reflected ceiling plan". */
+  const planKind = (name) => floorTitle(name, 0).replace(/\b(0th floor|level 0)\b/i, ' ').replace(/\btyp(ical)?\b|\bfloors?\b/gi, ' ').toLowerCase().replace(/[^a-z]+/g, ' ').replace(/\bplans\b/, 'plan').trim();
+  /** A sheet's row in the window: null when it's one floor's (asked: you picked it, so it's shown whatever its name says). */
+  function typRow(x, g, asked) {
+    if (!x || !x.no || floorCopy(x.no)) return null;
+    const all = floorsIn(x.name) || floorsIn(x.floor), plan = /\bplans?\b|\brcp\b|\blayout\b/i.test(x.name) || !x.name;
+    if (!asked && (NOT_PLAN.test(x.name) || isElev(x.page) || (!all && !(plan && (x.fkey === 'TYP' || /\btyp(ical\b|\.|\b)/i.test(x.name)) && /\b(floor|level)/i.test(`${x.name} ${x.floor}`))))) return null;
+    const own = /^F(\d+)$/.exec(x.fkey), rec = state.sheetIndex && state.sheetIndex.sheets.find((s) => s.page === x.page);
+    const r = { page: x.page, no: x.no, name: x.name || (rec && rec.name) || '', disc: x.disc || '', have: floorPagesOf(x.no, g), off: new Set(), theirs: new Map(), on: true };
+    r.home = r.have.length && own ? +own[1] : null;
+    typFloors(r, all ? all.list : r.have.length && own ? [+own[1], ...r.have.map((h) => h.f)].sort((a, b) => a - b) : asked && own ? [+own[1]] : [], g);
+    r.text = floorsText(r.list);
+    return r;
+  }
+  function typFloors(r, list, g = sheetGroups()) {
+    r.list = list;
+    r.first = r.home != null ? r.home : list.length ? list[0] : null;
+    // a floor with a sheet of its own (A-107.00, 7th Floor Plan): not made again, unless you tap it
+    const kind = planKind(r.name);
+    for (const f of list) {
+      const own = f === r.first || r.theirs.has(f) ? null : g.find((x) => x.page !== r.page && x.disc === r.disc && x.fkey === `F${f}` && !floorCopy(x.no) && planKind(x.name) === kind);
+      if (!own) continue;
+      r.theirs.set(f, own.no || `page ${own.page + 1}`);
+      r.off.add(f);
+    }
+  }
+  /** The floors a row makes pages for. */
+  const typNew = (r) => (r.on ? r.list.filter((f) => f !== r.first && !r.off.has(f) && !r.have.some((h) => h.f === f)) : []);
+  const typRows = (g = sheetGroups()) => g.map((x) => typRow(x, g)).filter(Boolean);
+  /** The typical sheets that still have floors without a page, as offered in the Sheets panel until it's closed there. */
+  function typOffer(g) {
+    if (docBusy || !/\btyp|\b(thru|through|to)\b|\d.*[-‐-―−,&].*\d/i.test(g.map((x) => (floorCopy(x.no) ? '' : `${x.name} ${x.floor}`)).join('\n'))) return null;
+    const l = typRows(g).filter((r) => typNew(r).length || (!r.list.length && !r.have.length)), sig = l.map((r) => `${r.no}:${floorsText(typNew(r))}`).join('|');
+    return l.length && !store.get('pe:typSeen', []).includes(sig) ? { l, sig } : null;
+  }
+  const typSeen = (sig) => sig && store.set('pe:typSeen', [...store.get('pe:typSeen', []).filter((x) => x !== sig), sig].slice(-60));
+
+  function openTypical() {
+    if (!state.doc) return toast('Open your drawing first');
+    if (docBusy) return;
+    const g = sheetGroups();
+    if (!g.some((x) => x.no)) return toastAction('The sheets have no numbers yet. Auto Sheets reads them from the title blocks', 'Auto Sheets', autoSheets, 9000);
+    const l = typRows(g), discs = [...new Set(l.map((r) => r.disc))].sort((a, b) => discRank(a) - discRank(b));
+    const first = discs.includes('Architectural') ? 'Architectural' : discs[0];
+    Object.assign(ty, { open: true, going: false, rows: l, discs, on: new Set([first]), doc: state.doc });
+    $('#ty-things').checked = ty.things;
+    drawTypical();
+    $('#toast').hidden = true;
+    $('#typfloors').hidden = false;
+    $('#ty-body').scrollTop = 0;
+    return undefined;
+  }
+  function closeTypical() {
+    ty.open = false;
+    $('#typfloors').hidden = true;
+    $('#ty-body').innerHTML = '';
+  }
+  const typShown = () => ty.rows.filter((r) => r.asked || ty.on.has(r.disc));
+  function drawTypical() {
+    const g = sheetGroups(), left = g.filter((x) => x.no && !floorCopy(x.no) && !ty.rows.some((r) => r.page === x.page));
+    $('#ty-body').innerHTML = `${ty.discs.length > 1 ? `<div class="ty-discs"><b>Make the pages for</b>${ty.discs.map((d) => `<label><input type="checkbox" data-ty-disc="${esc(d)}"${ty.on.has(d) ? ' checked' : ''} /> ${esc(d || 'No discipline')}</label>`).join('')}</div>` : ''}` +
+      typShown().map((r) => `<div class="ty-row" data-ty="${r.page}"></div>`).join('') +
+      (ty.rows.length ? '' : '<p class="ty-none">No sheet\'s name says it covers more than one floor (4th–10th Floor Plan). Pick the sheet, then type its floors.</p>') +
+      (left.length ? `<label class="ty-more"><select id="ty-add" aria-label="Another sheet"><option value="">${ty.rows.length ? 'Another sheet…' : 'Pick the sheet…'}</option>${left.map((x) => `<option value="${x.page}">${esc(withTitle(x.no, x.name))}</option>`).join('')}</select></label>` : '');
+    typShown().forEach((r) => drawTypRow(r));
+    typGo();
+  }
+  function drawTypRow(r, typing) {
+    const el = $(`#ty-body [data-ty="${r.page}"]`);
+    if (!el) return;
+    if (!typing) {
+      el.innerHTML = `<label class="ty-top"><input type="checkbox" data-ty-on${r.on ? ' checked' : ''} /><b>${esc(r.no)}</b><span class="ty-name">${esc(r.name)}</span><span class="ty-n"></span></label>` +
+        `<div class="ty-set"><label class="ty-fl">Floors <input type="text" data-ty-list value="${esc(r.text)}" placeholder="4-10" autocomplete="off" autocapitalize="off" spellcheck="false" /></label><div class="ty-chips"></div></div><p class="ty-nums"></p>`;
+    }
+    el.classList.toggle('off', !r.on);
+    const n = typNew(r), nums = n.map((f) => `${f}F`);
+    el.querySelector('.ty-n').classList.toggle('none', !n.length);
+    el.querySelector('.ty-n').textContent = !r.on ? '' : r.bad ? 'Type floors like 4-10' : n.length ? `${plural(n.length, 'new page')}` : r.list.length ? 'No new pages' : 'Which floors?';
+    el.querySelector('.ty-chips').innerHTML = r.bad ? '' : r.list.map((f) => {
+      const have = r.have.some((h) => h.f === f), theirs = r.theirs.get(f);
+      if (f === r.first) return `<span class="ty-chip own">${f} <small>this sheet</small></span>`;
+      if (have) return `<span class="ty-chip own">${f} <small>in the set</small></span>`;
+      return `<button type="button" class="ty-chip${r.off.has(f) ? (theirs ? ' off theirs' : ' off') : ''}" data-ty-f="${f}" aria-pressed="${!r.off.has(f)}" title="${r.off.has(f) ? (theirs ? `${esc(theirs)} is the ${nth(f)} floor's own sheet. Tap to make one anyway` : 'Left out. Tap to make it') : 'Tap to leave it out'}">${f}${theirs && r.off.has(f) ? ` <small>${esc(theirs)}</small>` : ''}</button>`;
+    }).join('');
+    el.querySelector('.ty-nums').textContent = !n.length || r.bad ? '' : `Numbered ${r.no}-${nums.length > 3 ? `${nums[0]}, -${nums[1]} … -${nums[nums.length - 1]}` : nums.join(', -')}`;
+  }
+  function typGo() {
+    const n = typShown().reduce((k, r) => k + (r.bad ? 0 : typNew(r).length), 0), b = $('#ty-go');
+    b.disabled = !n || ty.going;
+    b.textContent = ty.going ? 'Making them…' : n ? `Make ${plural(n, 'page')}` : 'Make the pages';
+  }
+  $('#typfloors').addEventListener('input', (e) => {
+    if (!e.target.matches('[data-ty-list]')) return;
+    const r = ty.rows.find((x) => x.page === +e.target.closest('[data-ty]').dataset.ty), l = floorList(e.target.value);
+    r.text = e.target.value;
+    r.bad = !l && !!r.text.trim();
+    typFloors(r, l || []);
+    drawTypRow(r, true);
+    typGo();
+  });
+  $('#typfloors').addEventListener('change', (e) => {
+    const t = e.target, row = t.closest('[data-ty]'), r = row && ty.rows.find((x) => x.page === +row.dataset.ty);
+    if (t.id === 'ty-things') ty.things = t.checked;
+    else if (t.dataset.tyDisc != null) {
+      ty.on[t.checked ? 'add' : 'delete'](t.dataset.tyDisc);
+      drawTypical();
+    } else if (t.id === 'ty-add' && t.value) {
+      const g = sheetGroups(), x = typRow(g[+t.value], g, true);
+      if (!x) return;
+      ty.rows = [...ty.rows, { ...x, asked: true }].sort((a, b) => a.page - b.page);
+      drawTypical();
+      const el = $(`#ty-body [data-ty="${x.page}"] [data-ty-list]`);
+      if (el) { el.focus(); el.select(); }
+    } else if (r && t.matches('[data-ty-on]')) {
+      r.on = t.checked;
+      drawTypRow(r, true);
+      typGo();
+    }
+  });
+  $('#typfloors').addEventListener('click', (e) => {
+    if (e.target.closest('[data-ty-act="close"]')) return closeTypical();
+    if (e.target.closest('#ty-go')) return makeFloors();
+    const b = e.target.closest('[data-ty-f]');
+    if (!b) return undefined;
+    const r = ty.rows.find((x) => x.page === +b.closest('[data-ty]').dataset.ty), f = +b.dataset.tyF;
+    r.off[r.off.has(f) ? 'delete' : 'add'](f);
+    drawTypRow(r, true);
+    const again = $(`#ty-body [data-ty="${r.page}"] [data-ty-f="${f}"]`);
+    if (again) again.focus();
+    return typGo();
+  });
+
+  /* ---- where the floor is written on the page ---- */
+  /** A sheet as it's drawn: its size, words, a part of it on a canvas, and its points in the PDF. */
+  const sheetView = (i) => {
+    const pg = state.pages[i];
+    return {
+      W: pg.vp.width, H: pg.vp.height, k: 1, words: () => pageWords(i), toPdf: (x, y) => pg.vp.convertToPdfPoint(x, y),
+      draw: (R, k) => drawnOn(pg.pdfPage, pg.pdfPage.getViewport({ scale: k, offsetX: -R.x * k, offsetY: -R.y * k }), Math.ceil(R.w * k), Math.ceil(R.h * k), state.ocConfig),
+    };
+  };
+  /** A part of a sheet, to look for room in: a box (in the sheet's points) → true when nothing is drawn there. */
+  async function roomIn(v, r, h) {
+    const m = 3, R = { x: Math.max(m, r.x), y: Math.max(m, r.y) };
+    R.w = Math.min(v.W - m, r.x + r.w) - R.x;
+    R.h = Math.min(v.H - m, r.y + r.h) - R.y;
+    if (!(R.w > 1) || !(R.h > 1)) return { k: 1, empty: () => false };
+    const k = Math.max(0.5, Math.min(Math.max(1, 24 / h), 6, Math.sqrt(4e6 / (R.w * R.h)))), c = await v.draw(R, k), W = c.width, H = c.height, S = W + 1, ink = inkIn(c), sum = new Int32Array(S * (H + 1));
+    c.width = 0;
+    for (let y = 0; y < H; y++) for (let x = 0, row = 0; x < W; x++) {
+      if (ink[y * W + x] > 24) row++;
+      sum[(y + 1) * S + x + 1] = sum[y * S + x + 1] + row;
+    }
+    const empty = (q) => {
+      if (q.x < R.x || q.y < R.y || q.x + q.w > R.x + R.w || q.y + q.h > R.y + R.h) return false;
+      const x0 = Math.floor((q.x - R.x) * k), y0 = Math.floor((q.y - R.y) * k), x1 = Math.min(W, Math.ceil((q.x + q.w - R.x) * k)), y1 = Math.min(H, Math.ceil((q.y + q.h - R.y) * k));
+      return sum[y1 * S + x1] - sum[y0 * S + x1] - sum[y1 * S + x0] + sum[y0 * S + x0] === 0;
+    };
+    return { k, empty };
+  }
+  const boldWide = (t, s) => G.textWidth(t, s) * 1.06;
+  /** Along the text (u) and across it, towards the foot of its letters (w) → a point on the sheet, a box there. */
+  const onText = (d, n) => {
+    const P = (u, w) => [d[0] * u + n[0] * w, d[1] * u + n[1] * w];
+    return { P, bbox: (u0, u1, w0, w1) => G.bbox([P(u0, w0), P(u1, w0), P(u0, w1), P(u1, w1)]) };
+  };
+  /** Where a floor goes on a typical sheet's page: right after the title block's number (box: where that is, when it's known), as
+   *  big; where that has no room, the whole number with it, on the nearest empty spot. f: the widest of its floors (10). */
+  async function floorSpot(v, no, box, f) {
+    const pw = await v.words(), want = baseKey(no), mid = box && [box.x + box.w / 2, box.y + box.h / 2], short = `-${f}F`, full = `${no}${short}`;
+    let tk = null, best = -Infinity;
+    for (const ph of pw.phrases) for (const t of ph.tokens) {
+      if (baseKey(bareWord(t.t)) !== want) continue;
+      const c = [t.box.x + t.box.w / 2, t.box.y + t.box.h / 2], s = mid ? -Math.hypot(c[0] - mid[0], c[1] - mid[1]) : ph.h / 12 + c[0] / v.W + c[1] / v.H;
+      if (s > best) { best = s; tk = t; }
+    }
+    // (d: along the number, n: towards the foot of its letters; a scan's: where it was read, or the bottom right corner)
+    const b = tk ? tk.box : box, d = tk ? tk.ph.dir : [1, 0], n = tk ? tk.ph.n : [0, 1], h = tk ? tk.ph.h : b ? b.h / 1.04 : Math.max(9, Math.min(v.W, v.H) * 0.014);
+    const { bbox } = onText(d, n), on = (p, a) => p[0] * a[0] + p[1] * a[1];
+    const cs = b ? [[b.x, b.y], [b.x + b.w, b.y], [b.x, b.y + b.h], [b.x + b.w, b.y + b.h]] : [[v.W * 0.98, v.H * 0.98]];
+    const a0 = Math.min(...cs.map((c) => on(c, d))), a1 = Math.max(...cs.map((c) => on(c, d))), base = tk ? tk.ph.base : b ? b.y + b.h * 0.79 : v.H * 0.98, ex = Math.max(a1 - a0, h * 4) * 2.2;
+    const { k, empty } = await roomIn(v, bbox(a0 - ex, a1 + ex, base - h * 7, base + h * 6), h);
+    const tag = (u, w, s, t, g = 0) => bbox(u - g, u + boldWide(t, s) + s * 0.36 + g, w - s * 0.92 - g, w + s * 0.2 + g);
+    const spot = (u, w, s, all) => ({ u: u + s * 0.18, base: w, size: s, all, d, n, tk, h, box: tag(u, w, s, all ? full : short) });
+    if (b) for (const q of [1, 0.85, 0.7, 0.55]) if (empty(tag(a1 + h * 0.08, base, h * q, short))) return spot(a1 + h * 0.08, base, h * q, false);
+    // (clear of the letters and lines around it; a bit smaller close by, rather than bigger far away)
+    const to = [(a0 + a1) / 2, base - h * 0.35];
+    let near = null, far = Infinity;
+    for (const q of b ? [0.8, 0.65, 0.5, 0.4] : [1, 0.8, 0.6]) {
+      const s = h * q, w = boldWide(full, s) + s * 0.36, st = Math.max(s * 0.2, 1 / k);
+      for (let u = a0 - ex; u + w <= a1 + ex; u += st) for (let y = base - h * 6; y <= base + h * 6; y += st) {
+        const away = Math.abs(u + w / 2 - to[0]) * 0.6 + Math.abs(y - s * 0.35 - to[1]) + (1 - q) * h * (b ? 5 : 20);
+        if (away < far && empty(tag(u, y, s, full, s * 0.18))) { far = away; near = [u, y, s]; }
+      }
+    }
+    if (near) return spot(...near, true);
+    // nowhere empty: the sheet's bottom right corner, over what's there
+    const s = Math.max(6, Math.min(h * 0.6, 12)), w = boldWide(full, s), u = v.W - 3 - w - s * 0.36, y = v.H - 3 - s * 0.2;
+    return { u: u + s * 0.18, base: y, size: s, all: true, d: [1, 0], n: [0, 1], tk, h, box: { x: u, y: y - s * 0.92, w: w + s * 0.36, h: s * 1.12 } };
+  }
+  const NOT_ORIGINAL = ['ADDED PAGE', 'NOT AN ORIGINAL SHEET'];
+  /** Where a floor's page says which floor it is: over the title in the title block (tbox: where that is, when it's known; name:
+   *  the sheet's), a bar under it saying the page was added. No title to be found (a scan): on the nearest empty spot. at: where
+   *  its number goes (floorSpot), kept clear. names: each floor's title, all to fit. */
+  async function titleSpot(v, no, tbox, name, at, names) {
+    const pw = await v.words(), lap = (p, q) => Math.max(0, Math.min(p.x + p.w, q.x + q.w) - Math.max(p.x, q.x)) * Math.max(0, Math.min(p.y + p.h, q.y + q.h) - Math.max(p.y, q.y));
+    let B = tbox;
+    if (!B && at.tk) {
+      const t = sheetTitle(pw, { t: no, tk: at.tk, ph: at.tk.ph, h: at.tk.ph.h }, () => false);
+      if (t && normText(t.text) === normText(name)) B = t.box;
+    }
+    let l = B ? pw.phrases.filter((p) => lap(p.box, B) > p.box.w * p.box.h * 0.6) : [];
+    if (!l.length && name) l = pw.phrases.filter((p) => normText(p.text) === normText(name)).sort((p, q) => q.box.x + q.box.y - p.box.x - p.box.y).slice(0, 1);
+    l = l.filter((p) => Math.abs(p.dir[0] - l[0].dir[0]) < 0.05 && Math.abs(p.dir[1] - l[0].dir[1]) < 0.05);
+    const caps = !l.length || !/[a-z]/.test(l.map((p) => p.text).join('')), texts = names.map((t) => (caps ? t.toUpperCase() : t));
+    const d = l.length ? l[0].dir : at.d, n = l.length ? l[0].n : at.n, h = l.length ? Math.max(...l.map((p) => p.h)) : at.h * 0.6, { bbox } = onText(d, n), hit = (q) => lap(q, at.box) > 0;
+    // the lines a width makes of a title; what they take, with the bar (its words on one line, or two)
+    const wrap = (t, s, W) => t.split(/\s+/).reduce((o, x) => {
+      const j = o.length ? `${o[o.length - 1]} ${x}` : x;
+      if (o.length && boldWide(j, s) <= W) o[o.length - 1] = j;
+      else o.push(x);
+      return o;
+    }, []);
+    const lay = (s, W) => {
+      const all = texts.map((t) => wrap(t, s, W)), rows = Math.max(...all.map((o) => o.length)), one = NOT_ORIGINAL.join(' - ');
+      if (all.some((o) => o.some((t) => boldWide(t, s) > W))) return null;
+      for (const [bar, q] of [[[one], 0.62], [[one], 0.52], [NOT_ORIGINAL, 0.62], [NOT_ORIGINAL, 0.5]]) if (bar.every((t) => boldWide(t, s * q) <= W)) return { rows, bar, bs: s * q, top: s * (0.2 + rows * 1.14), high: s * (0.2 + rows * 1.14) + s * q * (0.35 + bar.length * 1.14) };
+      return null;
+    };
+    const done = (u0, u1, w0, s, g, mid) => ({ u0, u1, w0, s, ...g, mid, d, n, texts });
+    if (l.length) {
+      const c0 = Math.min(...l.map((p) => p.a0)) - h * 0.2, c1 = Math.max(...l.map((p) => p.a1)) + h * 0.2, w0 = Math.min(...l.map((p) => p.base)) - h * 0.95, w1 = Math.max(...l.map((p) => p.base)) + h * 0.27, ex = Math.max(c1 - c0, h * 10);
+      const { k, empty } = await roomIn(v, bbox(c0 - ex, c1 + ex, w0 - h * 5, w1 + h * 5), h), st = Math.max(h * 0.08, 1 / k), ok = (...q) => empty(bbox(...q)) && !hit(bbox(...q)), gap = h * 0.12;
+      const grow = (far, f) => { let x = 0; while (x + st <= far && f(x + st + gap)) x += st; return x; };
+      const right = grow(ex, (x) => ok(c1, c1 + x, w0, w1)), left = grow(ex, (x) => ok(c0 - x, c0, w0, w1)), mid = left > h * 0.5 && Math.abs(left - right) < (c1 - c0 + left + right) * 0.12;
+      for (const s of [1, 0.9, 0.8, 0.7, 0.6, 0.5, 0.42].map((q) => h * q)) {
+        for (const [a, b] of mid ? [[0, 0], [Math.min(left, right) / 2, Math.min(left, right) / 2], [left, right]] : [[0, 0], [0, right / 2], [0, right], [left, right]]) {
+          const u0 = c0 - a, u1 = c1 + b, g = lay(s, u1 - u0 - s * 0.4), more = g ? g.high - (w1 - w0) : 0;
+          if (!g) continue;
+          if (more <= 0) return done(u0, u1, w0, s, { ...g, high: w1 - w0 }, mid);
+          const down = grow(more + st, (x) => ok(u0, u1, w1, w1 + x)), up = down >= more ? 0 : more - down;
+          if (!up || ok(u0, u1, w0 - up - gap, w0)) return done(u0, u1, w0 - up, s, g, mid);
+        }
+      }
+      // no room at all: over the old title, whatever it takes
+      const s = h * 0.5, g = lay(s, Math.max(c1 - c0, boldWide(NOT_ORIGINAL[1], s * 0.5) + s));
+      if (g) return done(c0, Math.max(c1, c0 + boldWide(NOT_ORIGINAL[1], s * 0.5) + s), w0, s, { ...g, high: Math.max(g.high, w1 - w0) }, false);
+    }
+    const o = at.u, y = at.base, reach = h * 30, { k, empty } = await roomIn(v, bbox(o - reach, o + reach, y - h * 18, y + h * 8), h);
+    let near = null, far = Infinity;
+    for (const s of [1, 0.8, 0.65].map((q) => h * q)) {
+      const W = Math.max(...texts.map((t) => boldWide(t, s)), boldWide(NOT_ORIGINAL.join(' - '), s * 0.62)) + 0.01, g = lay(s, W), st = Math.max(s * 0.3, 1 / k), p = s * 0.2;
+      for (let u = o - reach; g && u + W + p * 2 <= o + reach; u += st) for (let w = y - h * 18; w + g.high <= y + h * 8; w += st) {
+        const q = bbox(u - p, u + W + p * 3, w - p, w + g.high + p), away = Math.abs(u + W / 2 - o) * 0.6 + Math.abs(w + g.high / 2 - y) + (h - s) * 20;
+        if (away < far && !hit(q) && empty(q)) { far = away; near = done(u, u + W + p * 2, w, s, g, false); }
+      }
+    }
+    return near;
+  }
+  /** What's written on one floor's page, in its own points (PE.pdfio.floorPages): its number, its title (i: which of the names). */
+  function floorTag(v, at, no, f, tt, i) {
+    const put = (o, u0, u1, w0, w1, lines, bar) => {
+      const { P } = onText(o.d, o.n), Q = (u, w) => v.toPdf(...P(u, w));
+      return { bar: !!bar, quad: [Q(u0, w1), Q(u1, w1), Q(u1, w0), Q(u0, w0)], text: lines.map(([t, u, w, s]) => ({ t, from: Q(u, w), to: Q(u + boldWide(t, s), w), size: s * v.k })) };
+    };
+    const t = `${at.all ? no : ''}-${f}F`, s = at.size, out = [put(at, at.u - s * 0.18, at.u + boldWide(t, s) + s * 0.18, at.base - s * 0.92, at.base + s * 0.2, [[t, at.u, at.base, s]])];
+    if (tt) {
+      const W = tt.u1 - tt.u0 - tt.s * 0.4, row = (x, z, w) => [x, tt.u0 + tt.s * 0.2 + (tt.mid ? (W - boldWide(x, z)) / 2 : 0), w, z], own = [];
+      for (const x of tt.texts[i].split(/\s+/)) {
+        const j = own.length ? `${own[own.length - 1]} ${x}` : x;
+        if (own.length && boldWide(j, tt.s) <= W) own[own.length - 1] = j;
+        else own.push(x);
+      }
+      const w1 = tt.w0 + tt.high, b0 = w1 - tt.bs * (0.35 + tt.bar.length * 1.14), pad = (b0 - tt.w0 - own.length * tt.s * 1.14) / 2;
+      // (the bar goes over the box: the old title can't show between them)
+      out.push(put(tt, tt.u0, tt.u1, tt.w0, w1, own.map((x, r) => row(x, tt.s, tt.w0 + pad + tt.s * (0.93 + r * 1.14)))));
+      out.push(put(tt, tt.u0, tt.u1, b0, w1, tt.bar.map((x, r) => row(x, tt.bs, b0 + tt.bs * (1.07 + r * 1.14))), true));
+    }
+    return out;
+  }
+
+  /* ---- the pages ---- */
+  /** A Floor space's name on another floor of the same sheet: 4th Floor → 5th Floor, 4th–10th Floor B → 5th Floor B. */
+  function floorSpaceName(name, f) {
+    const t = floorTitle(String(name || '').replace(/^(\D*)\d{1,3}\s?(?:F|FL|FLR)\.?$/i, `$1${f}F`), f), k = `F${f}`;
+    return /^\D*\d{1,3}F$/.test(t) && !/\d.*\d.*F$/.test(t) ? t : (floorFromInput(t) || {}).key === k && !/ - /.test(t) ? t : `${nth(f)} Floor`;
+  }
+  /** A room's or an apartment's: 4A → 5A, 401 Bath → 501 Bath, 4th Floor Hall → 5th Floor Hall. */
+  function roomFloorName(name, f0, f) {
+    const s = String(name || ''), m = new RegExp(`^(\\D*)${f0}(\\d\\d[A-Za-z]?|[A-Za-z])(?![\\dA-Za-z])`).exec(s);
+    if (m) return `${m[1]}${f}${m[2]}${s.slice(m[0].length)}`;
+    const fl = floorOf(s);
+    return fl && fl.key === `F${f0}` ? floorTitle(s, f) : s;
+  }
+  // what's marked for tracking (a count, an outline named Vanity, a length of Base): not a note, a cloud, a stamp, a bare line
+  const NOT_THING = new Set(['pen', 'highlight', 'text', 'callout', 'cloud', 'polycloud', 'stamp', 'arrow', 'dimension', 'angle']);
+  const isThing = (a) => isTracked(a) && !a.punch && !a.fromRev && !NOT_THING.has(a.type) && !(CM_QUIET_TYPES.includes(a.type) && cmSubject(a) === G.TYPE_NAMES[a.type]);
+  /** A typical sheet's spaces on the page of one of its floors (x: { at, f, f0 }): the building's are the same building, the rest that
+   *  floor's own. ties: the ones that were one space on its sheets (Demo and New, or Plumbing's), by floor. */
+  function floorSpaces(l, x, ties) {
+    const fl = floorTier(), made = [];
+    for (const a of l) {
+      const t = a.space.tier || 0, b = copyOf(a, 0, x.at, true), tie = a.space.tie;
+      b.comment = '';
+      delete b.photos;
+      if (fl >= 0 ? t < fl : isBldg(a)) b.space.tie = a.space.tie = tie || a.id;
+      else {
+        b.space.name = t === fl ? floorSpaceName(a.space.name, x.f) : roomFloorName(a.space.name, x.f0, x.f);
+        if (tie) (ties.get(`${tie}|${x.f}`) || ties.set(`${tie}|${x.f}`, []).get(`${tie}|${x.f}`)).push(b);
+      }
+      made.push(b);
+    }
+    // no floor drawn round them: the building's outline is this one's (or a Corridor here would be the first floor's)
+    if (fl >= 0 && made.length && !l.some((a) => (a.space.tier || 0) === fl)) {
+      const up = l.filter((a) => (a.space.tier || 0) < fl), low = Math.max(...up.map((a) => a.space.tier || 0)), b = G.bbox(l.flatMap((a) => a.points)), g = 4;
+      for (const pts of up.length ? up.filter((a) => (a.space.tier || 0) === low).map((a) => clone(a.points)) : [[[b.x - g, b.y - g], [b.x + b.w + g, b.y - g], [b.x + b.w + g, b.y + b.h + g], [b.x - g, b.y + b.h + g]]]) made.push(newSpace(x.at, pts, `${nth(x.f)} Floor`, fl));
+    }
+    return made;
+  }
+  async function makeFloors() {
+    const rows = typShown().filter((r) => !r.bad && typNew(r).length), things = ty.things, doc = state.doc;
+    if (ty.going || !rows.length) return undefined;
+    ty.going = true;
+    typGo();
+    if (state.draft) await finishDraft();
+    while (docBusy) await wait(50);
+    await wait(30); // (the button says so first)
+    let list = [], res;
+    try {
+      if (await PE.pdfio.locked(state.bytes)) {
+        closeTypical();
+        return toast('This drawing is a protected PDF, so pages can\'t be added to it. Print it to a new PDF, and open that one.', 8000);
+      }
+      const recs = new Map(((state.sheetIndex && state.sheetIndex.sheets) || []).map((s) => [s.page, s]));
+      for (const r of rows) {
+        const more = typNew(r), v = sheetView(r.page), rec = recs.get(r.page) || {}, at = await floorSpot(v, r.no, rec.box, Math.max(...more)), names = more.map((f) => floorTitle(r.name, f)), tt = await titleSpot(v, r.no, rec.tbox, r.name, at, names);
+        for (const [i, f] of more.entries()) {
+          const prev = r.have.filter((h) => h.f < f).pop();
+          list.push({ src: r.page, f, f0: r.first, after: prev ? prev.page : r.page, no: `${r.no}-${f}F`, name: names[i], tag: floorTag(v, at, r.no, f, tt, i) });
+        }
+      }
+      list.sort((a, b) => a.after - b.after || a.f - b.f);
+      list.forEach((x, k) => (x.at = x.after + 1 + k));
+      res = await PE.pdfio.floorPages({ bytes: state.bytes, orig: state.origBytes }, list);
+    } catch (e) {
+      console.error(e);
+      ty.going = false;
+      typGo();
+      return toast('Could not make the pages: ' + (e.message || e), 6000);
+    }
+    if (state.doc !== doc || !ty.open) return undefined;
+    const now = (p) => p + list.filter((x) => x.after < p).length, renamed = [];
+    closeTypical();
+    try {
+      await changeDoc(res, now(state.current), () => {
+        const untouched = state.annots.filter((a) => a.origin && originSig(a) === a.origin.sig), fl = floorTier();
+        // a Floor space that says all of them is its first floor's now
+        for (const r of rows) for (const a of state.annots) {
+          const k = a.page === r.page && a.type === 'space' && a.space && (a.space.tier || 0) === fl ? (floorFromInput(a.space.name) || {}).key || '' : '', was = a.space && a.space.name;
+          if (!/^F\d+-\d|^TYP$/.test(k)) continue;
+          const path = spKey(spacePath(a)), name = floorSpaceName(was, r.first);
+          for (const x of tieAll(a)) x.space.name = name;
+          spaceReindex();
+          spaceOrderRenamed(path, spKey(spacePath(a)));
+          if (!renamed.includes(was)) renamed.push(was, name);
+        }
+        const recs = new Map(((state.sheetIndex && state.sheetIndex.sheets) || []).map((s) => [s.page, clone(s)])), labels = allLabels().map((l, i) => (l === String(i + 1) ? '' : l));
+        state.pageLabels = null;
+        for (const x of list) {
+          state.annots.forEach((a) => a.page >= x.at && a.page++);
+          shiftScales(x.at, 1);
+          pagesShifted(x.at, 1);
+          labels.splice(x.at, 0, '');
+        }
+        nameAdded(list.map((x) => {
+          const s = recs.get(x.src) || {};
+          return { at: x.at, no: x.no, name: x.name, num: s.box, tbox: s.tbox, raw: { label: s.read, raw: s.readName }, flags: ['typ'], floor: `${nth(x.f)} Floor`, disc: s.disc };
+        }), labels);
+        const rec = state.sheetIndex, homes = floorHomes(state.pageLabels), onFloor = new Map([...homes].map(([i, h]) => [`${h.page}|${h.f}`, i])), go = (t, f) => { const p = onFloor.get(`${t}|${f}`); return p == null ? t : p; };
+        for (const r of rows) {
+          const s = rec && rec.sheets.find((q) => q.page === now(r.page));
+          if (!s) continue;
+          s.floor = `${nth(r.first)} Floor`;
+          if (!floorsIn(r.name) && !s.flags.includes('floor')) s.flags = [...s.flags, 'floor']; // (its name doesn't say which: kept when Auto Sheets runs again)
+        }
+        const ties = new Map(), all = state.annots.slice(), fresh = [];
+        for (const x of list) {
+          const src = now(x.src), l = all.filter((a) => a.page === src), as = (a) => { const b = { ...clone(a), id: uid(), page: x.at, created: new Date().toISOString() }; delete b.origin; return b; };
+          for (const a of l) {
+            if (a.type === 'link' && a.link) fresh.push({ ...as(a), link: { ...a.link, page: go(a.link.page, x.f) } });
+            else if (a.type === 'viewport') fresh.push(as(a));
+            else if (things && isThing(a)) {
+              const b = copyOf(a, 0, x.at);
+              b.comment = '';
+              for (const k of ['photos', 'obs', 'asked', 'said']) delete b[k];
+              if (b.item) delete b.item.onsite; // (each floor's own)
+              fresh.push(b);
+            }
+          }
+          fresh.push(...floorSpaces(l.filter((a) => a.type === 'space' && a.space && a.points && a.points.length > 2), x, ties));
+          if (state.scales.pages[src]) state.scales.pages[x.at] = clone(state.scales.pages[src]);
+          for (const s of state.schedules || []) {
+            if (s.scope === 'sheet' && s.pages.includes(src)) s.pages.push(x.at);
+            if (s.skip) s.skip.push(...s.skip.filter((q) => q.startsWith(`${src}|`)).map((q) => `${x.at}${q.slice(String(src).length)}`));
+          }
+          if (rec) for (const k of ['links', 'left', 'unlinked']) if (rec[k]) rec[k].push(...rec[k].filter((q) => q.page === src).map((q) => ({ ...clone(q), page: x.at, ...(q.to != null ? { to: go(q.to, x.f) } : {}) })));
+        }
+        for (const l of ties.values()) if (l.length > 1) for (const b of l) b.space.tie = l[0].id;
+        state.annots.push(...fresh);
+        untouched.forEach((a) => (a.origin.sig = originSig(a)));
+        spaceReindex();
+        return [];
+      });
+    } catch (e) {
+      console.error(e);
+      return toast('Could not make the pages: ' + (e.message || e), 6000);
+    }
+    list.forEach((x) => ty.fresh.set(x.no, state.fileName));
+    const g = sheetGroups(), left = typOffer(g);
+    if (left) typSeen(left.sig); // (left out on purpose)
+    sheetsChanged();
+    toastAction(`${plural(list.length, 'page')} made${renamed.length ? `. "${renamed[0]}" is "${renamed[1]}" now` : ''}`, 'Undo', undo, 8000);
+    return undefined;
+  }
+
   /** The Sheets panel: the sheets by discipline (or by floor); one tap goes to a sheet. */
   let shBy = store.get('pe:sheetsBy', 'disc') === 'floor' ? 'floor' : 'disc';
   const shOpen = new Map();
@@ -19646,7 +20178,8 @@
       box.innerHTML = '<div class="sh-empty"><b>No sheet numbers yet</b><p class="muted small"><b>Auto Sheets</b> reads each sheet\'s number and name from its title block. Then the sheets show here by discipline (A Architectural, E Electrical…) and by floor.</p><button type="button" class="btn small" data-action="auto-sheets">Auto Sheets…</button></div>';
       return;
     }
-    let h = '';
+    const typ = typOffer(g);
+    let h = typ ? `<div class="sh-typ"><span>${typ.l.length === 1 ? `<b>${esc(typ.l[0].no)}</b> covers` : `<b>${typ.l.length} sheets</b> cover`} more than one floor</span><button type="button" class="rv-x" data-sh-typ="no" title="Not now (Document › Typical floors… has it)" aria-label="Close">✕</button><button type="button" class="btn primary" data-sh-typ="go">Typical floors…</button></div>` : '';
     for (const grp of shBy === 'floor' ? groupByFloor(g) : groupByDisc(g)) {
       const k = `${shBy}:${grp.key}`, closed = shOpen.get(k) === false;
       h += `<div class="sh-group" data-sh-grp="${esc(grp.key)}" role="button" aria-expanded="${!closed}"><span class="bm-tw">${closed ? '▸' : '▾'}</span><b>${esc(grp.title)}</b><span class="muted">${grp.rows.length}</span></div>`;
@@ -19654,7 +20187,7 @@
       for (const x of grp.rows) {
         const tag = shBy === 'floor' ? x.disc : x.floor;
         // its whole number and name (the name on as many lines as it takes), its floor or discipline after it
-        h += `<div class="sh-row${x.page === state.current ? ' cur' : ''}" data-sh-page="${x.page}" title="${esc(pageLabel(x.page))}"><span class="sh-no">${esc(x.no || `Page ${x.page + 1}`)}</span><span class="sh-txt"><span class="sh-name">${esc(x.name)}</span>${tag ? ` <span class="sh-tag">${esc(tag)}</span>` : ''}</span></div>`;
+        h += `<div class="sh-row${x.page === state.current ? ' cur' : ''}" data-sh-page="${x.page}" title="${esc(pageLabel(x.page))}"><span class="sh-no">${esc(x.no || `Page ${x.page + 1}`)}</span><span class="sh-txt">${ty.fresh.get(x.no) === state.fileName ? '<span class="sh-new" title="New"></span>' : ''}<span class="sh-name">${esc(x.name)}</span>${tag ? ` <span class="sh-tag">${esc(tag)}</span>` : ''}${floorCopy(x.no) ? ' <span class="sh-tag" title="Made with Typical floors: not an original sheet">Added</span>' : ''}</span></div>`;
       }
     }
     box.innerHTML = h;
@@ -19775,13 +20308,13 @@
       const was = pageLabel(s.page), wasNo = sheetNoOf(was);
       // no number read on it: it keeps what its label has (the number and the name)
       const no = s.label || wasNo || (was !== String(s.page + 1) && !wasNo ? was : '');
-      const name = s.label ? (tc ? titleCase(s.raw) : s.raw) : wasNo ? was.slice(wasNo.length).replace(/^\s*[-–—:|]\s*/, '').trim() : '';
+      const name = s.copy ? was.slice(wasNo.length).replace(/^\s*[-–—:|]\s*/, '').trim() || floorTitle(tc ? titleCase(s.raw) : s.raw, s.copy) : s.label ? (tc ? titleCase(s.raw) : s.raw) : wasNo ? was.slice(wasNo.length).replace(/^\s*[-–—:|]\s*/, '').trim() : '';
       const noText = !(found.words[s.page] && found.words[s.page].phrases.length); // a scan, or lettering drawn as lines
       // the discipline or floor you set last time (the same sheet: its page and number) stays yours
       const prev = prevByPage.get(s.page), same = !!(prev && prev.no && no && baseKey(prev.no) === baseKey(no));
       const mine = (f) => same && (prev.flags || []).includes(f);
       return {
-        page: s.page, no, det: s.label, name, raw: s.raw, read: s.read || '', found: !!s.label, noText, was, numBox: s.numBox, titleBox: s.titleBox, edited: false,
+        page: s.page, no, det: s.label, name, raw: s.raw, read: s.read || '', found: !!s.label, noText, was, numBox: s.numBox, titleBox: s.titleBox, edited: false, ...(s.copy ? { copy: s.copy } : {}),
         ...(mine('disc') ? { disc: prev.disc || '', discEdited: true } : {}), ...(mine('floor') ? { floor: prev.floor || '', floorEdited: true } : {}),
       };
     });
@@ -20103,6 +20636,7 @@
       if (r.read && r.no !== r.read && r.no.startsWith(r.read)) flags.push('decimals');
       else if (r.found && r.no !== r.det) flags.push('number');
       if (r.found && r.edited) flags.push('name');
+      if (r.copy && floorCopy(r.no)) flags.push('typ');
       if (r.discEdited) flags.push('disc');
       if (r.floorEdited) flags.push('floor');
       const dup = r.no ? (same.get(baseKey(r.no)) || []).filter((p) => p !== r.page) : [];
@@ -20617,7 +21151,7 @@
 
   /* ---------------- the Index Report: the sheets and the hyperlinks, as indexed and as they are now ---------------- */
   const SRP_FLAGS = {
-    disc: 'Discipline set in the review', floor: 'Floor set in the review',
+    disc: 'Discipline set in the review', floor: 'Floor set in the review', typ: 'A page for one floor of a typical sheet',
     none: 'No sheet number found on its title block', notext: 'No text on the page to read', typed: 'Numbered by hand in the review', noname: 'No name read on its title block',
     decimals: 'Given its .00 to match the set', number: 'Number fixed in the review', name: 'Name fixed in the review', same: 'The same number as another sheet',
   };
@@ -23350,6 +23884,12 @@
   });
   $('#floor-tabs').addEventListener('change', (e) => e.target.matches('.ft-pick') && switchSheetKeepView(+e.target.value));
   $('#sh-list').addEventListener('click', (e) => {
+    const typ = e.target.closest('[data-sh-typ]');
+    if (typ) {
+      if (typ.dataset.shTyp === 'go') return openTypical();
+      typSeen((typOffer(sheetGroups()) || {}).sig);
+      return renderSheetsPanel();
+    }
     const g = e.target.closest('[data-sh-grp]');
     if (g) {
       const k = `${shBy}:${g.dataset.shGrp}`;
@@ -26419,7 +26959,7 @@
   });
   const fromFile = (h, n) => ({ where: 'its folder', get: async () => ({ bytes: n.bytes, handle: h }), copy: (out) => saveAs(out) });
   /** Something open on top, or being typed: the drawing isn't changed under it. (The Completion matrix is drawn again.) */
-  const inFront = () => $('#dlg').open || ['#cam', '#photo-viewer', '#photo-editor', '#print-preview', '#con-lists', '#room-lists', '#signoff', '#stamps', '#stamp-studio', '#as-review', '#sheet-report', '#schedules', '#compare', '#revisions', '#hw'].some((q) => !$(q).hidden) ||
+  const inFront = () => $('#dlg').open || ['#cam', '#photo-viewer', '#photo-editor', '#print-preview', '#con-lists', '#room-lists', '#signoff', '#stamps', '#stamp-studio', '#as-review', '#sheet-report', '#schedules', '#compare', '#revisions', '#typfloors', '#hw'].some((q) => !$(q).hidden) ||
     !!$('.cloud-modal:not([hidden])') || (document.activeElement && document.activeElement.matches('textarea, input[type="text"], input:not([type]), [contenteditable="true"]'));
   /** Whether another device changed the file since: the newer one is opened by itself (autosave on) or offered. */
   function lookForNewer() {
@@ -27416,6 +27956,7 @@
     for (const f of rv.files) f.doc.destroy();
     if (rv.plain) rv.plain.then((d) => d.destroy(), () => {});
     rv.plain = null;
+    rv.spots = null;
     rv.files = [];
     rv.rows = [];
   }
@@ -27658,7 +28199,7 @@
   function revRow(r) {
     const i = rv.rows.indexOf(r), [what, sub] = revSays(r), el = r.el;
     if (!el) return;
-    const waits = r.pick && (!r.got || r.got === 'out');
+    const waits = r.pick && (!r.got || r.got === 'out'), floors = r.page != null ? floorPagesOf(sheetNoOf(pageLabel(r.page))).length : 0;
     el.className = `rv-row${r.same && !r.on ? ' same' : ''}`;
     const title = r.pick ? `${rv.files.length > 1 ? `${esc(rv.files[r.src].name)}, p` : 'P'}age ${r.from + 1}` : esc(r.no);
     const opts = !r.pick ? '' : `<select data-rv-pick="${i}" aria-label="Which sheet is ${title}?"><option value="">Which sheet is this?</option>` +
@@ -27666,7 +28207,7 @@
       `<option value="new"${r.got === 'new' ? ' selected' : ''}>A new sheet</option><option value="out"${r.got === 'out' ? ' selected' : ''}>Leave it out</option></select>`;
     el.innerHTML = `<input type="checkbox" data-rv-on="${i}" aria-label="${title}"${r.on ? ' checked' : ''}${waits ? ' disabled' : ''} />` +
       `<span class="rv-pair">${r.page == null ? `<em>${r.add ? 'not in yours' : ''}</em>` : '<span class="rv-pic"></span>'}<span>›</span><span class="rv-pic new"></span></span>` +
-      `<div class="rv-who"><b>${title}</b><span>${esc(r.pick ? r.pick : r.name)}</span></div>` +
+      `<div class="rv-who"><b>${title}</b><span>${esc(r.pick ? r.pick : r.name)}${floors ? `. On its ${floors} added floors too` : ''}</span></div>` +
       `<div class="rv-what">${opts}${what ? `<b>${what}</b><span>${sub}</span>` : ''}</div>`;
     const spots = el.querySelectorAll('.rv-pic');
     if (r.pics) [...spots].forEach((s) => { const c = s.classList.contains('new') ? r.pics[1] : r.pics[0]; if (c) s.append(c); });
@@ -27750,6 +28291,10 @@
     while (docBusy) await new Promise((res) => setTimeout(res, 50));
     const name = $('#rv-name').value.trim() || revName(rv.files[0].name), cloud = $('#rv-cloud').checked;
     const swap = rv.rows.filter((r) => r.on && r.page != null), add = rv.rows.filter((r) => r.on && r.add);
+    // a typical sheet's: on the pages of its floors too (A-104.00-5F…), each with its own markups
+    for (const r of swap.slice()) for (const h of floorPagesOf(sheetNoOf(pageLabel(r.page)))) {
+      if (!swap.some((x) => x.page === h.page)) swap.push({ ...r, page: h.page, no: sheetNoOf(pageLabel(h.page)), check: state.annots.filter((a) => a.page === h.page && a.type !== 'link' && a.type !== 'viewport' && inChange(a, r.boxes, r.move)).map((a) => a.id) });
+    }
     if (!swap.length && !add.length) {
       rv.going = false;
       return revGo();
@@ -27764,7 +28309,7 @@
       add.forEach((r, k) => (plan.goes[r.src][r.from] = `+${k}`));
       for (const r of swap) {
         plan.swap.push({
-          page: r.page, src: r.src, from: r.from, fit: r.fit, no: r.no || rv.nos[r.page], was: was(r.page), places: r.boxes.length, ...(r.move ? { move: r.move, ...(r.strip ? { strip: r.strip } : {}) } : {}), ...(await pageMap(r)),
+          page: r.page, src: r.src, from: r.from, fit: r.fit, no: r.no || rv.nos[r.page], was: was(r.page), places: r.boxes.length, ...(r.move ? { move: r.move, ...(r.strip ? { strip: r.strip } : {}) } : {}), ...(await pageMap(r)), ...(await revTag(r)),
         });
       }
       res = await PE.pdfio.swapSheets({ bytes: state.bytes, orig: state.origBytes }, rv.files.map((f) => ({ bytes: f.bytes, bare: f.bare })), plan);
@@ -27844,6 +28389,23 @@
     toastAction(say, 'Undo', undo, 6000); // (after the card: clear of it)
     return undefined;
   }
+  /** The floor on a typical sheet's page, written on the new one too: { tag }, or {} for any other sheet. */
+  async function revTag(r) {
+    const c = floorCopy(sheetNoOf(pageLabel(r.page)));
+    if (!c) return {};
+    const np = await rv.files[r.src].doc.getPage(r.from + 1), s = r.fit.s, rot = (np.rotate + r.fit.turn) % 360, vp = np.getViewport({ scale: 1, rotation: rot });
+    const v = {
+      W: vp.width, H: vp.height, k: s, words: async () => layWords(vp, await np.getTextContent().catch(() => ({ items: [] }))), toPdf: (x, y) => vp.convertToPdfPoint(x, y).map((q) => q * s),
+      draw: (R, k) => drawnOn(np, np.getViewport({ scale: k, rotation: rot, offsetX: -R.x * k, offsetY: -R.y * k }), Math.ceil(R.w * k), Math.ceil(R.h * k), rv.files[r.src].cfg),
+    };
+    const g = sheetGroups(), l = floorPagesOf(c.base, g), f = Math.max(...l.map((x) => x.f)), k = `${r.src}|${r.from}|${rot}`, spots = (rv.spots = rv.spots || new Map()); // (the same place on each)
+    if (!spots.has(k)) {
+      const at = await floorSpot(v, c.base, r.fit.turn ? null : r.num, f), home = g.find((x) => x.no === c.base) || {};
+      spots.set(k, { at, tt: await titleSpot(v, c.base, r.fit.turn ? null : r.tbox, r.name || home.name, at, l.map((x) => g[x.page].name || `${nth(x.f)} Floor`)) });
+    }
+    const { at, tt } = spots.get(k);
+    return { tag: floorTag(v, at, c.base, c.f, tt, l.findIndex((x) => x.page === r.page)) };
+  }
   /** A new sheet's points from the old one's, for what stays on its page: {} when the two are laid out alike. */
   async function pageMap(r) {
     const np = await rv.files[r.src].doc.getPage(r.from + 1), v0 = state.pages[r.page].vp, v1 = np.getViewport({ scale: 1, rotation: (np.rotate + r.fit.turn) % 360 }), [mx, my] = r.move || [0, 0];
@@ -27882,7 +28444,7 @@
       }
       if (rec && r.no) {
         const box = (b) => (b ? { x: r2(b.x), y: r2(b.y), w: r2(b.w), h: r2(b.h) } : undefined);
-        rec.sheets.push({ page: r.at, no: r.no, name: r.name, label: label || String(r.at + 1), read: r.raw.label || '', readName: r.raw.raw || '', flags: ['added'], ...(r.num ? { box: box(r.num) } : {}), ...(r.tbox ? { tbox: box(r.tbox) } : {}) });
+        rec.sheets.push({ page: r.at, no: r.no, name: r.name, label: label || String(r.at + 1), read: r.raw.label || '', readName: r.raw.raw || '', flags: r.flags || ['added'], ...(r.floor ? { floor: r.floor, ...(r.disc != null ? { disc: r.disc } : {}) } : {}), ...(r.num ? { box: box(r.num) } : {}), ...(r.tbox ? { tbox: box(r.tbox) } : {}) });
         rec.sheets.sort((a, b) => a.page - b.page);
       }
     }
@@ -28661,6 +29223,7 @@
     'export-json': exportJSON,
     'import-json': () => (state.doc ? $('#json-input').click() : toast('Open a PDF first')),
     'append-pdf': () => $('#append-input').click(),
+    'typ-floors': () => openTypical(),
     'new-revisions': () => (state.doc ? $('#revs-input').click() : toast('Open your drawing first, then pick the new sheets')),
     'insert-blank': () => pageOp('insert-blank'),
     'rotate-cw': () => pageOp('rotate-cw'),
@@ -29259,6 +29822,11 @@
       if (e.key === 'Escape') return closeRevisions();
       return; // (typing its name, picking a sheet)
     }
+    if (!$('#typfloors').hidden && !$('#dlg').open) {
+      if (e.key === 'Escape') return closeTypical();
+      if (e.key === 'Enter' && e.target.matches('[data-ty-list]')) return e.target.blur();
+      return; // (typing its floors)
+    }
     if (e.key === 'Escape' && look.v && !$('#dlg').open) return lookAt('new');
     if (e.key === 'Escape' && rc.id && !$('#dlg').open && !state.drag) return closeCheck();
     if (!$('#compare').hidden && !$('#dlg').open) {
@@ -29548,5 +30116,5 @@
   };
 
   // expose for debugging / automation
-  PE.app = { viewHome: home, tabs: { list: () => tabs.map((t) => ({ name: t === tabOn ? state.fileName : t.name, on: t === tabOn, later: t.later, dirty: t === tabOn ? state.dirty : !!(t.kept && t.kept.dirty), asleep: !!(t.kept && !t.kept.doc) })), show: (i) => inTurn(() => showTab(tabs[i])), close: (i) => closeTab(tabs[i]), keep: () => keepTabs(), live: (n) => (TABS_LIVE = n), room: (n) => ((tabsRoom = n), inTurn(makeRoom)) }, revisions: { open: openRevisions, close: closeRevisions, rows: () => rv.rows, put: putRevisions, look: lookAt, of: revOf, toCheck, putBack: putOldBack }, joinSpaces, looseSpaces, pasteAt, nextName, spacePath, openItems, workFromTitle, planTitles, state, auto, autosave, lookForNewer, setAuto, photoList, openPreview, openMarkupPhotos, closeViewer, undo, tradeChoices, obsToMatrix, cmModel, setDone, exportCompletionExcel, editFileTrades, editFileCons, conChoices, lists: { said: saidDone, settle: settleSaid, read: async (bytes) => listBack(await loadPdfJs(bytes), 'x.pdf', bytes), take: (b) => (lists.push(b), takeLists()), waiting: () => lists.length }, roomLists: { open: openRoomLists, kinds: () => roomKinds().map((k) => ({ key: k.key, title: k.title, rooms: k.rooms.length, tasks: k.tasks.length })), kind: roomKind, items: () => taskItems().map((it) => ({ id: it.todo.id, text: it.todo.text, room: pathText(it.path), done: it.done, by: it.by })) }, openRoom, conLists: { open: openConLists, rows: () => cl.rows.map((r) => ({ con: r.con, n: r.n, acts: r.acts, late: r.late, name: r.file ? r.file.name : '' })), none: () => cl.none && { n: cl.none.n, acts: cl.none.acts }, data: conData }, changed, docSaved: () => docStore.get(state.docKey), keepNow: () => persistNow(), deskUpdateCheck, flushOutbox, showOutbox, openFromCloud, openBytes, openFile, save, saveAs, savePdf, buildPdf, sampleDrawing, setTool, setZoom, goToPage, exportCSV, exportExcel, activatePreset, select, selectMany, multiSel, flattenMarkups, unflattenOps, mediaStore, openCompletion, trackItems, activateTab, autoSheets, findSheets, pageWords, linkAt, followLink, goBack, titleCase, sheetNoOf, openSheetReport, sheetReportData, sheetGroups, floorOf, disciplineOf, schedules: { list: () => state.schedules, read: readScheduleIn, readTable: readTableAt, tagAt, open: openSchedules, startRead: startReadSchedule, kinds: SCHED_KINDS, tables: (id) => tablesOf(schedById(id)).map((t) => t.id) }, stamps: { list: allStamps, mine: () => myStamps, use: useStamp, current: currentStamp, standard: STD_STAMPS } };
+  PE.app = { viewHome: home, tabs: { list: () => tabs.map((t) => ({ name: t === tabOn ? state.fileName : t.name, on: t === tabOn, later: t.later, dirty: t === tabOn ? state.dirty : !!(t.kept && t.kept.dirty), asleep: !!(t.kept && !t.kept.doc) })), show: (i) => inTurn(() => showTab(tabs[i])), close: (i) => closeTab(tabs[i]), keep: () => keepTabs(), live: (n) => (TABS_LIVE = n), room: (n) => ((tabsRoom = n), inTurn(makeRoom)) }, revisions: { open: openRevisions, close: closeRevisions, rows: () => rv.rows, put: putRevisions, look: lookAt, of: revOf, toCheck, putBack: putOldBack }, joinSpaces, looseSpaces, pasteAt, nextName, spacePath, openItems, workFromTitle, planTitles, state, auto, autosave, lookForNewer, setAuto, photoList, openPreview, openMarkupPhotos, closeViewer, undo, tradeChoices, obsToMatrix, cmModel, setDone, exportCompletionExcel, editFileTrades, editFileCons, conChoices, lists: { said: saidDone, settle: settleSaid, read: async (bytes) => listBack(await loadPdfJs(bytes), 'x.pdf', bytes), take: (b) => (lists.push(b), takeLists()), waiting: () => lists.length }, roomLists: { open: openRoomLists, kinds: () => roomKinds().map((k) => ({ key: k.key, title: k.title, rooms: k.rooms.length, tasks: k.tasks.length })), kind: roomKind, items: () => taskItems().map((it) => ({ id: it.todo.id, text: it.todo.text, room: pathText(it.path), done: it.done, by: it.by })) }, openRoom, conLists: { open: openConLists, rows: () => cl.rows.map((r) => ({ con: r.con, n: r.n, acts: r.acts, late: r.late, name: r.file ? r.file.name : '' })), none: () => cl.none && { n: cl.none.n, acts: cl.none.acts }, data: conData }, changed, docSaved: () => docStore.get(state.docKey), keepNow: () => persistNow(), deskUpdateCheck, flushOutbox, showOutbox, openFromCloud, openBytes, openFile, save, saveAs, savePdf, buildPdf, sampleDrawing, setTool, setZoom, goToPage, exportCSV, exportExcel, activatePreset, select, selectMany, multiSel, flattenMarkups, unflattenOps, mediaStore, openCompletion, trackItems, activateTab, autoSheets, findSheets, pageWords, linkAt, followLink, goBack, titleCase, sheetNoOf, openSheetReport, sheetReportData, sheetGroups, floorsIn, floorTitle, floorCopy, makeFloors, openTypical, floorOf, disciplineOf, schedules: { list: () => state.schedules, read: readScheduleIn, readTable: readTableAt, tagAt, open: openSchedules, startRead: startReadSchedule, kinds: SCHED_KINDS, tables: (id) => tablesOf(schedById(id)).map((t) => t.id) }, stamps: { list: allStamps, mine: () => myStamps, use: useStamp, current: currentStamp, standard: STD_STAMPS } };
 })();

@@ -1435,6 +1435,37 @@ Like Bluebeam's **Legend**: a table on the sheet of what's marked up on it, that
   Its text, which Bluebeam's markups list shows, is the list. It opens here as a legend that keeps up
   again.
 
+## Typical floors
+
+A set often has one sheet for several floors: *1st–3rd Floor Plan*, *4th–10th Floor Plan*. Give each
+of those floors a page of its own, so every floor can be tracked.
+
+- **Document › Typical floors…**, or the button in the **Sheets** panel when a sheet's name says it
+  covers more than one floor. (Run **Auto Sheets** first, so the sheets have numbers and names.)
+- Each typical sheet is a row with its **Floors**, filled in from its name: type to change them
+  (*4-10*, or *4-6, 8*), and tap a floor to leave it out. A floor that has a sheet of its own in the
+  set is left out already. **Another sheet…** adds one whose name doesn't say.
+- Architectural is ticked to start. Tick **Plumbing** or another discipline and its typical sheets
+  get their floors too.
+- **Make … pages** puts each new page right after its sheet, in floor order. **Undo** takes them all
+  back in one go.
+- **Its number has the floor:** A-104.00 (4th–10th) gets **A-104.00-5F**, *5th Floor Plan*, then
+  -6F, -7F…, in the Sheets list, the Markups list, Completion, Excel, the reports and the page labels
+  Bluebeam shows. **The original sheet isn't marked**: it stays A-104.00, and is its first floor (the
+  4th).
+- **On the drawing**, the title block of a new page has -5F next to the number, *5TH FLOOR PLAN* in
+  place of the old title, and a bar saying **ADDED PAGE - NOT AN ORIGINAL SHEET**, in blue so nobody
+  takes it for the architect's. The Sheets list tags it **Added**. (On a scan that hasn't been read,
+  they go on an empty spot by the title block: run **Read scanned sheets…** first to cover the old
+  title.)
+- **Spaces come along**, named for the floor: 4A is 5A, 401 is 501, *4th Floor* is *5th Floor*.
+  The building stays one building. **Fixtures and products** come too, as not done (untick it to
+  leave them). Punch items, photos and notes stay on the floor they were made on.
+- **References** go to the same floor's page of the other sheet when it has one.
+- **New revisions…** puts a new A-104.00 on all of its floors, and each floor keeps its markups.
+- The drawing is in the file once, whatever the number of floors, so the PDF hardly grows. A
+  protected PDF can't have pages added: print it to a new PDF first.
+
 ## New revisions
 
 The architect sends an addendum: swap its sheets in, and keep the markups you have.
