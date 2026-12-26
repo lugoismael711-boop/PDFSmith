@@ -335,7 +335,17 @@ from markups as attachments of the PDF.
   - It asks for a name when the first one's would be mixed up with it (a second 1L on the floor). A Bathroom put in the next
     apartment is a Bathroom there, and 1L on the 2nd floor's sheet is 2L.
   - **Duplicate another** on the note puts down the next one. Only the outline you picked is duplicated, not the rooms drawn
-    inside it.
+    inside it (for those too: **Select** in the Spaces list, next).
+- **Several at once, onto another sheet: Select.** In the Spaces list tap **Select** and tick the spaces. **＋ 6 inside** on a
+  ticked one ticks the ones in it too: an apartment with its rooms, or a whole floor. Then:
+  - **Duplicate** makes new spaces like them. Pick the sheet in the bar, then tap where they go, or **Same place** to put them
+    where they are on their own sheet. They stay together, and are selected after, so a drag moves them all.
+  - On another floor's sheet they get that floor's names: *1L* is *2L*, *401* is *501*, *1st Floor* is *2nd Floor*. If a name is
+    used there already, it asks. A building or an address picked with them is still the same building, and what's drawn there
+    already (the building, the floor) isn't drawn twice.
+  - **Copy** puts the *same* spaces on the other sheet, connected and counted once: for the plumbing or mechanical sheet of the
+    same floor.
+  - **Undo** takes them all back in one step.
 - **The name** of each space is on a tag inside its own outline, clear of the other names; smaller, or on two lines, in a
   small room. Tap it to select the space. **Font size** in Properties makes it bigger.
 - **A copy is the same space.** Copy an outline and put it anywhere: on the other plan, on another sheet, round a detail or a

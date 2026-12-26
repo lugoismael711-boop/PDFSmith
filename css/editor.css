@@ -889,6 +889,25 @@ body.cam-on .toast { bottom: auto; top: calc(66px + env(safe-area-inset-top)); z
 .sp-fold i { width: 0; height: 0; border: 6.5px solid transparent; border-top-width: 9px; border-bottom-width: 0; transition: transform 0.12s ease; }
 .sp-fold[aria-expanded='false'] i { transform: rotate(-90deg); }
 .sp-fold-all { display: block; }
+/* several picked in the list: ticks before the names, and what to do with them held at the bottom */
+.sp-tools { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 36px; margin-bottom: 4px; }
+.sp-select { margin-left: auto; min-height: 36px; padding: 4px 16px; font-weight: 600; }
+.spaces-body.picking { padding-bottom: 0; }
+.spaces-body.picking > :is(.cm-open, .sp-levels, .sp-actions, .sp-show) { display: none; }
+.picking .sp-tools { position: sticky; top: -8px; z-index: 3; margin: -8px -8px 4px; padding: 6px 8px; background: var(--panel); border-bottom: 1px solid var(--border); }
+.picking .sp-row { touch-action: auto; }
+.picking .sp-slide { min-height: 44px; padding-left: calc(38px + var(--d, 0) * 14px); box-sizing: border-box; }
+.picking .sp-left { padding-left: calc(55px + var(--d, 0) * 14px); }
+.picking .sp-left .btn { visibility: hidden; }
+.sp-tick { position: absolute; left: 6px; top: 50%; width: 22px; height: 22px; margin-top: -11px; box-sizing: border-box; border: 2px solid var(--muted); border-radius: 50%; }
+.ticked .sp-tick { border-color: var(--accent); background: var(--accent); }
+.ticked .sp-tick::after { content: ''; position: absolute; left: 6px; top: 2px; width: 5px; height: 10px; border: solid #fff; border-width: 0 2.5px 2.5px 0; transform: rotate(45deg); }
+.sp-row.ticked .sp-slide { background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--panel); }
+.sp-in { flex: none; min-height: 34px; padding: 4px 9px; white-space: nowrap; }
+.sp-pick { position: sticky; bottom: 0; z-index: 3; margin: 8px -8px 0; padding: 8px 8px max(8px, env(safe-area-inset-bottom)); background: var(--panel); border-top: 1px solid var(--border); box-shadow: 0 -6px 14px rgba(0, 0, 0, 0.18); }
+.sp-pick b { display: block; margin: 0 2px 6px; font-size: 13px; }
+.sp-pick .btn { flex: 1; min-height: 48px; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.2; font-weight: 600; }
+.sp-pick .btn span { font-weight: 400; opacity: 0.85; }
 .sp-fold-all[hidden] { display: none; }
 .sp-row.has-sel .sp-slide { box-shadow: inset 3px 0 0 var(--accent); }
 .sp-name { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: 12.5px; }
@@ -1474,7 +1493,17 @@ body.osk-on .toast { bottom: calc(var(--osk-h, 0px) + 12px); z-index: 311; }
 @media (max-width: 560px) { .paste-bar .pb-c { display: none; } }
 .paste-bar .work-sw button { background: var(--wk); color: #fff; font-weight: 700; }
 .paste-bar .work-sw button + button { border-left: 2px solid var(--panel); }
-.paste-bar .btn { min-height: 36px; padding: 6px 18px; }
+.paste-bar .btn { min-height: 36px; padding: 6px 18px; white-space: nowrap; }
+.paste-bar.onto select { flex: 0 1 auto; min-width: 0; max-width: 210px; min-height: 36px; font-size: 14px; text-overflow: ellipsis; }
+.paste-bar .pb-or { flex: none; font-weight: 600; }
+@media (max-width: 560px) {
+  .paste-bar.onto { flex-wrap: wrap; row-gap: 4px; }
+  .paste-bar.onto .pb-t { flex: 1 1 calc(100% - 50px); line-height: 1.2; }
+  .paste-bar.onto .pb-x { order: 1; height: 32px; }
+  .paste-bar .pb-on { display: none; }
+  .paste-bar.onto :is(select, .pb-or, .btn, .work-sw) { order: 2; }
+  .paste-bar.onto select { flex: 1 1 100px; }
+}
 .paste-bar .pb-x { flex: none; width: 36px; height: 36px; border: 0; border-radius: 50%; background: transparent; color: var(--text); font-size: 15px; cursor: pointer; }
 .cm-room-acts { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
 .cm-mkhere { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }

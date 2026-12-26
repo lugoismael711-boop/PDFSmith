@@ -131,8 +131,12 @@
             <button class="btn small" data-action="space-sheet" title="The whole sheet as a space (a floor) — on one or more sheets">Whole sheet</button>
           </div>
           <label class="check small sp-show"><input type="checkbox" id="sp-show" /><span>Show spaces on the drawing <span class="muted">(they show while you draw or select one)</span></span></label>
-          <button type="button" class="linkish small sp-fold-all" id="sp-fold-all" hidden>Hide child spaces</button>
+          <div class="sp-tools"><button type="button" class="linkish small sp-fold-all" id="sp-fold-all" hidden>Hide child spaces</button><button type="button" class="btn small sp-select" id="sp-select" title="Pick several, to duplicate or copy them to another sheet" hidden>Select</button></div>
           <div id="sp-tree"></div>
+          <div id="sp-pick" class="sp-pick" role="toolbar" aria-label="Selected spaces" hidden>
+            <b id="sp-pick-n" aria-live="polite"></b>
+            <div class="row gap"><button type="button" class="btn primary" data-sp-do="dup" title="New spaces like these, not tied to them">Duplicate<span class="small">new spaces</span></button><button type="button" class="btn" data-sp-do="copy" title="The same spaces on another sheet, connected: counted once">Copy<span class="small">same spaces</span></button></div>
+          </div>
         </div>
         <div class="tab-body punch-body" data-body="punch" hidden>
           <div class="row gap punch-actions">

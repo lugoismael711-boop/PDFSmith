@@ -22,6 +22,7 @@
 - **Sign-off:** the owner or the super signs for a room, an apartment or a floor (**✍ Sign off…** on its page). The signed page goes at the end of the Completion Report.
 - **Before and after photos:** open an item's photo and tap **After photo**. **Completion › Before and after photos…** prints them side by side.
 - **Weekly progress:** **Completion › Weekly progress…** is a page with how far along each floor and trade is, what got done this week, and what hasn't moved.
+- **Several spaces at once:** **Select** in the Spaces list, tick them (an apartment with its rooms in one tap), then **Duplicate** or **Copy** them onto another sheet, in the same place or where you click.
 - **Typical floors:** one sheet for the 4th to 10th floors? **Document › Typical floors…** makes a page for each of them, numbered A-104.00-5F, -6F…, with its own title, spaces and fixtures to track. The new pages say they're added, not original sheets; the original isn't marked.
 - **New revisions:** the architect sends an addendum? **Document › New revisions…** swaps its sheets in by their numbers and keeps your markups. It clouds what changed, takes you through just the markups to check, and keeps the old sheets: **New · Old · Changes** over the sheet.
 - PDFs open by double-click (Open with › PDFSmith), by dragging them in, or with **Open**; **Save** (Ctrl+S) writes your markups straight back into the PDF; **Save As** asks where.
