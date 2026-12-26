@@ -350,6 +350,13 @@ from markups as attachments of the PDF.
   - **Listed in the order of your levels:** *Building A › 1st Floor A › 34 Oak › 1L › Kitchen*. A building or an address on several
     floors is in each of them, with that floor's apartments and rooms, and it's still one space: rename it once and it's renamed
     everywhere.
+    - **On an elevation or a section** the floors are bands *in* an address, the other way around from a floor plan. Draw *34 Oak*
+      its full height, then *1st Floor* across it, and a window in that band is in *Building A › 1st Floor A › 34 Oak*: the same row
+      as on the 1st floor's plan.
+      - A band counts all along the building at its height: drawn across one address, it's the 1st floor of the ones beside it too.
+      - *1st Floor* there is the plan's *1st Floor A* (or *First Floor*), and takes its name.
+      - A floor with no plan drawn yet has its row all the same, from the elevation. Where no band is drawn, there's no floor.
+      - Name an outline *1st Floor*, *Cellar* or *Roof* and its level is Floor, whatever it's drawn in.
     - **On a site or plot plan** it isn't listed again: its sheet is on the rows it has, and what's marked up there counts for it,
       on no floor.
     - **A floor that isn't drawn:** when *Building B* is on the cellar's sheet with no floor round its spaces, the list has

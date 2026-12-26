@@ -241,7 +241,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.99.53';
+  const APP_VERSION = '1.99.54';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -5306,7 +5306,7 @@
         map.get(a.page).push({ a, area: Math.abs(G.polyArea(a.points)) });
         if (a.space.tie) (ties.get(a.space.tie) || ties.set(a.space.tie, []).get(a.space.tie)).push(a);
       }
-      spaceIndex = { arr: state.annots, v: state.editVersion, n: state.annots.length, map, ties, parts: new Map(), paths: new Map(), ups: new Map(), names, round: new Map(), rooms: new Map(), notch: new Map(), floors: new Map(), works };
+      spaceIndex = { arr: state.annots, v: state.editVersion, n: state.annots.length, map, ties, parts: new Map(), paths: new Map(), ups: new Map(), names, round: new Map(), rooms: new Map(), notch: (idxKeep && idxKeep.notch) || new Map(), floors: new Map(), bands: (idxKeep && idxKeep.bands) || new Map(), onfl: new Map(), works };
       // tied ones as they agree now (a file just opened, a step undone): what a change is told from (syncTies)
       for (const all of ties.values()) for (const part of TIE_PARTS) for (const l of part.groups(all)) if (new Set(l.map(part.sig)).size === 1) for (const a of l) part.was.set(a.id, part.sig(a));
     }
@@ -5367,25 +5367,40 @@
   /** …and so is any other space with the same name in the same place on another sheet: 1st Floor in Building A, 1L on that floor of
    *  34 Oak, its Kitchen. The top level first: what a room is in, then the room. Not one said to be its own, nor when a sheet has
    *  two of them (two closets: which is which?). */
-  let oneSig = '';
+  let oneSig = '', idxKeep = null; // (what's drawn in what stays as it is while they're connected)
   function oneSpace() {
     const l = state.annots.filter((a) => a.type === 'space' && a.space && a.points && a.points.length > 2);
     const sig = !l.length ? '' : `${state.docKey}|${spaceTiers().join('|')}|${sheetGroups().map((x) => x.fkey || '').join()}|${l.map((a) => `${a.id},${a.page},${a.space.tier},${a.space.name},${a.space.tie || ''},${a.space.own || ''},${a.points.length},${a.points[0]},${a.points[a.points.length >> 1]}`).join('|')}`;
     if (sig === oneSig) return;
     oneSig = sig;
     spaceReindex();
+    idxKeep = { notch: new Map(), bands: new Map() };
+    try { connectSpaces(l); } finally { idxKeep = null; spaceReindex(); }
+  }
+  function connectSpaces(l) {
     oneBuilding();
     const by = new Map(), id = (a) => a.space.tie || a.id;
-    for (const a of l) if (!a.space.own && String(a.space.name || '').trim() && !isBldg(a)) (by.get(nameKey(a)) || by.set(nameKey(a), []).get(nameKey(a))).push(a);
+    const isFl = (a) => isFloor(a.space.tier || 0);
+    for (const a of l) if ((isFl(a) ? a.space.own !== 2 : !a.space.own) && String(a.space.name || '').trim() && !isBldg(a)) { const k = isFl(a) ? 'floors' : nameKey(a); (by.get(k) || by.set(k, []).get(k)).push(a); }
     for (const g of [...by.values()].filter((x) => new Set(x.map(id)).size > 1).sort((x, y) => x[0].space.tier - y[0].space.tier)) {
       const at = new Map();
       for (const a of g) {
         const p = spacePath(a), noFloor = a.space.tier > floorTier() && !p.some((y) => isFloor(y.tier)); // (no floor drawn round it: the Corridor of the cellar's sheet isn't the first floor's)
-        const k = spKey(p) + (noFloor ? `|${(sheetGroups()[a.page] || {}).fkey || ''}` : '');
+        const word = isFl(a) && p.length > 1 && floorWord(a.space.name, p[p.length - 2].name), k = word ? `${spKey(p.slice(0, -1))}|${word}` : spKey(p) + (noFloor ? `|${(sheetGroups()[a.page] || {}).fkey || ''}` : '');
         if (p.length > 1) (at.get(k) || at.set(k, []).get(k)).push(a);
       }
       for (const s of at.values()) {
         const pages = new Map();
+        if (isFl(s[0])) {
+          // (on an elevation in each address, and "1st Floor" there for the plan's "1st Floor B": one floor, by the plan's name. Not two names on one sheet)
+          const plan = (x) => ((sheetGroups()[x.page] || {}).fkey ? 0 : 1), first = s.sort((x, y) => plan(x) - plan(y) || String(x.created || '').localeCompare(String(y.created || '')) || (x.id < y.id ? -1 : 1))[0];
+          for (const a of s) (pages.get(a.page) || pages.set(a.page, new Set()).get(a.page)).add(a.space.name.trim().toLowerCase());
+          if (new Set(s.map(id)).size > 1 && [...pages.values()].every((x) => x.size < 2)) {
+            for (const a of s) a.space.name = first.space.name;
+            tieTogether(s);
+          }
+          continue;
+        }
         for (const a of s) (pages.get(a.page) || pages.set(a.page, new Set()).get(a.page)).add(id(a));
         if (new Set(s.map(id)).size > 1 && [...pages.values()].every((x) => x.size < 2)) tieTogether(s.sort((x, y) => String(x.created || '').localeCompare(String(y.created || '')) || (x.id < y.id ? -1 : 1)));
       }
@@ -5397,13 +5412,14 @@
     if (fl < 0 || fl >= tier || !isBldg({ space: { tier, name: l[0].space.name } })) return [l];
     const floor = new Map(l.map((x) => [x, (spacePathAt(x.page, anchorOf(x), x, tier).find((y) => y.tier === fl) || { name: '' }).name]));
     // (no floor drawn round it: what its sheet's title says; that's its floor where the building is drawn, not on a site plan)
-    const says = new Set(l.filter((x) => floor.get(x) || ((sheetGroups()[x.page] || {}).fkey && spacesOnPage(x.page).some((y) => (y.a.space.tier || 0) < fl && G.pointInPoly(anchorOf(x), y.a.points)))));
+    // (an elevation has all of its floors)
+    const tall = new Set(l.filter(isTall)), says = new Set(l.filter((x) => !tall.has(x) && (floor.get(x) || ((sheetGroups()[x.page] || {}).fkey && spacesOnPage(x.page).some((y) => (y.a.space.tier || 0) < fl && G.pointInPoly(anchorOf(x), y.a.points))))));
     const apart = (x, y) => { const m = floor.get(x), n = floor.get(y); return m && n ? !sameWord(m, n) : !!(m || n || says.has(x) || says.has(y)) && floorsApart(x.page, y.page); };
     const parts = [], first = l.find((x) => x.id === x.space.tie), rank = (x) => (floor.get(x) ? 0 : says.has(x) ? 2 : 4) + (x === first ? 0 : 1);
     // (a site plan, that could be any of its floors': the building's as a whole)
     let whole = null;
     for (const x of [...l].sort((y, z) => rank(y) - rank(z))) {
-      const fit = parts.filter((q) => q !== whole && q.every((y) => !apart(x, y))), p = says.has(x) || fit.length === 1 ? fit[0] : whole;
+      const fit = parts.filter((q) => q !== whole && q.every((y) => !apart(x, y))), p = says.has(x) || (fit.length === 1 && !tall.size) ? fit[0] : whole;
       if (p) p.push(x);
       else parts.push(says.has(x) ? [x] : (whole = [x]));
     }
@@ -5447,6 +5463,84 @@
     idx.notch.set(s.id, out);
     return out;
   }
+  /* Elevations and sections: the floors are bands across an address, or in it, where on a floor plan the address is in the floor. The
+   * address's outline there is all of its floors'; what's in a band of it is on that floor, the same as on the floor's plan. */
+  const isElev = (page) => { const n = (sheetGroups()[page] || {}).name || ''; return /\b(elevations?|sections?)\b/i.test(n) && !/\bplans?\b/i.test(n); };
+  const isAddress = (a) => { const fl = floorTier(); return fl >= 0 && (a.space.tier || 0) > fl && isBldg(a); };
+  /** How much of an outline another one goes round (0–1). */
+  function shareIn(a, by) {
+    const b = G.bbox(a.points), c = G.bbox(by.points), dots = [];
+    if (c.x > b.x + b.w || c.y > b.y + b.h || c.x + c.w < b.x || c.y + c.h < b.y) return 0;
+    for (let i = 0; i < 5; i++) for (let j = 0; j < 40; j++) { const q = [b.x + (b.w * (i + 0.5)) / 5, b.y + (b.h * (j + 0.5)) / 40]; if (G.pointInPoly(q, a.points)) dots.push(q); }
+    return dots.length ? dots.filter((q) => G.pointInPoly(q, by.points)).length / dots.length : 0;
+  }
+  /** The floors that are bands of an address, on its sheet: each has a part of it, from side to side. None on a floor plan. */
+  function bandsOf(x) {
+    const idx = spaceIdx(), had = x.id && idx.bands.get(x.id);
+    if (had) return had;
+    const fl = floorTier(), h = G.bbox(x.points).h, out = [];
+    let most = 0;
+    if (isAddress(x)) for (const { a } of spacesOnPage(x.page)) {
+      if ((a.space.tier || 0) !== fl) continue;
+      const s = shareIn(x, a);
+      most = Math.max(most, s);
+      if (s >= 0.02 && G.bbox(a.points).h <= h * 0.8) out.push(a);
+    }
+    const l = most >= (out.length > 1 ? 0.85 : 0.6) ? [] : out;
+    if (x.id) idx.bands.set(x.id, l);
+    return l;
+  }
+  /** Is it an address's outline on an elevation: not one that's all in one floor, as on a plan? */
+  const isTall = (x) => isAddress(x) && (bandsOf(x).length > 0 || (isElev(x.page) && !spacesOnPage(x.page).some(({ a }) => isFloor(a.space.tier || 0) && shareIn(x, a) >= 0.6)));
+  /** The floor at a height of an address where none is drawn across it: the band beside it, on another address of its building
+   *  (or on the same building's other elevation next to it). */
+  function bandAt(x, pt) {
+    const idx = spaceIdx(), k = `on${x.page}`, b = G.bbox(x.points), tol = b.h * 0.05;
+    if (!idx.bands.has(k)) idx.bands.set(k, spacesOnPage(x.page).map((y) => y.a).filter((f) => isFloor(f.space.tier || 0) && (isElev(x.page) || spacesOnPage(x.page).some((y) => isAddress(y.a) && bandsOf(y.a).includes(f)))));
+    const up = (a) => (upPath(a).filter((y) => !isFloor(y.tier)).pop() || {}).name;
+    return idx.bands.get(k).find((f) => {
+      const c = G.bbox(f.points);
+      return pt[1] >= c.y && pt[1] <= c.y + c.h && c.h <= b.h * 0.8 && c.y >= b.y - tol && c.y + c.h <= b.y + b.h + tol && sameWord(up(f), up(x));
+    }) || null;
+  }
+  /** An address on one of its floors: the path it has on that floor's plan. Not drawn there yet: { on: its key }, a row all the same. */
+  function onFloor(b, f) {
+    const idx = spaceIdx(), head = tieHead(f), k = `${b.space.tie || b.id}|${head.id}`, had = idx.onfl.get(k);
+    if (had) return had;
+    const fl = floorTier();
+    let path = tieAll(b).length < 2 ? null : [...new Set(tieAll(b).map(tieHead))].map(tiedPath).find((p) => p.some((y) => y.tier === fl && sameWord(y.name, head.space.name)));
+    if (!path) {
+      const up = [...spacePath(f)], me = tieHead(b), last = { tier: b.space.tier || 0, name: me.space.name, id: me.id };
+      path = [...up, ...upPath(b).filter((y) => y.tier !== fl && !up.some((z) => z.tier === y.tier))].sort((x, y) => x.tier - y.tier);
+      path.push(...roomsIn(b), last);
+      last.on = `~${spKey(path)}`;
+    }
+    idx.onfl.set(k, path);
+    return path;
+  }
+  /** The floors of the addresses on the elevations that their plans don't have yet: by key, { id, key, path, sp: the outline there }. */
+  function bandRows() {
+    const idx = spaceIdx();
+    if (idx.virt) return idx.virt;
+    const of = (id) => { const h = state.annots.find((x) => x.id === id); return tieMembers(h).find(isTall) || h; };
+    const out = (idx.virt = new Map()), all = [...idx.map.values()].flat().map((x) => x.a).filter(isTall), add = (path, sp) => {
+      const i = path.findIndex((x) => x.on);
+      if (i < 0) return;
+      const p = path.slice(0, i + 1), key = spKey(p), it = out.get(key) || out.set(key, { id: p[i].on, key, path: p, sp: sp || of(p[i].id), spaces: [], pages: new Set() }).get(key);
+      if (sp) it.pages.add(sp.page);
+    };
+    if (!all.length) return out;
+    for (const a of all) for (const f of bandsOf(a)) add(onFloor(a, f), a);
+    for (const a of state.annots) if (a.type === 'space' || idx.map.has(a.page)) for (const p of a.type === 'count' ? a.points.map((pt) => spacePathAt(a.page, pt)) : [spacePath(a)]) add(p);
+    return out;
+  }
+  /** The floor a name says and nothing more, as a key: "1st Floor", "First floor", "Cellar" (in Building B: "1st Floor B"). '' for others. */
+  function floorWord(name, up) {
+    const w = String(name || '').trim().toLowerCase().split(/\s+/), last = String(up || '').trim().toLowerCase().split(/\s+/).pop();
+    if (w.length > 1 && last && w[w.length - 1] === last) w.pop();
+    const t = w.join(' ');
+    return new RegExp(`^((\\d{1,3}(st|nd|rd|th)|${ORDINALS.slice(1).join('|')}|ground|typical)( (floor|flr|fl\\.?|level|story|storey))?|(sub-?)?cellar( floor)?|basement( \\d)?( floor)?|mezzanine( floor| level)?|roof( floor| level)?|attic( floor)?|(floor|flr|level) \\d{1,3})$`).test(t) ? floorFromInput(t).key : '';
+  }
   /** The floor of a sheet where a building is drawn with no floor in it: the building's floor on another sheet of that floor. */
   function floorHere(page, b) {
     const idx = spaceIdx(), k = `${page}|${b.space.tie || b.id}`, fl = floorTier();
@@ -5467,6 +5561,7 @@
    *  outline there }, by its sheet's title. (Floors named "1st Floor A" in Building A: "Cellar B" in Building B.) */
   function floorLeft(sp) {
     const fl = floorTier(), path = spacePath(sp), up = path[path.length - 2];
+    if (isTall(sp)) return null;
     if (fl < 1 || (sp.space.tier || 0) <= fl || !up || up.tier >= fl) return null;
     const g = sheetGroups(), at = new Map();
     let name = '';
@@ -5494,7 +5589,17 @@
     // (a stair the building's drawn round is in the building; a floor drawn on another sheet of it is this one's too)
     for (const s of [...(exclude && exclude.type === 'space' && exclude.id && exclude.space ? [exclude] : []), ...[...best.entries()].sort((x, y) => y[0] - x[0]).map((x) => x[1].a)])
       for (const n of notchOf(s)) { const t = n.a.space.tier || 0; if (t < below && n.a !== exclude && !best.has(t)) best.set(t, n); }
-    const fl = best.size ? floorTier() : -1;
+    const mine = exclude && exclude.type === 'space' && exclude.space ? exclude : null;
+    // (a floor on an elevation, in an address with no building drawn round it: the building the address is in)
+    if (!best.size && mine && mine.id && isFloor(mine.space.tier || 0)) for (const x of spacesOnPage(page).filter((y) => isAddress(y.a) && bandsOf(y.a).includes(mine)).flatMap((y) => tieAll(y.a))) {
+      for (const y of spacesOnPage(x.page)) { const t = y.a.space.tier || 0, c = best.get(t); if (t < below && (!c || y.area < c.area) && G.pointInPoly(anchorOf(x), y.a.points)) best.set(t, y); }
+      if (best.size) break;
+    }
+    const fl = best.size ? floorTier() : -1, addr = [...best.entries()].filter(([t, x]) => t > fl && isBldg(x.a)).sort((x, y) => y[0] - x[0])[0];
+    if (fl >= 0 && fl < below) {
+      if (mine && best.has(fl) && isAddress(mine) && bandsOf(mine).includes(best.get(fl).a)) best.delete(fl); // (its own outline there: it's on all of them)
+      else if (!best.has(fl) && addr && !(mine && isAddress(mine))) { const f = bandAt(addr[1].a, pt); if (f && f !== exclude) best.set(fl, { a: f }); }
+    }
     if (fl > 0 && fl < below && !best.has(fl)) {
       const over = Math.max(...[...best.keys()].filter((t) => t < fl)), f = over >= 0 && floorHere(page, best.get(over).a);
       if (f && f !== exclude) best.set(fl, { a: f });
@@ -5502,8 +5607,9 @@
     const list = [...best.entries()].sort((x, y) => x[0] - y[0]).map(([, v]) => v.a);
     // in a space tied to other sheets: its floor and apartment are the space's own, though they aren't drawn on this one
     let k = list.length - 1;
-    while (k >= 0 && tieAll(list[k]).length < 2) k--;
-    return pathWork([...(k < 0 ? [] : tiedPath(list[k])), ...list.slice(k + 1).flatMap((a) => [...roomsIn(a), { tier: a.space.tier || 0, name: a.space.name, id: a.id }])], workAt(page, pt, exclude, below) || (list.length && spaceIdx().works ? 'New' : ''));
+    const band = (a) => fl >= 0 && best.has(fl) && isAddress(a) && (tieAll(a).length > 1 || isTall(a)); // (an address: on the floor that's here)
+    while (k >= 0 && tieAll(list[k]).length < 2 && !band(list[k])) k--;
+    return pathWork([...(k < 0 ? [] : band(list[k]) ? onFloor(list[k], best.get(fl).a) : tiedPath(list[k])), ...list.slice(k + 1).flatMap((a) => [...roomsIn(a), { tier: a.space.tier || 0, name: a.space.name, id: a.id }])], workAt(page, pt, exclude, below) || (list.length && spaceIdx().works ? 'New' : ''));
   }
   /** A tied space's path, the same on each of its sheets: from the sheet with the most drawn around it (the first one's,
    *  when they're alike). */
@@ -5921,10 +6027,14 @@
       { name: 'tier', label: 'Level', type: 'select', value: String(init.tier), options },
     ];
     if (init.pages != null) fields.push({ name: 'pages', label: 'On these pages (numbers or sheet names, e.g. 4, 12-13)', value: init.pages });
-    const at = init.at; // (the outline just drawn)
+    const at = init.at, fl = floorTier(); // (the outline just drawn)
     if (at) fields.push({ name: 'work', label: 'New or demo', type: 'work', value: workFrom(at, Infinity) });
     const wait = dialog({ title, html: init.html || '', fields, ok: init.ok || 'Add space' });
     if (at) {
+      // "1st Floor" is a floor, whatever it's drawn in (an address, on an elevation), till you pick the level
+      const name = $('#dlg-body [name="name"]'), level = $('#dlg-body [name="tier"]');
+      level.addEventListener('change', () => { level.dataset.mine = '1'; });
+      if (fl >= 0) name.addEventListener('input', () => { if (!level.dataset.mine) level.value = String(floorWord(name.value, (spacePathAt(at.page, anchorOf(at)).filter((x) => x.tier < fl).pop() || {}).name) ? fl : init.tier); });
       // Demo, when its plan's title says demolition
       const work = $('#dlg-body [name="work"]');
       workFromTitle(at.page, at.points).then((w) => { if (w === 'Demo' && work.isConnected && !work.dataset.mine) work.setWork(w); }).catch(() => {});
@@ -6207,7 +6317,7 @@
     const isIn = (x, y) => y.area > x.area * 1.05 && G.pointInPoly(anchorOf(x.a), y.a.points) && x.a.points.filter((p) => G.pointInPoly(p, y.a.points)).length * 2 >= x.a.points.length;
     for (const l of pages) for (const x of l) for (const y of l) {
       const over = tier(x.a), up = tier(y.a);
-      if (up <= over || up >= n || !isIn(x, y)) continue;
+      if (up <= over || up >= n || !isIn(x, y) || (isFloor(over) && isBldg(y.a) && (isElev(y.a.page) || bandsOf(y.a).length > 1))) continue; // (a floor in an address: an elevation)
       const k = `${over}/${up}`, f = found.get(k) || found.set(k, { over, up, count: 0, pairs: new Map() }).get(k), names = [x.a.space.name, y.a.space.name];
       f.count++;
       f.pairs.set(names.join('\n').toLowerCase(), names);
@@ -6415,29 +6525,42 @@
       $('#sp-tree').innerHTML = '<p class="muted small">No spaces yet. Draw the floor (or use <b>Whole sheet</b>), then the apartments, rooms and closets inside it. Everything drawn inside a space shows its name — like <i>4th floor › 401 › Bedroom 2 › Closet right</i>.</p>';
       return;
     }
+    // (an address on a floor that only its elevation has: a row of its own there)
+    const virt = [...bandRows().values()], onBands = new Set(virt.flatMap((v) => tieMembers(v.sp).map((x) => x.id))), idAt = (x) => x.on || x.id;
     const counts = new Map(), punches = new Map();
     for (const a of state.annots) {
       if (a.type === 'space') continue;
       for (const x of spacePath(a)) {
-        counts.set(x.id, (counts.get(x.id) || 0) + 1);
-        if (a.punch) punches.set(x.id, (punches.get(x.id) || 0) + 1);
+        counts.set(idAt(x), (counts.get(idAt(x)) || 0) + 1);
+        if (a.punch) punches.set(idAt(x), (punches.get(idAt(x)) || 0) + 1);
       }
     }
     const kids = new Map(), roots = [], put = (parent, sp) => (parent ? (kids.get(parent) || kids.set(parent, []).get(parent)).push(sp) : roots.push(sp));
     // each space is in the one above it, level by level: a building is in every floor it's on. Its outline on a site plan (on no
     // floor) isn't another one: it goes with those
-    const ties = new Map(), rows = new Map(), left = new Map(), more = new Set(), inside = new Set(spaces.flatMap((sp) => spacePath(sp).slice(0, -1).map((y) => y.id)));
+    const ties = new Map(), rows = new Map(), left = new Map(), more = new Set(), inside = new Set(spaces.flatMap((sp) => spacePath(sp).slice(0, -1).map(idAt)));
     for (const sp of spaces) if (inParts(sp)) (ties.get(sp.space.tie) || ties.set(sp.space.tie, []).get(sp.space.tie)).push(sp);
     for (const l of ties.values()) {
       const on = l.filter((sp) => inside.has(sp.id) || spacePath(sp).slice(0, -1).some((y) => isFloor(y.tier)) || floorLeft(sp)), each = on.length ? on : [l.find((sp) => sp.id === sp.space.tie) || l[0]], rest = l.filter((x) => !each.includes(x));
-      each.forEach((sp, i) => rows.set(sp.id, { parts: i ? [sp] : [sp, ...rest], on: [sp, ...rest].flatMap(tieMembers), whole: each.length < 2 }));
+      const v = virt.filter((x) => x.sp.space.tie === l[0].space.tie);
+      each.forEach((sp, i) => rows.set(sp.id, { parts: i ? [sp] : [sp, ...rest], on: [sp, ...rest].flatMap(tieMembers), whole: each.length + v.length < 2 }));
       for (const x of rest) more.add(x.id);
+    }
+    // (…and the outline there isn't another one, listed beside its floors)
+    const bare = new Set();
+    for (const v of virt) {
+      const its = v.sp.space.tie && ties.get(v.sp.space.tie), all = tieAll(v.sp), real = (its || []).some((sp) => rows.has(sp.id) && !onBands.has(sp.id));
+      if (!real) for (const x of all) more.add(x.id);
+      const k = v.sp.space.tie || v.sp.id, rest = !real && !bare.has(k) ? all.map(tieHead).filter((x, i, l) => l.indexOf(x) === i) : [];
+      bare.add(k);
+      v.row = { ...v.sp, id: v.id, band: v.sp.id };
+      rows.set(v.id, { parts: [{ id: v.id }, ...rest], on: all.filter((x) => v.pages.has(x.page) || (!v.pages.size && x === v.sp)), whole: false });
     }
     const listed = spaces.filter((sp) => !more.has(sp.id)), pathOf = new Map();
     for (const sp of listed) {
       const path = spacePath(sp), up = path[path.length - 2], f = floorLeft(sp);
       pathOf.set(sp, path);
-      if (!f) { put(up && up.id, sp); continue; }
+      if (!f) { put(up && idAt(up), sp); continue; }
       // (its floor isn't drawn: under its name all the same, with a button to add it)
       const id = `+${up.id}|${f.name.toLowerCase()}`;
       let x = left.get(id);
@@ -6449,6 +6572,12 @@
       for (const [page, b] of f.at) x.at.set(page, b);
       put(id, sp);
     }
+    for (const v of virt) {
+      const up = v.path[v.path.length - 2];
+      pathOf.set(v.row, v.path);
+      put(up && idAt(up), v.row);
+      listed.push(v.row);
+    }
     spRows = new Map([...rows].map(([id, r]) => [id, r]));
     spLeft = left;
     const kidsOf = (sp) => kids.get(sp.id) || [], bySpace = spaceSorter(), by = (state.spaceOrder || {}).by;
@@ -6456,7 +6585,7 @@
     const pagesUsed = new Set(spaces.map((x) => x.page));
     let html = levelsNote() + looseNote('sp-note');
     // the spaces in a space can be hidden (▾): it says how many, and is lit when the one selected is among them
-    const shut = new Set(state.spFold || []), cur = selected(), inSel = new Set(cur && cur.type === 'space' && cur.space ? spacePath(cur).slice(0, -1).map((x) => x.id) : []);
+    const shut = new Set(state.spFold || []), cur = selected(), inSel = new Set(cur && cur.type === 'space' && cur.space ? spacePath(cur).slice(0, -1).map(idAt) : []);
     const under = (sp) => kidsOf(sp).reduce((n, c) => n + (c.left ? 0 : 1) + under(c), 0);
     spParents = listed.filter((sp) => under(sp)).map((sp) => sp.id);
     $('#sp-fold-all').hidden = !spParents.length;
@@ -6471,8 +6600,8 @@
       }
       const inside = under(sp), folded = inside > 0 && shut.has(sp.id);
       const f = rows.get(sp.id), sum = (m) => (f ? f.parts : [sp]).reduce((k, x) => k + (m.get(x.id) || 0), 0), n = sum(counts), pn = sum(punches), on = (f ? f.on : tieMembers(sp)).slice().sort((x, y) => x.page - y.page), sheets = [...new Set(on.map((x) => sheetShort(x.page)))], works = hasWorks() ? [...new Set(on.map(workOf))].filter((w, i, l) => l.length > 1 || w === 'Demo').sort(byWork) : [];
-      html += `<div class="sp-row${on.some((x) => x.id === state.sel) ? ' sel' : folded && inSel.has(sp.id) ? ' has-sel' : ''}" data-sp="${esc(sp.id)}" style="--d:${depth}">` +
-        `<button type="button" class="sp-del" data-sp-del="${esc(sp.id)}" tabindex="-1" title="Delete this space (the markups inside stay)">Delete</button><div class="sp-slide">` +
+      html += `<div class="sp-row${on.some((x) => x.id === state.sel) ? ' sel' : folded && inSel.has(sp.id) ? ' has-sel' : ''}" data-sp="${esc(sp.band || sp.id)}"${sp.band ? ` data-sp-band="${esc(sp.id)}"` : ''} style="--d:${depth}">` +
+        `<button type="button" class="sp-del" data-sp-del="${esc(sp.band || sp.id)}" tabindex="-1" title="Delete this space (the markups inside stay)">Delete</button><div class="sp-slide">` +
         (inside ? `<button type="button" class="sp-fold" data-sp-fold="${esc(sp.id)}" aria-expanded="${!folded}" aria-label="${folded ? 'Show' : 'Hide'} the spaces in ${esc(sp.space.name)}" title="${folded ? 'Show' : 'Hide'} the spaces in it"><i style="border-top-color:${esc(sp.style.stroke)}"></i></button>` : `<span class="sp-dot" style="background:${esc(sp.style.stroke)}"></span>`) +
         `<span class="sp-name"><b>${esc(sp.space.name)}</b><span class="muted small${works.length ? ' wks' : ''}">${esc(tierName(sp.space.tier))}${folded ? ` · ${inside} space${inside > 1 ? 's' : ''} in it` : ''}${works.length ? ` ${works.map((w) => workPill(w)).join(' ')}` : ''}${sheets.length > 1 ? ` · <b class="sp-on" title="The same space on these sheets">${esc(sheets.join(', '))}</b>` : pagesUsed.size > 1 && !depth ? ' · ' + esc(pageLabel(sp.page)) : ''}</span></span>` +
         `<span class="sp-n muted small">${n ? n + ' markup' + (n > 1 ? 's' : '') : ''}${pn ? ` · 📍${pn}` : ''}</span><button type="button" class="sp-room" data-sp-room="${esc(sp.id)}" title="What’s in ${esc(sp.space.name)}: to do, photos, notes" aria-label="What’s in ${esc(sp.space.name)}">›</button></div></div>`;
@@ -6576,7 +6705,8 @@
   function deleteSpace(id) {
     const a = state.annots.find((x) => x.id === id && x.type === 'space');
     if (!a) return;
-    const its = spRows.get(id), all = new Set((!its || its.whole ? tieAll : tieMembers)(a)), rest = tieAll(a).length > all.size, fl = rest && spacePath(a).find((x) => isFloor(x.tier)); // in the list it's one space: gone from each of its sheets (a building on more floors: from that one's)
+    // (its outline on an elevation: that, and not the site plan's)
+    const its = spRows.get(id), all = new Set(isTall(a) && bandRows().size ? tieMembers(a).filter(isTall) : (!its || its.whole ? tieAll : tieMembers)(a)), rest = tieAll(a).length > all.size, fl = rest && spacePath(a).find((x) => isFloor(x.tier)); // in the list it's one space: gone from each of its sheets (a building on more floors: from that one's)
     pushUndo();
     keepRoomLog([...all]);
     state.annots = state.annots.filter((x) => !all.has(x));
@@ -6585,7 +6715,7 @@
     changed([...new Set([...all].map((x) => x.page))]);
     renderSel();
     const on = new Set([...all].map((x) => x.page)).size;
-    toastAction(`Deleted ${a.space.name || 'the space'}${fl ? ` from ${fl.name}` : on > 1 ? ` from its ${on} sheets` : all.size > 1 ? ` from its ${all.size} plans` : ''} — the markups inside stay`, 'Undo', () => undo(), 5000);
+    toastAction(`Deleted ${a.space.name || 'the space'}${fl ? ` from ${fl.name}` : isTall(a) && rest ? ` from ${andList([...new Set([...all].map((x) => sheetShort(x.page)))])}` : on > 1 ? ` from its ${on} sheets` : all.size > 1 ? ` from its ${all.size} plans` : ''} — the markups inside stay`, 'Undo', () => undo(), 5000);
   }
   $('[data-body="spaces"]').addEventListener('click', (e) => {
     const del = e.target.closest('[data-sp-del]');
@@ -6594,12 +6724,12 @@
     if (performance.now() < spSwipe.until) return;
     if (spSwipe.open && spCloseOpen()) return;
     const rm = e.target.closest('[data-sp-room]');
-    if (rm) return openRoom(state.annots.find((x) => x.id === rm.dataset.spRoom));
+    if (rm) { const id = rm.dataset.spRoom; return id[0] === '~' ? openRoomAt(id.slice(1)) : openRoom(state.annots.find((x) => x.id === id)); }
     const f = e.target.closest('[data-sp-fold]');
     if (f) return foldSpaces([f.dataset.spFold], f.getAttribute('aria-expanded') === 'true');
     const add = e.target.closest('[data-sp-addfl]');
     if (add) return addFloor(add.dataset.spAddfl);
-    const r = e.target.closest('[data-sp]'), first = r && state.annots.find((x) => x.id === r.dataset.sp), here = first ? tieMembers(first).filter((x) => x.page === state.current) : [];
+    const r = e.target.closest('[data-sp]'), first = r && state.annots.find((x) => x.id === r.dataset.sp), band = r && r.dataset.spBand && spRows.get(r.dataset.spBand), here = first ? (band ? band.on : tieMembers(first)).filter((x) => x.page === state.current) : [];
     const a = here[(here.findIndex((x) => x.id === state.sel) + 1) % (here.length || 1)] || first; // (on two plans of the sheet: tapped again, the other one)
     if (!a) return;
     if (state.tool !== 'select') setTool('select');
@@ -8379,7 +8509,9 @@
       const up = path.filter((x) => x.tier < sp.space.tier); // (a bedroom with a closet in it is a room still)
       if (up.length) parents.add(spKey(up));
     }
-    return { byKey, parents };
+    const virt = bandRows();
+    for (const v of virt.values()) if (v.path.length > 1) parents.add(spKey(v.path.slice(0, -1)));
+    return { byKey, parents, virt };
   }
   /** The finishes this file uses: written in or checked off in a space (N/A isn't using it). */
   const finUsed = (key) => state.annots.some((a) => {
@@ -8570,7 +8702,8 @@
       r.page = Math.min(r.page, it.page);
       add(r, it, ck);
     }
-    const noFloor = (path) => !path.some((x) => isFloor(x.tier)), site = (r) => inParts(r.spaces[0]) && noFloor(r.path) && tieAll(r.spaces[0]).some((x) => !noFloor(spacePath(x))); // (a building's outline on a sheet of no floor: nothing to list till there's something in it)
+    const onBands = new Set([...sg.virt.values()].flatMap((v) => tieMembers(v.sp).map((x) => x.id)));
+    const noFloor = (path) => !path.some((x) => isFloor(x.tier)), site = (r) => inParts(r.spaces[0]) && noFloor(r.path) && (tieAll(r.spaces[0]).some((x) => !noFloor(spacePath(x))) || r.spaces.some((x) => onBands.has(x.id))) || (r.spaces.length > 0 && noFloor(r.path) && r.spaces.every((x) => onBands.has(x.id))); // (a building's outline on a sheet of no floor: nothing to list till there's something in it)
     const allRows = [...rows.values()].filter((r) => (r.spaces.length && r.leaf && !site(r)) || r.items.length);
     // a room on two plans of a sheet: one row, and under it a line for its Demo and one for its New
     const works = [], marked = hasWorks();
@@ -10776,10 +10909,11 @@
   function wholeBldgs(sg) {
     const by = new Map(), out = new Map(), of = new Map();
     for (const e of sg.byKey.values()) if (asOne(e.spaces[0])) (by.get(e.spaces[0].space.tie) || by.set(e.spaces[0].space.tie, []).get(e.spaces[0].space.tie)).push(e);
+    for (const v of sg.virt.values()) { const k = v.sp.space.tie || v.sp.id, had = by.get(k) || by.set(k, [...sg.byKey.values()].filter((e) => e.spaces.includes(v.sp))).get(k); had.push(v); }
     for (const l of by.values()) {
       l.sort((x, y) => sg.parents.has(y.key) - sg.parents.has(x.key) || y.path.length - x.path.length);
       const path = l[0].path.filter((y) => !isFloor(y.tier)), key = spKey(path);
-      const on = (e) => (e.path.find((y) => isFloor(y.tier)) || floorLeft(e.spaces[0]) || {}).name || sheetShort(e.spaces[0].page);
+      const on = (e) => (e.path.find((y) => isFloor(y.tier)) || floorLeft(e.spaces[0]) || {}).name || (isTall(e.spaces[0]) ? 'No floor' : sheetShort(e.spaces[0].page));
       out.set(key, { key, path, spaces: l.flatMap((e) => e.spaces), parts: l.map((e) => [e.key, e.path.length, on(e)]) });
       for (const e of l) of.set(e.key, key);
     }
@@ -10791,7 +10925,7 @@
   const restOf = (row, path) => (row.parts ? path.filter((x) => !row.path.some((y) => y.tier === x.tier && sameWord(y.name, x.name))) : path.slice(row.path.length));
   /** A space's row; one with spaces in it: all of theirs together (kids). */
   function scopeRow(M, key) {
-    const sg = spaceGroups(), whole = wholeBldgs(sg).get(key), own = (!whole && M.allRows.find((r) => r.key === key)) || null, e = whole || sg.byKey.get(key);
+    const sg = spaceGroups(), whole = wholeBldgs(sg).get(key), own = (!whole && M.allRows.find((r) => r.key === key)) || null, e = whole || sg.byKey.get(key) || sg.virt.get(key);
     if (!e || (own && !sg.parents.has(key))) return own;
     const bySpace = spaceSorter(), kids = M.allRows.filter((r) => rowHas(e, r.path)).sort((x, y) => bySpace(x.path, y.path, x.page, y.page)), cells = new Map(), items = kids.flatMap((r) => r.items);
     for (const it of items) {
@@ -10801,20 +10935,22 @@
       c.items.push(it);
     }
     const fin = own ? own.fin : Object.fromEntries(FINISHES.map(([f]) => { const { v, from } = finValue(sg, e.path, f); return [f, { v, from, na: isNA(v), qty: null }]; }));
-    return { key, path: e.path, spaces: e.spaces, items, cells, fin, n: items.length, done: items.filter((it) => it.done).length, leaf: false, works: [], subs: [], kids, page: Math.min(...e.spaces.map((s) => s.page)), ...(whole ? { parts: whole.parts } : {}) };
+    return { key, path: e.path, spaces: e.spaces, items, cells, fin, n: items.length, done: items.filter((it) => it.done).length, leaf: false, works: [], subs: [], kids, page: Math.min(...(e.spaces.length ? e.spaces : [e.sp]).map((s) => s.page)), ...(whole ? { parts: whole.parts } : {}) };
   }
   /** The one before it, or after: the rooms one after another; an apartment's, the apartments. */
   function roomBeside(row, step) {
     const M = cm.model, bySpace = spaceSorter(), n = row.path.length, as = row.parts ? wholeBldgs(spaceGroups()).of : new Map();
     if (!n) return '';
-    const rows = M.allRows.filter((r) => r.path.length && r.spaces.length).sort((x, y) => bySpace(x.path, y.path, x.page, y.page)), tier = row.path[n - 1].tier;
+    const rows = M.allRows.filter((r) => r.path.length && (r.spaces.length || r.path.some((x) => x.on))).sort((x, y) => bySpace(x.path, y.path, x.page, y.page)), tier = row.path[n - 1].tier;
     const keys = [...new Set((row.kids ? rows.map((r) => { const i = r.path.findIndex((x) => x.tier === tier); return i < 0 ? null : r.path.slice(0, i + 1); }).filter(Boolean) : rows.filter((r) => r.leaf || r === row).map((r) => r.path)).map((p) => as.get(spKey(p)) || spKey(p)))], i = keys.indexOf(row.key);
     return (i >= 0 && keys[i + step]) || '';
   }
   /** A room's page, from its outline: its own way back is the drawing. */
   function openRoom(a) {
     if (!a || a.type !== 'space') return toast('Select a space first, or tap a room’s name in the Completion matrix', 4000);
-    const key = spKey(spacePath(a));
+    openRoomAt(spKey(spacePath(a)));
+  }
+  function openRoomAt(key) {
     cm.drawer = { row: key, col: null };
     cm.from = 'sheet';
     openCompletion(true);
@@ -10843,24 +10979,26 @@
     return out.sort((x, y) => String(y.added).localeCompare(String(x.added)));
   }
   /** Where a room's own photos are pinned: in it, and not in a room inside it. */
-  function roomPoint(sp) {
-    const key = spKey(spacePath(sp)), ok = (p) => spKey(spacePathAt(sp.page, p)) === key, c = anchorOf(sp), b = geo(sp).bbox, near = [];
+  function roomPoint(sp, at) {
+    const key = at || spKey(spacePath(sp)), ok = (p) => spKey(spacePathAt(sp.page, p)) === key, c = anchorOf(sp), b = geo(sp).bbox, near = [];
     if (ok(c)) return c;
     for (let i = 1; i < 16; i++) for (let j = 1; j < 16; j++) { const p = [b.x + (b.w * i) / 16, b.y + (b.h * j) / 16]; if (G.pointInPoly(p, sp.points)) near.push(p); }
     return near.sort((p, q) => G.dist(p, c) - G.dist(q, c)).find(ok) || c;
   }
   async function roomPhotos(row) {
-    const sp = row.spaces.find((x) => x.page === state.current && !/^demo/i.test(workOf(x))) || finSpace(row.spaces);
+    const sp = row.spaces.find((x) => x.page === state.current && !/^demo/i.test(workOf(x))) || finSpace(row.spaces) || bandOf(row);
     if (!sp) return;
-    const p = roomPoint(sp), pin = state.annots.find((a) => a.type === 'photopin' && a.page === sp.page && !a.locked && G.dist(a.points[0], p) < 4);
+    const p = roomPoint(sp, row.spaces.length ? '' : row.key), pin = state.annots.find((a) => a.type === 'photopin' && a.page === sp.page && !a.locked && G.dist(a.points[0], p) < 4);
     if (pin) return addPinPhotos(pin); // (the room's pin: more on it)
     const recs = await takePhotos({ title: `Photos of ${rowTitle(row)}`, where: pathText(row.path), target: { kind: 'pin', page: sp.page, p } });
     if (recs.length) pinPhotos(sp.page, p, recs);
   }
   /** Where it is on its sheet, drawn into the box: its outline, and a dot for what's marked up in it. */
   const rpPlans = new Map();
+  /** A floor of an address that only its elevation has: its outline there. */
+  const bandOf = (row) => (row.spaces.length ? null : (bandRows().get(row.key) || {}).sp);
   async function drawRoomPlan(box, row) {
-    const sp = finSpace(row.spaces), pg = sp && state.pages[sp.page];
+    const sp = finSpace(row.spaces) || bandOf(row), pg = sp && state.pages[sp.page];
     if (!pg) return void (box.hidden = true);
     const b = geo(sp).bbox, v = pg.vp, pad = Math.max(b.w, b.h) * 0.12 + 12, W = 520, H = 320, k0 = Math.min(W / (b.w + pad * 2), H / (b.h + pad * 2)), dpr = 2, k = k0 * dpr, x = b.x + b.w / 2 - W / k0 / 2, y = b.y + b.h / 2 - H / k0 / 2;
     const dots = row.items.filter((it) => !it.todo && !it.fin && it.page === sp.page && it.pt).map((it) => [it.pt, it.done ? '#2e7d32' : '#e65100']);
@@ -10964,13 +11102,14 @@
     // the other side: where it is, its photos, notes and products
     const shots = roomShots(row), few = cm.page.all ? shots : shots.slice(0, 12), on = !!(state.showIn && state.showIn[row.key]);
     let right = '';
-    if (row.spaces.length) {
+    const its = row.spaces.length > 0 || !!bandOf(row);
+    if (its) {
       right += '<section class="rp-card rp-where"><button type="button" class="rp-plan" data-room-go title="Show it on the drawing" aria-label="Show it on the drawing"></button><div class="cm-room-acts"><button type="button" class="btn small" data-room-go title="This room on the drawing">🗺 Show on plan</button>' +
         `<button type="button" class="btn small cm-showin${on ? ' on' : ''}" data-showin="${esc(row.key)}" aria-pressed="${on}" title="Every markup in this room on the drawing — even what's hidden elsewhere">👁 ${on ? "Showing what's marked up here" : "Show what's marked up here"}</button></div></section>`;
     }
     right += signCardHTML(row);
     const cap = (s) => [s.after ? 'After' : '', kids ? pathText(restOf(row, s.path)) : '', s.desc.split('\n')[0]].filter(Boolean).join(' · ') || cmDay(s.added);
-    right += card('rp-photos', 'Photos', shots.length, row.spaces.length ? '<button type="button" class="btn small" data-rp-photo title="Take photos, or choose some: they’re pinned in this room">＋ Photo</button>' : '',
+    right += card('rp-photos', 'Photos', shots.length, its ? '<button type="button" class="btn small" data-rp-photo title="Take photos, or choose some: they’re pinned in this room">＋ Photo</button>' : '',
       shots.length ? `<div class="rp-phs">${few.map((s) => `<button type="button" class="rp-ph" data-rp-shot="${esc(s.a.id)}" data-i="${s.i}" title="${esc(s.desc || 'Full screen')}"><span data-ob-thumb="${esc(s.media)}"></span><small>${esc(cap(s))}</small></button>`).join('')}</div>${few.length < shots.length ? `<button type="button" class="linkish small rp-morep" data-rp-shots>Show all ${shots.length}</button>` : ''}` : '<p class="muted small">None yet.</p>');
     right += logCardHTML(row, null);
     const prods = roomProductsHTML(row, work);
@@ -10984,7 +11123,7 @@
     $('#rp-crumbs').innerHTML = !on ? '' : row.path.slice(0, -1).map((x, i) => `<button type="button" class="linkish" data-rp-go="${esc(spKey(row.path.slice(0, i + 1)))}">${esc(x.name)}</button> › `).join('');
     $('#rp-bar').innerHTML = n ? `${cmBar(d, n)}<span class="muted">${d} of ${n} done</span>` : '';
     // a building on several floors: one of them, or all
-    const all = on ? wholeBldgs(spaceGroups()) : null, w = all && all.get(row.parts ? row.key : all.of.get(row.key)), by = w && spaceSorter(), its = w ? w.parts.filter(([k]) => k !== w.key).map(([k, , name]) => ({ k, name, e: spaceGroups().byKey.get(k) })).sort((x, y) => by(x.e.path, y.e.path, x.e.spaces[0].page, y.e.spaces[0].page)) : [];
+    const all = on ? wholeBldgs(spaceGroups()) : null, w = all && all.get(row.parts ? row.key : all.of.get(row.key)), by = w && spaceSorter(), its = w ? w.parts.filter(([k]) => k !== w.key).map(([k, , name]) => ({ k, name, e: spaceGroups().byKey.get(k) || spaceGroups().virt.get(k) })).sort((x, y) => by(x.e.path, y.e.path, (x.e.spaces[0] || x.e.sp).page, (y.e.spaces[0] || y.e.sp).page)) : [];
     $('#rp-floors').innerHTML = !its.length || w.parts.length < 2 ? '' : [...its, { k: w.key, name: 'All floors' }].map((x) => `<button type="button" class="${x.k === row.key ? 'on' : ''}" aria-pressed="${x.k === row.key}" data-rp-go="${esc(x.k)}">${esc(x.name)}</button>`).join('');
     if (on) for (const [id, step] of [['#rp-prev', -1], ['#rp-next', 1]]) { const k = roomBeside(row, step); $(id).disabled = !k; $(id).dataset.rpGo = k; }
   }
@@ -11443,7 +11582,7 @@
     }
     if (e.target.closest('[data-room-go]')) {
       const r = cmDrawerItems(), sps = r && r.row ? r.row.spaces : [];
-      const of = r && r.work ? sps.filter((x) => workOf(x) === r.work) : sps, sp = of.find((x) => x.page === state.current) || of[0] || sps[0];
+      const of = r && r.work ? sps.filter((x) => workOf(x) === r.work) : sps, sp = of.find((x) => x.page === state.current) || of[0] || sps[0] || (r && r.row && bandOf(r.row));
       if (sp) cmShow({ a: sp, k: -1, page: sp.page });
       return;
     }

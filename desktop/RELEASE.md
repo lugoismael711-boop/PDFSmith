@@ -27,7 +27,7 @@
 - **One sheet at a time:** two fingers left or right on the trackpad change the sheet; up and down, they zoom.
 - **The same space on every discipline's sheet:** draw the room once, add it to the plumbing, mechanical and electrical sheets, and the matrix, Excel and the reports count it as one.
 - **Draw a space as often as you need:** name *34 Oak* once, and each outline you draw after it, on any sheet, is 34 Oak too, until you tap **✓ Done**. The next one is a new space.
-- **Connected by itself:** *Building A*, its floors, addresses, apartments and rooms are the same spaces on every sheet they're drawn on, so nothing is counted twice. The Spaces list goes in the order of your levels: *Building A › 1st Floor A › 34 Oak › 1L › Kitchen*.
+- **Connected by itself:** *Building A*, its floors, addresses, apartments and rooms are the same spaces on every sheet they're drawn on, so nothing is counted twice. The Spaces list goes in the order of your levels: *Building A › 1st Floor A › 34 Oak › 1L › Kitchen*. On an elevation, draw *1st Floor* across the address: what's in it counts on the 1st floor's plan row.
 - **Levels your way:** add a level (a Project Building above a Building) and every space stays on its own; hide the spaces inside a floor or a building in the Spaces list.
 - **New or Demo:** a room that's on a sheet's demolition plan and its new work plan stays one space. Copy the outline and paste it as New or Demo onto the other plan, or tap New or Demo on each outline, and the matrix, Excel, the punch list and the reports keep the two clear.
 - **Find (Ctrl+F):** words on the drawings, your notes and spaces, on every sheet, lit up as you type. Enter goes to the next one.
