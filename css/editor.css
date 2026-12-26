@@ -255,8 +255,9 @@ textarea { resize: vertical; width: 100%; }
 .page canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .page svg.overlay { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; touch-action: none; }
 .page .page-label { position: absolute; top: -16px; left: 0; color: #cfd6df; font-size: 11px; }
-#viewer.tool-pan, #viewer.tool-pan svg { cursor: grab; }
-#viewer.panning, #viewer.panning svg { cursor: grabbing !important; }
+#viewer.tool-pan, #viewer.tool-pan svg, #pages { cursor: grab; }
+#pages .page { cursor: default; }
+#viewer.panning, #viewer.panning svg, #viewer.panning #pages { cursor: grabbing !important; }
 #viewer.tool-draw svg { cursor: crosshair; }
 #viewer.tool-eraser svg { cursor: cell; }
 #viewer.tool-select svg { cursor: default; }

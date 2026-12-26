@@ -16950,6 +16950,12 @@
     if (dg.kind === 'marquee') renderSel();
   }
 
+  /** Is it on the empty space round the sheets (not on a scrollbar)? */
+  function besideSheets(e) {
+    if (!state.pages.length || (e.target !== viewer && e.target !== pagesEl)) return false;
+    const r = viewer.getBoundingClientRect();
+    return e.clientX < r.left + viewer.clientWidth && e.clientY < r.top + viewer.clientHeight;
+  }
   /** A handle of the selected markup beyond its sheet's edge (a photo hanging off it), under the pointer: its sheet. */
   function offPageHandle(e) {
     const a = selected();
@@ -16976,10 +16982,16 @@
         onPointerDown(e, off);
         return;
       }
-      if (e.pointerType === 'pen') {
-        penLanded(e);
+      if (e.pointerType === 'pen') penLanded(e);
+      if (e.pointerType !== 'touch' && e.button === 0 && besideSheets(e)) {
+        // the empty space round the sheets, whatever the tool: it moves the drawing about
+        e.preventDefault();
+        viewer.focus({ preventScroll: true });
+        capture(viewer, e.pointerId);
+        startPan(e);
         return;
       }
+      if (e.pointerType === 'pen') return;
       if (e.pointerType === 'mouse' && e.button === 1 && state.pages.length) {
         // the wheel pressed drags the drawing about, on a page or beside it, whatever the tool
         e.preventDefault();

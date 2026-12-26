@@ -1912,7 +1912,8 @@ Works with Apple Pencil (iPad), Surface Pen, Wacom and other styluses in Chrome,
   two, in single page and continuous view. Up and down never turns it. A slower drag moves the sheet instead. Zoomed in, flick
   from the sheet's side. Once a Pencil has been used, it works with any tool.
 - **Moving around a sheet** keeps going for as long as your fingers do, and it doesn't stop at the sheet's edges: there's empty
-  space all around, like in Bluebeam, so you can bring any side or corner to the middle of the screen, at any zoom. **Fit page**
+  space all around, like in Bluebeam, so you can bring any side or corner to the middle of the screen, at any zoom. A drag on the empty space moves the sheet too,
+  with a finger, the Pencil or a mouse, whatever tool is on. **Fit page**
   or **Fit width** puts the sheet back. It keeps going with the Pencil still in your hand, and after you lift one of two fingers.
   A hand resting while you write doesn't move it.
 - **A markup selected** has **Cut**, **Copy** and **Delete** beside it (tablets and phones); a deleted one
