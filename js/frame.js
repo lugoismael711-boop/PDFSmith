@@ -7,7 +7,7 @@
   // id -> [icon, label, tooltip]; ids are tool names, or "action:<name>" for commands
   const T = {
     select: ['select', 'Select', 'Select (V) — Shift-click adds more, Ctrl+A selects the whole page'],
-    selectbox: ['selectmulti', 'Select Multiple', 'Select multiple markups: drag a box around them or tap each one — then move, restyle, delete or flatten them together'],
+    selectbox: ['selectmulti', 'Select Multiple', 'Select multiple markups (or spaces): drag a box around them or tap each one — then move, restyle, delete or flatten them together'],
     'action:unflatten': ['unflatten', 'Unflatten', 'Unflatten: bring back markups flattened with "Keep them in the PDF" — even after the PDF was saved and opened again'],
     'action:copy': ['copy', 'Copy', 'Copy the selected markups (Ctrl+C): a stamp, a cloud, a space… — then tap where they go, on this sheet or any other'],
     'action:paste': ['paste', 'Paste', 'Paste what you copied: tap where it goes, on this sheet or any other (Ctrl+V: at the pointer)'],

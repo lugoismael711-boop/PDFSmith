@@ -156,7 +156,7 @@
   const MIN_POINTS = { polycloud: 3, polyline: 2, polygon: 3, polylength: 2, perimeter: 3, area: 3, count: 1, volume: 3, angle: 3, cutout: 3, space: 3 };
   const HINTS = {
     select: 'Click a markup to select · Shift-click adds more · drag to move · drag handles to reshape · drag empty space to pan',
-    selectbox: 'Select Multiple: drag a box around markups, or tap each one (again to take it out) · drag one of them to move them all · tap empty paper to start over',
+    selectbox: 'Select Multiple: drag a box around markups, or tap each one (again to take it out) · drag one of them to move them all · tap empty paper to start over · spaces too: tap a name, or a box round them',
     pan: 'Drag to pan · Ctrl+wheel or pinch to zoom',
     calibrate: 'Drag (or click two points) along a known dimension',
     multi: 'Tap to add points · double-tap, ✓ Done or Enter to finish · Ctrl+Z takes back the last · Esc cancels',
@@ -241,7 +241,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.99.58';
+  const APP_VERSION = '1.99.59';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -1954,7 +1954,7 @@
       t.classList.toggle('active', t.dataset.tab === dock);
       t.setAttribute('aria-pressed', String(t.dataset.tab === dock));
     });
-    lightTicked();
+    lightPick();
   }
   /** A phone (or a tablet held upright): the panel lies over the drawing, and goes when you need to see that. */
   function clearDrawing() {
@@ -2548,6 +2548,7 @@
 
   /** Ctrl+A: every markup on the page (that's shown). */
   function selectAllOnPage(i) {
+    if (spPick) return tickOutlines(spacesOnPage(i).map((x) => x.a), true);
     const ids = state.annots.filter((a) => a.page === i && multiOk(a)).map((a) => a.id);
     if (!ids.length) return toast('There are no markups on this page');
     if (state.tool !== 'select' && state.tool !== 'selectbox') setTool('select');
@@ -3376,6 +3377,7 @@
     if (look.v && t !== 'select' && t !== 'selectbox' && t !== 'pan') lookAt('new'); // (you mark up the new sheet)
     if (state.draft && state.draft.type !== t) finishDraft();
     if (state.pasting && t !== 'select' && t !== 'selectbox' && t !== 'pan') showCopied(null);
+    if (spPick && t !== 'select' && t !== 'selectbox' && t !== 'pan') pickSpaces(false);
     hideSheetMenu();
     if (t !== 'dimension') closeInlineEditor(true);
     renderSnap(null);
@@ -6701,7 +6703,7 @@
   let spRows = new Map(), spLeft = new Map(); // a building's rows, as listed last: { on: their outlines, whole: it has just this one }; the floors that aren't drawn
   function renderSpaces() {
     const body = $('[data-body="spaces"]');
-    if (!body || body.hidden) {
+    if (!body || (body.hidden && !spPick)) {
       spacesStale = true;
       return;
     }
@@ -6822,19 +6824,28 @@
   function pickSpaces(on) {
     const body = $('[data-body="spaces"]'), top = on ? body.scrollTop : (spPick && spPick.top) || 0;
     spCloseOpen();
-    if (on) select(null); // (what's lit on the drawing is what's ticked)
+    if (on) {
+      if (state.pasting) showCopied(null);
+      if (state.tool !== 'select' && state.tool !== 'selectbox') setTool('select');
+      select(null); // (what's lit on the drawing is what's ticked)
+    }
     spPick = on ? { doc: state.doc, ids: new Set(), top } : null;
+    if (state.showSpaces === false) renderAllAnnots(); // (they show while you pick)
     renderSpaces();
+    lightPick();
+    setHint(on ? 'Tap the spaces, on the sheet or in the list (again to take one out) · drag a box round several with the Pencil or the mouse · Esc when done' : toolHint(state.tool));
     body.scrollTop = on ? 0 : top;
   }
-  /** The bar under the list: how many are ticked, and what can be done with them. */
+  /** The bar under the list (over the drawing, when the list is closed): how many are ticked, and what can be done with them. */
   function lightPick() {
     const n = spPick ? spPick.ids.size : 0;
     $('[data-body="spaces"]').classList.toggle('picking', !!spPick);
     $('#sp-select').textContent = spPick ? 'Cancel' : 'Select';
     $('#sp-pick').hidden = !spPick;
-    $('#sp-pick-n').textContent = n ? `${n} selected` : 'Tap the spaces to select them';
-    $$('#sp-pick [data-sp-do]').forEach((b) => (b.disabled = !n));
+    $('#sp-pick-n').textContent = n ? `${n} selected` : 'Tap spaces here or on the sheet';
+    $('#pick-bar').hidden = !spPick || dock === 'spaces';
+    $('#pick-n').textContent = n ? `${n} space${n > 1 ? 's' : ''} selected` : 'Tap the spaces to select them';
+    $$('[data-sp-do]').forEach((b) => (b.disabled = !n && b.dataset.spDo !== 'end'));
     lightTicked();
   }
   /** The outlines a row of the list stands for. */
@@ -6842,9 +6853,9 @@
     const r = spRows.get(id), a = r ? null : state.annots.find((x) => x.id === id);
     return r ? r.on : a ? tieMembers(a) : [];
   }
-  /** On the drawing: the ticked ones lit, as long as the list is open (hidden spaces too). */
+  /** On the drawing: the ticked ones lit. */
   function lightTicked() {
-    const on = new Set(spPick && spPick.doc === state.doc && dock === 'spaces' ? [...spPick.ids].flatMap(rowOn).map((x) => x.id) : []), was = spLit, change = [...on].filter((id) => !was.has(id)).concat([...was].filter((id) => !on.has(id)));
+    const on = new Set(spPick && spPick.doc === state.doc ? [...spPick.ids].flatMap(rowOn).map((x) => x.id) : []), was = spLit, change = [...on].filter((id) => !was.has(id)).concat([...was].filter((id) => !on.has(id)));
     if (!change.length) return;
     spLit = on;
     new Set(state.annots.filter((x) => change.includes(x.id)).map((x) => x.page)).forEach(renderAnnots);
@@ -6887,6 +6898,53 @@
     }
     return [...out].sort(byTier);
   }
+  /* …and on the sheet: a tap in a space ticks it, or takes it out; a box round several, dragged with the Pencil or the mouse (a
+   * finger moves the sheet). It starts from the list (Select), from a space that's selected (Select more, Shift-click), or with
+   * Select Multiple. */
+  const picking = () => !!spPick && (state.tool === 'select' || state.tool === 'selectbox');
+  const spacesOnly = () => { const l = selection(); return !!l.length && l.every((x) => x.type === 'space'); };
+  /** The space meant by a tap: the one whose name it's on, else the smallest it's in (or whose outline it's on, from outside). */
+  function spaceToTick(i, p, tol, named) {
+    const l = spacesOnPage(i).filter((x) => markupShown(x.a)).sort((x, y) => x.area - y.area), tag = l.find((x) => onTag(x.a, p));
+    if (tag) return tag.a;
+    const edge = l.find((x) => onSpaceEdge(x.a, p, tol)), inn = l.find((x) => G.pointInPoly(p, x.a.points));
+    if (named) return edge ? edge.a : null;
+    return edge && (!inn || (edge.area < inn.area && !onSpaceEdge(inn.a, p, tol))) ? edge.a : inn ? inn.a : null;
+  }
+  const spacesIn = (i, r) => spacesOnPage(i).map((x) => x.a).filter((a) => { const b = geo(a).bbox, m = 0.5; return markupShown(a) && b.x >= r.x - m && b.y >= r.y - m && b.x + b.w <= r.x + r.w + m && b.y + b.h <= r.y + r.h + m; });
+  /** Tick the rows these outlines are in, or take them out (on an elevation, an address is in the row of each of its floors). */
+  function tickOutlines(list, on) {
+    const its = new Set(list), ids = spListed.filter((id) => rowOn(id).some((x) => its.has(x)));
+    if (!ids.length) return;
+    if (on == null) on = !ids.every((id) => spPick.ids.has(id));
+    for (const id of ids) spPick.ids[on ? 'add' : 'delete'](id);
+    renderSpaces();
+    const row = dock === 'spaces' && $(`#sp-tree [data-sp-id="${CSS.escape(ids[0])}"]`);
+    if (!row) return;
+    const r = row.getBoundingClientRect(), top = $('.sp-tools').getBoundingClientRect().bottom, end = $('#sp-pick').getBoundingClientRect().top, body = $('[data-body="spaces"]');
+    if (r.top < top) body.scrollTop -= top - r.top + 4;
+    else if (r.bottom > end) body.scrollTop += r.bottom - end + 4;
+  }
+  function tickAt(i, p, tol) {
+    const a = spaceToTick(i, p, tol);
+    if (a) tickOutlines([a]);
+  }
+  /** From the sheet: the spaces selected there, and these, ticked. */
+  function pickMore(list = []) {
+    const was = selection().filter((x) => x.type === 'space');
+    pickSpaces(true);
+    tickOutlines([...was, ...list], true);
+  }
+  /** A tap with Select Multiple (or Shift) that isn't on a markup: a space by its name or outline, or anywhere in it once one's
+   *  selected. False when there's none (or it's markups that are being selected). */
+  function pickFrom(i, p, tol) {
+    const on = spacesOnly();
+    if (!on && selection().length) return false;
+    const a = spaceToTick(i, p, tol, !on);
+    if (a) pickMore([a]);
+    return !!a;
+  }
+
   /** Delete the ticked spaces: what's lit goes, on every sheet (one undo step); the markups inside stay. An outline that a row
    *  not ticked stands for too stays (on an elevation, an address is one outline for all of its floors), and so do locked ones. */
   function deleteTicked() {
@@ -6905,12 +6963,14 @@
     toastAction(`Deleted ${name || `${n.length} space${n.length > 1 ? 's' : ''}`}${pages.length > 1 ? ` from ${pages.length} sheets` : ''} — the markups inside stay${stay}`, 'Undo', undo, 9000);
   }
   $('#sp-select').addEventListener('click', () => pickSpaces(!spPick));
-  $('#sp-pick').addEventListener('click', (e) => {
-    if (spPick && e.target.closest('[data-sp-do="del"]')) return deleteTicked();
-    const b = e.target.closest('[data-sp-do]'), list = b && spPick ? tickedOutlines() : [];
-    if (!list.length) return;
+  for (const x of ['#sp-pick', '#pick-bar']) $(x).addEventListener('click', (e) => { const b = e.target.closest('[data-sp-do]'); if (b && spPick) pickDo(b.dataset.spDo); });
+  function pickDo(what) {
+    if (what === 'end') return pickSpaces(false);
+    if (!spPick.ids.size) return;
+    if (what === 'del') return deleteTicked();
+    const list = tickedOutlines();
     pickSpaces(false);
-    if (b.dataset.spDo === 'dup') return duplicateSpaces(list);
+    if (what === 'dup') return duplicateSpaces(list);
     state.clipboard = clone(list);
     state.clipCut = null;
     state.clipNew = false;
@@ -6918,7 +6978,7 @@
     updateUndoButtons();
     $('#toast').hidden = true;
     showCopied(list);
-  });
+  }
   $('[data-body="spaces"]').addEventListener('keydown', (e) => {
     if (spPick && e.key === 'Escape') { e.stopPropagation(); return pickSpaces(false); }
     if (spPick && spPick.ids.size && (e.key === 'Delete' || e.key === 'Backspace')) { e.preventDefault(); e.stopPropagation(); return deleteTicked(); }
@@ -9850,7 +9910,7 @@
     if (a.type === 'viewport') return true;
     if (a.type === 'link') return linksShown();
     // spaces show while you draw them, and while you mark up an item (to see which room you're in)
-    if (a.type === 'space') return state.showSpaces !== false || !!(placing && placing.ids.includes(a.id)) || state.tool === 'space' || state.tool === 'spacerect' || !!(state.preset && state.preset.item) || !!state.pickRoom || !!(state.pasting && state.pasting.spaces);
+    if (a.type === 'space') return state.showSpaces !== false || !!(placing && placing.ids.includes(a.id)) || state.tool === 'space' || state.tool === 'spacerect' || !!spPick || !!(state.preset && state.preset.item) || !!state.pickRoom || !!(state.pasting && state.pasting.spaces);
     if (a.hidden) return false;
     if (!isMaterial(a)) return true;
     const key = markupTypeKey(a);
@@ -15547,6 +15607,7 @@
     const p = pagePoint(e, i);
     if (state.pickRoom) return pickRoomAt(i, p);
     if (tagReview && reviewTapAt(i, p, reach(e, 4) / state.scale)) return; // a count being checked: a tag left out, or back
+    if (picking()) return tickAt(i, p, reach(e, 3) / state.scale);
     if (state.tool === 'link') {
       // the Link tool: a tap picks a link (or lets go of one)
       const lk = linkAt(i, p, reach(e, 4) / state.scale, true);
@@ -15567,7 +15628,7 @@
     if (state.tool === 'selectbox') {
       // Select Multiple: a tap adds the markup there or takes it out; a tap on empty paper starts over
       const h = hitAt(i, p, reach(e, 5) / state.scale, { noSpaces: true, noViewports: true });
-      return h ? toggleSel(h.id) : selectMany([]);
+      return h ? toggleSel(h.id) : pickFrom(i, p, reach(e, 4) / state.scale) || selectMany([]);
     }
     const bh = badgeHit(i, p, e);
     if (bh) return openMarkupPhotos(bh, firstPhotoIndex(bh));
@@ -15696,7 +15757,7 @@
   function holdStart(e) {
     holdStop();
     if (e.pointerType === 'mouse' || e.button || !state.pages.length || touches.size || !['select', 'selectbox', 'pan'].includes(state.tool) || !(e.target.closest && e.target.closest('svg.overlay'))) return;
-    if (state.pasting || state.draft || state.pickRoom || state.pickSchedule || tagReview || placing) return;
+    if (state.pasting || state.draft || state.pickRoom || state.pickSchedule || tagReview || placing || picking()) return;
     Object.assign(hold, { id: e.pointerId, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, type: e.pointerType, t: setTimeout(holdFire, 480) });
   }
   function holdFire() {
@@ -15864,6 +15925,13 @@
       // Read from the drawing: the box round the schedule
       capture(svg, e.pointerId);
       state.drag = { kind: 'schedbox', start: p, end: null, page: i, pointerId: e.pointerId, pointerType: e.pointerType, x: e.clientX, y: e.clientY };
+      return;
+    }
+    if (picking()) {
+      // spaces being selected: a tap ticks the one there; dragged, a finger moves the sheet, the Pencil and the mouse draw a box
+      if (e.pointerType === 'touch' && state.tool === 'select') Object.assign((startPan(e), state.drag), { pointerType: 'touch' });
+      else state.drag = { kind: 'marquee', pick: true, start: p, end: null, tap: null, page: i, pointerId: e.pointerId, pointerType: e.pointerType, x: e.clientX, y: e.clientY };
+      capture(svg, e.pointerId);
       return;
     }
     const t = state.tool;
@@ -16396,6 +16464,10 @@
       return;
     }
     if (!dg && !NO_SNAP_TOOLS.has(state.tool)) snapAt(pgI, p, e);
+    if (!dg && picking()) {
+      state.pages[pgI].svg.style.cursor = spaceToTick(pgI, p, 3 / state.scale) ? 'pointer' : '';
+      return;
+    }
     if (state.tool === 'select' && !dg) {
       const sa = selected();
       const corner = sa && sa.type === 'image' && sa.page === pgI ? photoCorners(sa).findIndex((c) => G.dist(c, p) <= 8 / state.scale) : -1;
@@ -16522,9 +16594,16 @@
     if (dg.kind === 'marquee') {
       renderSel(); // the box goes
       if (e.type !== 'pointerup') return;
+      if (dg.pick) {
+        if (!picking()) return;
+        if (!dg.end) return tickAt(dg.page, dg.start, reach(e, 3) / state.scale);
+        const its = spacesIn(dg.page, G.rectFrom(dg.start, dg.end));
+        return its.length ? tickOutlines(its, true) : toast('Nothing is wholly inside that box — draw it all the way round the spaces', 3000);
+      }
       if (!dg.end) {
-        // a tap: the markup there in or out; on empty paper, Select Multiple starts over
+        // a tap: the markup there in or out, or a space; on empty paper, Select Multiple starts over
         if (dg.tap) return toggleSel(dg.tap.id);
+        if (pickFrom(dg.page, dg.start, reach(e, 4) / state.scale)) return;
         if (!dg.add) selectMany([]);
         return;
       }
@@ -16534,6 +16613,8 @@
         const b = geo(a).bbox;
         return b.x >= r.x - m && b.y >= r.y - m && b.x + b.w <= r.x + r.w + m && b.y + b.h <= r.y + r.h + m;
       });
+      const its = inside.length || (selection().length && !spacesOnly()) ? [] : spacesIn(dg.page, r); // (no markups in it: the spaces)
+      if (its.length) return pickMore(its);
       if (!inside.length) return toast('Nothing is wholly inside that box — draw it all the way round the markups', 3000);
       return selectMany([...selection().map((a) => a.id), ...inside.map((a) => a.id)]);
     }
@@ -17591,7 +17672,7 @@
   selBar.hidden = true;
   selBar.setAttribute('role', 'toolbar');
   selBar.setAttribute('aria-label', 'Selected markup');
-  selBar.innerHTML = '<button type="button" data-action="cut">Cut</button><button type="button" data-action="copy">Copy</button><button type="button" data-action="duplicate" id="sel-dup" hidden>Duplicate</button><button type="button" data-action="space-to-sheets" id="sel-sheets" hidden>Other sheets…</button><button type="button" data-action="props" title="Properties" aria-label="Properties"><i data-icon="gear"></i></button><button type="button" class="del" data-action="delete"><i data-icon="trash"></i> Delete</button>';
+  selBar.innerHTML = '<button type="button" data-action="cut">Cut</button><button type="button" data-action="copy">Copy</button><button type="button" data-action="duplicate" id="sel-dup" hidden>Duplicate</button><button type="button" data-action="space-more" id="sel-more" title="Tap more spaces to select them together" hidden>Select more</button><button type="button" data-action="space-to-sheets" id="sel-sheets" hidden>Other sheets…</button><button type="button" data-action="props" title="Properties" aria-label="Properties"><i data-icon="gear"></i></button><button type="button" class="del" data-action="delete"><i data-icon="trash"></i> Delete</button>';
   document.body.append(selBar);
   selBar.addEventListener('mousedown', (e) => e.preventDefault());
   let selBarT = 0;
@@ -17615,6 +17696,7 @@
     }
     if (!(u.x1 > v.left && u.x0 < v.right && u.y1 > v.top && u.y0 < v.bottom)) return;
     selBar.querySelector('#sel-dup').hidden = !list.every((x) => x.type === 'space');
+    selBar.querySelector('#sel-more').hidden = !list.every((x) => x.type === 'space') || state.annots.filter((x) => x.type === 'space').length < 2;
     selBar.querySelector('#sel-sheets').hidden = !(list.length === 1 && list[0].type === 'space' && state.pages.length > 1);
     selBar.hidden = false;
     const w = selBar.offsetWidth, h = selBar.offsetHeight, gap = 26; // clear of the handles
@@ -24355,7 +24437,7 @@
       .join('');
     if (attachStale || !$('[data-body="attach"]').hidden) renderAttachments();
     if (punchStale || !$('[data-body="punch"]').hidden) renderPunch();
-    if (spacesStale || !$('[data-body="spaces"]').hidden) renderSpaces();
+    if (spacesStale || spPick || !$('[data-body="spaces"]').hidden) renderSpaces();
     if (!$('[data-body="layers"]').hidden) renderLayers();
     if (!$('#completion').hidden) renderCompletion();
     $('#markup-count').textContent = state.annots.filter(listed).length;
@@ -29474,6 +29556,7 @@
     layers: () => activateTab('layers'),
     props: () => activateTab('props'),
     'close-panel': () => closePanel(),
+    'space-more': () => pickMore(),
     'close-doc': closeDoc,
     panels: () => {
       if ($('#app').classList.toggle('show-strip')) return updateToggleButtons();
@@ -30156,6 +30239,7 @@
     if (mod) {
       if (key === 'z' && !e.shiftKey) { e.preventDefault(); return undo(); }
       if (key === 'y' || (key === 'z' && e.shiftKey)) { e.preventDefault(); return redo(); }
+      if (spPick && (key === 'd' || key === 'c')) { e.preventDefault(); return pickDo(key === 'd' ? 'dup' : 'copy'); }
       if (key === 'd') { e.preventDefault(); return duplicateSelected(); }
       if (key === 'a' && state.pages.length) {
         e.preventDefault();
@@ -30190,6 +30274,7 @@
       if (state.draft) return cancelDraft();
       if (!$('#find-bar').hidden) return closeFind();
       if (runList().length && isSpaceTool(state.tool)) return endRun(true);
+      if (spPick) return pickSpaces(false);
       if (state.sel || hasMulti()) return select(null);
       return setTool('select');
     }
@@ -30200,6 +30285,7 @@
       e.preventDefault();
       return undoDraftPoint();
     }
+    if ((e.key === 'Delete' || e.key === 'Backspace') && spPick) { e.preventDefault(); return pickDo('del'); }
     if ((e.key === 'Delete' || e.key === 'Backspace') && (state.sel || hasMulti())) {
       e.preventDefault();
       const a = selected();

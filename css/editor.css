@@ -1142,7 +1142,7 @@ body.osk-on .hw-hint { display: none; } /* room for the writing pad above it */
 .sel-bar button { min-height: 42px; padding: 0 15px; border: 0; border-left: 1px solid rgba(255, 255, 255, 0.16); background: none; color: inherit; font: inherit; font-size: 15px; cursor: pointer; }
 .sel-bar button:first-child { border-left: 0; }
 .sel-bar .del { background: #c62828; font-weight: 600; }
-@media (max-width: 520px) { .sel-bar button { padding: 0 9px; font-size: 14px; } }
+@media (max-width: 520px) { .sel-bar { flex-wrap: wrap; max-width: calc(100vw - 12px); } .sel-bar button { flex: 1 1 auto; padding: 0 9px; font-size: 14px; } }
 .dlg-no { margin: 0 0 8px; color: #c62828; font-weight: 600; font-size: 13px; }
 :root[data-theme='dark'] .dlg-no { color: #ff8a80; }
 .sel-bar svg { width: 16px; height: 16px; vertical-align: -3px; }
@@ -1505,6 +1505,13 @@ body.osk-on .toast { bottom: calc(var(--osk-h, 0px) + 12px); z-index: 311; }
   .paste-bar .pb-on { display: none; }
   .paste-bar.onto :is(select, .pb-or, .btn, .work-sw) { order: 2; }
   .paste-bar.onto select { flex: 1 1 100px; }
+}
+.pick-bar .btn { min-height: 40px; }
+@media (max-width: 560px) {
+  .pick-bar { flex-wrap: wrap; row-gap: 4px; }
+  .pick-bar .pb-t { flex: 1 1 calc(100% - 50px); }
+  .pick-bar .pb-x { order: 1; }
+  .pick-bar .btn { order: 2; flex: 1 1 auto; padding: 6px 10px; }
 }
 .paste-bar .pb-x { flex: none; width: 36px; height: 36px; border: 0; border-radius: 50%; background: transparent; color: var(--text); font-size: 15px; cursor: pointer; }
 .cm-room-acts { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }

@@ -490,6 +490,13 @@
           <button class="btn small primary" data-place="done" title="It's in place (Enter)">✓ Done</button>
         </div>
         <div id="paste-bar" class="draft-bar paste-bar" role="status" hidden></div>
+        <div id="pick-bar" class="draft-bar paste-bar pick-bar" role="toolbar" aria-label="Selected spaces" hidden>
+          <span class="pb-t" id="pick-n" aria-live="polite"></span>
+          <button type="button" class="btn primary" data-sp-do="dup" title="New spaces like these, not tied to them">Duplicate</button>
+          <button type="button" class="btn" data-sp-do="copy" title="The same spaces on another sheet, connected: counted once">Copy</button>
+          <button type="button" class="btn danger" data-sp-do="del" title="Delete the selected spaces (the markups inside stay)">Delete</button>
+          <button type="button" class="pb-x" data-sp-do="end" title="Stop selecting (Esc)" aria-label="Stop selecting">✕</button>
+        </div>
         <div id="work-bar" class="draft-bar work-bar" hidden></div>
         <div id="link-back" class="link-back" hidden>
           <button class="btn small primary" data-action="view-back" title="Back to where you were before following the link (Alt+←)">← Back to <b id="link-back-to"></b></button>
@@ -552,7 +559,7 @@
       <span class="sep"></span>
       <button class="tb tool" data-tool="pan" title="Pan (H, or hold Space)" aria-label="Pan"><i data-icon="hand"></i></button>
       <button class="tb tool" data-tool="select" title="Select (V) — Shift-click adds more, Ctrl+A selects the whole page" aria-label="Select"><i data-icon="select"></i></button>
-      <button class="tb tool" data-tool="selectbox" title="Select Multiple: drag a box around markups or tap each one — then move, restyle, delete or flatten them together" aria-label="Select Multiple"><i data-icon="selectmulti"></i></button>
+      <button class="tb tool" data-tool="selectbox" title="Select Multiple: drag a box around markups (or spaces) or tap each one — then move, restyle, delete or flatten them together" aria-label="Select Multiple"><i data-icon="selectmulti"></i></button>
       <span class="sep"></span>
       <button class="tb" data-action="snap-drawing" title="Snap to the drawing: points jump to line ends and edges in the PDF (hold Alt to pause)" aria-label="Snap to the drawing"><i data-icon="snapdrawing"></i></button>
       <span class="sep"></span>

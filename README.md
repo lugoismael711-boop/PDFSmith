@@ -337,7 +337,10 @@ from markups as attachments of the PDF.
   - **Duplicate another** on the note puts down the next one. Only the outline you picked is duplicated, not the rooms drawn
     inside it (for those too: **Select** in the Spaces list, next).
 - **Several at once: Select.** In the Spaces list tap **Select** and tick the spaces. Each one lights up on the drawing as you
-  tick it (if it's on another sheet, the drawing goes there). **＋ 6 inside** on a ticked one ticks the ones in it too: an
+  tick it (if it's on another sheet, the drawing goes there). **On the sheet too:** tap in a space to tick it, again to take it
+  out; tap its name when rooms cover it. A box dragged round several with the Pencil or the mouse ticks them all (a finger
+  moves the sheet). To start from the drawing, tap a space's name and then **Select more** (on a PC, Shift-click another), or
+  use **Select Multiple**: with the list closed, the same buttons are in a bar over the drawing. **＋ 6 inside** on a ticked one ticks the ones in it too: an
   apartment with its rooms, or a whole floor. Then:
   - **Delete** takes away what's lit, on every sheet it's on. The markups inside stay, and so do locked spaces. **Undo** brings
     them all back. (On an elevation an address is one outline for all its floors: it goes when it's ticked on all of them.)
