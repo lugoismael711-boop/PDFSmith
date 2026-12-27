@@ -241,7 +241,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.99.62';
+  const APP_VERSION = '1.99.63';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -6916,6 +6916,7 @@
   let spPick = null, spInside = new Map(), spListed = []; // { doc, ids: the rows ticked }; each row's, with all the rows under it; every row
   const byTier = (x, y) => (x.space.tier || 0) - (y.space.tier || 0);
   function pickSpaces(on) {
+    if (moving) showCopied(null);
     const body = $('[data-body="spaces"]'), top = on ? body.scrollTop : (spPick && spPick.top) || 0;
     spCloseOpen();
     if (on) {
@@ -6927,7 +6928,7 @@
     if (state.showSpaces === false) renderAllAnnots(); // (they show while you pick)
     renderSpaces();
     lightPick();
-    setHint(on ? 'Tap the spaces, on the sheet or in the list (again to take one out) · drag a box round several with the Pencil or the mouse · Esc when done' : toolHint(state.tool));
+    setHint(on ? 'Tap the spaces, on the sheet or in the list (again to take one out) · drag the highlighted ones to move them · drag a box round several with the Pencil or the mouse · Esc when done' : toolHint(state.tool));
     body.scrollTop = on ? 0 : top;
   }
   /** The bar under the list (over the drawing, when the list is closed): how many are ticked, and what can be done with them. */
@@ -6937,7 +6938,7 @@
     $('#sp-select').textContent = spPick ? 'Cancel' : 'Select';
     $('#sp-pick').hidden = !spPick;
     $('#sp-pick-n').textContent = n ? `${n} selected` : 'Tap spaces here or on the sheet';
-    $('#pick-bar').hidden = !spPick || dock === 'spaces';
+    $('#pick-bar').hidden = !spPick || dock === 'spaces' || !!moving;
     $('#pick-n').textContent = n ? `${n} space${n > 1 ? 's' : ''} selected` : 'Tap the spaces to select them';
     $$('[data-sp-do]').forEach((b) => (b.disabled = !n && b.dataset.spDo !== 'end'));
     lightTicked();
@@ -6952,6 +6953,7 @@
     const on = new Set(spPick && spPick.doc === state.doc ? [...spPick.ids].flatMap(rowOn).map((x) => x.id) : []), was = spLit, change = [...on].filter((id) => !was.has(id)).concat([...was].filter((id) => !on.has(id)));
     if (!change.length) return;
     spLit = on;
+    if (moving) showCopied(null); // (others are ticked now)
     new Set(state.annots.filter((x) => change.includes(x.id)).map((x) => x.page)).forEach(renderAnnots);
   }
   /** Just ticked: its sheet, when it isn't on this one, and the drawing moved when it's out of sight (or behind the list). */
@@ -6996,6 +6998,50 @@
    * finger moves the sheet). It starts from the list (Select), from a space that's selected (Select more, Shift-click), or with
    * Select Multiple. */
   const picking = () => !!spPick && (state.tool === 'select' || state.tool === 'selectbox');
+  /* Moved together: any of the highlighted ones is dragged, on its sheet. Or Move, then a tap where they go, on this sheet or
+   * another (they're the same outlines there, with all that's on them). The ones that are locked stay. */
+  let moving = null; // Move is on: { ids: the outlines, list, n: how many rows of the list, clip: what was copied before }
+  const litOn = (i) => state.annots.filter((a) => a.page === i && spLit.has(a.id));
+  /** Is the pointer on what's highlighted? (One that fills the screen is taken by its outline or its name, so that a finger in it
+   *  still moves the sheet and the Pencil still draws a box; after Move, by anywhere in it.) */
+  const onLit = (i, p, e) => picking() && litOn(i).some((a) => onTag(a, p) || grabs(a, p, e, !!moving));
+  const rowsWith = (list) => [...spPick.ids].filter((id) => rowOn(id).some((x) => list.includes(x))).length;
+  /** Changed, with the same ones still ticked after (the row of a space that's somewhere else now can be another). */
+  function keepTicked(pages) {
+    const had = [...spPick.ids].map((id) => [id, rowOn(id).map((x) => x.id)]);
+    changed(pages);
+    const lost = had.filter(([id]) => !spPick.ids.has(id));
+    if (!lost.length) return;
+    for (const [, on] of lost) for (const id of spListed) if (rowOn(id).some((x) => on.includes(x.id))) spPick.ids.add(id);
+    renderSpaces();
+  }
+  function saidMoved(n, to = '') {
+    toastAction(`Moved ${n} space${n === 1 ? '' : 's'}${to}`, 'Undo', undo, 5000);
+  }
+  /** Move: the bar's up, and the next tap on a sheet is where they go. */
+  function moveTicked() {
+    const all = tickedOutlines(), page = litOn(state.current).length || !all.length ? state.current : all[0].page, on = litOn(page), list = on.filter((x) => !x.locked);
+    if (!list.length) return on.length && lockedNote(on.length);
+    const clip = { clipboard: state.clipboard, clipCut: state.clipCut, clipNew: state.clipNew, clipList: state.clipList };
+    Object.assign(state, { clipboard: clone(list), clipCut: null, clipNew: false, clipList: true });
+    moving = { ids: list.map((x) => x.id), list, n: rowsWith(list), clip };
+    $('#toast').hidden = true;
+    showCopied(list);
+  }
+  /** Put down where it was tapped: their middle there, on that sheet at its scale. */
+  function moveTo(page, p, m, on) {
+    const list = state.annots.filter((x) => m.ids.includes(x.id));
+    if (!list.length) return;
+    const c = midOf(on.box), d = keepOn(page, on.box, [p[0] - c[0], p[1] - c[1]]), pages = [...new Set([...list.map((x) => x.page), page])], away = pages.length > 1;
+    pushUndo();
+    for (const a of list) {
+      mapGeom(a, (q) => on.map(q).map((v, k) => Math.round((v + d[k]) * 100) / 100));
+      a.page = page;
+    }
+    spaceReindex();
+    keepTicked(pages);
+    saidMoved(m.n, away ? ` to ${sheetShort(page)}` : '');
+  }
   const spacesOnly = () => { const l = selection(); return !!l.length && l.every((x) => x.type === 'space'); };
   /** The space meant by a tap: the one whose name it's on, else the smallest it's in (or whose outline it's on, from outside). */
   function spaceToTick(i, p, tol, named) {
@@ -7062,6 +7108,7 @@
     if (what === 'end') return pickSpaces(false);
     if (!spPick.ids.size) return;
     if (what === 'del') return deleteTicked();
+    if (what === 'move') return moveTicked();
     const list = tickedOutlines();
     pickSpaces(false);
     if (what === 'dup') return duplicateSpaces(list);
@@ -7074,7 +7121,7 @@
     showCopied(list);
   }
   $('[data-body="spaces"]').addEventListener('keydown', (e) => {
-    if (spPick && e.key === 'Escape') { e.stopPropagation(); return pickSpaces(false); }
+    if (spPick && e.key === 'Escape') { e.stopPropagation(); return moving ? showCopied(null) : pickSpaces(false); }
     if (spPick && spPick.ids.size && (e.key === 'Delete' || e.key === 'Backspace')) { e.preventDefault(); e.stopPropagation(); return deleteTicked(); }
     if (spPair && e.key === 'Escape') { e.stopPropagation(); return endPair(); }
     const r = (spPick || spPair) && e.target.classList.contains('sp-row') && e.target;
@@ -7452,8 +7499,9 @@
   }
   async function pasteAt(page, p, quiet) {
     if (cantPaste() || !state.pages[page]) return;
-    const items = clipItems(), cut = isCut();
+    const items = clipItems(), cut = isCut(), m = moving, on = m && clipOn(page);
     showCopied(null); // (one tap, one copy)
+    if (m) return moveTo(page, p, m, on);
     if (items.every((a) => a.type === 'space' && a.space) && !cut) return pasteSpacesAt(page, p);
     const made = pasteMarkups(items, page, p), n = made.length;
     clearDrawing();
@@ -7710,6 +7758,14 @@
   let ghostOn = null;
   /** After Copy: what's copied, until it's pasted or closed (null: put away). */
   function showCopied(list, cut, byKey) {
+    if (moving && list !== moving.list) {
+      // Move is over: what was copied before is what Paste pastes
+      const was = moving.clip;
+      moving = null;
+      if (!list) Object.assign(state, was);
+      updateUndoButtons();
+      lightPick();
+    }
     const bar = $('#paste-bar'), sp = !!list && !cut && list.every((a) => a.type === 'space' && a.space);
     bar.hidden = !(list && list.length && (sp || touchy() || !byKey));
     const seen = !!(state.pasting && state.pasting.spaces);
@@ -7726,6 +7782,12 @@
     // the sheet they go on: picked here, or gone to any other way
     const pick = sp && (fresh || state.clipList) && state.pages.length > 1, onto = pick ? `<span class="pb-on"> on</span></span><select id="pb-sheet" aria-label="Sheet">${state.pages.map((_, i) => `<option value="${i}">${esc(sheetText(i))}</option>`).join('')}</select>` : '</span>';
     bar.classList.toggle('onto', pick);
+    if (moving) {
+      $('#pick-bar').hidden = true;
+      bar.innerHTML = `<span class="pb-t"><b>Move ${moving.n > 1 ? `${moving.n} spaces` : esc(name)}.</b> Drag ${moving.n > 1 ? 'them' : 'it'}, or ${touchy() ? 'tap' : 'click'} where ${moving.n > 1 ? 'they go' : 'it goes'}${onto}${pick ? '<button type="button" class="btn" id="pb-same" data-paste-as="" title="Where they are on their own sheet">Same place</button>' : ''}<button type="button" class="pb-x" data-paste-as="x" aria-label="Close" title="Close (Esc)">✕</button>`;
+      pasteOnto();
+      return true;
+    }
     const where = touchy() ? 'Tap where it goes' : byKey ? 'Ctrl+V puts it at the pointer' : 'Click where it goes';
     if (fresh) {
       bar.innerHTML = `<span class="pb-t"><b>Duplicate ${esc(name)}.</b> ${touchy() ? 'Tap' : 'Click'} where ${one ? 'the new space goes' : 'they go'}${onto}${pick ? '<button type="button" class="btn" id="pb-same" data-paste-as="" title="Where they are on their own sheet">Same place</button>' : ''}<button type="button" class="pb-x" data-paste-as="x" aria-label="Close" title="Close (Esc)">✕</button>`;
@@ -7754,7 +7816,9 @@
     else pasteClipboard();
   });
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && !$('#paste-bar').hidden && !document.querySelector('dialog[open]')) showCopied(null);
+    if (e.key !== 'Escape' || $('#paste-bar').hidden || document.querySelector('dialog[open]')) return;
+    if (moving) e.stopImmediatePropagation(); // (not moved, but still selected: Esc again for that)
+    showCopied(null);
   });
 
   let placing = null; // being put in place: { src: [ids], page, queue: [pages], ids: [its copies there], draw, done: [pages] }
@@ -15994,7 +16058,7 @@
       return;
     }
     if (e.button !== 0) return;
-    if (state.pasting && (e.pointerType !== 'mouse' || state.pasting.mouse) && !state.pickRoom && !state.pickSchedule) {
+    if (state.pasting && (e.pointerType !== 'mouse' || state.pasting.mouse) && !state.pickRoom && !state.pickSchedule && !(moving && onLit(i, pagePoint(e, i), e))) {
       // the next tap is where the copy goes (a drag moves the drawing)
       startPan(e);
       state.drag.paste = true;
@@ -16014,8 +16078,10 @@
       return;
     }
     if (picking()) {
-      // spaces being selected: a tap ticks the one there; dragged, a finger moves the sheet, the Pencil and the mouse draw a box
-      if (e.pointerType === 'touch' && state.tool === 'select') Object.assign((startPan(e), state.drag), { pointerType: 'touch' });
+      // spaces being selected: a tap ticks the one there; dragged, the highlighted ones move, all of them; elsewhere a finger moves
+      // the sheet, the Pencil and the mouse draw a box (with Shift, over them too)
+      if (!e.shiftKey && onLit(i, p, e)) state.drag = dragMany(e, i, p, litOn(i), { pick: true });
+      else if (e.pointerType === 'touch' && state.tool === 'select') Object.assign((startPan(e), state.drag), { pointerType: 'touch' });
       else state.drag = { kind: 'marquee', pick: true, start: p, end: null, tap: null, page: i, pointerId: e.pointerId, pointerType: e.pointerType, x: e.clientX, y: e.clientY };
       capture(svg, e.pointerId);
       return;
@@ -16631,7 +16697,7 @@
     }
     if (!dg && !NO_SNAP_TOOLS.has(state.tool)) snapAt(pgI, p, e);
     if (!dg && picking()) {
-      state.pages[pgI].svg.style.cursor = spaceToTick(pgI, p, 3 / state.scale) ? 'pointer' : '';
+      state.pages[pgI].svg.style.cursor = onLit(pgI, p, e) ? 'move' : spaceToTick(pgI, p, 3 / state.scale) ? 'pointer' : '';
       return;
     }
     if (state.tool === 'select' && !dg) {
@@ -16788,9 +16854,19 @@
       if (dg.undone) {
         for (const a of dg.list) a.points = a.points.map((q) => [Math.round(q[0] * 100) / 100, Math.round(q[1] * 100) / 100, ...q.slice(2)]);
         spaceReindex();
+        if (dg.pick && spPick) {
+          const n = rowsWith(dg.list);
+          if (moving) showCopied(null);
+          keepTicked([dg.page]);
+          return saidMoved(n);
+        }
         const own = draggedOn(dg.list).length;
         changed([dg.page]);
         if (own) toastAction(own > 1 ? `${own} spaces of their own there, with the same names` : 'A space of its own there, with the same name', 'Undo', undo, 6000);
+      } else if (dg.pick) {
+        if (e.type !== 'pointerup' || !picking()) return;
+        if (moving) return toast(`Drag them where they go, or ${touchy() ? 'tap' : 'click'} another spot`, 2500);
+        tickAt(dg.page, dg.start, reach(e, 3) / state.scale);
       } else if (e.type === 'pointerup' && dg.tap && !dg.lifted) {
         // a tap on one of them: Select Multiple takes it out, Select picks just that one
         if (state.tool === 'selectbox') toggleSel(dg.tap.id);
@@ -17654,7 +17730,7 @@
         return;
       }
       const onPage = e.target.closest && e.target.closest('svg.overlay');
-      if (onPage && state.pages.length && state.pasting && !state.pickRoom && !state.pickSchedule) {
+      if (onPage && state.pages.length && state.pasting && !state.pickRoom && !state.pickSchedule && !(moving && fingerOnSelection(e))) {
         // the next tap is where the copy goes; one finger still scrolls
         e.stopPropagation();
         e.preventDefault();
@@ -17681,6 +17757,10 @@
 
   /** Is this finger on a handle of the selected markup, or on what's selected (to move it)? */
   function fingerOnSelection(e) {
+    if (picking()) {
+      const i = touches.size > 1 ? null : pageUnder(e);
+      return i != null && !!state.pages[i].svg && onLit(i, pagePoint(e, i), e);
+    }
     const a = selected();
     if (placing && !placing.draw && state.tool === 'select' && touches.size <= 1 && state.pages[placing.page] && state.pages[placing.page].svg && inPlaced(pagePoint(e, placing.page))) return true;
     const many = touches.size > 1 || (state.tool !== 'select' && state.tool !== 'selectbox') ? [] : multiSel();
@@ -18174,10 +18254,11 @@
   }
 
   function nudge(dx, dy) {
-    const all = selection(), list = all.filter((a) => !a.locked);
+    const all = picking() ? litOn(state.current) : selection(), list = all.filter((a) => !a.locked);
     if (!list.length) return all.length && lockedNote(all.length);
     pushUndo();
     for (const a of list) mapGeom(a, (p) => [p[0] + dx, p[1] + dy]);
+    if (picking()) return keepTicked([state.current]);
     changed([...new Set(list.map((a) => a.page))]);
   }
 
@@ -30589,7 +30670,7 @@
     if (mod) {
       if (key === 'z' && !e.shiftKey) { e.preventDefault(); return undo(); }
       if (key === 'y' || (key === 'z' && e.shiftKey)) { e.preventDefault(); return redo(); }
-      if (spPick && (key === 'd' || key === 'c')) { e.preventDefault(); return pickDo(key === 'd' ? 'dup' : 'copy'); }
+      if (spPick && (key === 'd' || key === 'c' || key === 'x')) { e.preventDefault(); return pickDo(key === 'd' ? 'dup' : key === 'c' ? 'copy' : 'move'); }
       if (key === 'd') { e.preventDefault(); return duplicateSelected(); }
       if (key === 'a' && state.pages.length) {
         e.preventDefault();
@@ -30624,7 +30705,7 @@
       if (state.draft) return cancelDraft();
       if (!$('#find-bar').hidden) return closeFind();
       if (runList().length && isSpaceTool(state.tool)) return endRun(true);
-      if (spPick) return pickSpaces(false);
+      if (spPick) return moving ? showCopied(null) : pickSpaces(false);
       if (spPair) return endPair();
       if (state.sel || hasMulti()) return select(null);
       return setTool('select');
@@ -30644,7 +30725,7 @@
       if (a && state.activeVertex && state.activeVertex.id === a.id && VERTEX_TYPES.has(a.type)) return removeVertex(a, state.activeVertex.k);
       return deleteSelected();
     }
-    if (e.key.startsWith('Arrow') && (state.sel || hasMulti())) {
+    if (e.key.startsWith('Arrow') && (state.sel || hasMulti() || (picking() && !moving && litOn(state.current).length && !document.activeElement.closest('.tab-body')))) {
       e.preventDefault();
       const s = e.shiftKey ? 10 : 1;
       const v = { ArrowLeft: [-s, 0], ArrowRight: [s, 0], ArrowUp: [0, -s], ArrowDown: [0, s] }[e.key];

@@ -135,7 +135,7 @@
           <div class="sp-tools"><button type="button" class="linkish small sp-fold-all" id="sp-fold-all" hidden>Hide child spaces</button><button type="button" class="btn small sp-select" id="sp-select" title="Pick several, to duplicate or copy them to another sheet" hidden>Select</button></div>
           <div id="sp-tree"></div>
           <div id="sp-pick" class="sp-pick" role="toolbar" aria-label="Selected spaces" hidden>
-            <div class="sp-pick-top"><b id="sp-pick-n" aria-live="polite"></b><button type="button" class="btn danger" data-sp-do="del" title="Delete the selected spaces (the markups inside stay)">Delete</button></div>
+            <div class="sp-pick-top"><b id="sp-pick-n" aria-live="polite"></b><button type="button" class="btn" data-sp-do="move" title="Move them all, here or to another sheet. Or just drag what's highlighted">Move</button><button type="button" class="btn danger" data-sp-do="del" title="Delete the selected spaces (the markups inside stay)">Delete</button></div>
             <div class="row gap"><button type="button" class="btn primary" data-sp-do="dup" title="New spaces like these, not tied to them">Duplicate<span class="small">new spaces</span></button><button type="button" class="btn" data-sp-do="copy" title="The same spaces on another sheet, connected: counted once">Copy<span class="small">same spaces</span></button></div>
           </div>
         </div>
@@ -493,6 +493,7 @@
         <div id="paste-bar" class="draft-bar paste-bar" role="status" hidden></div>
         <div id="pick-bar" class="draft-bar paste-bar pick-bar" role="toolbar" aria-label="Selected spaces" hidden>
           <span class="pb-t" id="pick-n" aria-live="polite"></span>
+          <button type="button" class="btn" data-sp-do="move" title="Move them all, here or to another sheet. Or just drag what's highlighted">Move</button>
           <button type="button" class="btn primary" data-sp-do="dup" title="New spaces like these, not tied to them">Duplicate</button>
           <button type="button" class="btn" data-sp-do="copy" title="The same spaces on another sheet, connected: counted once">Copy</button>
           <button type="button" class="btn danger" data-sp-do="del" title="Delete the selected spaces (the markups inside stay)">Delete</button>

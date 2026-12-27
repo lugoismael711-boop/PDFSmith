@@ -909,7 +909,8 @@ body.cam-on .toast { bottom: auto; top: calc(66px + env(safe-area-inset-top)); z
 .sp-pick b { margin: 0 2px; font-size: 13px; }
 .sp-pick .btn { flex: 1; min-height: 48px; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.2; font-weight: 600; }
 .sp-pick .btn span { font-weight: 400; opacity: 0.85; }
-.sp-pick .btn.danger { flex: none; min-height: 40px; padding: 4px 18px; }
+.sp-pick-top b { flex: 1; min-width: 0; }
+.sp-pick .sp-pick-top .btn { flex: none; min-height: 40px; padding: 4px 16px; }
 .sp-fold-all[hidden] { display: none; }
 /* Same space as…: the other one is tapped in the list */
 .spaces-body.pairing > :is(.cm-open, .sp-levels, .sp-actions, .sp-show), .pairing .sp-select { display: none; }

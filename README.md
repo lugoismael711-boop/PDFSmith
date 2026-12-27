@@ -345,6 +345,11 @@ from markups as attachments of the PDF.
   moves the sheet). To start from the drawing, tap a space's name and then **Select more** (on a PC, Shift-click another), or
   use **Select Multiple**: with the list closed, the same buttons are in a bar over the drawing. **＋ 6 inside** on a ticked one ticks the ones in it too: an
   apartment with its rooms, or a whole floor. Then:
+  - **Drag any of the highlighted ones** to move them all, with a finger, the Pencil or the mouse (or the arrow keys). They stay
+    selected, so you can go on adjusting. One so big it fills the screen is dragged by its outline or its name.
+  - **Move** is for going further: pick the sheet in the bar, then tap where they go, or **Same place**. They're the same spaces
+    there, with everything that's on them. Markups inside, spaces that aren't ticked and locked ones stay where they are. ✕
+    leaves them where they were, and **Undo** takes a move back in one step.
   - **Delete** takes away what's lit, on every sheet it's on. The markups inside stay, and so do locked spaces. **Undo** brings
     them all back. (On an elevation an address is one outline for all its floors: it goes when it's ticked on all of them.)
   - **Duplicate** makes new spaces like them. Pick the sheet in the bar, then tap where they go, or **Same place** to put them
