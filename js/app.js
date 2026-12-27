@@ -241,7 +241,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.99.60';
+  const APP_VERSION = '1.99.61';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -1955,6 +1955,7 @@
       t.setAttribute('aria-pressed', String(t.dataset.tab === dock));
     });
     lightPick();
+    lightPair();
   }
   /** A phone (or a tablet held upright): the panel lies over the drawing, and goes when you need to see that. */
   function clearDrawing() {
@@ -5931,7 +5932,7 @@
   }
   /** Spaces made one (tied): their name, level and finishes the same from then on. */
   function tieTogether(list) {
-    const all = [...new Set(list.flatMap(tieAll))], tie = (all.find((a) => a.space.tie) || all[0]).space.tie || all[0].id;
+    const all = [...new Set(list.flatMap(tieAll))], tied = all.find((a) => a.space.tie), tie = tied ? tied.space.tie : spaceIdx().ties.has(all[0].id) ? uid() : all[0].id; // (the first one of another space once, and taken out: that one has its id)
     for (const a of all) {
       a.space.tie = tie;
       delete a.space.own;
@@ -5958,7 +5959,10 @@
       Object.assign(x.style, { stroke: like.style.stroke, fill: like.style.fill });
     }
     spaceReindex();
+    // (made a space of its own, and another connected to it: still apart from the one of its name there)
+    const bare = (x) => spKey(spacePath(x).filter((y) => !isFloor(y.tier))), apart = to.space.own === 3 && (spaceIdx().names.get(nameKey(to)) || []).some((x) => !mine.includes(x) && !go.includes(x) && bare(x) === bare(to));
     tieTogether([to, ...go]);
+    if (apart) for (const x of tieAll(to)) x.space.own = 3;
     for (const x of go) { putWork(x, works.get(x)); spaceReindex(); }
     return go;
   }
@@ -6081,31 +6085,84 @@
     renderSpaces();
     renderCompletion();
   });
-  /** Same space as…: the one selected made part of another (or, one of several outlines, a space of its own again). */
-  async function askSame(a) {
+  /** Same space as…: the one selected made part of another (or, one of several outlines, a space of its own again). You tap the
+   *  other one in the Spaces list, open for it; the likeliest is a button over the list. */
+  let spPair = null; // { doc, id: the one selected, best: the likeliest, was: the panel that was open, no: the outlines it can't be }
+  function askSame(a) {
+    if (spPair) return endPair();
     if (!a || a.type !== 'space' || !a.space) return toast('Select a space first: tap its outline, or its row in the Space List');
-    const list = eachOnce(sameChoices(a, null, null, true)), many = tieAll(a).length > 1, doc = state.doc, on = [...new Set(tieAll(a).map((x) => x.page))].sort((x, y) => x - y).map(sheetShort);
+    const list = eachOnce(sameChoices(a, null, null, true)), many = tieAll(a).length > 1;
     if (!list.length && !many) return toast('There’s no other space yet to make it one with', 3500);
     const best = plainlySame(list, true) || list.find((x) => x.exact && !x.odds) || list.find((x) => x.copy && !x.odds);
-    const options = [...(best ? [] : [{ value: '', label: 'Pick a space…' }]), ...list.map((x) => ({ value: x.key, label: choiceText(x) })), ...(many ? [{ value: '~own', label: '— None: make this outline a space of its own' }] : [])];
-    const r = await dialog({
-      title: `${a.space.name || 'This space'} is the same space as…`, ok: 'Save', focus: false,
-      html: many ? `<p class="sp-already">✓ It’s one space already, ${on.length > 1 ? `on ${esc(andList(on))}` : `${tieAll(a).length} outlines on ${esc(on[0])}`}.</p><p class="muted small">Pick another space only if they’re the same one: its ${tieAll(a).length} outlines go along.</p>` : '<p class="muted small">For a detail, a diagram or another plan of a room you have already. It takes that room’s name, floor and row in the matrix, and everything marked up in it counts there.</p>',
-      fields: [{ name: 'to', label: 'Space', type: 'select', value: best ? best.key : '', options }],
-    });
-    if (!r || !r.to || state.doc !== doc || !state.annots.includes(a)) return;
-    if (r.to === '~own') return splitSpace(a);
-    const e = spaceGroups().byKey.get(r.to);
-    if (!e) return;
-    pushUndo();
-    joinSpaces(e.spaces[0], [a]);
-    changed();
-    saidSame(a);
+    if (spPick) pickSpaces(false);
+    spCloseOpen();
+    // (not itself, nor what it's in, nor what's in it)
+    const mine = tieAll(a), ids = new Set(mine.map((x) => x.id)), up = new Set([...spacePath(a).slice(0, -1), ...aroundIt(a)].flatMap((y) => { const x = state.annots.find((q) => q.id === (y.on || y.id)); return x ? tieAll(x) : []; }));
+    const no = new Set([...mine, ...up, ...state.annots.filter((x) => x.type === 'space' && x.space && spacePath(x).slice(0, -1).some((y) => ids.has(y.id)))].map((x) => x.id));
+    spPair = { doc: state.doc, id: a.id, best: best || null, was: dock, no };
+    if (dock === 'spaces') renderSpaces();
+    else activateTab('spaces');
+    setHint(`Tap the space that ${a.space.name || 'this one'} is, in the Spaces list · Esc to cancel`);
+    seeRow(best ? best.spaces[0] : a, true);
   }
+  const pairing = () => { const a = spPair && spPair.doc === state.doc && state.sel === spPair.id && !hasMulti() && state.annots.find((x) => x.id === spPair.id); return a || null; };
+  /** Over the list: which one it is that's being connected, the likeliest, None, and Cancel. */
+  function lightPair() {
+    const a = pairing(), bar = $('#sp-pair');
+    if (spPair && (!a || dock !== 'spaces')) { spPair = null; setHint(toolHint(state.tool)); }
+    $('[data-body="spaces"]').classList.toggle('pairing', !!spPair);
+    document.body.classList.toggle('sp-pairing', !!spPair); // (the selection's own bars, Delete on them, out of the way of the list)
+    bar.hidden = !spPair;
+    if (!spPair) return void (bar.innerHTML = '');
+    const on = [...new Set(tieAll(a).filter((x) => x !== a).map((x) => x.page))].sort((x, y) => x - y).map(sheetShort), name = esc(a.space.name || 'This space');
+    bar.innerHTML = `<div class="sp-pair-top"><b>${name} is the same space as…</b><button type="button" class="btn small" data-pair="end">Cancel</button></div>` +
+      `<p class="muted small">Tap it in the list.${on.length ? ` ${name} is connected to the one on ${esc(on.length > 3 ? `${on.length} sheets` : andList(on))} now.` : ''}</p>` +
+      (spPair.best ? `<button type="button" class="btn primary" data-pair="best">✓ ${esc(choiceText(spPair.best))}</button>` : '') +
+      (tieAll(a).length > 1 ? '<button type="button" class="btn" data-pair="own" title="Take this outline out of the space it’s connected to">None: a space of its own</button>' : '');
+  }
+  function endPair() {
+    const was = spPair && spPair.was;
+    spPair = null;
+    setHint(toolHint(state.tool));
+    if (dock === 'spaces' && was !== 'spaces') { if (was) activateTab(was); else closePanel(); }
+    if (dock === 'spaces') renderSpaces();
+    lightPair();
+  }
+  /** The row of an outline brought in sight, in the list. */
+  function seeRow(a, mid) {
+    const id = spListed.find((x) => rowOn(x).includes(a)), row = id && $(`#sp-tree [data-sp-id="${CSS.escape(id)}"]`), body = $('[data-body="spaces"]');
+    if (!row || body.hidden) return;
+    const r = row.getBoundingClientRect(), b = body.getBoundingClientRect(), top = $('#sp-pair').hidden ? b.top : $('#sp-pair').getBoundingClientRect().bottom;
+    if (mid || r.top < top || r.bottom > b.bottom) body.scrollTop += (r.top + r.bottom) / 2 - (top + b.bottom) / 2;
+  }
+  /** Picked: the outlines it's one with already go along, but for the ones that are plainly another place's (it was connected to
+   *  the wrong 4L: that one stays as it is). */
+  function pairWith(to) {
+    const a = pairing();
+    if (!a || !to || !state.annots.includes(to)) return endPair();
+    if (spPair.no.has(to.id)) return toast(tieAll(a).includes(to) ? `That’s ${a.space.name || 'the one'} you’re connecting: tap the other one` : `${to.space.name || 'That one'} is ${spacePath(to).slice(0, -1).some((y) => y.id === a.id) ? 'in it' : 'what it’s in'}: tap the space it’s the same as`, 4000);
+    const place = spacePath(to).slice(0, -1), its = tieAll(to), all = tieAll(a), whole = isBldg(a) || isFloor(a.space.tier || 0) || inParts(a) || inParts(to);
+    const other = (x) => { const up = aroundIt(x); return atOdds(up, place) || its.every((y) => floorsApart(x.page, y.page)) || its.some((y) => y.page === x.page && placesApart(up, aroundIt(y))); };
+    const stay = whole ? [] : all.filter((x) => x !== a && other(x)), go = all.filter((x) => !stay.includes(x)), name = a.space.name || 'the space';
+    pushUndo();
+    if (stay.length) { for (const x of go) delete x.space.tie; spaceReindex(); }
+    joinSpaces(to, go);
+    endPair();
+    changed([...new Set([...its, ...all].map((x) => x.page))]);
+    if (dock === 'spaces') seeRow(a);
+    saidSame(a, 'Undo', undo, stay.length ? `. ${name} on ${andList([...new Set(stay.map((x) => sheetShort(x.page)))])} stays as it was` : '');
+  }
+  $('#sp-pair').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-pair]'), a = pairing();
+    if (!b || !spPair) return;
+    if (b.dataset.pair === 'best' && a) return pairWith(spPair.best.spaces[0]);
+    endPair();
+    if (b.dataset.pair === 'own' && a) splitSpace(a);
+  });
   /** After it became one with another: what it's part of, and the way back. */
-  function saidSame(a, label2, fn2) {
+  function saidSame(a, label2, fn2, more = '') {
     const w = workOf(a), all = tieAll(a), here = tieMembers(a), away = [...new Set(all.filter((x) => !here.includes(x)).map((x) => sheetShort(x.page)))];
-    toastAction(`${spaceText(spacePath(a).map((x) => ({ name: x.name })))}${w ? ` (${w})` : ''}: ${away.length ? `connected to ${away.length > 3 ? `the one on ${away.length} other sheets` : `${a.space.name} on ${andList(away)}`}. ${spacePath(a).some((x) => levelKind(tierName(x.tier)) === 'floor') ? 'Each floor counts under its own floor' : 'Draw the floor on this sheet too (Whole sheet), so that what’s here shows it'}` : `the same space, ${all.length} outlines counted together`}`, 'Make it a separate space', () => splitSpace(a), 8000, label2, fn2);
+    toastAction(`${spaceText(spacePath(a).map((x) => ({ name: x.name })))}${w ? ` (${w})` : ''}: ${away.length ? `connected to ${away.length > 3 ? `the one on ${away.length} other sheets` : `${a.space.name} on ${andList(away)}`}. ${spacePath(a).some((x) => levelKind(tierName(x.tier)) === 'floor') ? 'Each floor counts under its own floor' : 'Draw the floor on this sheet too (Whole sheet), so that what’s here shows it'}` : `the same space, ${all.length} outlines counted together`}${more}`, 'Make it a separate space', () => splitSpace(a), 8000, label2, fn2);
   }
   /** Rooms drawn on two plans of a sheet, one Demo and one New: one space, and both outlines say which. (Two Demo bathrooms
    *  can't be told apart: left as they are.) */
@@ -6731,6 +6788,7 @@
   let spRows = new Map(), spLeft = new Map(); // a building's rows, as listed last: { on: their outlines, whole: it has just this one }; the floors that aren't drawn
   function renderSpaces() {
     const body = $('[data-body="spaces"]');
+    if (spPair) lightPair(); // (another one selected, or the drawing closed: that's over)
     if (!body || (body.hidden && !spPick)) {
       spacesStale = true;
       return;
@@ -6812,7 +6870,7 @@
     const kidsOf = (sp) => kids.get(sp.id) || [], bySpace = spaceSorter(), by = (state.spaceOrder || {}).by;
     const sorted = (l) => l.sort((x, y) => (by === 'page' ? x.page - y.page : 0) || bySpace(pathOf.get(x), pathOf.get(y), x.page, y.page) || x.page - y.page);
     const pagesUsed = new Set(spaces.map((x) => x.page));
-    let html = spPick ? '' : levelsNote() + looseNote('sp-note');
+    let html = spPick || spPair ? '' : levelsNote() + looseNote('sp-note');
     // the spaces in a space can be hidden (▾): it says how many, and is lit when the one selected is among them
     const shut = new Set(state.spFold || []), cur = selected(), inSel = new Set(cur && cur.type === 'space' && cur.space ? spacePath(cur).slice(0, -1).map(idAt) : []);
     const under = (sp) => kidsOf(sp).reduce((n, c) => n + (c.left ? 0 : 1) + under(c), 0);
@@ -6832,11 +6890,12 @@
       const inside = under(sp), folded = inside > 0 && shut.has(sp.id);
       const f = rows.get(sp.id), sum = (m) => (f ? f.parts : [sp]).reduce((k, x) => k + (m.get(x.id) || 0), 0), n = sum(counts), pn = sum(punches), on = (f ? f.on : tieMembers(sp)).slice().sort((x, y) => x.page - y.page), sheets = [...new Set(on.map((x) => sheetShort(x.page)))], works = hasWorks() ? [...new Set(on.map(workOf))].filter((w, i, l) => l.length > 1 || w === 'Demo').sort(byWork) : [];
       const tick = !!spPick && spPick.ids.has(sp.id), all = tick && inside > 0 && spInside.get(sp.id).every((id) => spPick.ids.has(id));
-      html += `<div class="sp-row${spPick ? (tick ? ' ticked' : '') : on.some((x) => x.id === state.sel) ? ' sel' : folded && inSel.has(sp.id) ? ' has-sel' : ''}"${spPick ? ` role="checkbox" tabindex="0" aria-checked="${tick}" aria-label="${esc(sp.space.name)}"` : ''} data-sp-id="${esc(sp.id)}" data-sp="${esc(sp.band || sp.id)}"${sp.band ? ` data-sp-band="${esc(sp.id)}"` : ''} style="--d:${depth}">` +
+      const mate = spPair && on.some((x) => x.id === spPair.id), bar = spPair && !mate && on.some((x) => spPair.no.has(x.id));
+      html += `<div class="sp-row${spPair ? (mate ? ' sel' : '') + (mate || bar ? ' no' : '') : spPick ? (tick ? ' ticked' : '') : on.some((x) => x.id === state.sel) ? ' sel' : folded && inSel.has(sp.id) ? ' has-sel' : ''}"${spPick ? ` role="checkbox" tabindex="0" aria-checked="${tick}" aria-label="${esc(sp.space.name)}"` : spPair ? ` role="button" tabindex="0" aria-disabled="${!!(mate || bar)}"` : ''} data-sp-id="${esc(sp.id)}" data-sp="${esc(sp.band || sp.id)}"${sp.band ? ` data-sp-band="${esc(sp.id)}"` : ''} style="--d:${depth}">` +
         `<button type="button" class="sp-del" data-sp-del="${esc(sp.band && !isFloor(sp.space.tier || 0) ? sp.band : sp.id)}" tabindex="-1" title="Delete this space (the markups inside stay)">Delete</button><div class="sp-slide">${spPick ? '<span class="sp-tick" aria-hidden="true"></span>' : ''}` +
         (inside ? `<button type="button" class="sp-fold" data-sp-fold="${esc(sp.id)}" aria-expanded="${!folded}" aria-label="${folded ? 'Show' : 'Hide'} the spaces in ${esc(sp.space.name)}" title="${folded ? 'Show' : 'Hide'} the spaces in it"><i style="border-top-color:${esc(sp.style.stroke)}"></i></button>` : `<span class="sp-dot" style="background:${esc(sp.style.stroke)}"></span>`) +
-        `<span class="sp-name"><b>${esc(sp.space.name)}</b><span class="muted small${works.length ? ' wks' : ''}">${esc(tierName(sp.space.tier))}${folded ? ` · ${inside} space${inside > 1 ? 's' : ''} in it` : ''}${works.length ? ` ${works.map((w) => workPill(w)).join(' ')}` : ''}${sheets.length > 1 ? ` · <b class="sp-on" title="The same space on these sheets">${esc(sheets.join(', '))}</b>` : pagesUsed.size > 1 && !depth ? ' · ' + esc(pageLabel(sp.page)) : ''}</span></span>` +
-        (spPick ? (tick && inside ? `<button type="button" class="btn small sp-in" data-sp-in="${esc(sp.id)}" aria-pressed="${all}" title="${all ? 'Leave out' : 'Tick'} the spaces in it too">${all ? '−' : '＋'} ${inside} inside</button>` : '') + '</div></div>' : `<span class="sp-n muted small">${n ? n + ' markup' + (n > 1 ? 's' : '') : ''}${pn ? ` · 📍${pn}` : ''}</span><button type="button" class="sp-room" data-sp-room="${esc(sp.id)}" title="What’s in ${esc(sp.space.name)}: to do, photos, notes" aria-label="What’s in ${esc(sp.space.name)}">›</button></div></div>`);
+        `<span class="sp-name"><b>${esc(sp.space.name)}</b><span class="muted small${works.length ? ' wks' : ''}">${esc(tierName(sp.space.tier))}${folded ? ` · ${inside} space${inside > 1 ? 's' : ''} in it` : ''}${works.length ? ` ${works.map((w) => workPill(w)).join(' ')}` : ''}${sheets.length > 1 || spPair ? ` · <b class="sp-on" title="The same space on these sheets">${esc(sheets.join(', '))}</b>` : pagesUsed.size > 1 && !depth ? ' · ' + esc(pageLabel(sp.page)) : ''}</span></span>` +
+        (spPair ? (mate ? '<span class="sp-n muted small">This one</span>' : '') + '</div></div>' : spPick ? (tick && inside ? `<button type="button" class="btn small sp-in" data-sp-in="${esc(sp.id)}" aria-pressed="${all}" title="${all ? 'Leave out' : 'Tick'} the spaces in it too">${all ? '−' : '＋'} ${inside} inside</button>` : '') + '</div></div>' : `<span class="sp-n muted small">${n ? n + ' markup' + (n > 1 ? 's' : '') : ''}${pn ? ` · 📍${pn}` : ''}</span><button type="button" class="sp-room" data-sp-room="${esc(sp.id)}" title="What’s in ${esc(sp.space.name)}: to do, photos, notes" aria-label="What’s in ${esc(sp.space.name)}">›</button></div></div>`);
       if (!folded) for (const c of sorted(kidsOf(sp))) row(c, depth + 1);
     };
     sorted(roots).forEach((sp) => row(sp, 0));
@@ -7010,7 +7069,9 @@
   $('[data-body="spaces"]').addEventListener('keydown', (e) => {
     if (spPick && e.key === 'Escape') { e.stopPropagation(); return pickSpaces(false); }
     if (spPick && spPick.ids.size && (e.key === 'Delete' || e.key === 'Backspace')) { e.preventDefault(); e.stopPropagation(); return deleteTicked(); }
-    const r = spPick && e.target.classList.contains('sp-row') && e.target;
+    if (spPair && e.key === 'Escape') { e.stopPropagation(); return endPair(); }
+    const r = (spPick || spPair) && e.target.classList.contains('sp-row') && e.target;
+    if (r && spPair && (e.key === ' ' || e.key === 'Enter')) { e.preventDefault(); return pairWith(rowOn(r.dataset.spId)[0]); }
     if (r && (e.key === ' ' || e.key === 'Enter')) { e.preventDefault(); tickSpace(r.dataset.spId); }
   });
 
@@ -7033,7 +7094,7 @@
   }
   $('#sp-tree').addEventListener('pointerdown', (e) => {
     const row = e.target.closest('.sp-row');
-    if (!row || spPick || e.target.closest('.sp-del') || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    if (!row || spPick || spPair || e.target.closest('.sp-del') || (e.pointerType === 'mouse' && e.button !== 0)) return;
     if (spSwipe.open && spSwipe.open !== row) spCloseOpen();
     spSwipe.cur = { row, id: e.pointerId, x0: e.clientX, y0: e.clientY, base: spSwipe.open === row ? -SP_DEL_W : 0, dx: 0, on: false };
   });
@@ -7132,6 +7193,7 @@
     if (f) return foldSpaces([f.dataset.spFold], f.getAttribute('aria-expanded') === 'true');
     const add = e.target.closest('[data-sp-addfl]');
     if (add) return addFloor(add.dataset.spAddfl);
+    if (spPair) { const t = e.target.closest('[data-sp-id]'); return t && pairWith(rowOn(t.dataset.spId)[0]); }
     if (spPick) {
       const inn = e.target.closest('[data-sp-in]'), t = e.target.closest('[data-sp-id]'), off = inn && inn.getAttribute('aria-pressed') === 'true';
       if (inn) for (const id of spInside.get(inn.dataset.spIn) || []) {
@@ -30308,6 +30370,7 @@
       if (!$('#find-bar').hidden) return closeFind();
       if (runList().length && isSpaceTool(state.tool)) return endRun(true);
       if (spPick) return pickSpaces(false);
+      if (spPair) return endPair();
       if (state.sel || hasMulti()) return select(null);
       return setTool('select');
     }

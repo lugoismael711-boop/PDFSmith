@@ -911,6 +911,20 @@ body.cam-on .toast { bottom: auto; top: calc(66px + env(safe-area-inset-top)); z
 .sp-pick .btn span { font-weight: 400; opacity: 0.85; }
 .sp-pick .btn.danger { flex: none; min-height: 40px; padding: 4px 18px; }
 .sp-fold-all[hidden] { display: none; }
+/* Same space as…: the other one is tapped in the list */
+.spaces-body.pairing > :is(.cm-open, .sp-levels, .sp-actions, .sp-show), .pairing .sp-select { display: none; }
+.sp-pair { position: sticky; top: -8px; z-index: 3; display: flex; flex-direction: column; gap: 6px; margin: -8px -8px 4px; padding: 8px 10px 10px; background: var(--panel); border-bottom: 2px solid var(--accent); }
+.sp-pair[hidden] { display: none; }
+.sp-pair-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.sp-pair-top b { font-size: 14px; }
+.sp-pair-top .btn { flex: none; min-height: 40px; padding: 4px 14px; }
+.sp-pair p { margin: 0; }
+.sp-pair > .btn { min-height: 44px; text-align: left; white-space: normal; line-height: 1.25; }
+.pairing .sp-slide { min-height: 44px; box-sizing: border-box; }
+.pairing .sp-row.no { cursor: default; }
+.pairing .sp-row.no .sp-name { opacity: 0.5; }
+.pairing .sp-left .btn { visibility: hidden; }
+.sp-pairing :is(.sel-bar, #work-bar) { display: none; }
 .sp-row.has-sel .sp-slide { box-shadow: inset 3px 0 0 var(--accent); }
 .sp-name { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: 12.5px; }
 .sp-name b, .sp-name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

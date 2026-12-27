@@ -393,12 +393,13 @@ from markups as attachments of the PDF.
     - **Its page** (› on its row) has what's to do on that floor. The buttons by its name go to its other floors, or **All floors**.
     - **Deleting it** from the list takes it off that floor; on one floor only, off every sheet.
     - Two buildings of one name in different buildings or projects stay two. If one on a site plan could be either's, it's left
-      for you: **Same space as…**. **None: make this outline a space of its own** keeps one apart for good.
+      for you: **Same space as…**. **None: a space of its own** keeps one apart for good.
   - **Drawing one round a detail:** the box that asks its name lists the spaces you have, when it's drawn outside every
     floor and apartment. Pick the room, or type its name. **No, a new space** keeps it apart.
-  - **One you've drawn already:** select it and tap **Same space as…** (in the bar at the bottom, or in Properties), and
-    pick the room (every space in the file is there, the likeliest first). Its other outlines go along. **None: make this
-    outline a space of its own** takes it out again.
+  - **One you've drawn already:** select it and tap **Same space as…** (in the bar at the bottom, or in Properties). The
+    Spaces list opens: tap the one it is. The likeliest is a button over the list. The outlines it's connected to go along,
+    but one that's plainly in another apartment stays as it is, so a *4L* connected to the wrong *4L* is put right in one tap.
+    **None: a space of its own** takes it out again, and **Undo** is in the note.
   - **Listed on their own:** when a room is listed again with less of the building around it (its outline is off to the side,
     or on a sheet where only the cellar is drawn), or as a numbered copy (*Boiler Room 2*), the Spaces list and the matrix
     say so. **Join…** shows them all with the room each is part of, to join in one go. When it could be one of several (two
