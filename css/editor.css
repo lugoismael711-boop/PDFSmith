@@ -905,9 +905,11 @@ body.cam-on .toast { bottom: auto; top: calc(66px + env(safe-area-inset-top)); z
 .sp-row.ticked .sp-slide { background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--panel); }
 .sp-in { flex: none; min-height: 34px; padding: 4px 9px; white-space: nowrap; }
 .sp-pick { position: sticky; bottom: 0; z-index: 3; margin: 8px -8px 0; padding: 8px 8px max(8px, env(safe-area-inset-bottom)); background: var(--panel); border-top: 1px solid var(--border); box-shadow: 0 -6px 14px rgba(0, 0, 0, 0.18); }
-.sp-pick b { display: block; margin: 0 2px 6px; font-size: 13px; }
+.sp-pick-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 40px; margin-bottom: 8px; }
+.sp-pick b { margin: 0 2px; font-size: 13px; }
 .sp-pick .btn { flex: 1; min-height: 48px; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.2; font-weight: 600; }
 .sp-pick .btn span { font-weight: 400; opacity: 0.85; }
+.sp-pick .btn.danger { flex: none; min-height: 40px; padding: 4px 18px; }
 .sp-fold-all[hidden] { display: none; }
 .sp-row.has-sel .sp-slide { box-shadow: inset 3px 0 0 var(--accent); }
 .sp-name { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: 12.5px; }

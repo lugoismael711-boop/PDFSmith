@@ -336,8 +336,11 @@ from markups as attachments of the PDF.
     apartment is a Bathroom there, and 1L on the 2nd floor's sheet is 2L.
   - **Duplicate another** on the note puts down the next one. Only the outline you picked is duplicated, not the rooms drawn
     inside it (for those too: **Select** in the Spaces list, next).
-- **Several at once, onto another sheet: Select.** In the Spaces list tap **Select** and tick the spaces. **＋ 6 inside** on a
-  ticked one ticks the ones in it too: an apartment with its rooms, or a whole floor. Then:
+- **Several at once: Select.** In the Spaces list tap **Select** and tick the spaces. Each one lights up on the drawing as you
+  tick it (if it's on another sheet, the drawing goes there). **＋ 6 inside** on a ticked one ticks the ones in it too: an
+  apartment with its rooms, or a whole floor. Then:
+  - **Delete** takes away what's lit, on every sheet it's on. The markups inside stay, and so do locked spaces. **Undo** brings
+    them all back. (On an elevation an address is one outline for all its floors: it goes when it's ticked on all of them.)
   - **Duplicate** makes new spaces like them. Pick the sheet in the bar, then tap where they go, or **Same place** to put them
     where they are on their own sheet. They stay together, and are selected after, so a drag moves them all.
   - On another floor's sheet they get that floor's names: *1L* is *2L*, *401* is *501*, *1st Floor* is *2nd Floor*. If a name is

@@ -241,7 +241,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.99.57';
+  const APP_VERSION = '1.99.58';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -1954,6 +1954,7 @@
       t.classList.toggle('active', t.dataset.tab === dock);
       t.setAttribute('aria-pressed', String(t.dataset.tab === dock));
     });
+    lightTicked();
   }
   /** A phone (or a tablet held upright): the panel lies over the drawing, and goes when you need to see that. */
   function clearDrawing() {
@@ -2026,6 +2027,7 @@
     return s + '</g>';
   }
 
+  let spLit = new Set(); // the outlines of the spaces ticked in the Spaces list, lit on the drawing
   function renderAnnots(i) {
     const pg = state.pages[i];
     if (!pg || !pg.layers) return;
@@ -2063,6 +2065,9 @@
     if (linksShown()) for (const x of sheetLinksOf(pg)) links += extLinkSVG(x);
     pg.layers.annots.innerHTML = links + main;
     pg.layers.hl.innerHTML = hl;
+    // the ones ticked in the Spaces list: lit, filled as one (a room in its apartment isn't darker for it), under their names
+    const lit = spLit.size ? state.annots.filter((a) => a.page === i && spLit.has(a.id) && a.points.length > 2).map((a) => `<polygon points="${a.points.map((q) => `${q[0]},${q[1]}`).join(' ')}" vector-effect="non-scaling-stroke"/>`).join('') : '';
+    if (lit) spaces += `<g class="sp-lit" pointer-events="none"><g fill="#1f6feb" stroke="none" opacity="0.34">${lit}</g><g fill="none" stroke-linejoin="round"><g stroke="#fff" stroke-width="5.5" stroke-opacity="0.85">${lit}</g><g stroke="#0b57d0" stroke-width="3">${lit}</g></g></g>`;
     pg.layers.spaces.innerHTML = spaces + tags;
     pg.layers.badges.innerHTML = withPhotos.length ? badgesSVG(withPhotos) : '';
     renderImages(i);
@@ -6772,6 +6777,7 @@
       listed.push(v.row);
     }
     spRows = new Map([...rows].map(([id, r]) => [id, r]));
+    spListed = listed.map((sp) => sp.id);
     spLeft = left;
     const kidsOf = (sp) => kids.get(sp.id) || [], bySpace = spaceSorter(), by = (state.spaceOrder || {}).by;
     const sorted = (l) => l.sort((x, y) => (by === 'page' ? x.page - y.page : 0) || bySpace(pathOf.get(x), pathOf.get(y), x.page, y.page) || x.page - y.page);
@@ -6809,13 +6815,14 @@
   }
 
   /* ---------------- several spaces picked in the list ----------------
-   * Select, tick them (＋ 6 inside: the ones in it too), then Duplicate (new spaces) or Copy (the same ones): they go together,
+   * Select, tick them (＋ 6 inside: the ones in it too): they're lit on the drawing. Then Delete, or Duplicate (new spaces) or Copy (the same ones): they go together,
    * as they sit, on the sheet you say. */
-  let spPick = null, spInside = new Map(); // { doc, ids: the rows ticked }; each row's, with all the rows under it
+  let spPick = null, spInside = new Map(), spListed = []; // { doc, ids: the rows ticked }; each row's, with all the rows under it; every row
   const byTier = (x, y) => (x.space.tier || 0) - (y.space.tier || 0);
   function pickSpaces(on) {
     const body = $('[data-body="spaces"]'), top = on ? body.scrollTop : (spPick && spPick.top) || 0;
     spCloseOpen();
+    if (on) select(null); // (what's lit on the drawing is what's ticked)
     spPick = on ? { doc: state.doc, ids: new Set(), top } : null;
     renderSpaces();
     body.scrollTop = on ? 0 : top;
@@ -6828,18 +6835,45 @@
     $('#sp-pick').hidden = !spPick;
     $('#sp-pick-n').textContent = n ? `${n} selected` : 'Tap the spaces to select them';
     $$('#sp-pick [data-sp-do]').forEach((b) => (b.disabled = !n));
+    lightTicked();
+  }
+  /** The outlines a row of the list stands for. */
+  function rowOn(id) {
+    const r = spRows.get(id), a = r ? null : state.annots.find((x) => x.id === id);
+    return r ? r.on : a ? tieMembers(a) : [];
+  }
+  /** On the drawing: the ticked ones lit, as long as the list is open (hidden spaces too). */
+  function lightTicked() {
+    const on = new Set(spPick && spPick.doc === state.doc && dock === 'spaces' ? [...spPick.ids].flatMap(rowOn).map((x) => x.id) : []), was = spLit, change = [...on].filter((id) => !was.has(id)).concat([...was].filter((id) => !on.has(id)));
+    if (!change.length) return;
+    spLit = on;
+    new Set(state.annots.filter((x) => change.includes(x.id)).map((x) => x.page)).forEach(renderAnnots);
+  }
+  /** Just ticked: its sheet, when it isn't on this one, and the drawing moved when it's out of sight (or behind the list). */
+  function seeTicked(id) {
+    const l = rowOn(id).slice().sort((x, y) => x.page - y.page);
+    if (!l.length) return;
+    if (!l.some((x) => x.page === state.current)) goToPage(l[0].page, true);
+    const a = l.find((x) => x.page === state.current), pg = a && state.pages[a.page];
+    if (!pg) return;
+    const b = geo(a).bbox, s = state.scale, W = viewer.clientWidth, H = viewer.clientHeight, x = pg.el.offsetLeft + b.x * s, y = pg.el.offsetTop + b.y * s, w = b.w * s, h = b.h * s;
+    const x0 = Math.max(0, $('[data-body="spaces"]').getBoundingClientRect().right - viewer.getBoundingClientRect().left); // (held upright, the list lies over the drawing)
+    const part = (v, len, from, to) => Math.max(0, Math.min(v + len, to) - Math.max(v, from)) / Math.max(1, Math.min(len, to - from));
+    if (W - x0 < 150 || (part(x - viewer.scrollLeft, w, x0, W) > 0.5 && part(y - viewer.scrollTop, h, 0, H) > 0.5)) return;
+    viewer.scrollTo({ left: x + w / 2 - (x0 + W) / 2, top: y + h / 2 - H / 2, behavior: 'smooth' });
   }
   function tickSpace(id, on = !spPick.ids.has(id)) {
     if (on) spPick.ids.add(id);
     else spPick.ids.delete(id);
     renderSpaces();
+    if (on) seeTicked(id);
     const row = $(`#sp-tree [data-sp-id="${CSS.escape(id)}"]`);
     if (row) row.focus({ preventScroll: true });
   }
   /** The outlines the ticked rows stand for: all from one sheet, when there's one that has them all (the one you're on, before
    *  others). Drawn there as Demo and as New: its New. */
   function tickedOutlines() {
-    let rows = [...spPick.ids].map((id) => { const r = spRows.get(id), a = r ? null : state.annots.find((x) => x.id === id); return r ? r.on : a ? tieMembers(a) : []; }).filter((l) => l.length);
+    let rows = [...spPick.ids].map(rowOn).filter((l) => l.length);
     const out = new Set();
     while (rows.length) {
       const n = new Map();
@@ -6853,8 +6887,26 @@
     }
     return [...out].sort(byTier);
   }
+  /** Delete the ticked spaces: what's lit goes, on every sheet (one undo step); the markups inside stay. An outline that a row
+   *  not ticked stands for too stays (on an elevation, an address is one outline for all of its floors), and so do locked ones. */
+  function deleteTicked() {
+    const ids = [...spPick.ids], other = new Set(spListed.filter((id) => !spPick.ids.has(id)).flatMap(rowOn)), all = new Set(ids.flatMap(rowOn));
+    const gone = new Set([...all].filter((x) => !other.has(x) && !x.locked)), n = ids.filter((id) => rowOn(id).some((x) => gone.has(x)));
+    const named = (l) => andList([...new Set(l.map((x) => x.space.name || 'a space'))]), held = [...all].filter((x) => x.locked), shared = [...all].filter((x) => !x.locked && other.has(x));
+    const stay = (held.length ? `. ${named(held)} ${held.length > 1 ? 'are' : 'is'} locked, and stayed` : '') + (shared.length ? `. ${named(shared)} stayed on ${andList([...new Set(shared.map((x) => sheetShort(x.page)))])}: the same outline is for other floors too` : '');
+    if (!gone.size) return toast(stay.slice(2), 7000);
+    const pages = [...new Set([...gone].map((x) => x.page))], name = n.length === 1 ? [...gone][0].space.name : '';
+    pickSpaces(false);
+    pushUndo();
+    keepRoomLog([...gone]);
+    state.annots = state.annots.filter((x) => !gone.has(x));
+    changed(pages);
+    renderSel();
+    toastAction(`Deleted ${name || `${n.length} space${n.length > 1 ? 's' : ''}`}${pages.length > 1 ? ` from ${pages.length} sheets` : ''} — the markups inside stay${stay}`, 'Undo', undo, 9000);
+  }
   $('#sp-select').addEventListener('click', () => pickSpaces(!spPick));
   $('#sp-pick').addEventListener('click', (e) => {
+    if (spPick && e.target.closest('[data-sp-do="del"]')) return deleteTicked();
     const b = e.target.closest('[data-sp-do]'), list = b && spPick ? tickedOutlines() : [];
     if (!list.length) return;
     pickSpaces(false);
@@ -6869,6 +6921,7 @@
   });
   $('[data-body="spaces"]').addEventListener('keydown', (e) => {
     if (spPick && e.key === 'Escape') { e.stopPropagation(); return pickSpaces(false); }
+    if (spPick && spPick.ids.size && (e.key === 'Delete' || e.key === 'Backspace')) { e.preventDefault(); e.stopPropagation(); return deleteTicked(); }
     const r = spPick && e.target.classList.contains('sp-row') && e.target;
     if (r && (e.key === ' ' || e.key === 'Enter')) { e.preventDefault(); tickSpace(r.dataset.spId); }
   });
@@ -9792,7 +9845,7 @@
   /** On the drawing? Spaces and materials hide until shown — and show while you draw them or have one selected. */
   function markupShown(a, ignoreSel) {
     if (HW.edit && a === HW.edit && HW.open) return false;
-    if (!ignoreSel && (a.id === state.sel || (state.multi && state.multi.includes(a.id)))) return true;
+    if (!ignoreSel && (a.id === state.sel || (state.multi && state.multi.includes(a.id)) || spLit.has(a.id))) return true;
     if (a.layer && layerHidden(a.layer)) return false;
     if (a.type === 'viewport') return true;
     if (a.type === 'link') return linksShown();
