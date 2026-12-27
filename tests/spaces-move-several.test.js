@@ -70,5 +70,26 @@ test(async (t) => {
     // the building fills the screen: inside it a box is still drawn; by its outline it moves
     await fresh(); await t.click(0, [60, 65]); const n = await ticked(); t.is(n, '4 selected', 'the building, by its outline'); await t.drag(0, [400, 280], [560, 400]); t.is(await ticked(), '5 selected', 'a box inside the building, highlighted'); t.is(await box('bl'), '40,60,700,480,0', 'it stayed');
   }
+  // drawn twice on the sheet, the front elevation and the rear one, connected: the one tapped is the one that goes
+  const both = async () => {
+    await t.run(() => {
+      PE.app.state.annots = [];
+      T.space('bl', 0, 'Building A', 0, [20, 20, 750, 560]); T.space('f1', 0, '1st Floor', 1, [30, 180, 730, 70]); T.space('f2', 0, '1st Floor', 1, [30, 470, 730, 70]);
+      for (const [v, y] of [['f', 40], ['r', 330]]) for (const [k, n, x] of [['34', '34 Oak', 60], ['32', '32 Oak', 400]]) T.space(v + k, 0, n, 2, [x, y, 300, 220]);
+      T.space('fL', 0, '1L', 3, [80, 185, 110, 60]); T.space('fR', 0, '1R', 3, [220, 185, 110, 60]); T.space('rL', 0, '1L', 3, [250, 475, 60, 60]); T.space('rR', 0, '1R', 3, [100, 475, 100, 60]);
+      for (const [x, y] of [['fL', 'rL'], ['fR', 'rR'], ['f34', 'r34'], ['f32', 'r32']]) T.get(x).space.tie = T.get(y).space.tie = x;
+      PE.app.changed(); PE.app.goToPage(0); PE.app.select(null); document.querySelector('[data-action="fit-page"]').click();
+    }); await t.wait(500);
+    await t.run(() => { PE.app.select('rL'); document.querySelector('[data-action="space-more"]').click(); document.activeElement.blur(); }); await t.wait(300); await hit(0, [150, 505]); await shut();
+  }, lit = (c) => t.run((x) => document.querySelectorAll(x).length, c), made = (had) => t.run((h) => PE.app.state.annots.filter((a) => !h.includes(a.id)).map((a) => { const b = PE.geo.bbox(a.points); return `${a.space.name} ${Math.round(b.x)},${Math.round(b.y)}`; }).sort().join(' '), had), ids = () => t.run(() => PE.app.state.annots.map((a) => a.id));
+  await both(); t.is(await ticked(), '2 selected', 'the rear 1L and 1R'); t.is([await lit('.sp-lit polygon') / 3, await lit('.sp-pale polygon')].join(), '2,2', 'lit, and their front ones lighter'); if (process.env.SHOT) await t.p.screenshot({ path: process.env.SHOT + t.kind + '-rear.png' });
+  let had = await ids(); await doIt('dup'); await hit(0, [545, 505]); await t.wait(500); t.is(await made(had), '1L 590,475 1R 440,475', 'Duplicate: where it was tapped, and only those two');
+  await both(); had = await ids(); await doIt('copy'); await hit(0, [545, 505]); await t.wait(500); t.is(await made(had), '1L 590,475 1R 440,475', 'Copy too');
+  await both(); await go([275, 505], [295, 485]); t.is(await all('rL', 'rR', 'fL', 'fR'), '270,455,60,60,0 120,455,100,60,0 80,185,110,60,0 220,185,110,60,0', 'dragged: the front ones stay');
+  await go([130, 215], [150, 195]); t.is(await all('rL', 'rR', 'fL', 'fR'), '270,455,60,60,0 120,455,100,60,0 100,165,110,60,0 240,165,110,60,0', 'a front one dragged: the front ones, the rear ones stay'); t.is(await ticked(), '2 selected', 'still selected');
+  await both(); await doIt('move'); await hit(0, [545, 505]); t.is(await all('rL', 'rR', 'fL', 'fR'), '590,475,60,60,0 440,475,100,60,0 80,185,110,60,0 220,185,110,60,0', 'Move, and a tap: the same');
+  await both(); await hit(0, [130, 215]); t.is(await ticked(), '2 selected', 'the front 1L tapped as well'); t.is(await lit('.sp-lit polygon') / 3, 3, 'it goes too'); await hit(0, [130, 215]); t.is(await lit('.sp-lit polygon') / 3, 2, 'tapped again: not that one'); t.is(await ticked(), '2 selected', 'the rear ones still'); await hit(0, [275, 505]); t.is(await ticked(), '1 selected', 'and the rear 1L taken out');
+  await both(); await doIt('del'); t.is(await t.run(() => ['fL', 'fR', 'rL', 'rR'].filter((x) => T.get(x)).join()), '', 'Delete: the whole space, as it says');
+
   if (process.env.SHOT) { await fresh(); await t.p.screenshot({ path: process.env.SHOT + t.kind + '-sel.png' }); }
 });

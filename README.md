@@ -347,6 +347,9 @@ from markups as attachments of the PDF.
   apartment with its rooms, or a whole floor. Then:
   - **Drag any of the highlighted ones** to move them all, with a finger, the Pencil or the mouse (or the arrow keys). They stay
     selected, so you can go on adjusting. One so big it fills the screen is dragged by its outline or its name.
+  - **Drawn twice on a sheet** (1L on the front elevation and on the rear one): the one you tapped is the one that's moved,
+    duplicated or copied. The other is lit lighter, and stays; tap it too to take it along. Picked in the list, it's the one
+    you're looking at.
   - **Move** is for going further: pick the sheet in the bar, then tap where they go, or **Same place**. They're the same spaces
     there, with everything that's on them. Markups inside, spaces that aren't ticked and locked ones stay where they are. ✕
     leaves them where they were, and **Undo** takes a move back in one step.

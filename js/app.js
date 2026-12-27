@@ -241,7 +241,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.99.63';
+  const APP_VERSION = '1.99.64';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -2031,6 +2031,7 @@
   }
 
   let spLit = new Set(); // the outlines of the spaces ticked in the Spaces list, lit on the drawing
+  let spGo = new Set(); // …and which of those are moved or duplicated (the others of a space drawn twice on a sheet are lit lighter)
   function renderAnnots(i) {
     const pg = state.pages[i];
     if (!pg || !pg.layers) return;
@@ -2069,7 +2070,9 @@
     pg.layers.annots.innerHTML = links + main;
     pg.layers.hl.innerHTML = hl;
     // the ones ticked in the Spaces list: lit, filled as one (a room in its apartment isn't darker for it), under their names
-    const lit = spLit.size ? state.annots.filter((a) => a.page === i && spLit.has(a.id) && a.points.length > 2).map((a) => `<polygon points="${a.points.map((q) => `${q[0]},${q[1]}`).join(' ')}" vector-effect="non-scaling-stroke"/>`).join('') : '';
+    const lits = (go) => state.annots.filter((a) => a.page === i && spLit.has(a.id) && spGo.has(a.id) === go && a.points.length > 2).map((a) => `<polygon points="${a.points.map((q) => `${q[0]},${q[1]}`).join(' ')}" vector-effect="non-scaling-stroke"/>`).join('');
+    const lit = spLit.size ? lits(true) : '', pale = spLit.size ? lits(false) : '';
+    if (pale) spaces += `<g class="sp-pale" pointer-events="none" fill="#1f6feb" fill-opacity="0.1" stroke="#0b57d0" stroke-width="1.5" stroke-opacity="0.75">${pale}</g>`;
     if (lit) spaces += `<g class="sp-lit" pointer-events="none"><g fill="#1f6feb" stroke="none" opacity="0.34">${lit}</g><g fill="none" stroke-linejoin="round"><g stroke="#fff" stroke-width="5.5" stroke-opacity="0.85">${lit}</g><g stroke="#0b57d0" stroke-width="3">${lit}</g></g></g>`;
     pg.layers.spaces.innerHTML = spaces + tags;
     pg.layers.badges.innerHTML = withPhotos.length ? badgesSVG(withPhotos) : '';
@@ -6913,7 +6916,7 @@
   /* ---------------- several spaces picked in the list ----------------
    * Select, tick them (＋ 6 inside: the ones in it too): they're lit on the drawing. Then Delete, or Duplicate (new spaces) or Copy (the same ones): they go together,
    * as they sit, on the sheet you say. */
-  let spPick = null, spInside = new Map(), spListed = []; // { doc, ids: the rows ticked }; each row's, with all the rows under it; every row
+  let spPick = null, spInside = new Map(), spListed = []; // { doc, ids: the rows ticked, at: the outlines tapped }; each row's, with all the rows under it; every row
   const byTier = (x, y) => (x.space.tier || 0) - (y.space.tier || 0);
   function pickSpaces(on) {
     if (moving) showCopied(null);
@@ -6924,7 +6927,7 @@
       if (state.tool !== 'select' && state.tool !== 'selectbox') setTool('select');
       select(null); // (what's lit on the drawing is what's ticked)
     }
-    spPick = on ? { doc: state.doc, ids: new Set(), top } : null;
+    spPick = on ? { doc: state.doc, ids: new Set(), at: new Set(), top } : null;
     if (state.showSpaces === false) renderAllAnnots(); // (they show while you pick)
     renderSpaces();
     lightPick();
@@ -6950,19 +6953,82 @@
   }
   /** On the drawing: the ticked ones lit. */
   function lightTicked() {
-    const on = new Set(spPick && spPick.doc === state.doc ? [...spPick.ids].flatMap(rowOn).map((x) => x.id) : []), was = spLit, change = [...on].filter((id) => !was.has(id)).concat([...was].filter((id) => !on.has(id)));
+    const rows = spPick && spPick.doc === state.doc ? [...spPick.ids].map(rowOn) : [], on = new Set(rows.flat().map((x) => x.id)), go = meantOf(rows, spPick && spPick.at), was = spLit, went = spGo;
+    const change = [...new Set([...on, ...was])].filter((id) => on.has(id) !== was.has(id) || go.has(id) !== went.has(id));
     if (!change.length) return;
     spLit = on;
+    spGo = go;
     if (moving) showCopied(null); // (others are ticked now)
     new Set(state.annots.filter((x) => change.includes(x.id)).map((x) => x.page)).forEach(renderAnnots);
   }
+  /* A space can be drawn more than once on a sheet: 1L on the front elevation and on the rear one. The outline that was tapped is
+   * the one that's moved or duplicated, with any that's right by it, or in the same address there. */
+  /** What an outline is in on its sheet: its address, its building there (not a floor all across, nor one round everything). */
+  let homes = new Map(); // (kept while it's being worked out)
+  function homesOf(a) {
+    if (homes.has(a)) return homes.get(a);
+    const c = midOf(geo(a).bbox), v = state.pages[a.page] && state.pages[a.page].vp, max = v ? v.width * v.height * 0.45 : Infinity;
+    const up = spacesOnPage(a.page).filter((x) => x.a !== a && x.area < max && (x.a.space.tier || 0) < (a.space.tier || 0) && !isFloor(x.a.space.tier || 0) && G.pointInPoly(c, x.a.points)).map((x) => x.a);
+    homes.set(a, up);
+    return up;
+  }
+  const inOne = (a, b) => { const h = homesOf(a), k = homesOf(b); return h.includes(b) || k.includes(a) || h.some((x) => k.includes(x)); };
+  /** On the Demo plan and on the New one: its New, unless the other was tapped. */
+  const newOnes = (l) => { const n = l.filter((x) => workOf(x) !== 'Demo'); return n.length ? n : l; };
+  function gapOf(a, b) {
+    const x = geo(a).bbox, y = geo(b).bbox;
+    return Math.hypot(Math.max(0, x.x - y.x - y.w, y.x - x.x - x.w), Math.max(0, x.y - y.y - y.h, y.y - x.y - x.h));
+  }
+  function together(a, b) {
+    if (a === b) return true;
+    const x = geo(a).bbox, y = geo(b).bbox;
+    return inOne(a, b) || gapOf(a, b) <= 0.2 * Math.min(x.w, x.h, y.w, y.h);
+  }
+  /** Of one space's outlines on a sheet, the one that goes with these: in the same address, else the nearest. */
+  function nearestTo(l, these) {
+    const far = (x) => Math.min(...these.map((y) => (inOne(x, y) ? 0 : 1e5) + gapOf(x, y)));
+    return l.map((x) => [far(x), x]).reduce((x, y) => (y[0] < x[0] ? y : x))[1];
+  }
+  /** Which of the ticked rows' outlines are meant, on each sheet. at: the ones tapped (on a sheet where none was: the topmost, and
+   *  those that go with it). */
+  function meantOf(rows, at) {
+    const out = new Set(), pages = new Set(rows.flat().map((x) => x.page));
+    homes = new Map();
+    for (const page of pages) {
+      const here = rows.map((l) => l.filter((x) => x.page === page && x.points.length > 2)).filter((l) => l.length), all = [...new Set(here.flat())];
+      if (here.every((l) => l.length < 2)) { for (const x of all) out.add(x.id); continue; }
+      const tapped = all.filter((x) => at.has(x.id)), from = tapped.length ? tapped : [newOnes(all).reduce((x, y) => (geo(y).bbox.y < geo(x).bbox.y ? y : x))];
+      for (const l of here) {
+        const mine = l.filter((x) => from.includes(x)), of = mine.length ? mine : [nearestTo(l, from)];
+        for (const x of l) if (of.some((y) => together(x, y))) out.add(x.id);
+      }
+    }
+    return out;
+  }
+  /** These are the ones that go now, on their sheet. */
+  function meanThese(page, list) {
+    for (const x of state.annots) if (x.page === page) spPick.at.delete(x.id);
+    for (const x of list) spPick.at.add(x.id);
+  }
+  /** Taken out: a row, and what was tapped for it. */
+  function untick(id) {
+    spPick.ids.delete(id);
+    const still = new Set([...spPick.ids].flatMap(rowOn));
+    for (const x of rowOn(id)) if (!still.has(x)) spPick.at.delete(x.id);
+  }
+
   /** Just ticked: its sheet, when it isn't on this one, and the drawing moved when it's out of sight (or behind the list). */
   function seeTicked(id) {
     const l = rowOn(id).slice().sort((x, y) => x.page - y.page);
     if (!l.length) return;
     if (!l.some((x) => x.page === state.current)) goToPage(l[0].page, true);
-    const a = l.find((x) => x.page === state.current), pg = a && state.pages[a.page];
+    // (drawn twice there: the one by those ticked already, else the one you're looking at)
+    homes = new Map();
+    const here = newOnes(l.filter((x) => x.page === state.current)), by = state.annots.filter((x) => x.page === state.current && spPick.at.has(x.id) && !l.includes(x)), v = viewOf(state.current), seen = (x) => { const b = geo(x).bbox; return meets(b, v) / Math.max(1, b.w * b.h) || -G.dist(midOf(b), midOf(v)); }; // (none in sight: the nearest)
+    const a = here.length < 2 ? here[0] : by.length ? nearestTo(here, by) : here.reduce((x, y) => (seen(y) > seen(x) + 0.01 ? y : x)), pg = a && state.pages[a.page];
     if (!pg) return;
+    spPick.at.add(a.id);
+    lightTicked();
     const b = geo(a).bbox, s = state.scale, W = viewer.clientWidth, H = viewer.clientHeight, x = pg.el.offsetLeft + b.x * s, y = pg.el.offsetTop + b.y * s, w = b.w * s, h = b.h * s;
     const x0 = Math.max(0, $('[data-body="spaces"]').getBoundingClientRect().right - viewer.getBoundingClientRect().left); // (held upright, the list lies over the drawing)
     const part = (v, len, from, to) => Math.max(0, Math.min(v + len, to) - Math.max(v, from)) / Math.max(1, Math.min(len, to - from));
@@ -6971,7 +7037,7 @@
   }
   function tickSpace(id, on = !spPick.ids.has(id)) {
     if (on) spPick.ids.add(id);
-    else spPick.ids.delete(id);
+    else untick(id);
     renderSpaces();
     if (on) seeTicked(id);
     const row = $(`#sp-tree [data-sp-id="${CSS.escape(id)}"]`);
@@ -6980,7 +7046,7 @@
   /** The outlines the ticked rows stand for: all from one sheet, when there's one that has them all (the one you're on, before
    *  others). Drawn there as Demo and as New: its New. */
   function tickedOutlines() {
-    let rows = [...spPick.ids].map(rowOn).filter((l) => l.length);
+    let rows = [...spPick.ids].map((id) => rowOn(id).filter((x) => spGo.has(x.id))).filter((l) => l.length);
     const out = new Set();
     while (rows.length) {
       const n = new Map();
@@ -7001,10 +7067,22 @@
   /* Moved together: any of the highlighted ones is dragged, on its sheet. Or Move, then a tap where they go, on this sheet or
    * another (they're the same outlines there, with all that's on them). The ones that are locked stay. */
   let moving = null; // Move is on: { ids: the outlines, list, n: how many rows of the list, clip: what was copied before }
-  const litOn = (i) => state.annots.filter((a) => a.page === i && spLit.has(a.id));
+  const litOn = (i) => state.annots.filter((a) => a.page === i && spGo.has(a.id));
   /** Is the pointer on what's highlighted? (One that fills the screen is taken by its outline or its name, so that a finger in it
    *  still moves the sheet and the Pencil still draws a box; after Move, by anywhere in it.) */
-  const onLit = (i, p, e) => picking() && litOn(i).some((a) => onTag(a, p) || grabs(a, p, e, !!moving));
+  const litAt = (i, p, e, l) => l.find((a) => onTag(a, p) || grabs(a, p, e, !!moving)) || null;
+  /** What a press there would drag: the ones that are lit; pressed on another outline of one of them (lit lighter), that one and
+   *  those by it. */
+  function heldAt(i, p, e) {
+    if (!picking()) return null;
+    const l = litOn(i);
+    if (litAt(i, p, e, l)) return l;
+    const a = moving ? null : litAt(i, p, e, state.annots.filter((x) => x.page === i && spLit.has(x.id) && !spGo.has(x.id)));
+    if (!a) return null;
+    const go = meantOf([...spPick.ids].map(rowOn), new Set([a.id]));
+    return state.annots.filter((x) => x.page === i && go.has(x.id));
+  }
+  const onLit = (i, p, e) => !!heldAt(i, p, e);
   const rowsWith = (list) => [...spPick.ids].filter((id) => rowOn(id).some((x) => list.includes(x))).length;
   /** Changed, with the same ones still ticked after (the row of a space that's somewhere else now can be another). */
   function keepTicked(pages) {
@@ -7039,6 +7117,7 @@
       a.page = page;
     }
     spaceReindex();
+    if (spPick) meanThese(page, list);
     keepTicked(pages);
     saidMoved(m.n, away ? ` to ${sheetShort(page)}` : '');
   }
@@ -7056,8 +7135,15 @@
   function tickOutlines(list, on) {
     const its = new Set(list), ids = spListed.filter((id) => rowOn(id).some((x) => its.has(x)));
     if (!ids.length) return;
-    if (on == null) on = !ids.every((id) => spPick.ids.has(id));
-    for (const id of ids) spPick.ids[on ? 'add' : 'delete'](id);
+    homes = new Map();
+    if (on == null) on = !ids.every((id) => spPick.ids.has(id)) || !list.every((x) => spGo.has(x.id)); // (the rear one, with the front one ticked: that one too)
+    for (const id of ids) {
+      if (on) { spPick.ids.add(id); continue; }
+      const off = rowOn(id).filter((x) => spPick.at.has(x.id) && list.some((y) => y.page === x.page && together(x, y))), left = rowOn(id).some((x) => spPick.at.has(x.id) && !off.includes(x) && list.some((y) => y.page === x.page));
+      if (left) for (const x of off) spPick.at.delete(x.id); // (its other one on the sheet was tapped too: that stays)
+      else untick(id);
+    }
+    if (on) for (const x of list) spPick.at.add(x.id);
     renderSpaces();
     const row = dock === 'spaces' && $(`#sp-tree [data-sp-id="${CSS.escape(ids[0])}"]`);
     if (!row) return;
@@ -7251,7 +7337,7 @@
     if (spPick) {
       const inn = e.target.closest('[data-sp-in]'), t = e.target.closest('[data-sp-id]'), off = inn && inn.getAttribute('aria-pressed') === 'true';
       if (inn) for (const id of spInside.get(inn.dataset.spIn) || []) {
-        if (off) spPick.ids.delete(id);
+        if (off) untick(id);
         else spPick.ids.add(id);
       }
       if (inn) return renderSpaces();
@@ -16080,7 +16166,8 @@
     if (picking()) {
       // spaces being selected: a tap ticks the one there; dragged, the highlighted ones move, all of them; elsewhere a finger moves
       // the sheet, the Pencil and the mouse draw a box (with Shift, over them too)
-      if (!e.shiftKey && onLit(i, p, e)) state.drag = dragMany(e, i, p, litOn(i), { pick: true });
+      const held = e.shiftKey ? null : heldAt(i, p, e);
+      if (held) state.drag = dragMany(e, i, p, held, { pick: true, go: held });
       else if (e.pointerType === 'touch' && state.tool === 'select') Object.assign((startPan(e), state.drag), { pointerType: 'touch' });
       else state.drag = { kind: 'marquee', pick: true, start: p, end: null, tap: null, page: i, pointerId: e.pointerId, pointerType: e.pointerType, x: e.clientX, y: e.clientY };
       capture(svg, e.pointerId);
@@ -16575,6 +16662,10 @@
         if (!dg.list.length) return;
         pushUndo();
         dg.undone = true;
+        if (dg.pick && spPick) {
+          meanThese(dg.page, dg.go);
+          if (!moving) lightTicked();
+        }
       }
       [dx, dy] = onSheet(dg, dx, dy);
       edgePan(e);
