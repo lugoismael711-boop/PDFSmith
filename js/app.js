@@ -954,7 +954,7 @@
           if (!sp || !sp.id || !Array.isArray(sp.points) || have.has(sp.id) || seen.has(sp.id) || sp.page >= pages.length) continue;
           state.annots.push({
             id: sp.id, type: 'space', page: sp.page, points: sp.points, style: { ...DEFAULT_STYLES.space, ...(sp.style || {}) },
-            space: { name: sp.name || 'Space', tier: +sp.tier || 0, ...(typeof sp.tie === 'string' && sp.tie ? { tie: sp.tie } : {}), ...(cleanWork(sp.work) ? { work: cleanWork(sp.work) } : {}), ...(sp.own ? { own: sp.own === 2 ? 2 : 1 } : {}), ...(sp.fin && typeof sp.fin === 'object' ? { fin: sp.fin } : {}), ...(sp.chk && typeof sp.chk === 'object' ? { chk: sp.chk } : {}) },
+            space: { name: sp.name || 'Space', tier: +sp.tier || 0, ...(typeof sp.tie === 'string' && sp.tie ? { tie: sp.tie } : {}), ...(cleanWork(sp.work) ? { work: cleanWork(sp.work) } : {}), ...(sp.own ? { own: sp.own === 2 || sp.own === 3 ? sp.own : 1 } : {}), ...(sp.fin && typeof sp.fin === 'object' ? { fin: sp.fin } : {}), ...(sp.chk && typeof sp.chk === 'object' ? { chk: sp.chk } : {}) },
             subject: 'Space', label: '', author: sp.author || '', created: sp.created || new Date().toISOString(), comment: '', status: '', ...(Array.isArray(sp.log) && sp.log.length ? { log: sp.log } : {}), ...(Array.isArray(sp.signs) && sp.signs.length ? { signs: sp.signs } : {}),
           });
           (state.importedIds = state.importedIds || []).push(sp.id);
@@ -5436,7 +5436,7 @@
   function oneBuilding() {
     const by = new Map();
     for (const a of state.annots) {
-      if (a.type !== 'space' || !a.space || !a.points || a.points.length < 3 || !String(a.space.name || '').trim() || a.space.own === 2 || !isBldg(a)) continue;
+      if (a.type !== 'space' || !a.space || !a.points || a.points.length < 3 || !String(a.space.name || '').trim() || a.space.own > 1 || !isBldg(a)) continue;
       const k = nameKey(a);
       (by.get(k) || by.set(k, []).get(k)).push(a);
     }
@@ -5456,8 +5456,30 @@
   /** …and so is any other space with the same name in the same place on another sheet: 1st Floor in Building A, 1L on that floor of
    *  34 Oak, its Kitchen. The top level first: what a room is in, then the room. Not one said to be its own, nor when a sheet has
    *  two of them (two closets: which is which?). */
-  let oneSig = '', idxKeep = null; // (what's drawn in what stays as it is while they're connected)
+  let oneSig = '', idxKeep = null, naming = false; // (what's drawn in what stays as it is while they're connected)
+  /** Kept out of that: said to be another for good (own: 3), or put down beside one of its name on its sheet, to be dragged
+   *  where it goes or renamed (2: a copy). In a place of its own, a copy is that place's: 1R put in 45 Oak is 45 Oak's 1R. */
+  const keptOut = (a) => a.space.own === 3 || (!!a.space.own && besideOne(a));
+  function besideOne(a) {
+    const k = spKey(spacePath(a)), its = tieAll(a);
+    return (spaceIdx().names.get(nameKey(a)) || []).some((x) => x.page === a.page && !its.includes(x) && spKey(spacePath(x)) === k);
+  }
+  /** On a sheet with no floor (an elevation, a section, a riser): the 1R in 45 Oak there is the one 45 Oak has on its plans.
+   *  Not when it has one on each of several floors (which one?), nor on a floor plan whose floor isn't drawn. */
+  function tieNoFloor(g) {
+    const t = g[0].space.tier || 0, at = new Map();
+    if (floorTier() < 0 || t <= floorTier()) return;
+    for (const a of g) {
+      if (a.space.own === 3 || (a.space.own === 2 && besideOne(a))) continue;
+      const p = spacePath(a), rest = p.filter((y) => !isFloor(y.tier)), sheet = sheetGroups()[a.page] || {}, k = spKey(rest);
+      if (rest.length < 2 || (rest.length === p.length && !sheet.fkey && !sheet.name && !isElev(a.page))) continue;
+      const free = rest.length === p.length && !sheet.fkey, e = at.get(k) || at.set(k, { free: [], on: [] }).get(k);
+      e[free ? 'free' : 'on'].push(a);
+    }
+    for (const { free, on } of at.values()) if (free.length && new Set(on.map((a) => a.space.tie || a.id)).size === 1) tieTogether([...on, ...free]);
+  }
   function oneSpace() {
+    if (naming) return; // (its name being typed: Bedroom, on the way to Bedroom 2, isn't another sheet's Bedroom)
     const l = state.annots.filter((a) => a.type === 'space' && a.space && a.points && a.points.length > 2);
     const sig = !l.length ? '' : `${state.docKey}|${spaceTiers().join('|')}|${sheetGroups().map((x) => x.fkey || '').join()}|${l.map((a) => `${a.id},${a.page},${a.space.tier},${a.space.name},${a.space.tie || ''},${a.space.own || ''},${a.points.length},${a.points[0]},${a.points[a.points.length >> 1]}`).join('|')}`;
     if (sig === oneSig) return;
@@ -5470,10 +5492,11 @@
     oneBuilding();
     const by = new Map(), id = (a) => a.space.tie || a.id;
     const isFl = (a) => isFloor(a.space.tier || 0);
-    for (const a of l) if ((isFl(a) ? a.space.own !== 2 : !a.space.own) && String(a.space.name || '').trim() && !isBldg(a)) { const k = isFl(a) ? 'floors' : nameKey(a); (by.get(k) || by.set(k, []).get(k)).push(a); }
+    for (const a of l) if ((!isFl(a) || !(a.space.own > 1)) && String(a.space.name || '').trim() && !isBldg(a)) { const k = isFl(a) ? 'floors' : nameKey(a); (by.get(k) || by.set(k, []).get(k)).push(a); }
     for (const g of [...by.values()].filter((x) => new Set(x.map(id)).size > 1).sort((x, y) => x[0].space.tier - y[0].space.tier)) {
       const at = new Map();
       for (const a of g) {
+        if (!isFl(a) && a.space.own && keptOut(a)) continue;
         const p = spacePath(a), noFloor = a.space.tier > floorTier() && !p.some((y) => isFloor(y.tier)); // (no floor drawn round it: the Corridor of the cellar's sheet isn't the first floor's)
         const word = isFl(a) && p.length > 1 && floorWord(a.space.name, p[p.length - 2].name), k = word ? `${spKey(p.slice(0, -1))}|${word}` : spKey(p) + (noFloor ? `|${(sheetGroups()[a.page] || {}).fkey || ''}` : '');
         if (p.length > 1) (at.get(k) || at.set(k, []).get(k)).push(a);
@@ -5493,6 +5516,7 @@
         for (const a of s) (pages.get(a.page) || pages.set(a.page, new Set()).get(a.page)).add(id(a));
         if (new Set(s.map(id)).size > 1 && [...pages.values()].every((x) => x.size < 2)) tieTogether(s.sort((x, y) => String(x.created || '').localeCompare(String(y.created || '')) || (x.id < y.id ? -1 : 1)));
       }
+      tieNoFloor(g);
     }
   }
   /** Tied outlines, the ones of one floor together. */
@@ -6242,7 +6266,9 @@
       sel.innerHTML = `<option value="">${loose ? 'No, a new space' : 'A space of its own'}</option>${list.map((x) => `<option value="${esc(x.key)}">${esc(choiceText(x))}</option>`).join('')}`;
       box.hidden = !list.length;
       // (on a sheet with only the floor drawn: the one room of that name in it)
-      const deep = list.filter((x) => x.path.length > depth), plain = loose ? plainlySame(list) : deep.length === 1 && !deep[0].here ? deep[0] : null;
+      // (45 Oak has a 1R already, on its plan or here: this is it)
+      const bare = (l) => spKey(l.filter((y) => !isFloor(y.tier))), up = bare(spacePathAt(at.page, anchorOf(at)).filter((y) => y.tier < out.space.tier)), its = loose ? [] : list.filter((x) => bare(x.path.slice(0, -1)) === up);
+      const deep = list.filter((x) => x.path.length > depth), plain = loose ? plainlySame(list) : its.length === 1 ? its[0] : !its.length && deep.length === 1 && !deep[0].here ? deep[0] : null;
       sel.value = mine && list.some((x) => x.key === was) ? was : mine || !plain ? '' : plain.key;
       twin();
     };
@@ -6275,7 +6301,7 @@
     });
     level.addEventListener('change', fill);
     fill();
-    return () => { const e = sel.value && spaceGroups().byKey.get(sel.value); return { same: e ? e.spaces[0] : null, own: e || !list.some((x) => x.exact) ? 0 : mine ? 2 : 1 }; };
+    return () => { const e = sel.value && spaceGroups().byKey.get(sel.value); return { same: e ? e.spaces[0] : null, own: e || !list.some((x) => x.exact) ? 0 : mine ? 3 : 1 }; };
   }
   /** A level's color: the one its spaces have (of the levels' colors: not one picked by hand), else one no other level has. */
   function levelColor(t, not) {
@@ -7461,6 +7487,7 @@
     return out;
   }
   function saidOther(b, of) {
+    if (tieAll(b).length > 1) return saidSame(b, 'Paste another', askPaste); // (that place has one, on another sheet)
     toastAction(`${spaceText(spacePath(b).map((x) => ({ name: x.name })))}: a space of its own, with the same name`, 'Make it the same space', () => {
       if (!state.annots.includes(b) || !state.annots.includes(of)) return;
       pushUndo();
@@ -7542,6 +7569,8 @@
       return toast(`${andList(there)} ${there.length > 1 ? 'are' : 'is'} on ${sheetShort(page)} already`, 5000);
     }
     changed([...new Set([...(a ? src.map((x) => x.page) : []), page])]);
+    // (that place has one of its name, on another sheet: connected by itself)
+    for (const l of each.values()) if (!joined.includes(l[0]) && tieAll(l[0]).some((x) => !made.includes(x))) joined.push(l[0]);
     const b = made[0], name = b.space.name || 'Space';
     if (made.length === 1) select(b.id, narrow());
     else selectMany(made.map((x) => x.id), true); // (dragged, they move together)
@@ -7551,14 +7580,15 @@
       if (fresh) return toastAction(n ? `${n} new space${n > 1 ? 's' : ''} on ${sheetShort(page)}, with the names they had${too}${clash.length ? '. Drag them where they go' : ''}` : `Put on ${sheetShort(page)}${too}`, 'Duplicate again', () => duplicateSpaces(clone(src)), 9000, 'Undo', undo);
       return toastAction(`${each.size} space${each.size > 1 ? 's' : ''} pasted on ${sheetShort(page)}: ${same ? 'the same spaces, counted together' : 'spaces of their own'}${too}`, 'Paste again', askPaste, 9000, 'Undo', undo);
     }
-    if (fresh && !joined.length) return saidNew(b, clone(src), clash.length > 0);
-    if (same || fresh) return saidSame(b, 'Paste another', askPaste);
+    if (fresh) return saidNew(b, clone(src), clash.length > 0);
+    if (same) return saidSame(b, 'Paste another', askPaste);
     if (other) return saidOther(b, of);
     toastAction(`${name} pasted: a space of its own`, 'Rename…', () => renameSpace(b, clash.length > 0), 8000, 'Paste another', askPaste);
   }
   /** Duplicated, and named as the one it's from (the next address has a 3rd Floor Stair too): nothing to ask. With both in one
    *  place so far, that's said: it's dragged to its own, or renamed. */
   function saidNew(b, from, two) {
+    if (tieAll(b).length > 1) return saidSame(b, 'Duplicate another', () => duplicateSpaces(from));
     const name = b.space.name || 'Space', up = spacePath(b).slice(-2, -1)[0];
     toastAction(two ? `Two called ${name}${up ? ` in ${up.name}` : ' here'} now. Drag this one where it goes` : `${name}${up ? ` in ${up.name}` : ''} is a new space, not tied to the first one`,
       'Duplicate another', () => duplicateSpaces(from), 8000, 'Rename…', () => renameSpace(b, two));
@@ -7569,7 +7599,7 @@
     if (spaceRun) spaceRun.ids = spaceRun.ids.filter((id) => id !== b.id);
     pushUndo();
     ownSpace(b);
-    b.space.own = 2;
+    b.space.own = 3;
     changed([b.page]);
     toastAction(`${b.space.name} is a space of its own`, 'Rename…', () => renameSpace(b), 7000);
   }
@@ -18154,9 +18184,11 @@
   });
   // renamed: it keeps its place in your own order (once it's named, not letter by letter)
   let spWas = null;
+  $('#p-space-name').addEventListener('blur', () => { if (naming) { naming = false; changed([]); } });
   $('#p-space-name').addEventListener('focus', () => { const a = selected(); spWas = a && a.space ? { id: a.id, key: spKey(spacePath(a)) } : null; });
   $('#p-space-name').addEventListener('change', () => {
     const a = spWas && state.annots.find((x) => x.id === spWas.id), was = spWas;
+    if (naming) { naming = false; changed(a ? [a.page] : []); }
     if (!a || !a.space) return;
     if (hasWorks()) {
       // named as the one on the other plan: they're one space
@@ -18178,7 +18210,7 @@
     spaceOrderRenamed(was.key, now);
     if (JSON.stringify(state.spaceOrder || null) !== before) changed([]);
   });
-  $('#p-space-name').addEventListener('input', (e) => applyProp((s2, a) => a && a.space && (a.space.name = e.target.value)));
+  $('#p-space-name').addEventListener('input', (e) => { naming = true; applyProp((s2, a) => a && a.space && (a.space.name = e.target.value)); });
   for (const box of ['#p-space-work', '#work-bar']) $(box).addEventListener('click', (e) => {
     const b = e.target.closest('[data-work]');
     if (b) setWork(selected(), b.dataset.work);

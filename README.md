@@ -366,6 +366,11 @@ from markups as attachments of the PDF.
     the architectural, mechanical and plumbing sheets is one Building A; so is *1st Floor A* in it, *34 Oak* on that floor, *1L* in
     34 Oak, and its *Kitchen*. What's marked up on any of those sheets counts there once. (*1L* in 34 Oak and *1L* in 60 Elm are
     two apartments. When a sheet has two of a name in one place, such as two closets, they're left for you.)
+    - **Put in a space that has one of that name, it's that one.** *1R* drawn in *34 Oak* on an elevation, with no floors drawn
+      there, is the *1R* 34 Oak has on its floor plan: one row, on its floor. The box that asks the name says so (**The same space
+      as**); pick **A space of its own** if it isn't. The same for a copy or a duplicate put there. When 34 Oak has one on several
+      floors (a *Lobby* on each), it can't be told which: draw the floors on the elevation, or use **Same space as…**.
+    - Renaming a space in Properties connects it once you're done typing, not on the way (*Bedroom*, before *Bedroom 2*).
   - **Listed in the order of your levels:** *Building A › 1st Floor A › 34 Oak › 1L › Kitchen*. A building or an address on several
     floors is in each of them, with that floor's apartments and rooms, and it's still one space: rename it once and it's renamed
     everywhere.
@@ -402,8 +407,8 @@ from markups as attachments of the PDF.
 - **The same name twice on a page:** a *Boiler Room* in *Building A* and one in *Building B* are two spaces, each with its own row.
   Draw it, duplicate it, or copy and paste it into the other building: the name stays, with no number added. The box for a new
   space says where the other one is. They can be on the same level as what they're in: a *Closet* in *Bedroom 1* and one in
-  *Bedroom 2*, all of them rooms, are listed as *Bedroom 1 › Closet* and *Bedroom 2 › Closet*. Two of one name right inside the
-  same space still need different names.
+  *Bedroom 2*, all of them rooms, are listed as *Bedroom 1 › Closet* and *Bedroom 2 › Closet*. A second one
+  of that name right inside the same space is offered as the same space; for another room, give it another name.
 - **Moving a space:** select it and drag it from anywhere inside. The markups in it stay where they are. The note has **Undo**.
 - **Deleting a space:** in the Spaces list on the left, swipe its row to the left and tap
   **Delete**, as in Mail on the iPad. A long swipe deletes it at once. A mouse drag works too.
