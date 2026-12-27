@@ -1,0 +1,48 @@
+// kinds: open save update
+// time: 90
+// The Windows app: the program itself (Electron), opening PDFs from Windows, saving into them, and updating its pages.
+// It needs Electron: npm ci in desktop/ (or PDFSMITH_DESKTOP, a folder with desktop/'s files and its node_modules), and xvfb-run on Linux.
+const fs = require('fs'), os = require('os'), path = require('path'), http = require('http'), { spawnSync } = require('child_process');
+const HERE = path.join(__dirname, '..'), DESK = process.env.PDFSMITH_DESKTOP || path.join(HERE, 'desktop'), part = process.argv[2] || 'open';
+if (process.platform === 'linux' && !process.env.DISPLAY) { const r = spawnSync('xvfb-run', ['-a', process.execPath, __filename, part], { stdio: 'inherit' }); process.exit(r.status == null ? 2 : r.status); }
+const bad = [], ok = (yes, what) => { console.log((yes ? 'ok   ' : 'FAIL ') + what); if (!yes) bad.push(what); };
+(async () => {
+  const exe = path.join(DESK, 'node_modules/electron/dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
+  if (!fs.existsSync(exe)) throw new Error(`Electron isn't here (${exe}): npm ci in desktop/ first`);
+  const { _electron } = require('playwright'), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pdfsmith-win-'));
+  // the program as it's built: its own files, with the web app's put in it
+  const prog = path.join(tmp, 'prog'); fs.mkdirSync(prog);
+  for (const f of ['main.js', 'preload.js', 'package.json', 'build']) fs.cpSync(path.join(HERE, 'desktop', f), path.join(prog, f), { recursive: true });
+  const files = fs.readFileSync(path.join(HERE, 'sw.js'), 'utf8').match(/'\.\/[^']+'/g).map((x) => x.slice(3, -1)).filter(Boolean).concat('sw.js', 'speech', 'scan');
+  for (const f of new Set(files)) if (fs.existsSync(path.join(HERE, f))) fs.cpSync(path.join(HERE, f), path.join(prog, 'app', f), { recursive: true });
+  const { PDFDocument } = require(path.join(HERE, 'vendor/pdf-lib.min.js')), make = async (name) => { const d = await PDFDocument.create(); d.addPage([792, 612]); const to = path.join(tmp, name); fs.writeFileSync(to, await d.save()); return to; };
+  const one = await make('One.pdf'), two = await make('Two.pdf');
+  // the website it looks at for a newer version: here, never the real one
+  let asked = 0, site = null; const srv = http.createServer((q, r) => { asked++; const f = site && path.join(site, decodeURIComponent(q.url.split('?')[0]).replace(/^\/+/, '') || 'index.html'); if (!f || !fs.existsSync(f) || fs.statSync(f).isDirectory()) return r.writeHead(404).end(); r.writeHead(200); fs.createReadStream(f).pipe(r); });
+  await new Promise((r) => srv.listen(0, r));
+  const errors = [], start = async (args = [], more = {}) => { const a = await _electron.launch({ executablePath: exe, args: ['--no-sandbox', `--user-data-dir=${path.join(tmp, 'user')}`, prog, ...args], env: { ...process.env, PDFSMITH_SITE: `http://127.0.0.1:${srv.address().port}/`, PDFSMITH_NO_UPDATE: '1', ...more } }), p = await a.firstWindow(); p.on('pageerror', (e) => errors.push(e.message)); await p.waitForFunction(() => window.PE && PE.app, null, { timeout: 25000 }); return { a, p }; };
+  const file = (p) => p.evaluate(() => ({ name: PE.app.state.fileName, n: PE.app.state.pages.length, v: document.title, marks: PE.app.state.annots.length })), opened = (p, name) => p.waitForFunction((n) => PE.app.state.fileName === n && PE.app.state.pages.length && PE.app.state.pages[0].canvas, name, { timeout: 15000 }), mark = (p) => p.evaluate(() => { PE.app.state.annots.push({ id: 'm' + Math.random(), type: 'rect', page: 0, points: [[100, 100], [200, 160]], style: { stroke: '#e53935', fill: '', width: 2, opacity: 1, fontSize: 12 }, subject: 'Rect', label: '', author: 'T', created: new Date().toISOString(), comment: '', status: '' }); PE.app.changed(); });
+  if (part === 'open') {
+    const { a, p } = await start([one]); await opened(p, 'One.pdf'); ok(true, 'a PDF double-clicked: the program starts with it open'); ok(await a.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible()), 'its window shows');
+    ok(await p.evaluate(() => location.origin === 'app://pdfsmith'), 'the pages are the program\'s own: no internet needed');
+    await a.evaluate(({ app }, f) => { app.emit('second-instance', {}, ['x', f]); }, two); await opened(p, 'Two.pdf'); const tabs = await p.evaluate(() => PE.app.tabs.list().map((x) => x.name)); ok(tabs.join() === 'One.pdf,Two.pdf', 'another one opened from Windows: a tab in the same window'); ok(await a.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length === 1), '... still one window');
+    await a.close();
+  } else if (part === 'save') {
+    const { a, p } = await start([one]); await opened(p, 'One.pdf'); await p.waitForTimeout(500); const was = fs.statSync(one).size; await mark(p);
+    await a.evaluate(({ dialog }) => { dialog.showMessageBoxSync = () => 0; dialog.showMessageBox = async () => ({ response: 0 }); });
+    p.on('dialog', (d) => d.accept()); await p.evaluate(() => { PE.app.save(); }); for (let i = 0; i < 40 && fs.statSync(one).size === was; i++) { await p.waitForTimeout(250); if (await p.evaluate(() => document.querySelector('#dlg').open)) await p.locator('#dlg button.primary, #dlg [type=submit]').last().click(); }
+    await p.waitForTimeout(600); const d = await PDFDocument.load(fs.readFileSync(one)), l = d.getPages()[0].node.Annots(); ok(l && l.size() >= 1, 'Save writes the markup into the PDF that was opened'); ok(!fs.readdirSync(tmp).some((f) => /\.tmp$/.test(f)), 'no .tmp file is left beside it');
+    await a.close(); const b = await start([one]); await opened(b.p, 'One.pdf'); await b.p.waitForTimeout(700); ok((await file(b.p)).marks === 1, 'opened again: the markup is there, once'); await b.a.close();
+  } else {
+    // a newer version on the website: fetched, and used the next time
+    site = path.join(tmp, 'site'); fs.cpSync(path.join(prog, 'app'), site, { recursive: true }); const js = path.join(site, 'js/app.js'), sw = path.join(site, 'sw.js'); fs.writeFileSync(js, fs.readFileSync(js, 'utf8').replace(/APP_VERSION = '[^']+'/, "APP_VERSION = '99.0.0'")); fs.writeFileSync(sw, fs.readFileSync(sw, 'utf8').replace(/pdfsmith-v\d+/, 'pdfsmith-v99999'));
+    const { a, p } = await start(); await a.evaluate(({ dialog }) => { dialog.showMessageBoxSync = () => 1; dialog.showMessageBox = async () => ({ response: 1 }); });
+    const web = path.join(tmp, 'user', 'web'); p.evaluate(() => PDFSmithDesktop.checkForUpdates()).catch(() => {});
+    for (let i = 0; i < 60 && !(fs.existsSync(web) && fs.readdirSync(web, { recursive: true }).some((f) => /\.ready$/.test(String(f)))); i++) await p.waitForTimeout(400);
+    ok(asked > 0, 'it asks the website for a newer version'); const got = fs.existsSync(web) && fs.readdirSync(web, { recursive: true }).some((f) => /\.ready$/.test(String(f))); ok(got, 'a newer one is fetched'); await a.close();
+    const b = await start(); ok(await b.p.evaluate(async () => (await (await fetch('js/app.js')).text()).includes("APP_VERSION = '99.0.0'")), 'and used the next time it starts'); await b.a.close();
+  }
+  ok(!errors.length, 'no errors ' + errors.join(' | ')); srv.close();
+  fs.rmSync(tmp, { recursive: true, force: true });
+  console.log(bad.length ? `${bad.length} FAILED` : 'ALL OK'); process.exit(bad.length ? 1 : 0);
+})().catch((e) => { console.log('FAIL ' + String(e.stack || e).split('\n').slice(0, 14).join('\n     ')); process.exit(2); });

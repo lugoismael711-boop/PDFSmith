@@ -1559,7 +1559,7 @@
   async function renderPage(i) {
     const pg = state.pages[i];
     const want = state.scale;
-    if (!pg || pg.renderedScale === want || pg.renderingScale === want) return;
+    if (!pg || !pg.canvas || pg.renderedScale === want || pg.renderingScale === want) return; // (a drawing being opened: its sheets aren't on the screen yet, and are drawn when they are)
     if (pg.task) pg.task.cancel();
     const dpr = window.devicePixelRatio || 1;
     let s = want * dpr;
@@ -1654,7 +1654,7 @@
   function pointAtClient(cx, cy, near) {
     let best = null, far = Infinity;
     for (const pg of state.pages) {
-      if (!pg.el.offsetParent) continue; // hidden in single page view
+      if (!pg.el || !pg.el.offsetParent) continue; // hidden in single page view (or not on the screen yet)
       const r = pg.el.getBoundingClientRect(), off = Math.max(r.top - cy, cy - r.bottom, 0);
       if (off > 8 && !near) continue;
       if (off >= far) break;
@@ -1730,8 +1730,10 @@
     return fit();
   }
 
+  /** The sheets are on the screen (a file still being read: they're known, and not there yet). */
+  const sheetsUp = () => state.pages.length > 0 && !!state.pages[0].el;
   function setZoom(mode, focal, noAnchor, stay) {
-    if (!state.pages.length) return;
+    if (!sheetsUp()) return;
     let s = mode === 'fit-width' || mode === 'fit-page' ? fitScale(mode) : +mode;
     s = Math.max(0.05, Math.min(16, s || 1));
     state.zoomMode = typeof mode === 'string' && mode.startsWith('fit') ? mode : null;
@@ -1752,7 +1754,7 @@
   }
   /** The window (or what the panels leave of it) changed size: fitted again, and at rest if it was; moved about, it stays. */
   function viewResized() {
-    if (!state.pages.length) return;
+    if (!sheetsUp()) return;
     const free = room.w && away(home(room.w, room.h)).some((n) => Math.abs(n) > 1);
     setRoom();
     if (!state.zoomMode) return free ? undefined : rest();
@@ -1784,7 +1786,7 @@
   let wentTo = null; // the page gone to in the continuous view, and where that scrolled to
   function goToPage(i, instant) {
     const pg = state.pages[i];
-    if (!pg) return;
+    if (!pg || !pg.el) return;
     wentTo = null;
     if (state.viewMode === 'single') {
       const changedPage = i !== state.current || !pg.el.classList.contains('current');

@@ -2115,6 +2115,19 @@ in either view. **Alt+←** goes back after following a link to another sheet.
 - Find and **Auto Sheets** need text in the PDF: a scanned sheet has to be [read](#reading-scanned-sheets) first.
 - Markup text uses Helvetica in the saved PDF, which supports Latin characters only.
 
+## Tests
+
+`tests/` opens the app in a real browser, as a PC, an iPad and a phone, and uses it the way you would: draws, saves, opens the
+PDF again and looks at what's in it. Every name in them is made up. Run them all before each release:
+
+```
+node tests/run.js            every one (about a minute and a half)
+node tests/run.js spaces     only those with that in their name
+```
+
+They need Node and Playwright (`npm install playwright`). The Windows app's need Electron too: `npm ci` in `desktop/`, and
+`xvfb-run` on Linux.
+
 ## Libraries
 
 [pdf.js](https://mozilla.github.io/pdf.js/) (Apache-2.0) for rendering and
