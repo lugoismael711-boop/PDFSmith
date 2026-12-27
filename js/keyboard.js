@@ -371,20 +371,22 @@
     root.style.translate = `0 ${-Math.round(over)}px`;
     moved = root;
   }
+  /** Done with the box: what it had for the device's own keyboard is given back (the function returned). Only once the
+   *  cursor is out of it: given back with the cursor still there, the iPad's own keyboard comes up. */
   function leave() {
-    if (!el) return;
-    const was = el;
+    if (!el) return () => {};
+    const was = el, had = mode;
     el = null;
-    if (mode == null) was.removeAttribute('inputmode');
-    else was.setAttribute('inputmode', mode);
     if (byHand && was.value !== value0 && was.isConnected) was.dispatchEvent(new Event('change', { bubbles: true }));
     byHand = false;
+    return () => (had == null ? was.removeAttribute('inputmode') : was.setAttribute('inputmode', had));
   }
   function show(n) {
     if (!isBox(n)) return;
     if (!box) build();
+    let back = null;
     if (el !== n) {
-      leave();
+      back = leave();
       el = n;
       mode = n.getAttribute('inputmode');
       value0 = n.value;
@@ -400,10 +402,12 @@
     draw();
     try { if (box.showPopover && !box.matches(':popover-open')) box.showPopover(); } catch (e) { /* fixed at the bottom all the same */ }
     hold();
+    if (back) back();
     sentence();
     fit();
   }
-  function hide(why) {
+  /** Away. out: the box is let go of too, so no other keyboard comes in its place (⌄ does, as the iPad's own does). */
+  function hide(out) {
     if (!box || box.hidden) return;
     clearTimeout(rep);
     const was = el;
@@ -411,12 +415,13 @@
     held.clear();
     shiftHeld = null;
     box.classList.remove('track');
-    leave();
+    if (out && was) was.blur();
+    leave()();
     try { if (box.hidePopover && box.matches(':popover-open')) box.hidePopover(); } catch (e) { /* hidden below */ }
     box.hidden = true;
     if (box.parentNode !== document.body) document.body.append(box);
     fit();
-    if (why === 'key') PE.keyboard.onHide(was);
+    if (out === 'key') PE.keyboard.onHide(was);
   }
   // out of the box: to another (the keyboard goes along), or to none (it goes away)
   document.addEventListener('focusin', (e) => el && e.target !== el && PE.keyboard.takes(e.target) && show(e.target));

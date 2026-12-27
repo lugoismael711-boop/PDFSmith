@@ -332,8 +332,10 @@ from markups as attachments of the PDF.
 - **A new space like one you have: Duplicate.** Tap a space, then **Duplicate** (beside Copy; Ctrl+D, or right-click, on a
   computer), and tap where the new one goes, on this sheet or another. It has the same shape, size, level and color, and
   **no ties** to the first: its own row in the matrix, nothing checked off.
-  - It asks for a name when the first one's would be mixed up with it (a second 1L on the floor). A Bathroom put in the next
-    apartment is a Bathroom there, and 1L on the 2nd floor's sheet is 2L.
+  - **It keeps its name, and nothing is asked.** Tap it down roughly and drag it where it goes: a *3rd Floor Stair* in the next
+    address is a 3rd Floor Stair there, and *1L* on the 2nd floor's sheet is *2L*. While there are two of one name in the same
+    place, the note says so; **Rename…** on it has the next name filled in, if that's what you want.
+  - In the very same place on another sheet of the floor (the mechanical one), it's the same room: connected.
   - **Duplicate another** on the note puts down the next one. Only the outline you picked is duplicated, not the rooms drawn
     inside it (for those too: **Select** in the Spaces list, next).
 - **Several at once: Select.** In the Spaces list tap **Select** and tick the spaces. Each one lights up on the drawing as you
@@ -346,8 +348,8 @@ from markups as attachments of the PDF.
     them all back. (On an elevation an address is one outline for all its floors: it goes when it's ticked on all of them.)
   - **Duplicate** makes new spaces like them. Pick the sheet in the bar, then tap where they go, or **Same place** to put them
     where they are on their own sheet. They stay together, and are selected after, so a drag moves them all.
-  - On another floor's sheet they get that floor's names: *1L* is *2L*, *401* is *501*, *1st Floor* is *2nd Floor*. If a name is
-    used there already, it asks. A building or an address picked with them is still the same building, and what's drawn there
+  - On another floor's sheet they get that floor's names: *1L* is *2L*, *401* is *501*, *1st Floor* is *2nd Floor*. On the
+    same sheet they keep their names. A building or an address picked with them is still the same building, and what's drawn there
     already (the building, the floor) isn't drawn twice.
   - **Copy** puts the *same* spaces on the other sheet, connected and counted once: for the plumbing or mechanical sheet of the
     same floor.
@@ -356,7 +358,8 @@ from markups as attachments of the PDF.
   small room. Tap it to select the space. **Font size** in Properties makes it bigger.
 - **A copy is the same space.** Copy an outline and put it anywhere: on the other plan, on another sheet, round a detail or a
   flow diagram off to the side. It's one space, one row in the matrix, and everything marked up in any of its outlines
-  counts there, under the floor and apartment the room is in. A space can have as many outlines as it needs.
+  counts there, under the floor and apartment the room is in. A space can have as many outlines as it needs. Put, or dragged
+  right after, into another address or apartment on the sheet, it's that one's room, with the same name.
   - **On another page:** only the space you copied goes, not the ones inside it, and it stays connected: rename it once and it's
     renamed everywhere. For a new space like it, use **Duplicate** (or **Make it a separate space** on the note).
   - **Connected by itself, at every level:** the same name, in the same place, on another sheet is the same space. *Building A* on
@@ -1953,8 +1956,8 @@ Works with Apple Pencil (iPad), Surface Pen, Wacom and other styluses in Chrome,
   - **🎤**, in a box you can talk to, starts and stops listening.
   - The row above the keys: undo, redo, the cursor left and right, **Select all**, **Cut**, **Copy**, **Paste**, **Delete** (for what's
     selected), and on the iPad ½ ¼ ¾ ° ×.
-  - The key in the corner with a small keyboard on it puts it away for that box; **🌐** goes back to the
-    iPad's own. The writing pad's **Keyboard** key brings it up too.
+  - The key in the corner with a small keyboard on it puts it away, and the iPad's own doesn't come up instead. Tap the box to
+    have it back. **🌐** goes back to the iPad's own. The writing pad's **Keyboard** key brings it up too.
 - **Swipe to turn the page:** a quick flick to the left for the next page, to the right for the one before, with one finger or
   two, in single page and continuous view. Up and down never turns it. A slower drag moves the sheet instead. Zoomed in, flick
   from the sheet's side. Once a Pencil has been used, it works with any tool.

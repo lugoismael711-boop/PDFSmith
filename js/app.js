@@ -241,7 +241,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.99.59';
+  const APP_VERSION = '1.99.60';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -2251,6 +2251,8 @@
     const ok = new Set(state.annots.filter((a) => listed(a) || (spaces && a.type === 'space')).map((a) => a.id));
     const list = [...new Set(ids || [])].filter((id) => ok.has(id));
     if (list.length < 2) return select(list[0] || null);
+    leaveProps();
+    pasted = null;
     const before = [...(state.multi || []), state.sel].filter(Boolean);
     state.multi = list;
     state.sel = null;
@@ -7389,6 +7391,8 @@
     const l = state.annots.filter((x) => x.type === 'space' && x.space && !its.includes(x) && x.points.length > 2 && key(spacePath(x)) === k);
     return l.length && !l.some((x) => x.page === b.page || floorsApart(x.page, b.page) || tieAll(from).includes(x)) ? l[0] : null;
   }
+  /** Put on another sheet of the same floor, in the place the one it's from is in: that's the same room, on two sheets. */
+  const sameHere = (b, from) => (!floorsApart(b.page, from.page) && spKey(spacePath(b)) === spKey(spacePath(from)) && !tieAll(from).some((x) => x.page === b.page) ? from : null);
   /** What's over the one it's from, above all that's drawn round it here: its building, when this sheet has only the floor. */
   const upThere = (p, from) => spacePath(from).filter((y) => y.tier < p[0].tier && !isFloor(y.tier));
   /** The building, or the floor, of that name that there is: on its sheet, else on another. (Building A is one building, and the 2nd
@@ -7429,11 +7433,41 @@
   }
   /** Copied, and put in another space on its own sheet (Building A's boiler room, into Building B)? That's another room of the
    *  same name. A building put on another floor's plan there is still that building. */
-  function inAnother(a, page, pts) {
-    const l = tieAll(a).filter((x) => x.page === page), t = a.space.tier || 0;
+  function inAnother(a, page, pts, but) {
+    const l = tieAll(a).filter((x) => x.page === page && !(but && but.includes(x))), t = a.space.tier || 0;
     if (!l.length || a.page !== page) return false;
     const bldg = (levelKind(tierName(t)) || spaceKind(a.space.name || '')) === 'bldg', cut = (up) => (bldg ? up.filter((y) => levelKind(tierName(y.tier)) !== 'floor') : up), up = cut(aroundIt({ type: 'space', page, points: pts, space: { ...a.space } }));
     return l.every((x) => placesApart(up, cut(aroundIt(x))));
+  }
+  /** Pasted beside the one it's from, then dragged into another space: as if it had been put there (in the drag's undo step).
+   *  The ones that are now spaces of their own. */
+  let pasted = null; // {doc, ids, of: each one's first}, until another is selected
+  function draggedOn(list) {
+    if (!pasted || pasted.doc !== state.docKey || !list.every((b) => pasted.ids.includes(b.id))) return [];
+    const by = new Map(), out = [];
+    // (the apartment before its rooms: they're where it is)
+    for (const b of list.filter((x) => x.space && x.space.tie).sort(byTier)) {
+      const tie = b.space.tie, first = by.get(tie);
+      if (!first && !inAnother(b, b.page, b.points, list)) continue;
+      // (two outlines of one space, copied together: still one)
+      if (first) b.space.tie = first.space.tie = first.id;
+      else { by.set(tie, b); delete b.space.tie; }
+      b.space.own = 2;
+      clearDone(b);
+      out.push(b);
+      spaceReindex();
+    }
+    if (out.length) pasted.ids = [];
+    return out;
+  }
+  function saidOther(b, of) {
+    toastAction(`${spaceText(spacePath(b).map((x) => ({ name: x.name })))}: a space of its own, with the same name`, 'Make it the same space', () => {
+      if (!state.annots.includes(b) || !state.annots.includes(of)) return;
+      pushUndo();
+      joinSpaces(of, [b]);
+      changed();
+      saidSame(b);
+    }, 9000, 'Paste another', askPaste);
   }
   /** Else a copy of a space is the same space, on whatever sheet it's put (Duplicate makes a new one). A building's first outline on
    *  another floor: nothing there is done because it is on the floor it's from. */
@@ -7484,22 +7518,22 @@
       for (const i of new Set([of.page, page])) tieTwins(i);
     } else for (const [k, l] of [...each]) {
       // (the apartment before its rooms: they're told apart by what they're in)
-      const from = fromOf.get(l[0]), away = fresh && !!a && from.page !== page, call = (n) => { for (const x of l) x.space.name = n; spaceReindex(); }, inUse = (b) => (fresh ? nameMixed(b, many && away) : nameTaken(b));
+      const from = fromOf.get(l[0]), away = fresh && !!a && from.page !== page, call = (n) => { for (const x of l) x.space.name = n; spaceReindex(); };
       if (l.length > 1) for (const x of l) x.space.tie = l[0].id;
       l.forEach(clearDone);
       call(a ? nameThere(from, page) : from.space.name || '');
-      const place = fresh && isPlace(from), is = place ? placeNamed(l[0], from) : away ? knownAs(l[0], from) : null, want = l[0].space.name;
+      const place = fresh && isPlace(from), is = place ? placeNamed(l[0], from) : away ? knownAs(l[0], from) || sameHere(l[0], from) : null;
       if (is && place && is.page === page) { drop(k, l); continue; }
       if (is) {
         tieTogether([is, ...l]);
-        if (place) joined.push(want);
+        joined.push(l[0]);
         continue;
       }
-      for (let n = 0; n < 500 && inUse(l[0]); n++) call(nextName(l[0].space.name || 'Space'));
+      // (its name stays: put down beside the one it's from, it's dragged to its own place next. Two there: said, not asked)
       // (said to be another than the one it's from, unless it's plainly on another floor: there it's connected to its own other sheets)
       const p = spacePath(l[0]);
       if ((fresh || other) && !(many && away && p.some((y) => isFloor(y.tier)) && spKey(p) !== spKey(spacePath(from)))) for (const x of l) x.space.own = 2;
-      if (l[0].space.name !== want) clash.push(l[0]);
+      if (fresh ? nameMixed(l[0], away) : nameTaken(l[0])) clash.push(l[0]);
     }
     if (!made.length) {
       undo();
@@ -7511,72 +7545,23 @@
     const b = made[0], name = b.space.name || 'Space';
     if (made.length === 1) select(b.id, narrow());
     else selectMany(made.map((x) => x.id), true); // (dragged, they move together)
-    if (clash.length) {
-      await new Promise((r) => setTimeout(r, 90)); // (the tap that put it there isn't one on the box that asks its name)
-      if (state.doc !== doc) return;
-    }
+    if (same && a) pasted = { doc: state.docKey, ids: made.map((x) => x.id), of: new Map(made.map((x) => [x.id, fromOf.get(x)])) };
     if (many) {
-      const too = (joined.length ? `. ${andList(joined)} ${joined.length > 1 ? 'are' : 'is'} connected to the other sheets` : '') + (there.length ? `. ${andList(there)} ${there.length > 1 ? 'were' : 'was'} there already` : '');
-      if (fresh) return nameNewOnes(each, clone(src), clash, too, each.size - joined.length);
+      const too = (joined.length ? `. ${joined.length > 3 ? joined.length : andList(joined.map((x) => x.space.name))} ${joined.length > 1 ? 'are' : 'is'} connected to the other sheets` : '') + (there.length ? `. ${andList(there)} ${there.length > 1 ? 'were' : 'was'} there already` : ''), n = each.size - joined.length;
+      if (fresh) return toastAction(n ? `${n} new space${n > 1 ? 's' : ''} on ${sheetShort(page)}, with the names they had${too}${clash.length ? '. Drag them where they go' : ''}` : `Put on ${sheetShort(page)}${too}`, 'Duplicate again', () => duplicateSpaces(clone(src)), 9000, 'Undo', undo);
       return toastAction(`${each.size} space${each.size > 1 ? 's' : ''} pasted on ${sheetShort(page)}: ${same ? 'the same spaces, counted together' : 'spaces of their own'}${too}`, 'Paste again', askPaste, 9000, 'Undo', undo);
     }
-    if (fresh) return nameNew(b, clone(src), clash.length > 0);
-    if (same) return saidSame(b, 'Paste another', askPaste);
-    if (other) return toastAction(`${spaceText(spacePath(b).map((x) => ({ name: x.name })))}: a space of its own, with the same name`, 'Make it the same space', () => {
-      if (!state.annots.includes(b) || !state.annots.includes(of)) return;
-      pushUndo();
-      joinSpaces(of, [b]);
-      changed();
-      saidSame(b);
-    }, 9000, 'Paste another', askPaste);
-    toastAction(`${name} pasted: a space of its own`, 'Rename…', () => renameSpace(b), 8000, 'Paste another', askPaste);
+    if (fresh && !joined.length) return saidNew(b, clone(src), clash.length > 0);
+    if (same || fresh) return saidSame(b, 'Paste another', askPaste);
+    if (other) return saidOther(b, of);
+    toastAction(`${name} pasted: a space of its own`, 'Rename…', () => renameSpace(b, clash.length > 0), 8000, 'Paste another', askPaste);
   }
-  /** Duplicated: what the new one's called, when its name would be mixed up with another (a bathroom in the next apartment is
-   *  a Bathroom too: nothing to ask). Cancel takes it out again. */
-  async function nameNew(b, from, ask) {
-    const was = from[0].space.name || '', doc = state.doc;
-    if (ask) {
-      const inside = spaceText(spacePath(b).slice(0, -1).map((x) => ({ name: x.name })));
-      for (let name = b.space.name, no = ''; ;) {
-        const wait = dialog({ title: 'Name of the new space', html: `${inside ? `<p class="muted small">Inside: <b>${esc(inside)}</b></p>` : ''}${no ? `<p class="dlg-no" role="alert">There’s already a ${esc(no)} here. Give this one another name.</p>` : ''}`, fields: [{ name: 'n', label: tierName(b.space.tier || 0), value: name, attrs: { autocomplete: 'off' } }], ok: 'Add space' });
-        $('#dlg-body [name="n"]').select();
-        const r = await wait;
-        if (state.doc !== doc || !state.annots.includes(b)) return;
-        if (!r) {
-          undo();
-          state.redo = [];
-          return updateUndoButtons();
-        }
-        for (const x of tieAll(b)) x.space.name = r.n.trim() || b.space.name;
-        spaceReindex();
-        if (!nameMixed(b)) break;
-        no = name = b.space.name;
-      }
-      changed([b.page]);
-    }
-    toastAction(`${b.space.name} is a new space, not tied to ${!was || sameWord(was, b.space.name) ? 'the first one' : was}`, 'Duplicate another', () => duplicateSpaces(from), 8000, 'Rename…', () => renameSpace(b));
-  }
-  /** Several: the ones whose names are taken there are asked about, together. Cancel takes them all out again. */
-  async function nameNewOnes(each, from, ask, too, n) {
-    const doc = state.doc, apart = from.every((x) => x.page !== [...each.values()][0][0].page), news = [...each.values()].map((l) => l[0]), page = news[0].page, like = new Map([...each].map(([k, l]) => [l[0], (from.find((x) => (x.space.tie || x.id) === k) || l[0]).space.name]));
-    for (let l = ask.length > 12 ? [] : ask, again = false; l.length; again = true) {
-      const r = await dialog({
-        title: l.length > 1 ? 'Names of the new spaces' : 'Name of the new space', ok: news.length > 1 ? `Add ${news.length} spaces` : 'Add space', focus: false,
-        html: again ? '<p class="dlg-no" role="alert">There’s already one of that name here. Give it another.</p>' : `<p class="muted small">${l.length > 1 ? 'These names are' : 'This name is'} used here already, so the new ${l.length > 1 ? 'ones have' : 'one has'} the next. Change ${l.length > 1 ? 'them' : 'it'} if you like.${apart ? ' (To put the same spaces there, connected: Cancel, and use Copy.)' : ''}</p>`,
-        fields: l.map((b, i) => { const up = spacePath(b).slice(-2, -1)[0]; return { name: 'n' + i, label: `Like ${like.get(b)}${up ? `, in ${up.name}` : ''}`, value: b.space.name, attrs: { autocomplete: 'off' } }; }),
-      });
-      if (state.doc !== doc || news.some((b) => !state.annots.includes(b))) return;
-      if (!r) {
-        undo();
-        state.redo = [];
-        return updateUndoButtons();
-      }
-      l.forEach((b, i) => { for (const x of tieAll(b)) x.space.name = r['n' + i].trim() || b.space.name; });
-      spaceReindex();
-      l = l.filter((b) => nameMixed(b, apart));
-      changed([page]);
-    }
-    toastAction(n ? `${n} new space${n > 1 ? 's' : ''} on ${sheetShort(page)}${too || (n > 1 ? ', not tied to the ones they’re from' : ', not tied to the one it’s from')}` : `Put on ${sheetShort(page)}${too}`, 'Duplicate again', () => duplicateSpaces(from), 9000, 'Undo', undo);
+  /** Duplicated, and named as the one it's from (the next address has a 3rd Floor Stair too): nothing to ask. With both in one
+   *  place so far, that's said: it's dragged to its own, or renamed. */
+  function saidNew(b, from, two) {
+    const name = b.space.name || 'Space', up = spacePath(b).slice(-2, -1)[0];
+    toastAction(two ? `Two called ${name}${up ? ` in ${up.name}` : ' here'} now. Drag this one where it goes` : `${name}${up ? ` in ${up.name}` : ''} is a new space, not tied to the first one`,
+      'Duplicate another', () => duplicateSpaces(from), 8000, 'Rename…', () => renameSpace(b, two));
   }
   /** One outline of a space made a space of its own. */
   function splitSpace(b) {
@@ -7588,9 +7573,11 @@
     changed([b.page]);
     toastAction(`${b.space.name} is a space of its own`, 'Rename…', () => renameSpace(b), 7000);
   }
-  async function renameSpace(b) {
+  async function renameSpace(b, next) { // next: there's one of its name beside it, the name after it filled in
     if (!state.annots.includes(b)) return;
-    const r = await dialog({ title: 'Name of the space', fields: [{ name: 'n', label: tierName(b.space.tier || 0), value: b.space.name || '', attrs: { autocomplete: 'off' } }], ok: 'Save' }), name = r && r.n.trim();
+    let to = b.space.name || '';
+    if (next && nameMixed(b)) for (let n = 0, is = to; n < 500 && (n === 0 || state.annots.some((x) => x.type === 'space' && x.space && x.page === b.page && sameWord(x.space.name, to))); n++) to = is = nextName(is || 'Space');
+    const r = await dialog({ title: 'Name of the space', fields: [{ name: 'n', label: tierName(b.space.tier || 0), value: to, attrs: { autocomplete: 'off' } }], ok: 'Save' }), name = r && r.n.trim();
     if (!name || name === b.space.name || !state.annots.includes(b)) return;
     pushUndo();
     b.space.name = name;
@@ -10743,7 +10730,7 @@
   /** The on-screen keyboard: Keyboard shows it, again hides it (the cursor stays) — remembered for next time. */
   function setPadKeyboard(on, quiet) {
     HW.kbd = !!on;
-    if (PE.keyboard.target() === hwTa) PE.keyboard.hide();
+    if (PE.keyboard.target() === hwTa) PE.keyboard.hide('out');
     if (!quiet) store.set('pe:hwKbd', HW.kbd);
     hwTa.setAttribute('inputmode', HW.kbd ? 'text' : 'none');
     setPressed($('#hw-kbd'), HW.kbd);
@@ -16621,7 +16608,10 @@
     if (dg.kind === 'movemany') {
       if (dg.undone) {
         for (const a of dg.list) a.points = a.points.map((q) => [Math.round(q[0] * 100) / 100, Math.round(q[1] * 100) / 100, ...q.slice(2)]);
+        spaceReindex();
+        const own = draggedOn(dg.list).length;
         changed([dg.page]);
+        if (own) toastAction(own > 1 ? `${own} spaces of their own there, with the same names` : 'A space of its own there, with the same name', 'Undo', undo, 6000);
       } else if (e.type === 'pointerup' && dg.tap && !dg.lifted) {
         // a tap on one of them: Select Multiple takes it out, Select picks just that one
         if (state.tool === 'selectbox') toggleSel(dg.tap.id);
@@ -16648,8 +16638,12 @@
       if (dg.undone) {
         dg.a.points = dg.a.points.map((p) => [Math.round(p[0] * 100) / 100, Math.round(p[1] * 100) / 100, ...p.slice(2)]);
         if (dg.a.type === 'link') delete dg.a.auto; // put where you want it: Auto Sheets leaves it there
+        const of = dg.kind === 'move' && dg.a.space && pasted && pasted.of.get(dg.a.id);
+        if (of) spaceReindex();
+        const own = !!of && draggedOn([dg.a]).length > 0;
         changed([dg.a.page]);
-        if (dg.kind === 'move' && dg.a.type === 'space' && dg.a.space && !placing) toastAction(`${dg.a.space.name || 'Space'} moved`, 'Undo', undo, 3500);
+        if (own) saidOther(dg.a, of);
+        else if (dg.kind === 'move' && dg.a.type === 'space' && dg.a.space && !placing) toastAction(`${dg.a.space.name || 'Space'} moved`, 'Undo', undo, 3500);
         if (dg.pin && e.type === 'pointerup') releasePin(dg.a, true);
       }
       return;
@@ -17599,7 +17593,14 @@
   });
 
   /* ---------------- selection & editing ---------------- */
+  /** Before another is selected: what's being written in Properties is the last one's. It's let go of (its keyboard too), and
+   *  the box shows the new one's. */
+  function leaveProps() {
+    const el = document.activeElement;
+    if (el && /^(INPUT|TEXTAREA)$/.test(el.tagName) && el.closest('[data-body="props"]')) el.blur();
+  }
   function select(id, quiet) {
+    if (state.sel !== id || state.multi) { leaveProps(); pasted = null; }
     const prevMulti = state.multi;
     state.multi = null;
     if (state.sel === id && !prevMulti) return;
@@ -25466,7 +25467,7 @@
       e.preventDefault();
       e.stopPropagation(); // (one Enter, one step)
       findStep(e.shiftKey ? -1 : 1);
-      if (matchMedia('(pointer: coarse)').matches) { PE.keyboard.hide(); e.target.blur(); } // the screen's keyboard away: the drawing in view (Enter goes on)
+      if (matchMedia('(pointer: coarse)').matches) { PE.keyboard.hide('out'); e.target.blur(); } // the screen's keyboard away: the drawing in view (Enter goes on)
     } else if (e.key === 'Escape') {
       e.preventDefault();
       e.stopPropagation();
