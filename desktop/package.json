@@ -1,7 +1,7 @@
 {
   "name": "pdfsmith",
   "productName": "PDFSmith",
-  "version": "1.99.61",
+  "version": "1.99.62",
   "description": "PDF markup, measurement and takeoff. Your files stay on this computer.",
   "main": "main.js",
   "author": "PDFSmith",

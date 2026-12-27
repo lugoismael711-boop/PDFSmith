@@ -287,7 +287,8 @@ from markups as attachments of the PDF.
   - **⬠ Draw (polyline)** (Shift+S): tap each corner of the apartment, room or closet, as with a
     polyline, with a finger or the Pencil. To finish, tap the first corner again (it's drawn
     larger), tap **✓ Done** on the bar at the bottom, or double-tap. **Undo point** (or
-    Ctrl+Z) takes back the last corner. It snaps to the walls.
+    Ctrl+Z) takes back the last corner. To take out an earlier one, tap it, then **Delete point**; the same goes for a
+    polyline or an area being drawn. It snaps to the walls, and to square corners.
   - **▭ Rectangle:** drag one.
   - Or select a polyline (or a rectangle, polygon, area, cloud or pen outline) you already drew
     and tap **⬠ Make a space from this shape**.
@@ -435,11 +436,17 @@ from markups as attachments of the PDF.
 - **The tree:** the space list (**Space List**) shows the floors, the apartments in them, the rooms in those, and so
   on, with how many markups and punch items are in each. Tap one to go to it. Select a space (tap
   its outline or name) to rename it, change its level or color, or move its corners.
-- **Changing a space's shape:** select it (tap its outline or name). Drag any corner to move it.
-  A **+** sits in the middle of each edge: tap it to add a corner there, or drag it to pull the new
-  corner where you want it. To remove a corner, double-tap it, or tap it and use **Remove
-  corner** in Properties (or the Delete key). Undo takes any of these back. The same works for
-  polygons, areas, clouds and polylines.
+- **Changing a space's shape:** select it (tap its outline or name).
+  - **A space of four corners** (square handles) is resized as a whole: drag a corner, and the one across from it stays
+    while the two beside it follow. Dragged sideways, only its width changes; up or down, only its height. One tapped by
+    hand a little off square is squared.
+  - **It goes onto the walls:** each side you're moving catches the nearest line lying along it by itself, a wall or the
+    side of another space that's shown, so you don't have to hit the corner. A dashed line shows what it caught.
+  - **To move one corner by itself,** tap it, then **Move only this corner**, and drag it.
+  - **With more corners,** drag any of them to move it. It lines up square with the corners beside it when it's close.
+  - **To delete a point,** tap it, then **Delete point** beside it (or tap it twice, or press Delete).
+  - **To add one,** tap the **+** in the middle of an edge, or drag it to pull the new corner where you want it.
+  - Undo takes any of these back. Deleting and adding points works the same for polygons, areas, clouds and polylines.
   **Show spaces** hides or shows them on the drawing. Tapping inside a room never selects
   the room, so you can still pick what's drawn in it.
 - Spaces are saved inside the PDF for PDFSmith, so they come back on any device. They aren't

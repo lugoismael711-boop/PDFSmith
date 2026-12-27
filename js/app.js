@@ -241,7 +241,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.99.61';
+  const APP_VERSION = '1.99.62';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -2574,6 +2574,7 @@
 
   function renderSel() {
     placeSelBar();
+    placePtBar();
     for (const pg of state.pages) if (pg.layers && pg.layers.sel.firstChild) pg.layers.sel.innerHTML = '';
     const k = 1 / state.scale;
     const out = new Map(); // page -> what's drawn on it
@@ -2631,9 +2632,11 @@
       const h = 7 * k;
       for (const p of handlePoints(a)) s += `<rect x="${p[0] - h}" y="${p[1] - h}" width="${h * 2}" height="${h * 2}" rx="${2 * k}" fill="#fff" stroke="#1f6feb" stroke-width="${2 * k}"/>`;
     } else {
-      const av = state.activeVertex && state.activeVertex.id === a.id ? state.activeVertex.k : -1;
+      const av = state.activeVertex && state.activeVertex.id === a.id ? state.activeVertex.k : -1, big = touchy() ? 1.3 : 1;
       handlePoints(a).forEach((p, n) => {
-        s += `<circle cx="${p[0]}" cy="${p[1]}" r="${(n === av ? 6 : 4.5) * k}" fill="${n === av ? '#1f6feb' : '#fff'}" stroke="#1f6feb" stroke-width="${1.5 * k}"/>`;
+        const r = (n === av ? 6 : 4.5) * big * k, look = `fill="${n === av ? '#1f6feb' : '#fff'}" stroke="#1f6feb" stroke-width="${1.5 * k}"`;
+        // (a space of four corners: square ones, as a photo's — they resize it)
+        s += isBox(a) && !(n === av && state.activeVertex.free) ? `<rect class="box-h" x="${p[0] - r}" y="${p[1] - r}" width="${r * 2}" height="${r * 2}" rx="${k}" ${look}/>` : `<circle cx="${p[0]}" cy="${p[1]}" r="${r}" ${look}/>`;
       });
       // + on each edge: tap or drag it to add a corner
       for (const m of edgeMidpoints(a)) {
@@ -2647,6 +2650,7 @@
 
   function renderDraft() {
     updateDraftBar();
+    placePtBar();
     for (const pg of state.pages) {
       if (!pg.layers) continue;
       if (pg.layers.draft.firstChild) pg.layers.draft.innerHTML = '';
@@ -2668,7 +2672,8 @@
       pts.forEach((p, n) => {
         // the first point of a closed shape is bigger: tap it to close
         const big = n === 0 && CLOSED_TOOLS.has(d.type) && pts.length >= 3;
-        s += `<circle cx="${p[0]}" cy="${p[1]}" r="${(big ? 7 : 3.5) * k}" fill="${big ? esc(d.style.stroke) : '#fff'}" fill-opacity="${big ? 0.35 : 1}" stroke="${esc(d.style.stroke)}" stroke-width="${(big ? 2 : 1) * k}"/>`;
+        if (n === d.pick) s += `<circle cx="${p[0]}" cy="${p[1]}" r="${7 * k}" fill="#1f6feb" stroke="#fff" stroke-width="${1.5 * k}"/>`;
+        else s += `<circle cx="${p[0]}" cy="${p[1]}" r="${(big ? 7 : 3.5) * k}" fill="${big ? esc(d.style.stroke) : '#fff'}" fill-opacity="${big ? 0.35 : 1}" stroke="${esc(d.style.stroke)}" stroke-width="${(big ? 2 : 1) * k}"/>`;
       });
       // live measurement readout for in-progress measurement
       const m = G.measure(expandDraft(d), scaleFor(d.page, d));
@@ -16081,13 +16086,18 @@
         for (let k = 0; k < hp.length; k++) {
           if (G.dist(hp[k], p) <= near) {
             // double-tap a corner of a space / polygon / area / polyline: remove it
-            const now = performance.now();
-            if (VERTEX_TYPES.has(a.type) && lastVertexTap && lastVertexTap.id === a.id && lastVertexTap.k === k && now - lastVertexTap.t < 400) {
-              lastVertexTap = null;
-              removeVertex(a, k);
+            const now = performance.now(), shape = VERTEX_TYPES.has(a.type), av = state.activeVertex;
+            const twice = shape && !!lastVertexTap && lastVertexTap.id === a.id && lastVertexTap.k === k && now - lastVertexTap.t < 400;
+            lastVertexTap = { id: a.id, k, t: now };
+            if (shape) {
+              // (it keeps the distance it's from the finger; a space of four corners is resized, unless it's told to move only this one)
+              const free = !!av && av.id === a.id && av.k === k && !!av.free;
+              state.drag = {
+                kind: 'handle', a, k, undone: false, page: i, pointerId: e.pointerId, pointerType: e.pointerType, orig: clone(a.points), aspect: null, anchor: null,
+                shape, twice, free, box: isBox(a) && !free ? boxOf(a.points, k) : null, x: e.clientX, y: e.clientY, grab: grabOf(hp[k], e, i),
+              };
               return;
             }
-            lastVertexTap = { id: a.id, k, t: now };
             const r = a.type === 'image' || a.type === 'viewport' ? G.rectFrom(a.points[0], a.points[1]) : null;
             state.drag = {
               kind: 'handle', a, k, undone: false, page: i, pointerId: e.pointerId, pointerType: e.pointerType, orig: clone(a.points),
@@ -16106,7 +16116,7 @@
           delete a.importedText;
           state.activeVertex = { id: a.id, k: mk + 1 };
           lastVertexTap = null;
-          state.drag = { kind: 'handle', a, k: mk + 1, undone: true, added: true, page: i, pointerId: e.pointerId, pointerType: e.pointerType, orig: before };
+          state.drag = { kind: 'handle', a, k: mk + 1, undone: true, added: true, shape: true, x: e.clientX, y: e.clientY, grab: grabOf(q, e, i), page: i, pointerId: e.pointerId, pointerType: e.pointerType, orig: before };
           renderAnnots(a.page);
           renderSel();
           return;
@@ -16168,6 +16178,8 @@
     if (MULTI_TOOLS.has(t)) return multiPointTap(i, p, e, snapped);
     if (DRAG_TOOLS.has(t)) {
       if (d && d.clickMode && d.page === i) {
+        if (d.type === 'spacerect') p = snapBox(i, boxFrom(d.points[0]), pagePoint(e, i), e) || p;
+        renderSnap(null);
         const end = e.shiftKey && !snapped ? constrain(d.points[0], p, BOX_TOOLS.has(d.type)) : p;
         d.points[1] = end;
         state.draft = null;
@@ -16228,6 +16240,46 @@
     if (t === 0.5) delete a.labelAt;
     else a.labelAt = t;
   }
+  /* ---- a space of four corners is resized as a box: the corner across from the one dragged stays, the two beside it follow ---- */
+  const isBox = (a) => a.type === 'space' && a.points.length === 4;
+  const grabOf = (q, e, i) => { const p = pagePoint(e, i); return [q[0] - p[0], q[1] - p[1]]; };
+  /** The box round a corner k: O across from it, the way it lies (ang), and whether it's a rectangle (or meant as one: tapped by
+   *  hand, a few degrees off — it's squared as it's resized). null: it can't be told which side is which. */
+  function boxOf(P, k) {
+    const O = P[(k + 2) % 4], DEG = Math.PI / 180, sides = [];
+    let x = 0, y = 0;
+    P.forEach((q, n) => {
+      const w = P[(n + 1) % 4], L = G.dist(q, w), t = Math.atan2(w[1] - q[1], w[0] - q[0]);
+      if (L < 0.01) return;
+      sides.push(t);
+      x += L * Math.cos(4 * t); // (a side, and one across it, count as the same way)
+      y += L * Math.sin(4 * t);
+    });
+    let ang = Math.atan2(y, x) / 4;
+    const off = (t) => { const d = (((t - ang) % (Math.PI / 2)) + Math.PI / 2) % (Math.PI / 2); return Math.min(d, Math.PI / 2 - d); };
+    const worst = Math.max(...sides.map(off)), square = sides.length === 4 && worst <= 4 * DEG;
+    if (!square || Math.abs(ang) <= (worst <= 0.6 * DEG ? 0.6 : 4) * DEG) ang = 0;
+    const c = Math.cos(ang), s = Math.sin(ang);
+    const box = {
+      O, k, ang, square,
+      to: (q) => [(q[0] - O[0]) * c + (q[1] - O[1]) * s, (q[1] - O[1]) * c - (q[0] - O[0]) * s],
+      from: (u) => [O[0] + u[0] * c - u[1] * s, O[1] + u[0] * s + u[1] * c],
+    };
+    box.at = P.map(box.to);
+    const [w, h] = box.at[k].map(Math.abs), big = Math.max(...box.at.flat().map(Math.abs));
+    return Math.min(w, h) > big * 0.03 ? box : null;
+  }
+  /** Its four corners with the one dragged at q. It's never turned inside out, nor smaller than can be grabbed again. */
+  function boxTo(box, q) {
+    const C = box.at[box.k], u = box.to(q).map((v, n) => Math.sign(C[n]) * Math.max(Math.min(10 / state.scale, Math.abs(C[n])), v * Math.sign(C[n])));
+    return box.at.map((v, n) => {
+      if (n === box.k) return box.from(u);
+      if (n === (box.k + 2) % 4) return box.O.slice();
+      if (box.square) return box.from(Math.abs(v[0] / C[0]) > Math.abs(v[1] / C[1]) ? [u[0], 0] : [0, u[1]]);
+      return box.from([(v[0] * u[0]) / C[0], (v[1] * u[1]) / C[1]]); // (not a rectangle: it keeps its shape)
+    });
+  }
+
   /* Reshaping spaces, polygons, areas and polylines after they're drawn */
   const VERTEX_TYPES = new Set(['space', 'polygon', 'polycloud', 'area', 'volume', 'perimeter', 'polyline', 'polylength']);
   const OPEN_VERTEX_TYPES = new Set(['polyline', 'polylength']);
@@ -16262,18 +16314,19 @@
   function removeVertex(a, k) {
     if (a.locked) return lockedNote();
     const min = OPEN_VERTEX_TYPES.has(a.type) ? 2 : 3;
-    if (a.points.length <= min) return toast(`${a.type === 'space' ? 'A space' : 'This shape'} needs at least ${min} corners`);
+    if (a.points.length <= min) return toast(`${a.type === 'space' ? 'A space' : min === 2 ? 'A line' : 'This shape'} needs at least ${min} points`);
     pushUndo();
     a.points.splice(k, 1);
     delete a.importedText;
     state.activeVertex = null;
     changed([a.page]);
-    toast('Corner removed', 1200);
+    toastAction('Point deleted', 'Undo', undo, 3500);
   }
 
   /* Point-by-point tools (space, polyline, area, polygon, count…): each tap adds a point.
    * Finish with ✓ Done, a double tap, a tap on the first point (closed shapes), or Enter. */
   const CLOSED_TOOLS = new Set(['space', 'polygon', 'polycloud', 'area', 'volume', 'perimeter', 'cutout']);
+  const POINT_PICKS = new Set([...CLOSED_TOOLS, 'polyline', 'polylength']);
   let lastPointTap = null;
   function multiPointTap(i, p, e, snapped) {
     const t = state.tool;
@@ -16292,6 +16345,14 @@
         lastPointTap = null;
         return finishDraft();
       }
+      // a tap on a point already there picks it: Delete point beside it (a line's first one: it's closed there)
+      const on = POINT_PICKS.has(t) ? dd.points.slice(0, -1).findIndex((q, n) => (n > 0 || CLOSED_TOOLS.has(t) || placed < 3) && Math.hypot(e.clientX - clientOf(i, q)[0], e.clientY - clientOf(i, q)[1]) <= reach(e, 6)) : -1;
+      if (on >= 0) {
+        lastPointTap = { t: now, x: e.clientX, y: e.clientY };
+        dd.pick = dd.pick === on ? null : on;
+        return renderDraft();
+      }
+      dd.pick = null;
       delete dd.back; // (a new point: nothing to put back)
       if (t === 'count') dd.points.push(p);
       else {
@@ -16317,9 +16378,22 @@
     }
     renderDraft();
   }
+  /** A point of the shape being drawn taken out, wherever it is in it. */
+  function dropDraftPoint(k) {
+    const d = state.draft;
+    if (!d || !d.points[k]) return;
+    lastPointTap = null;
+    d.pick = null;
+    delete d.back;
+    if (d.points.length <= 2) return cancelDraft();
+    d.points.splice(k, 1);
+    if (k === d.points.length - 1) d.points[k] = d.points[k - 1].slice(); // (the last one: the line's end goes back too)
+    renderDraft();
+  }
   function undoDraftPoint() {
     const d = state.draft;
     if (!d || !MULTI_TOOLS.has(d.type)) return;
+    d.pick = null;
     const count = d.type === 'count';
     lastPointTap = null; // the next tap is a point, not the second of a double tap
     if (d.points.length > (count ? 1 : 2)) {
@@ -16483,6 +16557,11 @@
       return;
     }
     if (dg && dg.kind === 'handle') {
+      if (dg.shape) {
+        // a tap picks the corner: it stays where it is until the finger's really gone somewhere
+        if (!dg.begun && Math.hypot(e.clientX - dg.x, e.clientY - dg.y) < slackOf(e)) return;
+        dg.begun = true;
+      }
       if (!dg.undone) {
         pushUndo();
         dg.undone = true;
@@ -16512,8 +16591,14 @@
         renderSel();
         return;
       }
-      let q = p;
-      const sq = a.type === 'pen' || a.type === 'highlight' ? null : snapAt(dg.page, p, e, a.id);
+      let q = dg.grab ? [p[0] + dg.grab[0], p[1] + dg.grab[1]] : p;
+      if (dg.box) {
+        a.points = boxTo(dg.box, snapBox(dg.page, dg.box, q, e, a.id) || q);
+        renderAnnots(a.page);
+        renderSel();
+        return;
+      }
+      const sq = a.type === 'pen' || a.type === 'highlight' ? null : snapAt(dg.page, q, e, a.id);
       if (sq) q = sq;
       else if (e.shiftKey && a.points.length === 2) q = constrain(a.points[1 - dg.k], p, BOX_TOOLS.has(a.type) || a.type === 'stamp');
       a.points[dg.k] = q;
@@ -16539,7 +16624,7 @@
       } else if (MULTI_TOOLS.has(d.type)) {
         d.points[d.points.length - 1] = snapAt(pgI, p, e) || (e.shiftKey ? constrain(d.points[d.points.length - 2], p) : p);
       } else {
-        d.points[1] = snapAt(pgI, p, e) || (e.shiftKey ? constrain(d.points[0], p, BOX_TOOLS.has(d.type)) : p);
+        d.points[1] = (d.type === 'spacerect' && G.dist(d.points[0], p) * state.scale > 12 ? snapBox(pgI, boxFrom(d.points[0]), p, e) : snapAt(pgI, p, e)) || (e.shiftKey ? constrain(d.points[0], p, BOX_TOOLS.has(d.type)) : p);
       }
       renderDraft();
       return;
@@ -16721,7 +16806,13 @@
       if (dg.a.type === 'image' || dg.a.type === 'attachment' || ((dg.a.type === 'punch' || dg.a.type === 'photopin') && dg.a.photos)) return openMarkupPhotos(dg.a, 0);
     }
     if (dg.kind === 'handle' && VERTEX_TYPES.has(dg.a.type)) {
-      state.activeVertex = { id: dg.a.id, k: dg.k };
+      const av = state.activeVertex, on = { id: dg.a.id, k: dg.k };
+      if (dg.begun || dg.added) state.activeVertex = dg.box ? null : dg.free ? { ...on, tap: true, free: true } : on;
+      else if (e.type !== 'pointerup') state.activeVertex = null;
+      else if (dg.twice) {
+        lastVertexTap = null;
+        return removeVertex(dg.a, dg.k); // tapped twice
+      } else state.activeVertex = av && av.tap && av.id === on.id && av.k === on.k ? null : { ...on, tap: true }; // tapped: what can be done with it, beside it
       if (!dg.undone) {
         renderSel();
         refreshProps();
@@ -17088,9 +17179,10 @@
     return out;
   }
 
-  /** Nearest end point within reach (preferred), else nearest point on a line. */
-  function findSnap(i, p, tol, excludeId) {
+  /** Nearest end point within reach (preferred), else nearest point on a line. `cross`: where two lines meet, or would, counts as an end. */
+  function findSnap(i, p, tol, excludeId, cross) {
     let end = null, edge = null;
+    const near = [];
     const test = (x1, y1, x2, y2, src) => {
       const d1 = Math.hypot(p[0] - x1, p[1] - y1);
       if (d1 <= tol && (!end || d1 < end.d)) end = { pt: [x1, y1], d: d1, kind: 'end', src };
@@ -17102,7 +17194,9 @@
       if (t <= 0 || t >= 1) return;
       const q = [x1 + t * dx, y1 + t * dy];
       const d = Math.hypot(p[0] - q[0], p[1] - q[1]);
-      if (d <= tol && (!edge || d < edge.d)) edge = { pt: q, d, kind: 'edge', src };
+      if (d > tol) return;
+      if (cross) near.push([d, x1, y1, dx, dy, src]);
+      if (!edge || d < edge.d) edge = { pt: q, d, kind: 'edge', src, way: [dx, dy] };
     };
     if (state.snap.markup) {
       for (const a of state.annots) {
@@ -17132,7 +17226,115 @@
         }
       }
     }
+    near.sort((a, b) => a[0] - b[0]).splice(12);
+    for (let m = 0; m < near.length; m++) {
+      for (let n = m + 1; n < near.length; n++) {
+        const [, ax, ay, adx, ady, src] = near[m], [, bx, by, bdx, bdy] = near[n], det = adx * bdy - ady * bdx;
+        if (Math.abs(det) < 0.25 * Math.hypot(adx, ady) * Math.hypot(bdx, bdy)) continue; // (nearly the same way)
+        const t = ((bx - ax) * bdy - (by - ay) * bdx) / det, q = [ax + t * adx, ay + t * ady], d = G.dist(p, q);
+        if (d <= tol && (!end || d < end.d)) end = { pt: q, d, kind: 'end', src };
+      }
+    }
     return end || edge;
+  }
+  /** Every line of the sheet, and of the markups on it, that comes within `out` of the way from one point to another. */
+  function linesAlong(i, a, b, out, excludeId, test) {
+    if (state.snap.markup) {
+      const x0 = Math.min(a[0], b[0]) - out, x1 = Math.max(a[0], b[0]) + out, y0 = Math.min(a[1], b[1]) - out, y1 = Math.max(a[1], b[1]) + out;
+      for (const m of state.annots) {
+        if (m.page !== i || m.id === excludeId || m.type === 'viewport' || m.type === 'link' || !markupShown(m)) continue;
+        const g = geo(m).bbox;
+        if (g.x <= x1 && g.x + g.w >= x0 && g.y <= y1 && g.y + g.h >= y0) for (const q of markupSnapSegs(m)) test(q[0], q[1], q[2], q[3], 'markup');
+      }
+    }
+    if (!state.snap.drawing) return;
+    const ci = contentIndex.get(i);
+    if (!ci) return void buildContentIndex(i);
+    if (!ci.ready || !ci.n) return;
+    const L = G.dist(a, b) || 1, ux = (b[0] - a[0]) / L, uy = (b[1] - a[1]) / L, step = CELL * 0.7, cells = new Set(), seen = new Set();
+    for (let t = 0; t < L + step; t += step) {
+      for (let o = -out - step; o < out + step; o += step) {
+        const l = Math.min(t, L), key = cellKey(Math.floor((a[0] + ux * l - uy * o) / CELL), Math.floor((a[1] + uy * l + ux * o) / CELL));
+        if (cells.has(key)) continue;
+        cells.add(key);
+        for (const k of ci.grid.get(key) || []) {
+          if (seen.has(k)) continue;
+          seen.add(k);
+          test(ci.S[4 * k], ci.S[4 * k + 1], ci.S[4 * k + 2], ci.S[4 * k + 3], 'drawing');
+        }
+      }
+    }
+  }
+  const boxFrom = (O) => ({ O, to: (q) => [q[0] - O[0], q[1] - O[1]], from: (u) => [O[0] + u[0], O[1] + u[1]] });
+  const snapOff = (e) => altDown || (e && e.altKey) || !(state.snap.markup || state.snap.drawing);
+  /** How near a space's side or corner has to come to be caught (a finger covers what it's going to). */
+  const spaceSnapPx = (e) => (!e ? 12 : e.pointerType === 'touch' ? 20 : e.pointerType === 'pen' ? 16 : 12);
+  /** Where a box's corner goes, dragged to p. Its two moving sides each go onto a line lying along them, near enough — a wall, the
+   *  side of another space — so the corner itself needn't be hit. null: it's put where it's put. */
+  function snapBox(i, box, p, e, excludeId) {
+    if (snapOff(e)) return renderSnap(null), null;
+    const tol = spaceSnapPx(e) / state.scale, more = 10 / state.scale, u = box.to(p), got = [null, null], shown = [];
+    // dragged sideways, or up or down: its other side stays just where it is
+    const was = box.at && box.at[box.k], gone = was && [0, 1].map((ax) => Math.abs(u[ax] - was[ax])), still = [0, 1].map((ax) => !!gone && gone[ax] < 6 / state.scale && gone[ax] * 3 < gone[1 - ax]);
+    for (const ax of [0, 1]) if (still[ax]) u[ax] = was[ax];
+    for (const ax of [0, 1]) {
+      if (still[ax]) continue;
+      // the side at u[ax], along the other way from 0 to `to`
+      const to = u[1 - ax], lo = Math.min(0, to), hi = Math.max(0, to), len = hi - lo || 1, lines = new Map();
+      const pt = (at, along) => box.from(ax ? [along, at] : [at, along]);
+      linesAlong(i, pt(u[ax], lo - more), pt(u[ax], hi + more), tol, excludeId, (x1, y1, x2, y2, src) => {
+        const a = box.to([x1, y1]), b = box.to([x2, y2]), across = Math.abs(a[ax] - b[ax]), al = a[1 - ax], bl = b[1 - ax];
+        if (Math.abs(al - bl) < 0.01 || across > Math.abs(al - bl) * 0.02) return; // (not along it)
+        const c = (a[ax] + b[ax]) / 2, n = Math.min(hi + more, Math.max(al, bl)) - Math.max(lo - more, Math.min(al, bl));
+        if (Math.abs(c - u[ax]) > tol || n <= 0) return;
+        const key = Math.round(c * 2.5), has = lines.get(key);
+        if (has) has.n += n; // (a wall in pieces, with doors between them)
+        else lines.set(key, { c, n, src });
+      });
+      // the nearest — and rather a long one than a scrap of one
+      let best = Infinity;
+      for (const l of lines.values()) {
+        const far = Math.abs(l.c - u[ax]) / tol - 0.5 * Math.min(1, l.n / len);
+        if (l.n >= Math.max(8 / state.scale, len * 0.06) && far < best) { best = far; got[ax] = l; }
+      }
+    }
+    // a corner of something there, for a side with no line to go to
+    if (!got[0] || !got[1]) {
+      const s = findSnap(i, p, SNAP_PX / state.scale, excludeId, true), c = s && s.kind === 'end' && box.to(s.pt);
+      if (c) for (const ax of [0, 1]) if (!got[ax] && !still[ax] && (!got[1 - ax] || Math.abs(got[1 - ax].c - c[1 - ax]) < tol)) got[ax] = { c: c[ax], src: s.src, point: true };
+    }
+    if (!got[0] && !got[1]) return renderSnap(null), box.from(u);
+    const end = [got[0] ? got[0].c : u[0], got[1] ? got[1].c : u[1]];
+    if (got[0]) shown.push([box.from([end[0], 0]), box.from(end)]);
+    if (got[1]) shown.push([box.from([0, end[1]]), box.from(end)]);
+    const pt = box.from(end);
+    renderSnap({ page: i, pt, kind: got[0] && got[1] ? 'end' : '', src: (got[0] || got[1]).src, sides: shown });
+    return pt;
+  }
+  /** The corners beside the one being put down in a space: it lines up with them, for square corners. */
+  function besides(i) {
+    const dg = state.drag, d = state.draft;
+    if (dg && dg.kind === 'handle') {
+      const P = dg.a.points, n = P.length;
+      return dg.a.type === 'space' ? [P[(dg.k + 1) % n], P[(dg.k + n - 1) % n]] : null;
+    }
+    if (!d || d.type !== 'space' || d.page !== i) return null;
+    return d.points.length > 2 ? [d.points[d.points.length - 2], d.points[0]] : [d.points[0]];
+  }
+  /** A corner of a space level with, or right above or below, those beside it. s: what it snapped to by itself (a wall it's on: kept on it). */
+  function squareUp(p, beside, s, tol) {
+    if (s && s.kind === 'end') return s;
+    let on = [0, 1].map((ax) => beside.filter((q) => Math.abs(q[ax] - p[ax]) <= tol * 0.75).sort((a, b) => Math.abs(a[ax] - p[ax]) - Math.abs(b[ax] - p[ax]))[0]);
+    if (on[0] && on[0] === on[1]) on = Math.abs(on[0][0] - p[0]) < Math.abs(on[0][1] - p[1]) ? [on[0], null] : [null, on[1]]; // (not on top of it)
+    if (!on[0] && !on[1]) return s;
+    if (!s) return { pt: [on[0] ? on[0][0] : p[0], on[1] ? on[1][1] : p[1]], kind: '', src: 'markup', sides: on.map((q, ax) => q && [q, ax ? [p[0], q[1]] : [q[0], p[1]]]).filter(Boolean) };
+    let best = null;
+    on.forEach((q, ax) => {
+      if (!q || Math.abs(s.way[ax]) < 0.05 * Math.hypot(...s.way)) return; // (the wall runs that way itself)
+      const t = (q[ax] - s.pt[ax]) / s.way[ax], pt = [s.pt[0] + t * s.way[0], s.pt[1] + t * s.way[1]], d = G.dist(pt, p);
+      if (d <= tol && (!best || d < best.d)) best = { ...s, pt, d, sides: [[q, pt]] };
+    });
+    return best || s;
   }
 
   let snapShownOn = null;
@@ -17143,7 +17345,9 @@
     const pg = state.pages[s.page];
     if (!pg || !pg.layers) return;
     const k = 1 / state.scale, r = 5 * k, c = s.src === 'markup' ? '#c51162' : '#00a152', [x, y] = s.pt;
-    pg.layers.snap.innerHTML = s.kind === 'end'
+    // (the lines its sides went to)
+    pg.layers.snap.innerHTML = (s.sides || []).map(([a, b]) => `<path d="M${a[0]} ${a[1]}L${b[0]} ${b[1]}" stroke="${c}" stroke-width="${2 * k}" stroke-dasharray="${7 * k} ${4 * k}" fill="none"/>`).join('');
+    if (s.kind) pg.layers.snap.innerHTML += s.kind === 'end'
       ? `<rect x="${x - r}" y="${y - r}" width="${2 * r}" height="${2 * r}" fill="none" stroke="${c}" stroke-width="${2 * k}"/>`
       : `<path d="M${x - r} ${y - r}L${x + r} ${y + r}M${x - r} ${y + r}L${x + r} ${y - r}" stroke="${c}" stroke-width="${2 * k}"/>`;
     snapShownOn = s.page;
@@ -17156,7 +17360,9 @@
       renderSnap(null);
       return null;
     }
-    const s = findSnap(i, p, SNAP_PX / state.scale, excludeId);
+    const beside = besides(i), space = !!beside || state.tool === 'space' || state.tool === 'spacerect';
+    let s = findSnap(i, p, (space ? spaceSnapPx(e) : SNAP_PX) / state.scale, excludeId, space);
+    if (beside) s = squareUp(p, beside, s, spaceSnapPx(e) / state.scale);
     renderSnap(s ? { ...s, page: i } : null);
     return s ? s.pt.slice() : null;
   }
@@ -17705,9 +17911,12 @@
     state.activeVertex = null;
     const sa = selected();
     setHint(sa && sa.type === 'image' ? 'Photo: drag a corner to resize (Shift stretches it), drag it to move, tap it again to view it full size'
-      : sa && VERTEX_TYPES.has(sa.type) ? 'Reshape: drag a corner to move it · tap or drag a + on an edge to add a corner · double-tap a corner to remove it'
+      : sa && isBox(sa) ? 'Drag a corner to resize it · tap a corner to delete it, or to move only that one · tap or drag a + on an edge to add a point'
+      : sa && VERTEX_TYPES.has(sa.type) ? 'Reshape: drag a point to move it · tap a point to delete it · tap or drag a + on an edge to add one'
         : sa && PULL_TYPES.has(sa.type) ? 'Drag it to pull the dimension line out — its ends stay pinned to what you measured · drag its text along the line · drag an end to measure again'
           : toolHint(state.tool));
+    // the sheet's lines, read by the time a corner's dragged: it snaps from the first time
+    if (sa && sa.type === 'space' && !sa.locked && state.snap.drawing && !contentIndex.has(sa.page)) setTimeout(() => state.sel === id && state.pages[sa.page] && !contentIndex.has(sa.page) && buildContentIndex(sa.page), 80);
     renderSel();
     refreshProps();
     refreshScaleUI(); // a viewport (or a markup in one) selected: the scale box is its scale
@@ -17770,6 +17979,49 @@
   selBar.innerHTML = '<button type="button" data-action="cut">Cut</button><button type="button" data-action="copy">Copy</button><button type="button" data-action="duplicate" id="sel-dup" hidden>Duplicate</button><button type="button" data-action="space-more" id="sel-more" title="Tap more spaces to select them together" hidden>Select more</button><button type="button" data-action="space-to-sheets" id="sel-sheets" hidden>Other sheets…</button><button type="button" data-action="props" title="Properties" aria-label="Properties"><i data-icon="gear"></i></button><button type="button" class="del" data-action="delete"><i data-icon="trash"></i> Delete</button>';
   document.body.append(selBar);
   selBar.addEventListener('mousedown', (e) => e.preventDefault());
+  /* ---- a point tapped: Delete point, beside it (and, on a space of four corners, Move only this corner) ---- */
+  const ptBar = document.createElement('div');
+  ptBar.className = 'sel-bar pt-bar';
+  ptBar.hidden = true;
+  ptBar.setAttribute('role', 'toolbar');
+  ptBar.setAttribute('aria-label', 'This point');
+  ptBar.innerHTML = '<button type="button" data-pt="free" aria-pressed="false" title="Drag it by itself, without resizing the space">Move only this corner</button><button type="button" class="del" data-pt="del" title="Take this point out (Delete)">Delete point</button>';
+  document.body.append(ptBar);
+  ptBar.addEventListener('mousedown', (e) => e.preventDefault());
+  /** The point picked: { page, p, k, a } — a: the markup it's in, or none (one of the shape being drawn). */
+  function ptPicked() {
+    const d = state.draft, a = d ? null : selected(), av = state.activeVertex;
+    if (d) return d.pick != null && d.points[d.pick] ? { page: d.page, p: d.points[d.pick], k: d.pick } : null;
+    if (!a || !av || !av.tap || av.id !== a.id || a.locked || state.tool !== 'select' || !a.points[av.k] || (state.drag && state.drag.begun) || state.inlineEditor || HW.open) return null;
+    return { page: a.page, p: a.points[av.k], k: av.k, a, free: !!av.free };
+  }
+  const clientOf = (i, q) => { const r = state.pages[i].svg.getBoundingClientRect(); return [r.left + q[0] * state.scale, r.top + q[1] * state.scale]; };
+  function placePtBar() {
+    const x = ptPicked(), pg = x && state.pages[x.page], shown = !!(pg && pg.el && pg.svg && pg.svg.getBoundingClientRect().width);
+    ptBar.hidden = !shown;
+    if (!shown) return;
+    const v = viewer.getBoundingClientRect(), [cx, cy] = clientOf(x.page, x.p);
+    if (cx < v.left || cx > v.right || cy < v.top || cy > v.bottom) return void (ptBar.hidden = true);
+    const free = ptBar.querySelector('[data-pt="free"]');
+    free.hidden = !(x.a && isBox(x.a));
+    free.setAttribute('aria-pressed', String(!!x.free));
+    free.textContent = x.free ? '✓ Now drag it' : 'Move only this corner';
+    const w = ptBar.offsetWidth, h = ptBar.offsetHeight, gap = touchy() ? 26 : 16;
+    ptBar.style.left = `${Math.round(Math.max(v.left + 6, Math.min(v.right - w - 6, cx - w / 2)))}px`;
+    ptBar.style.top = `${Math.round(cy - gap - h >= v.top + 2 ? cy - gap - h : cy + gap)}px`;
+  }
+  ptBar.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-pt]'), x = b && ptPicked();
+    if (!x) return;
+    if (b.dataset.pt === 'free') {
+      state.activeVertex.free = !x.free;
+      return renderSel();
+    }
+    if (x.a) removeVertex(x.a, x.k);
+    else dropDraftPoint(x.k);
+  });
+  viewer.addEventListener('scroll', placePtBar);
+  window.addEventListener('resize', placePtBar);
   let selBarT = 0;
   function placeSelBar() {
     if (!touchy()) return;
@@ -17781,6 +18033,7 @@
     const list = selection().filter((a) => state.pages[a.page] && state.pages[a.page].el && markupShown(a));
     if (!list.length || (state.tool !== 'select' && state.tool !== 'selectbox')) return;
     if (state.drag || state.gesture) return (selBarT = setTimeout(showSelBar, 200)); // when it's let go
+    if (ptPicked()) return; // (a point of it: its own bar)
     if (state.draft || state.inlineEditor || HW.open || placing || state.pasting || (rc.id && state.sel === rc.id)) return; // (the check card has its buttons)
     const v = viewer.getBoundingClientRect(), u = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
     for (const a of list) {
@@ -18128,7 +18381,7 @@
     renderSpaceProps(a);
     const av = a && state.activeVertex && state.activeVertex.id === a.id && VERTEX_TYPES.has(a.type) && a.points[state.activeVertex.k] ? state.activeVertex.k : -1;
     $('#p-vertex-row').hidden = av < 0;
-    if (av >= 0) $('#p-vertex-info').textContent = `Corner ${av + 1} of ${a.points.length}`;
+    if (av >= 0) $('#p-vertex-info').textContent = `Point ${av + 1} of ${a.points.length}`;
     $('#p-reshape').hidden = !(a && VERTEX_TYPES.has(a.type) && !a.locked);
     renderSeqProps();
     renderSchedProps(many ? null : a || (state.preset && state.preset.sched && state.tool === state.preset.tool ? { fromSched: state.preset.sched } : null));
