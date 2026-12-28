@@ -5,7 +5,7 @@
 //  - Updates: the app's pages are fetched from the PDFSmith website in the background (as the web app updates) and
 //    used the next time it starts, or right away if you say so. Offline, or if anything fails, it keeps what it has.
 'use strict';
-const { app, BrowserWindow, Menu, dialog, ipcMain, nativeTheme, protocol, screen, shell, net } = require('electron');
+const { app, BrowserWindow, Menu, dialog, ipcMain, nativeTheme, protocol, screen, session, shell, net } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -572,6 +572,11 @@ function menu() {
 
 if (process.platform === 'win32') app.setAppUserModelId('com.pdfsmith.app'); // its own taskbar button
 app.whenReady().then(() => {
+  // a file made in the app (Excel, a report): the window that asks where to save it says so, not the address it came from
+  session.defaultSession.on('will-download', (e, item) => {
+    const kind = { '.xlsx': 'Excel file', '.pdf': 'PDF', '.csv': 'list', '.zip': 'files', '.docx': 'Word file' }[path.extname(item.getFilename()).toLowerCase()];
+    item.setSaveDialogOptions({ title: `Save the ${kind || 'file'}` });
+  });
   nativeTheme.themeSource = 'dark'; // (as the app starts; light when it says so)
   root = newestRoot();
   serve();

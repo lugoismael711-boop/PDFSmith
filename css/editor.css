@@ -2551,6 +2551,8 @@ button.sd-name { cursor: pointer; }
 .sd-panel::after { content: ''; display: block; height: 40px; }
 .sd-cell em.late, .sd-late { color: var(--danger); font-weight: 600; }
 .sd-quiet { color: var(--muted); font-size: 12px; margin: 6px 0; }
+.sd-file { margin: 8px 0 14px; font-size: 12.5px; }
+.sd-file b { color: var(--text); overflow-wrap: anywhere; }
 
 .sd-log { display: grid; gap: 0; }
 .sd-log h3 { margin: 16px 0 4px; font-size: 13px; }

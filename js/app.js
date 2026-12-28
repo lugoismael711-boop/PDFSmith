@@ -306,7 +306,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.99.77';
+  const APP_VERSION = '1.99.78';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -28184,10 +28184,9 @@
     making = true;
     try {
       const { PDFDocument, StandardFonts, rgb } = PDFLib, doc = await PDFDocument.create(), pg = doc.addPage([792, 612]), font = await doc.embedFont(StandardFonts.Helvetica), bold = await doc.embedFont(StandardFonts.HelveticaBold), say = (t, y, size, f, c) => pg.drawText(PE.pdfio.sanitize(t, f), { x: 54, y, size, font: f, color: c });
-      say(job.name.slice(0, 60), 500, 26, bold, rgb(0.11, 0.13, 0.15));
+      say([job.project, job.name].filter(Boolean).join(' - ').slice(0, 60), 500, 26, bold, rgb(0.11, 0.13, 0.15));
       say('This file holds the schedule. Open it in PDFSmith to see it and change it (Completion menu, Scheduling Studio).', 474, 12, font, rgb(0.36, 0.4, 0.44));
-      doc.setTitle(`${job.name} schedule`);
-      const bytes = new Uint8Array(await doc.save()), name = `${inFileName(job.name) || 'Work'} schedule.pdf`;
+      const title = PE.studio.called(job), bytes = (doc.setTitle(title), new Uint8Array(await doc.save())), name = `${inFileName(title)}.pdf`;
       const ok = await inTurn(async () => {
         const done = await openInTab(bytes, name);
         if (done !== true) return done;
@@ -28253,8 +28252,9 @@
         dialog({ title: 'Copy the message', fields: [{ name: 'm', label: 'Message', type: 'textarea', value: text }], ok: 'Done', cancel: false });
       }
     },
-    excel(job) {
-      download(PE.studio.excel(job), `${inFileName(job.name)} schedule.xlsx`);
+    project: () => (state.doc && !state.jobsOwn && openPref().projects[state.docKey]) || '',
+    async excel(job, name) {
+      await deliverFile(PE.studio.excel(job), `${inFileName(name)}.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Schedule ready');
       toast('Excel file made');
     },
     /** An Excel file picked: read here, as a new schedule. */
@@ -28283,7 +28283,7 @@
     },
     print(job, o) {
       const r = openPref();
-      openPreview('studio', { name: `${job.name} schedule`, pdf: () => PE.studio.pdf(job, { ...o, project: state.jobsOwn ? '' : reportProject(), logo: r.logo, line: r.line }) });
+      openPreview('studio', { name: o.name, pdf: () => PE.studio.pdf(job, { ...o, project: job.project || (state.jobsOwn ? '' : reportProject()), logo: r.logo, line: r.line }) });
     },
   };
 
@@ -29559,7 +29559,7 @@
   /** Changed on both, to two different things: this device's is in till you say. */
   const CLASH_SAYS = {
     status: 'Status', words: 'Description', comment: 'Description', desc: 'Photo description', text: 'Text', subject: 'Name', label: 'Label', place: 'Where it is', trade: 'Trade', con: 'Contractor', forTrade: 'Trade',
-    loc: 'Location', layer: 'Layer', name: 'Name', tier: 'Level', tie: 'Ties', work: 'New or Demo', fin: 'Finishes', own: 'Own name', spec: 'Specification', due: 'Due date', who: 'Who', done: 'Done', rows: 'The table', cols: 'Headings',
+    loc: 'Location', layer: 'Layer', name: 'Name', project: 'Project', tier: 'Level', tie: 'Ties', work: 'New or Demo', fin: 'Finishes', own: 'Own name', spec: 'Specification', due: 'Due date', who: 'Who', done: 'Done', rows: 'The table', cols: 'Headings',
     marks: 'Drawing on the photo', scales: 'Scale', bookmarks: 'Bookmarks', phases: 'Phase', conFor: 'Contractor', na: 'Not in this room', after: 'After photo', bytes: 'Contents', locked: 'Locked',
   };
   const sheetSays = (i) => (/^\d+$/.test(pageLabel(i)) ? `sheet ${pageLabel(i)}` : pageLabel(i));

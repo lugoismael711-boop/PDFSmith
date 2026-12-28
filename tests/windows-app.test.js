@@ -47,6 +47,9 @@ const bad = [], ok = (yes, what) => { console.log((yes ? 'ok   ' : 'FAIL ') + wh
     await a.evaluate(({ dialog }) => { dialog.showMessageBoxSync = () => 0; dialog.showMessageBox = async () => ({ response: 0 }); });
     p.on('dialog', (d) => d.accept()); await p.evaluate(() => { PE.app.save(); }); for (let i = 0; i < 40 && fs.statSync(one).size === was; i++) { await p.waitForTimeout(250); if (await p.evaluate(() => document.querySelector('#dlg').open)) await p.locator('#dlg button.primary, #dlg [type=submit]').last().click(); }
     await p.waitForTimeout(600); const d = await PDFDocument.load(fs.readFileSync(one)), l = d.getPages()[0].node.Annots(); ok(l && l.size() >= 1, 'Save writes the markup into the PDF that was opened'); ok(!fs.readdirSync(tmp).some((f) => /\.tmp$/.test(f)), 'no .tmp file is left beside it');
+    // a file made in the app: the window that asks where to save it
+    const asks = a.evaluate(({ session }) => new Promise((r) => session.defaultSession.once('will-download', (e, item) => { r([item.getSaveDialogOptions().title, item.getFilename()]); item.cancel(); }))); await p.waitForTimeout(200);
+    await p.evaluate(() => { const x = document.createElement('a'); x.href = URL.createObjectURL(new Blob(['x'])); x.download = '2026.12.28 - Oak Homes - Window Replacement Schedule.xlsx'; document.body.append(x); x.click(); x.remove(); }); ok((await asks).join() === 'Save the Excel file,2026.12.28 - Oak Homes - Window Replacement Schedule.xlsx', 'an Excel file made in it: its save window says so, with its name: ' + (await asks).join(', '));
     await a.close(); const b = await start([one]); await opened(b.p, 'One.pdf'); await b.p.waitForTimeout(700); ok((await file(b.p)).marks === 1, 'opened again: the markup is there, once'); await b.a.close();
   } else {
     // a newer version on the website: fetched, and used the next time

@@ -66,7 +66,9 @@
 
   /** book: PE.xlsx.read's. → { job, left: [cells that aren't an apartment] } */
   function read(book, file, me) {
-    const job = { id: uid(), name: clean(file.replace(/\.\w+$/, '').replace(/^[0-9a-f]{8}-/, '').replace(/_+/g, ' ')).replace(/\s*[-–]?\s*schedule$/i, '') || 'Schedule', phases: [], buildings: [], days: [], places: [], log: [] }, left = [];
+    // (2026.12.28 - 45 Oak - Window Replacement Schedule: its date, its project, what it's for)
+    const called = clean(file.replace(/\.\w+$/, '').replace(/^[0-9a-f]{8}-/, '').replace(/_+/g, ' ')).replace(/\s*\(\d+\)$/, ''), dated = /^\d{4}[.\-]\d\d?[.\-]\d\d?\s*[-–]?\s*(.+)$/.exec(called), parts = dated ? dated[1].split(/\s+[-–]\s+/) : [called], of = parts.length > 1 ? parts.shift() : '';
+    const job = { id: uid(), name: parts.join(' - ').replace(/\s*[-–]?\s*\bschedule$/i, '') || 'Schedule', ...(of ? { project: of } : {}), phases: [], buildings: [], days: [], places: [], log: [] }, left = [];
     const all = book.filter((s) => s.rows.length).map((s) => ({ s, h: heads(s) })), isDays = (h) => h && h.at.date !== undefined && h.at.time !== undefined && h.at.place === undefined && h.at.bld === undefined;
     const lists = all.filter(({ h }) => h && h.at.place !== undefined), days = all.filter(({ h }) => isDays(h)), grids = all.filter((x) => !lists.includes(x) && !days.includes(x) && x.s.rows.some((r) => r.some((c) => typeof c.v === 'string' && APT.test(c.v.trim()))));
     const text = JSON.stringify(book.map((s) => s.rows.map((r) => r.map((c) => c.v)))), years = [...text.matchAll(DATE)].map((m) => (+m[3] < 100 ? 2000 + +m[3] : +m[3])), year = years.sort((a, b) => years.filter((y) => y === b).length - years.filter((y) => y === a).length)[0] || new Date().getFullYear();
@@ -232,7 +234,7 @@
     const n = doc.getPageCount();
     if (!n) return null;
     doc.getPages().forEach((p, i) => { page = p; const t = `Page ${i + 1} of ${n}`; line(26); say(o.line || job.name, M, 21, 8, font, mid); say(t, W - M - wide(t, font, 8), 21, 8, font, mid); });
-    doc.setTitle(`${job.name} schedule`);
+    doc.setTitle(o.name || PE.studio.called(job));
     return doc.save();
   }
 

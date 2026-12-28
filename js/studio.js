@@ -35,11 +35,20 @@
     const buildings = l(j.buildings).filter((b) => b.id).map((b) => ({ id: s(b.id), name: s(b.name), ...(b.super ? { super: s(b.super) } : {}), ...(b.phone ? { phone: s(b.phone) } : {}) })), has = new Set(buildings.map((b) => b.id));
     for (const p of l(j.places)) if (p.id && p.b && !has.has(s(p.b))) { has.add(s(p.b)); buildings.push({ id: s(p.b), name: 'Building' }); } // (taken off on one device, a place in it changed on the other: kept)
     return {
-      id: s(j.id), name: s(j.name) || 'Schedule', phases: phases.length ? phases : [{ id: 'p1', name: 'Phase 1' }], buildings,
+      id: s(j.id), name: s(j.name) || 'Schedule', ...(j.project ? { project: s(j.project) } : {}), phases: phases.length ? phases : [{ id: 'p1', name: 'Phase 1' }], buildings,
       days: l(j.days).filter((q) => D.test(q.d) && Array.isArray(q.t)).map((q) => ({ d: q.d, t: q.t.filter((t) => Array.isArray(t) && T.test(t[0])).map((t) => [t[0], Math.max(1, +t[1] || 1)]) })).sort((a, b) => (a.d < b.d ? -1 : 1)),
       places: l(j.places).filter((p) => p.id && p.b).map((p) => ({ id: s(p.id), b: s(p.b), n: s(p.n), f: s(p.f), ph: (Array.isArray(p.ph) ? p.ph : []).map(s).filter(Boolean), note: s(p.note), ...(p.key ? { key: s(p.key) } : {}), st: Object.fromEntries(Object.entries(p.st || {}).map(([k, x]) => [k, st(x)])) })),
       log: l(j.log).filter((g) => g.id && g.at).map((g) => ({ id: s(g.id), at: s(g.at), who: s(g.who), ...(g.p ? { p: s(g.p) } : {}), ...(g.ph ? { ph: s(g.ph) } : {}), ...(g.text ? { text: s(g.text) } : { a: st(g.a), z: st(g.z) }), ...(g.n ? { n: s(g.n) } : {}), why: s(g.why), note: s(g.note) })).sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0)),
     };
+  }
+
+  /** What a schedule's files are called: 2026.12.28 - 45 Oak - Window Replacement Schedule. o: { day, project, place } */
+  function called(job, o = {}) {
+    const project = (o.project || job.project || '').trim(), small = /^(a|an|and|at|by|for|in|of|on|or|the|to|with)$/;
+    let work = job.name.trim();
+    if (project && work.toLowerCase().startsWith(project.toLowerCase()) && !/^[a-z0-9]/i.test(work.slice(project.length))) work = work.slice(project.length).replace(/^[\s\-–·,:]+/, '');
+    work = work.replace(/[\s\-–]*\bschedule$/i, '').split(/\s+/).filter(Boolean).map((w, i) => (i && small.test(w) ? w : w[0].toUpperCase() + w.slice(1))).join(' ');
+    return [(o.day || '').replace(/-/g, '.'), project, work ? `${work} Schedule` : 'Schedule', o.place].filter(Boolean).join(' - ');
   }
 
   /* ---------- one schedule, read ---------- */
@@ -159,7 +168,7 @@
       else {
         root.innerHTML = `
         <header class="sd-top">
-          <button type="button" class="sd-name" data-sd="jobs" title="Your schedules: another one, a new one, its name"><b>${esc(job.name)}</b><i></i></button>
+          <button type="button" class="sd-name" data-sd="jobs" title="Your schedules: another one, a new one, its name"><b>${esc([job.project, job.name].filter(Boolean).join(' · '))}</b><i></i></button>
           <span class="cmp-seg">${seg(tab, [['board', 'Board'], ['days', 'Days'], ['record', 'Record']], 'tab')}</span>
           <span class="grow"></span>${x}
         </header>
@@ -274,6 +283,7 @@
       const c = this.card, B = (act, name, prim, off) => `<button type="button" class="btn${prim ? ' primary' : ''}" data-sd="${act}"${off ? ' disabled' : ''}>${name}</button>`;
       const box = (title, body, foot) => `<div class="sd-shade" data-sd="shade"><div class="sd-card" role="dialog" aria-label="${esc(title)}"><header><b>${esc(title)}</b><button type="button" class="pv-x" data-sd="uncard" aria-label="Close">✕</button></header><div class="sd-cb" data-keep="card">${body}</div>${foot ? `<footer>${foot}</footer>` : ''}</div></div>`;
       const field = (name, k, v, more = '') => `<label class="sd-f">${name}<input type="text" data-sd-in="${k}" value="${esc(v || '')}" ${more} /></label>`, chips = (l, k, on, cls = '') => `<div class="sd-why">${l.map(([v, n]) => `<button type="button" data-sd-${k}="${esc(v)}" class="${cls}${on(v) ? ' on' : ''}">${esc(n)}</button>`).join('')}</div>`;
+      const names = (file) => `<div class="sd-two">${field('Project', 'jproj', this.project(), 'placeholder="Its name or address"')}${field('Schedule', 'jname', /^schedule$/i.test(this.job.name) ? '' : this.job.name, 'placeholder="Window replacement"')}</div>${file ? `<p class="sd-quiet sd-file">File name: <b data-file>${esc(this.fileName())}</b></p>` : ''}`;
       if (c.k === 'why') { const p = this.place(c.id), a = this.st(p); return box(`${a.d ? 'Move' : 'Schedule'} ${p.n}`, `<p class="sd-mv">${a.d ? `<span class="sd-tag s-${a.s || 'none'}">${when(a)}</span><span class="to">→</span>` : ''}<span class="sd-tag s-sched">${when(c.z)}</span></p><h4>Why the change?</h4>${this.reasons(c.why, 'cwhy')}<label class="sd-f">Note for the record<textarea rows="2" data-sd-in="cnote">${esc(c.note || '')}</textarea></label>`, B('uncard', 'Cancel') + B('move', 'Save the change', true, !this.said(c))); }
       if (c.k === 'open') {
         const T = ['07:00', '08:00', '09:00', '10:00', '11:00', '12:00', '13:00', '14:00', '15:00', '16:00'], times = [...new Set([...T, ...c.t])].sort();
@@ -285,15 +295,19 @@
       }
       if (c.k === 'phases') return box('Phases', `<p class="sd-quiet">Each phase has its own board: its own days, statuses and record.</p>${this.job.phases.map((h) => `<div class="sd-line"><label class="sd-f"><input type="text" data-sd-in="hname" data-h="${h.id}" value="${esc(h.name)}" aria-label="Phase name" /></label>${this.job.phases.length > 1 ? `<button type="button" class="linkish bad" data-sd-hgone="${h.id}">Remove</button>` : ''}</div>`).join('')}<p>${B('hadd', '+ Add a phase')}</p>`, B('uncard', 'Done', true));
       if (c.k === 'building') { const b = this.bld(this.b); return box('Building', `${field('Name', 'bname', b.name)}<div class="sd-two">${field('Super', 'bsuper', b.super, 'placeholder="Name"')}<label class="sd-f">Super’s phone<input type="tel" data-sd-in="bphone" value="${esc(b.phone || '')}" /></label></div><p class="sd-end"><button type="button" class="linkish bad" data-sd="bgone">Take this building off the schedule</button></p>`, B('uncard', 'Done', true)); }
-      if (c.k === 'jobs') return box('Schedules', `${this.data.list.map((j) => `<div class="sd-line${j === this.job ? ' on' : ''}"><button type="button" class="sd-jb" data-sd-job="${j.id}"><b>${esc(j.name)}</b><span>${plural(j.places.length, 'place')} in ${plural(j.buildings.length, 'building')}</span></button></div>`).join('')}${field('Name of this one', 'jname', this.job.name)}<p class="sd-end">${B('newjob', '+ New schedule')}<button type="button" class="linkish bad" data-sd="jgone">Delete this schedule</button></p>`, B('uncard', 'Done', true));
-      if (c.k === 'excel') return box('Excel', `<div class="sd-start in"><button type="button" data-sd="make"><i>${icon('excel')}</i><span><b>Make an Excel file</b>A tab for each building, the open days, a list, and every change with its reason</span></button><button type="button" data-sd="bring"><i>${icon('open')}</i><span><b>Bring in an Excel schedule</b>As a new schedule: this one stays as it is</span></button></div>`);
-      if (c.k === 'print') return box('Print', `${[['board', 'The board, a page for each building'], ['days', 'The days ahead, for the crew'], ['record', 'The record of changes'], ['phones', 'With phone numbers']].map(([k, n]) => `<label class="sd-check"><input type="checkbox" data-sd-in="pr" data-k="${k}"${c.on[k] ? ' checked' : ''} />${n}</label>`).join('')}${this.job.buildings.length > 1 ? `<label class="sd-f">Buildings<select data-sd-in="prb"><option value="">All of them</option>${this.job.buildings.map((b) => `<option value="${b.id}"${c.b === b.id ? ' selected' : ''}>${esc(b.name)}</option>`).join('')}</select></label>` : ''}`, B('uncard', 'Cancel') + B('printed', 'Preview', true));
+      if (c.k === 'jobs') return box('Schedules', `${this.data.list.map((j) => `<div class="sd-line${j === this.job ? ' on' : ''}"><button type="button" class="sd-jb" data-sd-job="${j.id}"><b>${esc([j.project, j.name].filter(Boolean).join(' · '))}</b><span>${plural(j.places.length, 'place')} in ${plural(j.buildings.length, 'building')}</span></button></div>`).join('')}<h4>This one</h4>${names()}<p class="sd-end">${B('newjob', '+ New schedule')}<button type="button" class="linkish bad" data-sd="jgone">Delete this schedule</button></p>`, B('uncard', 'Done', true));
+      if (c.k === 'excel') return box('Excel', `${names(true)}<div class="sd-start in"><button type="button" data-sd="make"><i>${icon('excel')}</i><span><b>Make an Excel file</b>A tab for each building, the open days, a list, and every change with its reason</span></button><button type="button" data-sd="bring"><i>${icon('open')}</i><span><b>Bring in an Excel schedule</b>As a new schedule: this one stays as it is</span></button></div>`);
+      if (c.k === 'print') return box('Print', `${names(true)}${[['board', 'The board, a page for each building'], ['days', 'The days ahead, for the crew'], ['record', 'The record of changes'], ['phones', 'With phone numbers']].map(([k, n]) => `<label class="sd-check"><input type="checkbox" data-sd-in="pr" data-k="${k}"${c.on[k] ? ' checked' : ''} />${n}</label>`).join('')}${this.job.buildings.length > 1 ? `<label class="sd-f">Buildings<select data-sd-in="prb"><option value="">All of them</option>${this.job.buildings.map((b) => `<option value="${b.id}"${c.b === b.id ? ' selected' : ''}>${esc(b.name)}</option>`).join('')}</select></label>` : ''}`, B('uncard', 'Cancel') + B('printed', 'Preview', true));
       if (c.k === 'places') {
         const n = this.host.spaces ? this.host.spaces().length : 0;
-        return box(this.job ? 'Add places' : 'New schedule', `${this.job ? '' : field('What’s the work?', 'pj', c.j, 'placeholder="Window replacement"')}${field('Building', 'pb', c.b, 'list="sd-bl" placeholder="Name or address"')}<datalist id="sd-bl">${this.job ? this.job.buildings.map((b) => `<option>${esc(b.name)}</option>`).join('') : ''}</datalist><div class="sd-two">${field('Floors', 'pf', c.f, 'placeholder="1-6"')}${field('Apartments on each', 'pl', c.l, 'placeholder="A-F"')}</div><label class="sd-f">Or type any places, a line each<textarea rows="3" data-sd-in="pt" placeholder="Lobby&#10;Boiler Room">${esc(c.x)}</textarea></label>${this.job && n ? `<p class="sd-end"><button type="button" class="linkish" data-sd="fromdrawing">Or take them from the spaces on this drawing (${n})</button></p>` : ''}`, `<span class="sd-quiet" data-made>${this.madeSays()}</span>${B('uncard', 'Cancel')}${B('padd', 'Add', true, !this.canAdd())}`);
+        return box(this.job ? 'Add places' : 'New schedule', `${this.job ? '' : `<div class="sd-two">${field('Project', 'pp', c.p, 'placeholder="Its name or address"')}${field('What’s the work?', 'pj', c.j, 'placeholder="Window replacement"')}</div>`}${field('Building', 'pb', c.b, 'list="sd-bl" placeholder="Name or address"')}<datalist id="sd-bl">${this.job ? this.job.buildings.map((b) => `<option>${esc(b.name)}</option>`).join('') : ''}</datalist><div class="sd-two">${field('Floors', 'pf', c.f, 'placeholder="1-6"')}${field('Apartments on each', 'pl', c.l, 'placeholder="A-F"')}</div><label class="sd-f">Or type any places, a line each<textarea rows="3" data-sd-in="pt" placeholder="Lobby&#10;Boiler Room">${esc(c.x)}</textarea></label>${this.job && n ? `<p class="sd-end"><button type="button" class="linkish" data-sd="fromdrawing">Or take them from the spaces on this drawing (${n})</button></p>` : ''}`, `<span class="sd-quiet" data-made>${this.madeSays()}</span>${B('uncard', 'Cancel')}${B('padd', 'Add', true, !this.canAdd())}`);
       }
       return '';
     }
+    /** The project its files are named for: the one written in, the drawing's, or the only building's name. */
+    project() { const j = this.job, l = j.buildings; return j.project || (this.host.project && this.host.project()) || (l.length === 1 && l[0].name !== 'Building' ? l[0].name : ''); }
+    /** What the file made from the window that's open is called. */
+    fileName() { const c = this.card || {}; return called(this.job, { day: iso(new Date()), project: this.project(), place: c.k === 'print' && c.b ? this.bld(c.b).name : '' }); }
     madeSays() { const n = this.made().length; return n ? `${n} to add` : ''; }
     canAdd() { return !!this.made().length && !!this.card.b.trim(); }
     /** The places the Add window describes: floors 1-6 by A-F, and any typed. */
@@ -311,7 +325,7 @@
     needs(b) { return this.in(b).filter((p) => ['', 'asked', 'problem', 'going'].includes(this.st(p).s) || this.late(p)); }
     message(c) {
       const b = this.bld(c.b), open = this.job.days.filter((q) => q.d >= this.today).map((q) => [q.d, q.t.filter(([t, n]) => n > this.booked(q.d, t).length).map(([t]) => sayTime(t))]).filter((q) => q[1].length).slice(0, 8), who = this.in(c.b).filter((p) => c.on.has(p.id));
-      const work = this.job.phases.length > 1 ? `${this.job.name}, ${this.phase()}` : this.job.name, low = /^[A-Z][a-z]/.test(work) ? work[0].toLowerCase() + work.slice(1) : work;
+      const work = this.job.phases.length > 1 ? `${this.job.name}, ${this.phase()}` : this.job.name, low = /^schedule$/i.test(work) ? 'work' : /^[A-Z][a-z]/.test(work) ? work[0].toLowerCase() + work.slice(1) : work;
       return `Hi${b.super ? ` ${b.super.split(' ')[0]}` : ''}, we need access at ${b.name} for ${low}:\n${who.map((p) => p.n).join(', ')}\n${open.length ? `\nTimes we have open:\n${open.map(([d, t]) => `${sayDay(d)}: ${t.join(', ')}`).join('\n')}\n` : ''}\nPlease check with the tenants and tell me which time works for each apartment. Thank you.`.replace(/\u00a0/g, ' ');
     }
 
@@ -370,18 +384,18 @@
         bgone: () => { const b = this.bld(this.b), n = this.in(b.id).length; this.sure(`Take ${b.name} off the schedule?`, `Its ${plural(n, 'place')} and their dates go with it. What’s in the record stays.`, 'Take it off', () => { this.keepNames(b.id); this.write(`Took ${b.name} off, with its ${plural(n, 'place')}`); this.job.buildings = this.job.buildings.filter((q) => q !== b); this.job.places = this.job.places.filter((p) => p.b !== b.id); this.b = this.job.buildings[0] ? this.job.buildings[0].id : null; this.sel.clear(); this.card = this.draft = this.hand = null; this.keep(); this.draw(); }); return false; },
         gone: () => { const p = this.place([...this.sel][0]); this.sure(`Take ${p.n} off this schedule?`, 'What’s in the record stays.', 'Take it off', () => { this.keepNames(p.b, p.id); this.write(`Took ${p.n} off (${this.bld(p.b).name})`); this.job.places = this.job.places.filter((q) => q !== p); this.sel.clear(); this.draft = null; this.keep(); this.draw(); }); return false; },
         show: () => { this.host.go(this.place([...this.sel][0]).key); return false; },
-        places: () => { this.card = { k: 'places', j: '', b: this.b ? this.bld(this.b).name : '', f: '', l: '', x: '' }; },
+        places: () => { this.card = { k: 'places', p: '', j: '', b: this.b ? this.bld(this.b).name : '', f: '', l: '', x: '' }; },
         padd: () => this.addPlaces(),
-        fresh: () => { this.card = { k: 'places', j: '', b: '', f: '', l: '', x: '' }; },
+        fresh: () => { this.card = { k: 'places', p: '', j: '', b: '', f: '', l: '', x: '' }; },
         jobs: () => { this.card = { k: 'jobs' }; },
         newjob: () => { this.job = null; this.card = null; },
         jgone: () => { const j = this.job; this.sure(`Delete “${j.name}”?`, 'The whole schedule goes, with its record. Make an Excel file of it first if you may need it.', 'Delete', () => { this.data.list = this.data.list.filter((x) => x !== j); this.keep(); this.use(); }); return false; },
         excel: () => { this.card = { k: 'excel' }; },
-        make: () => { this.card = null; this.host.excel(this.job); },
+        make: () => { const name = this.fileName(); this.card = null; this.host.excel(this.job, name); },
         bring: () => { this.card = null; this.host.bring().then((j) => { if (j) this.add(j); }); },
         fromdrawing: () => this.fromDrawing(),
         print: () => { this.card = { k: 'print', b: '', on: { board: true, days: true, record: false, phones: true } }; },
-        printed: () => { const { on, b } = c; if (!on.board && !on.days && !on.record) return this.say('Tick what to print'); this.card = null; this.host.print(this.job, { ...on, b, today: this.today, ph: this.ph }); },
+        printed: () => { const { on, b } = c; if (!on.board && !on.days && !on.record) return this.say('Tick what to print'); const name = this.fileName(); this.card = null; this.host.print(this.job, { ...on, b, today: this.today, ph: this.ph, name }); },
       };
     }
     sure(title, text, ok, fn) { Promise.resolve(this.host.sure ? this.host.sure(title, text, ok) : confirm(`${title}\n${text}`)).then((y) => y && fn()); }
@@ -434,7 +448,7 @@
     addPlaces() {
       const c = this.card, l = this.made(), name = c.b.trim();
       if (!this.canAdd()) return false;
-      if (!this.job) this.begin({ id: uid(), name: c.j.trim() || 'Schedule', phases: this.phasesNew(), buildings: [], places: [], days: [], log: [] });
+      if (!this.job) this.begin({ id: uid(), name: c.j.trim() || 'Schedule', ...(c.p.trim() ? { project: c.p.trim() } : {}), phases: this.phasesNew(), buildings: [], places: [], days: [], log: [] });
       const n = this.into(name, l);
       this.card = null;
       this.keep();
@@ -477,7 +491,7 @@
     typed(e, done) {
       const el = e.target, k = el.dataset.sdIn, v = el.value, z = this.draft, c = this.card, q = (s) => this.root.querySelector(s);
       if (!k) return;
-      const able = (o, b) => { if (b) b.disabled = !this.said(o); };
+      const able = (o, b) => { if (b) b.disabled = !this.said(o); }, named = () => { const x = q('[data-file]'); if (x) x.textContent = this.fileName(); };
       const IN = {
         find: () => { this.find = v; this.refresh('log'); },
         by: () => { z.by = v; if (done) this.refresh('why'); else if (!q('[data-sd="save"]')) this.refresh('why'); },
@@ -492,10 +506,11 @@
         cp: () => { this.bld(c.b).phone = v.trim(); if (done) { this.keep(); this.draw(); } },
         cmsg: () => { c.msg = v; },
         hname: () => { this.job.phases.find((h) => h.id === el.dataset.h).name = v; if (done) this.keep(); },
-        jname: () => { if (v.trim()) this.job.name = v.trim(); if (done) this.keep(); },
+        jname: () => { this.job.name = v.trim() || 'Schedule'; named(); if (done) this.keep(); },
+        jproj: () => { if (v.trim()) this.job.project = v.trim(); else delete this.job.project; named(); if (done) this.keep(); },
         bname: () => { const b = this.bld(this.b); if (done && v.trim() && v.trim() !== b.name) { this.write(`${b.name} is now ${v.trim()}`); b.name = v.trim(); this.keep(); } },
         bsuper: () => { this.bld(this.b).super = v.trim(); if (done) this.keep(); }, bphone: () => { this.bld(this.b).phone = v.trim(); if (done) this.keep(); },
-        pr: () => { c.on[el.dataset.k] = el.checked; }, prb: () => { c.b = v; },
+        pr: () => { c.on[el.dataset.k] = el.checked; }, prb: () => { c.b = v; named(); },
       };
       if (IN[k]) IN[k]();
       else if ('dteu'.includes(k)) { z[k] = v; if (k === 'd' && !v) z.off = true; this.dated(); const by = q('[data-sd-in="by"]'); if (by && !by.value) by.value = z.by || ''; this.refresh('st', 'when', 'why'); } else if (['pj', 'pb', 'pf', 'pl', 'pt'].includes(k)) {
@@ -540,5 +555,5 @@
     return l.map((p, i) => [p, i]).sort(([x, i], [y, j]) => b.indexOf(x.b) - b.indexOf(y.b) || rank(x.f) - rank(y.f) || (x.f === y.f ? 0 : x.f < y.f ? -1 : 1) || x.n.localeCompare(y.n, undefined, { numeric: true }) || i - j).map((q) => q[0]);
   }
 
-  PE.studio = { Studio, uid, norm, tidy, rows, sorted, stOf, ST, ORDER, when, sayDay, sayTime, sayFloor, day, iso, plus, plural };
+  PE.studio = { Studio, called, uid, norm, tidy, rows, sorted, stOf, ST, ORDER, when, sayDay, sayTime, sayFloor, day, iso, plus, plural };
 })();

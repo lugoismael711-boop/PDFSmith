@@ -904,7 +904,9 @@ or send it; they're then marked *Asked super*. When the super answers, put in th
 **Phases.** Each phase has a board of its own: windows first, then the painting.
 
 **Print** makes a page for each building, the days ahead for the crew, and the record if you want it. **Excel** makes a file laid
-out the same way, which can be brought back in.
+out the same way, which can be brought back in. Both are named by the day, the project and what the schedule is for:
+*2026.12.28 - 45 Oak - Window Replacement Schedule*. **Project** and **Schedule** are at the top of each window, with the name the
+file gets; write them once and they're kept with the schedule.
 
 **Where it's kept.** In the PDF that's open. Started with no drawing open, it gets a PDF of its own; save that in OneDrive to use it
 on your tablet and your PC (changes from both are put together). Opening that file opens the studio.
