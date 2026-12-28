@@ -26,6 +26,8 @@ const bad = [], ok = (yes, what) => { console.log((yes ? 'ok   ' : 'FAIL ') + wh
     const { a, p } = await start([one]); await opened(p, 'One.pdf'); ok(true, 'a PDF double-clicked: the program starts with it open'); ok(await a.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible()), 'its window shows');
     ok(await p.evaluate(() => location.origin === 'app://pdfsmith'), 'the pages are the program\'s own: no internet needed');
     await a.evaluate(({ app }, f) => { app.emit('second-instance', {}, ['x', f]); }, two); await opened(p, 'Two.pdf'); const tabs = await p.evaluate(() => PE.app.tabs.list().map((x) => x.name)); ok(tabs.join() === 'One.pdf,Two.pdf', 'another one opened from Windows: a tab in the same window'); ok(await a.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length === 1), '... still one window');
+    const cad = path.join(tmp, 'Base.dwg'); fs.copyFileSync(path.join(__dirname, 'files/One.dwg'), cad); const was = fs.readFileSync(cad);
+    await a.evaluate(({ app }, f) => { app.emit('second-instance', {}, ['x', f]); }, cad); await opened(p, 'Base.pdf'); ok(await p.evaluate(() => PE.app.state.fileHandle === null) && fs.readFileSync(cad).equals(was), 'a CAD drawing (.dwg) opened from Windows: a sheet, and Save asks where: the .dwg stays as it is');
     await a.close();
   } else if (part === 'window') {
     // a sheet pulled out into a window of its own, for a second screen

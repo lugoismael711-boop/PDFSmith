@@ -1343,6 +1343,24 @@ Open another PDF and it gets a tab of its own, beside the one you have. Tap a ta
   installed from the browser: in a browser tab, those keys are the browser's).
 - An iPad has less memory than a PC, so a drawing you left a while ago may take a moment to come back.
 
+## CAD drawings (.dwg, .dxf)
+
+Open an AutoCAD drawing like any other: **Open**, drag it in, or double-click it (Windows: **Open with › PDFSmith**). It's
+read on your device, with no internet and no CAD program.
+
+- **Each layout is a sheet,** at its paper size and named as in the drawing (A-101, A-102…). With several, tick the ones
+  you want. **Model** is everything as it was drawn, put on a sheet at the largest usual scale that fits.
+- **It's ready to measure:** each sheet comes with its scale, and an enlarged detail with its own
+  ([Viewports](#viewports-details-at-another-scale)).
+- **From there it's a sheet like the rest:** markups, spaces, schedules, Find, Auto Sheets, split screen. The CAD layers are
+  in **Layers** (**Layers in the drawing**); the ones that were off are off.
+- **Save makes a PDF.** The .dwg is never changed. Open the same .dwg again and your markups are still on it.
+- **If it uses other drawings** (xrefs: often the base plan), PDFSmith names them and you can **Add** them there. Without them,
+  that part of the plan is missing.
+- **Not drawn:** 3-D solids and pictures. Text is in the PDF's own letters, so its width can differ a little from AutoCAD's;
+  letters of other alphabets show as “?”. It says so when a drawing has any of these.
+- AutoCAD 2000 and newer, and .dxf of any age. For an exact print, ask for the PDF the office plotted.
+
 ## Markups that come without their drawing (.fdf, .xfdf)
 
 Acrobat, Bluebeam and others can send just the markups, in a small **.fdf** (or **.xfdf**) file. Open it like any drawing:
@@ -2244,6 +2262,8 @@ They need Node and Playwright (`npm install playwright`). The Windows app's need
 [pdf.js](https://mozilla.github.io/pdf.js/) (Apache-2.0) for rendering and
 [pdf-lib](https://pdf-lib.js.org/) (MIT) for writing PDFs. Both are vendored in `vendor/`
 so the app works offline.
+
+[acad-ts](https://github.com/node-projects/acad-ts) (MIT, from ACadSharp) reads the .dwg and .dxf files.
 
 [Tesseract](https://github.com/tesseract-ocr/tesseract), compiled for the web by
 [tesseract.js-core](https://github.com/naptha/tesseract.js-core) (both Apache-2.0), reads scanned sheets

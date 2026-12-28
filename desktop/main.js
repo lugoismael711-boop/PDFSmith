@@ -257,7 +257,7 @@ function ownPages() {
 /* ---------------- PDFs from Windows: double-click, Open with…, the command line ---------------- */
 let rendererReady = false;
 const pending = [];
-const OPENS = ['pdf', 'fdf', 'xfdf']; // (as js/app.js: `opens`; build/installer.nsi tells Windows the same)
+const OPENS = ['pdf', 'fdf', 'xfdf', 'dwg', 'dxf']; // (as js/app.js: `opens`; build/installer.nsi tells Windows the same)
 const canOpen = (p) => OPENS.includes(path.extname(p).slice(1).toLowerCase());
 const pdfArgs = (argv) => argv.slice(1).filter((a) => canOpen(a) && !a.startsWith('-') && fs.existsSync(a));
 async function sendPdf(p) {
@@ -288,7 +288,7 @@ ipcMain.handle('desk:ready', () => {
   return { version: app.getVersion(), pages: appVersionIn(root.dir), site: SITE }; // site: where the pages look for a newer version
 });
 ipcMain.handle('desk:open-dialog', async () => {
-  const r = await dialog.showOpenDialog(win, { title: 'Open a PDF', defaultPath: lastDir || app.getPath('documents'), filters: [{ name: 'Drawings and markups', extensions: OPENS }, { name: 'PDF', extensions: ['pdf'] }], properties: ['openFile', 'multiSelections'] });
+  const r = await dialog.showOpenDialog(win, { title: 'Open a drawing', defaultPath: lastDir || app.getPath('documents'), filters: [{ name: 'Drawings and markups', extensions: OPENS }, { name: 'PDF', extensions: ['pdf'] }], properties: ['openFile', 'multiSelections'] });
   if (r.canceled || !r.filePaths[0]) return null;
   lastDir = path.dirname(r.filePaths[0]);
   // several picked: a tab for each

@@ -306,7 +306,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.99.73';
+  const APP_VERSION = '1.99.74';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -27043,6 +27043,7 @@
   /* ---------------- files: open, save in place, save as, recent, share ---------------- */
   const canPick = 'showOpenFilePicker' in window;
   const PDF_TYPES = [{ description: 'PDF document', accept: { 'application/pdf': ['.pdf'] } }];
+  const OPEN_TYPES = [{ description: 'Drawings and markups', accept: { 'application/pdf': ['.pdf'], 'image/vnd.dwg': ['.dwg'], 'image/vnd.dxf': ['.dxf'], 'application/vnd.fdf': ['.fdf'], 'application/vnd.adobe.xfdf': ['.xfdf'] } }];
 
   /* ---------------- recent projects (stored on this device — works on iPad too) ---------------- */
   const MAX_PROJECTS = 15;
@@ -27901,7 +27902,87 @@
   }
 
   /** Files PDFSmith opens (by name, or what the device says they are). */
-  const opens = (f) => /\.(pdf|fdf|xfdf)$/i.test(f.name) || /(pdf|fdf)$/i.test(f.type || '');
+  const opens = (f) => /\.(pdf|fdf|xfdf|dwg|dxf)$/i.test(f.name) || /(pdf|fdf)$/i.test(f.type || '');
+
+  /* ---- CAD drawings (.dwg, .dxf): drawn as sheets (js/cad.js), and then a PDF like any other; the CAD file is never changed ---- */
+  let cadTurn = Promise.resolve(); // (one at a time)
+  const openCad = (name, bytes) => (cadTurn = cadTurn.then(() => cadNow(name, bytes)));
+  async function cadNow(name, bytes) {
+    const LONG = 600000, count = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+    try {
+      toast(`Reading ${name}…`, LONG);
+      const got = await PE.cad.open(name, bytes);
+      if (!got.sheets.length) throw new Error('there’s nothing drawn in it');
+      let keys = got.sheets.map((s) => s.key);
+      if (keys.length > 1 || got.refs.length) {
+        $('#toast').hidden = true;
+        while ($('#dlg').open) await wait(150);
+        keys = await cadSheets(name, got);
+        if (!keys) return false;
+      }
+      const r = await PE.cad.make(keys, (i, n) => toast(n > 1 ? `Drawing sheet ${i + 1} of ${n}…` : `Drawing ${name}…`, LONG));
+      const ok = await inTurn(() => fileNow(`${name.replace(/\.(dwg|dxf)$/i, '')}.pdf`, new Uint8Array(r.pdf), null, true));
+      if (ok !== true) return ok;
+      const has = (m) => r.missing.includes(m), refs = r.missing.filter((m) => m.startsWith('ref:')).map((m) => m.slice(4));
+      const not = [refs.length && `${refs.slice(0, 3).join(', ')}${refs.length > 3 ? ` and ${refs.length - 3} more` : ''} (not added)`, has('solids') && '3-D solids', has('pictures') && 'pictures', has('odd') && 'some objects only its own program can draw'].filter(Boolean);
+      const say = [not.length && `Not drawn: ${not.join('; ')}.`, has('letters') && 'Some letters show as “?”.'].filter(Boolean).join(' ');
+      toast(`${count(keys.length, 'sheet')} from ${name}. ${say || 'It saves as a PDF; the CAD file isn’t changed.'}`, say ? 9000 : 6000);
+      return true;
+    } catch (e) {
+      console.warn(e);
+      toast(`Could not open ${name}: ${(e && e.message) || e}`, 8000);
+      return false;
+    } finally {
+      PE.cad.end(); // (its memory goes back)
+    }
+  }
+  /** Which of its sheets to open; and the other drawings it shows, if it came without them. */
+  async function cadSheets(name, got) {
+    const many = got.sheets.length > 1, body = $('#dlg-body'), pick = document.createElement('input');
+    const uses = (l) => {
+      if (!l.length) return '<p>✓ It has every drawing it uses.</p>';
+      const several = l.length > 1;
+      return `<p>It uses ${several ? `${l.length} other drawings` : 'another drawing'}: <b>${l.slice(0, 6).map(esc).join(', ')}${l.length > 6 ? `, and ${l.length - 6} more` : ''}</b>. Without ${several ? 'them' : 'it'}, part of the plan is missing.</p><p><button type="button" class="btn" data-cad="add">Add ${several ? 'them' : 'it'}…</button></p>`;
+    };
+    Object.assign(pick, { type: 'file', multiple: true, hidden: true, id: 'cad-refs', accept: `.dwg,.dxf${isIOS ? ',application/octet-stream' : ''}` });
+    pick.addEventListener('change', async () => {
+      const files = await Promise.all([...pick.files].map(async (f) => ({ name: f.name, bytes: await f.arrayBuffer() }))), box = $('#dlg-body .cad-uses');
+      if (!files.length || !box) return;
+      const before = got.refs, okBtn = $('#dlg-ok'), several = files.length > 1;
+      okBtn.disabled = true;
+      try {
+        got.refs = (await PE.cad.refs(files)).refs;
+        box.innerHTML = uses(got.refs);
+        if (got.refs.length && got.refs.join() === before.join()) toast(`${several ? 'Those aren’t' : 'That isn’t'} among the drawings it uses`, 4000);
+      } catch (e) {
+        toast(`Could not read ${several ? 'them' : files[0].name}: ${(e && e.message) || e}`, 6000);
+      } finally {
+        okBtn.disabled = false;
+      }
+    });
+    const onTap = (e) => {
+      const b = e.target.closest('[data-cad]'), l = $$('#dlg-body [name^="cad-"]');
+      if (!b) return;
+      if (b.dataset.cad === 'add') { pick.value = ''; pick.click(); return; }
+      const all = l.some((x) => !x.checked);
+      l.forEach((x) => { x.checked = all; });
+    };
+    body.addEventListener('click', onTap);
+    body.after(pick);
+    const r = await dialog({
+      title: many ? `Sheets in ${name}` : name,
+      html: `${got.refs.length ? `<div class="cad-uses">${uses(got.refs)}</div>` : ''}${got.sheets.length > 4 ? '<p><button type="button" class="linkish" data-cad="all">All / none</button></p>' : ''}`,
+      fields: many ? got.sheets.map((s, i) => ({ name: `cad-${i}`, label: s.model ? 'Model (everything, as drawn)' : s.name, type: 'checkbox', value: s.on, cls: 'pick' })) : [],
+      ok: 'Open',
+      focus: false,
+    });
+    body.removeEventListener('click', onTap);
+    pick.remove();
+    if (!r) return null;
+    const on = many ? got.sheets.filter((s, i) => r[`cad-${i}`]) : got.sheets;
+    if (!on.length) toast('No sheet was ticked', 3000);
+    return on.length ? on.map((s) => s.key) : null;
+  }
 
   /* ---- markups that come without their drawing (.fdf, .xfdf): onto the one they were made on ---- */
   let fdfNext = null; // waiting for the PDF being picked
@@ -27992,10 +28073,11 @@
     if (!file) return;
     if (wins.other) return void toast('Open it in the main PDFSmith window', 3000);
     if (!opens(file)) {
-      toast('PDFSmith opens PDFs, and .fdf and .xfdf markups', 4000);
+      toast('PDFSmith opens PDFs, CAD drawings (.dwg, .dxf), and .fdf and .xfdf markups', 5000);
       return;
     }
     const buf = new Uint8Array(await file.arrayBuffer());
+    if (PE.cad.isCad(file.name, buf)) return openCad(file.name, buf);
     if (/\.x?fdf$/i.test(file.name) || PE.fdf.kindOf(buf)) return openFdf(file.name, buf);
     const r = await inTurn(() => fileNow(file.name, buf, handle));
     if (fdfNext && state.doc) {
@@ -28079,7 +28161,7 @@
     }
     if (!canPick) return $('#file-input').click();
     try {
-      for (const h of await window.showOpenFilePicker({ types: PDF_TYPES, multiple: true, id: 'ish-pdf' })) await openFile(await h.getFile(), h);
+      for (const h of await window.showOpenFilePicker({ types: OPEN_TYPES, multiple: true, id: 'ish-pdf' })) await openFile(await h.getFile(), h);
     } catch (e) {
       if (e && e.name === 'AbortError') return;
       console.warn(e);
@@ -31595,6 +31677,7 @@
   });
 
   $('#file-input').multiple = !isIOS; // (an iPad opens the one you tap at once; several would need a second tap)
+  if (isIOS) $('#file-input').accept += ',application/octet-stream'; // (or Files greys out the ones it has no name for, such as .dwg)
   $('#file-input').addEventListener('change', async (e) => {
     const files = [...e.target.files];
     e.target.value = '';
