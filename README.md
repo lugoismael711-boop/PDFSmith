@@ -1361,6 +1361,24 @@ read on your device, with no internet and no CAD program.
   letters of other alphabets show as “?”. It says so when a drawing has any of these.
 - AutoCAD 2000 and newer, and .dxf of any age. For an exact print, ask for the PDF the office plotted.
 
+## SketchUp models (.skp)
+
+Open a SketchUp model like any other file. It opens in 3D over your sheets, read on your device, with no internet and no
+SketchUp. The .skp is never changed.
+
+- **Look around:** one finger (or the mouse) turns it, two fingers (or the wheel) zoom and move it. **Move** makes one finger
+  move it instead. **Fit** shows all of it.
+- **Views:** the model's own scenes, and **Plan, Front, Right, Back** and **Left**, drawn straight on as elevations are.
+- **Tags** shows or hides its tags (layers): take the roof off, for example.
+- **Cut** opens it up: **Plan** looks down into a floor, **Upright** makes a section. Slide to where you want it.
+- **Measure** between two points: it takes the nearest corner or edge.
+- **Add as a sheet** puts what's on screen on a sheet, **3D-1, 3D-2…**, in the drawing that's open or in a new PDF. A straight-on
+  view comes at a usual scale (1/4" = 1'-0"…), ready to measure. Mark it up, draw spaces and take photos on it like any sheet.
+- The model keeps **its own tab** beside the drawings, to go back to it for another view. A sheet is a picture of the model as it
+  was then: open a newer model and add the view again to update it.
+- **Left out:** SketchUp's styles, shadows and section planes. Files from old and new SketchUp open; it says so when part of a model
+  couldn't be read.
+
 ## Markups that come without their drawing (.fdf, .xfdf)
 
 Acrobat, Bluebeam and others can send just the markups, in a small **.fdf** (or **.xfdf**) file. Open it like any drawing:
@@ -2264,6 +2282,9 @@ They need Node and Playwright (`npm install playwright`). The Windows app's need
 so the app works offline.
 
 [acad-ts](https://github.com/node-projects/acad-ts) (MIT, from ACadSharp) reads the .dwg and .dxf files.
+
+[openskp](https://github.com/iamahsanmehmood/openskp) (MIT) reads the .skp files, with earcut (ISC) and fflate (MIT)
+(`vendor/LICENSE-openskp.txt`).
 
 [Tesseract](https://github.com/tesseract-ocr/tesseract), compiled for the web by
 [tesseract.js-core](https://github.com/naptha/tesseract.js-core) (both Apache-2.0), reads scanned sheets

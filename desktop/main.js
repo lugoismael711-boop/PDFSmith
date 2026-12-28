@@ -42,6 +42,8 @@ try {
   start.plain = !!(last && last.program === start.program && (last.starting || start.fails >= 2));
 } catch (e) { /* the first start */ }
 if (start.plain) app.disableHardwareAcceleration();
+// 3D (a SketchUp model) on a PC with no graphics card to use: drawn by the processor. Only the app's own pages are shown here, never the web's.
+app.commandLine.appendSwitch('enable-unsafe-swiftshader');
 noteStart({ ...start, starting: true });
 let startNoted = false;
 function startedWell() {
@@ -257,7 +259,7 @@ function ownPages() {
 /* ---------------- PDFs from Windows: double-click, Open with…, the command line ---------------- */
 let rendererReady = false;
 const pending = [];
-const OPENS = ['pdf', 'fdf', 'xfdf', 'dwg', 'dxf']; // (as js/app.js: `opens`; build/installer.nsi tells Windows the same)
+const OPENS = ['pdf', 'fdf', 'xfdf', 'dwg', 'dxf', 'skp']; // (as js/app.js: `opens`; build/installer.nsi tells Windows the same)
 const canOpen = (p) => OPENS.includes(path.extname(p).slice(1).toLowerCase());
 const pdfArgs = (argv) => argv.slice(1).filter((a) => canOpen(a) && !a.startsWith('-') && fs.existsSync(a));
 async function sendPdf(p) {

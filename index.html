@@ -458,7 +458,7 @@
             <div class="start-head">
               <div>
                 <h2><img class="logo" src="icons/icon.svg" alt="" width="40" height="40" /> PDFSmith</h2>
-                <p class="muted">Pick up a recent project, open a PDF or a CAD drawing, or drag one here.</p>
+                <p class="muted">Pick up a recent project, open a PDF, a CAD drawing or a SketchUp model, or drag one here.</p>
               </div>
               <div class="drop-actions">
                 <button class="btn primary" data-action="open">Open PDF…</button>
@@ -640,7 +640,7 @@
   <div id="menu-shade" class="menu-shade" hidden></div>
   <div id="menu-box"></div>
 
-  <input type="file" id="file-input" accept="application/pdf,.pdf,.dwg,.dxf,.fdf,.xfdf" hidden />
+  <input type="file" id="file-input" accept="application/pdf,.pdf,.dwg,.dxf,.skp,.fdf,.xfdf" hidden />
   <input type="file" id="append-input" accept="application/pdf,.pdf" hidden />
   <input type="file" id="revs-input" accept="application/pdf,.pdf" multiple hidden />
   <input type="file" id="json-input" accept="application/json,.json" hidden />
@@ -951,6 +951,40 @@
   <div id="tag-card" class="tag-card" role="tooltip" hidden></div>
   <div id="fix-pick" class="tag-card pinned fix-pick" role="dialog" aria-label="Add which one?" hidden></div>
 
+  <div id="model" class="pp mdl" role="dialog" aria-modal="true" aria-label="3D model" hidden>
+    <div class="wtop">
+      <div class="pp-bar">
+        <div class="cm-title"><b id="mdl-name"></b></div>
+        <span class="grow"></span>
+        <button type="button" class="pv-x" data-mdl="close" title="Back to the sheets (Esc). The model keeps its tab" aria-label="Back to the sheets">✕</button>
+      </div>
+      <div class="tstrip" role="toolbar" aria-label="Model tools">
+        <button type="button" class="tbtn primary" data-mdl="sheet" title="What’s on screen, on a sheet to mark up"><i data-icon="addsheet"></i><span>Add as a sheet</span></button>
+        <span class="bar" aria-hidden="true"></span>
+        <button type="button" class="tbtn" data-mdl="orbit" title="One finger or the mouse turns it"><i data-icon="orbit"></i><span>Turn</span></button>
+        <button type="button" class="tbtn" data-mdl="pan" title="One finger or the mouse moves it (two fingers always do)"><i data-icon="hand"></i><span>Move</span></button>
+        <label class="tbtn pick"><i data-icon="cube"></i><span>Views</span><select id="mdl-view" aria-label="Views"></select></label>
+        <button type="button" class="tbtn" data-mdl="fit" title="All of it on screen (0)"><i data-icon="fitpage"></i><span>Fit</span></button>
+        <button type="button" class="tbtn" data-mdl="parallel" title="As on a drawing: things far away aren’t smaller"><i data-icon="parallel"></i><span>Parallel</span></button>
+        <span class="bar" aria-hidden="true"></span>
+        <button type="button" class="tbtn" data-mdl="cut" title="Cut it open: a plan or a section"><i data-icon="cutopen"></i><span>Cut</span></button>
+        <button type="button" class="tbtn" data-mdl="measure" title="Between two points"><i data-icon="dimension"></i><span>Measure</span></button>
+        <button type="button" class="tbtn" data-mdl="clear" title="Take the measurements off" hidden><i data-icon="trash"></i><span>Clear</span></button>
+        <button type="button" class="tbtn" data-mdl="tags" title="Show or hide its tags (layers)"><i data-icon="tag"></i><span>Tags</span></button>
+      </div>
+    </div>
+    <div class="mdl-stage" id="mdl-stage">
+      <p id="mdl-tip" aria-live="polite"></p>
+      <aside id="mdl-tags" class="mdl-tags" hidden></aside>
+      <div id="mdl-cut" class="mdl-cut" hidden>
+        <span class="cmp-seg"><button type="button" data-mdl-cut="plan">Plan</button><button type="button" data-mdl-cut="up">Upright</button></span>
+        <input type="range" id="mdl-at" min="5" max="995" aria-label="Where it’s cut" />
+        <output for="mdl-at"></output>
+        <button type="button" class="btn" data-mdl-cut="off">No cut</button>
+      </div>
+    </div>
+  </div>
+
   <div id="compare" class="pp cmp" role="dialog" aria-modal="true" aria-label="Compare revisions" hidden>
     <div class="wtop">
       <div class="pp-bar">
@@ -1125,6 +1159,8 @@
   <script src="js/scan.js"></script>
   <script src="js/fdf.js"></script>
   <script src="js/cad.js"></script>
+  <script src="js/skp.js"></script>
+  <script src="js/model.js"></script>
   <script src="js/split.js"></script>
   <script src="js/windows.js"></script>
   <script src="js/app.js"></script>

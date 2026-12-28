@@ -28,7 +28,11 @@ const bad = [], ok = (yes, what) => { console.log((yes ? 'ok   ' : 'FAIL ') + wh
     await a.evaluate(({ app }, f) => { app.emit('second-instance', {}, ['x', f]); }, two); await opened(p, 'Two.pdf'); const tabs = await p.evaluate(() => PE.app.tabs.list().map((x) => x.name)); ok(tabs.join() === 'One.pdf,Two.pdf', 'another one opened from Windows: a tab in the same window'); ok(await a.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length === 1), '... still one window');
     const cad = path.join(tmp, 'Base.dwg'); fs.copyFileSync(path.join(__dirname, 'files/One.dwg'), cad); const was = fs.readFileSync(cad);
     await a.evaluate(({ app }, f) => { app.emit('second-instance', {}, ['x', f]); }, cad); await opened(p, 'Base.pdf'); ok(await p.evaluate(() => PE.app.state.fileHandle === null) && fs.readFileSync(cad).equals(was), 'a CAD drawing (.dwg) opened from Windows: a sheet, and Save asks where: the .dwg stays as it is');
+    const skp = path.join(tmp, 'House.skp'); fs.copyFileSync(path.join(__dirname, 'files/House.skp'), skp); await a.evaluate(({ app }, f) => { app.emit('second-instance', {}, ['x', f]); }, skp); ok(await p.waitForFunction(() => PE.model.tab() && PE.model.tab().name === 'House.skp', null, { timeout: 15000 }).then(() => true, () => false), 'a SketchUp model (.skp) opened from Windows: in 3D');
     await a.close();
+    // a PC whose graphics driver crashed twice: the app runs without the graphics card, and 3D still opens
+    fs.writeFileSync(path.join(tmp, 'user', 'start.json'), JSON.stringify({ program: JSON.parse(fs.readFileSync(path.join(prog, 'package.json'), 'utf8')).version, fails: 2 }));
+    const q = await start([skp]); ok(await q.a.evaluate(({ app }) => app.isHardwareAccelerationEnabled()) === false && await q.p.waitForFunction(() => PE.model.tab() && PE.model.view && PE.model.view.gl, null, { timeout: 15000 }).then(() => true, () => false), 'without the graphics card (its driver crashed twice): a model still opens in 3D'); await q.a.close();
   } else if (part === 'window') {
     // a sheet pulled out into a window of its own, for a second screen
     const { a, p } = await start([one]); await opened(p, 'One.pdf'); await p.waitForTimeout(500); await mark(p); const [w] = await Promise.all([a.waitForEvent('window'), p.evaluate(() => document.querySelector('[data-action="new-window"]').click())]);

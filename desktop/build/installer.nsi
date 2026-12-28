@@ -147,6 +147,7 @@ Section "PDFSmith" SecMain
   !insertmacro AlsoOpens ".xfdf"
   !insertmacro AlsoOpens ".dwg"
   !insertmacro AlsoOpens ".dxf"
+  !insertmacro AlsoOpens ".skp"
   WriteRegStr HKCU "Software\RegisteredApplications" "PDFSmith" "Software\PDFSmith\Capabilities"
 
   ; Settings › Apps: to uninstall it
@@ -181,6 +182,7 @@ Section "Uninstall"
   !insertmacro NoMore ".xfdf"
   !insertmacro NoMore ".dwg"
   !insertmacro NoMore ".dxf"
+  !insertmacro NoMore ".skp"
   DeleteRegKey HKCU "Software\Classes\Applications\${EXE}"
   DeleteRegValue HKCU "Software\RegisteredApplications" "PDFSmith"
   DeleteRegKey HKCU "Software\PDFSmith"

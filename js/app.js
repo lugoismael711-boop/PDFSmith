@@ -306,7 +306,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.99.74';
+  const APP_VERSION = '1.99.75';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -3321,7 +3321,7 @@
         if (HW.edit || padInkMarkup() || padTextMarkup()) placePad(); // what's written goes on the drawing
         closePad();
       }
-      for (const [id, close] of [['#schedules', closeSchedules], ['#sheet-report', closeSheetReport], ['#compare', closeCompare], ['#revisions', closeRevisions], ['#typfloors', closeTypical], ['#as-review', closeReview], ['#con-lists', closeConLists], ['#room-lists', closeRoomLists], ['#print-preview', closePreview], ['#signoff', closeSignOff], ['#photo-viewer', closeViewer]]) if (!$(id).hidden) close();
+      for (const [id, close] of [['#schedules', closeSchedules], ['#sheet-report', closeSheetReport], ['#model', PE.model.hide], ['#compare', closeCompare], ['#revisions', closeRevisions], ['#typfloors', closeTypical], ['#as-review', closeReview], ['#con-lists', closeConLists], ['#room-lists', closeRoomLists], ['#print-preview', closePreview], ['#signoff', closeSignOff], ['#photo-viewer', closeViewer]]) if (!$(id).hidden) close();
       closeReview();
       closeSheetReport();
       closeCompletion();
@@ -3586,14 +3586,14 @@
     keepTabs();
     const row = $('#doctabs'), on = $('#tab-on');
     const list = tabs.map((t) => ({ n: t.n, on: t === tabOn, name: t === tabOn ? state.fileName : t.name, dirty: t !== tabOn && !!(t.kept ? t.kept.dirty : t.unsaved), later: !!t.later }));
-    const sig = JSON.stringify([list, !!state.doc]);
+    const model = PE.model.tab(), sig = JSON.stringify([list, !!state.doc, model]);
     if (sig === paintTabs.sig) return;
     const moved = paintTabs.on !== tabOn;
     paintTabs.sig = sig;
     paintTabs.on = tabOn;
-    row.querySelectorAll('[data-doc]').forEach((el) => el.remove());
+    row.querySelectorAll('[data-doc], [data-model]').forEach((el) => el.remove());
     on.hidden = !tabOn && tabs.length > 0;
-    row.classList.toggle('many', tabs.length > 1);
+    row.classList.toggle('many', tabs.length + !!model > 1);
     for (const t of list) {
       if (t.on) {
         row.append(on);
@@ -3605,6 +3605,13 @@
       el.innerHTML = `<button type="button" class="dt-go${t.dirty ? ' unsaved' : ''}" title="${esc(t.name)}${t.dirty ? ' (not saved into the file yet)' : ''}">${esc(t.name)}</button><button type="button" class="dt-x" title="Close ${esc(t.name)}" aria-label="Close ${esc(t.name)}">✕</button>`;
       row.append(el);
     }
+    if (model) { // (a 3D model: it opens over the sheets)
+      const el = document.createElement('div');
+      el.className = 'doctab';
+      el.dataset.model = '1';
+      el.innerHTML = `<button type="button" class="dt-go" title="${esc(model.name)}">${esc(model.name)}</button><button type="button" class="dt-x" title="Close ${esc(model.name)}" aria-label="Close ${esc(model.name)}">✕</button>`;
+      row.append(el);
+    }
     if (moved) tabInView();
   }
   /** The tab on screen whole in the row, however many there are. */
@@ -3614,6 +3621,7 @@
   }
   new ResizeObserver(tabInView).observe($('#doctabs'));
   $('#doctabs').addEventListener('click', (e) => {
+    if (e.target.closest('[data-model]')) return e.target.closest('.dt-x') ? PE.model.shut() : PE.model.show();
     const el = e.target.closest('[data-doc]'), t = el && tabs.find((x) => x.n === +el.dataset.doc);
     if (!t) return void (e.target.closest('#st-file') && state.doc && showStart(false));
     if (e.target.closest('.dt-x')) closeTab(t);
@@ -27043,7 +27051,7 @@
   /* ---------------- files: open, save in place, save as, recent, share ---------------- */
   const canPick = 'showOpenFilePicker' in window;
   const PDF_TYPES = [{ description: 'PDF document', accept: { 'application/pdf': ['.pdf'] } }];
-  const OPEN_TYPES = [{ description: 'Drawings and markups', accept: { 'application/pdf': ['.pdf'], 'image/vnd.dwg': ['.dwg'], 'image/vnd.dxf': ['.dxf'], 'application/vnd.fdf': ['.fdf'], 'application/vnd.adobe.xfdf': ['.xfdf'] } }];
+  const OPEN_TYPES = [{ description: 'Drawings and markups', accept: { 'application/pdf': ['.pdf'], 'image/vnd.dwg': ['.dwg'], 'image/vnd.dxf': ['.dxf'], 'application/vnd.sketchup.skp': ['.skp'], 'application/vnd.fdf': ['.fdf'], 'application/vnd.adobe.xfdf': ['.xfdf'] } }];
 
   /* ---------------- recent projects (stored on this device — works on iPad too) ---------------- */
   const MAX_PROJECTS = 15;
@@ -27902,7 +27910,7 @@
   }
 
   /** Files PDFSmith opens (by name, or what the device says they are). */
-  const opens = (f) => /\.(pdf|fdf|xfdf|dwg|dxf)$/i.test(f.name) || /(pdf|fdf)$/i.test(f.type || '');
+  const opens = (f) => /\.(pdf|fdf|xfdf|dwg|dxf|skp)$/i.test(f.name) || /(pdf|fdf)$/i.test(f.type || '');
 
   /* ---- CAD drawings (.dwg, .dxf): drawn as sheets (js/cad.js), and then a PDF like any other; the CAD file is never changed ---- */
   let cadTurn = Promise.resolve(); // (one at a time)
@@ -27983,6 +27991,25 @@
     if (!on.length) toast('No sheet was ticked', 3000);
     return on.length ? on.map((s) => s.key) : null;
   }
+
+  /* ---- SketchUp models (.skp): seen in 3D (js/model.js), and what's on screen put on a sheet ---- */
+  PE.model.start({
+    toast, dialog, esc, changed: () => paintTabs(),
+    page: () => { const p = state.doc && state.pages[state.current]; return p ? [p.vp.width, p.vp.height] : null; },
+    file: () => state.fileName,
+    labels: () => (state.pageLabels || []).map(String),
+    /** here: after the drawing's own sheets; or in a PDF of its own. */
+    async add(pdf, name, here, scale) {
+      if (!here) return inTurn(() => fileNow(name, pdf, null, true));
+      const first = state.pages.length;
+      await appendPdf(new File([pdf], name, { type: 'application/pdf' }));
+      if (state.pages.length <= first) return false; // (it said why)
+      if (scale) state.scales.pages[first] = scale;
+      changed();
+      goToPage(first, true);
+      return true;
+    },
+  });
 
   /* ---- markups that come without their drawing (.fdf, .xfdf): onto the one they were made on ---- */
   let fdfNext = null; // waiting for the PDF being picked
@@ -28073,11 +28100,12 @@
     if (!file) return;
     if (wins.other) return void toast('Open it in the main PDFSmith window', 3000);
     if (!opens(file)) {
-      toast('PDFSmith opens PDFs, CAD drawings (.dwg, .dxf), and .fdf and .xfdf markups', 5000);
+      toast('PDFSmith opens PDFs, CAD drawings (.dwg, .dxf), SketchUp models (.skp), and .fdf and .xfdf markups', 5000);
       return;
     }
     const buf = new Uint8Array(await file.arrayBuffer());
     if (PE.cad.isCad(file.name, buf)) return openCad(file.name, buf);
+    if (PE.skp.isSkp(file.name, buf)) return PE.model.open(file.name, buf);
     if (/\.x?fdf$/i.test(file.name) || PE.fdf.kindOf(buf)) return openFdf(file.name, buf);
     const r = await inTurn(() => fileNow(file.name, buf, handle));
     if (fdfNext && state.doc) {
@@ -28999,7 +29027,7 @@
   });
   const fromFile = (h, n) => ({ where: 'its folder', get: async () => ({ bytes: n.bytes, handle: h }), copy: (out) => saveAs(out) });
   /** Something open on top, or being typed: the drawing isn't changed under it. (The Completion matrix is drawn again.) */
-  const inFront = () => $('#dlg').open || ['#cam', '#photo-viewer', '#photo-editor', '#print-preview', '#con-lists', '#room-lists', '#signoff', '#stamps', '#stamp-studio', '#as-review', '#sheet-report', '#schedules', '#compare', '#revisions', '#typfloors', '#hw'].some((q) => !$(q).hidden) ||
+  const inFront = () => $('#dlg').open || ['#cam', '#photo-viewer', '#photo-editor', '#print-preview', '#con-lists', '#room-lists', '#signoff', '#stamps', '#stamp-studio', '#as-review', '#sheet-report', '#schedules', '#model', '#compare', '#revisions', '#typfloors', '#hw'].some((q) => !$(q).hidden) ||
     !!$('.cloud-modal:not([hidden])') || (document.activeElement && document.activeElement.matches('textarea, input[type="text"], input:not([type]), [contenteditable="true"]'));
   /** Whether another device changed the file since: the newer one is opened by itself (autosave on) or offered. */
   function lookForNewer() {
@@ -31880,6 +31908,7 @@
     }
     if (e.key === 'Escape' && look.v && !$('#dlg').open) return lookAt('new');
     if (e.key === 'Escape' && rc.id && !$('#dlg').open && !state.drag) return closeCheck();
+    if (!$('#model').hidden && !$('#dlg').open) return PE.model.key(e);
     if (!$('#compare').hidden && !$('#dlg').open) {
       if (e.key === 'Escape') return closeCompare();
       const v = { ArrowLeft: '-1,0', ArrowRight: '1,0', ArrowUp: '0,-1', ArrowDown: '0,1' }[e.key];

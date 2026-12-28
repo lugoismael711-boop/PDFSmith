@@ -2439,3 +2439,23 @@ button.ob-th { cursor: pointer; }
 #cm-back-chk .btn { min-height: 32px; }
 #cm-back-chk .ck-ok { background: #2e7d32; border-color: #2e7d32; color: #fff; }
 @media (max-width: 600px) { #cm-back-chk .cbi-text { display: none; } .cm-back:has(#cm-back-chk:not([hidden])) { flex-wrap: nowrap; gap: 5px; padding: 5px 7px; } .cm-back:has(#cm-back-chk:not([hidden])) .btn { padding-inline: 8px; white-space: nowrap; } #cm-back-chk { gap: 5px; flex-wrap: nowrap; } } /* (one row: the buttons say it) */
+
+/* ---------- a SketchUp model (js/model.js) ---------- */
+.mdl { background: #ecf0f4; }
+.mdl-stage { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+.mdl-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+#mdl-canvas { touch-action: none; outline: 0; cursor: grab; }
+#mdl-canvas:active { cursor: grabbing; }
+[data-tool='measure'] #mdl-canvas { cursor: crosshair; }
+.mdl-over { pointer-events: none; }
+#mdl-tip { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); margin: 0; padding: 7px 14px; border-radius: 9px; background: var(--panel); color: var(--text); box-shadow: var(--shadow); width: max-content; max-width: calc(100% - 24px); text-align: center; pointer-events: none; }
+#mdl-tip:empty { display: none; }
+.mdl-tags { position: absolute; right: 12px; top: 12px; width: 236px; max-height: calc(100% - 24px); overflow: auto; padding: 4px 12px 10px; border: 1px solid var(--border); border-radius: 12px; background: var(--panel); color: var(--text); box-shadow: var(--shadow); -webkit-overflow-scrolling: touch; }
+.mdl-tags header { display: flex; align-items: center; justify-content: space-between; min-height: 40px; }
+.mdl-tags label { display: flex; align-items: center; gap: 10px; min-height: 38px; border-top: 1px solid var(--border); cursor: pointer; }
+.mdl-tags input { flex: none; width: 18px; height: 18px; }
+.mdl-tags span { overflow: hidden; text-overflow: ellipsis; }
+.mdl-cut { position: absolute; left: 50%; bottom: max(14px, env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; align-items: center; gap: 12px; width: min(620px, calc(100% - 24px)); padding: 9px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--panel); color: var(--text); box-shadow: var(--shadow); }
+.mdl-cut input { flex: 1; min-width: 60px; height: 34px; }
+.mdl-cut output { min-width: 86px; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+@media (max-width: 640px) { .mdl-cut { flex-wrap: wrap; } .mdl-cut input { order: 5; flex: 1 0 100%; } .mdl-cut output { flex: 1; } }
