@@ -241,7 +241,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.99.68';
+  const APP_VERSION = '1.99.69';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -5321,7 +5321,8 @@
     // hidden in Columns…: back in, as it's asked for (one named for a finish is with that finish, in its room)
     const prefs = store.get('pe:cmCols', {}), hid = [...new Set(its.map((it) => it.key))].filter((k) => !cmShown({ key: k }) && !fins.has(bareKey(k)));
     if (hid.length) { hid.forEach((k) => (prefs[k] = true)); store.set('pe:cmCols', prefs); }
-    const fin = col && fins.has(bareKey(col)) && !cmShown({ key: col }, fins);
+    const fin = col && fins.has(bareKey(col)) && !cmShown({ key: col }, fins), sole = one(its.map((it) => `${it.a.id}.${it.k}`)) && (its.find((it) => !it.done) || its[0]);
+    Object.assign(cm, { itIn: null, itWant: sole ? itemKey(sole) : null }); // (just one: its notes open)
     Object.assign(cm, { filter: '', show: 'all', phase: '', trade: one(its.map((it) => it.tk)) || '', drawer: fin ? (row ? { row, col: null } : null) : col ? { row, col } : row ? { row, col: null } : null, reveal: true, hit: new Set(marks.map((a) => a.id)), hitGo: true });
     openCompletion(true);
   }
@@ -8843,7 +8844,7 @@
       else {
         const ob = e.ob ? obsHolders(a).flatMap((h) => obsOf(h.x, h.key)).find((o) => o.track && o.track.id === e.ob) : null;
         const pt = e.k != null && a.type === 'count' && a.points[e.k];
-        row({ path: pt ? spacePathAt(a.page, pt) : spacePath(a), item: ob ? ob.text.replace(/\s+/g, ' ') : ((n) => (e.old ? oldName(n) : n))(pt && a.points.length > 1 ? `${cmSubject(a)} ${e.k + 1}` : [cmSubject(a), a.label].filter(Boolean).join(' – ')), tk: tradeKey(a.forTrade) || tradeKey(ob && ob.trade) });
+        row({ path: pt ? spacePathAt(a.page, pt) : spacePath(a), item: ob ? ob.text.replace(/\s+/g, ' ') : ((n) => (e.old ? oldName(n) : n))(pt && a.points.length > 1 ? `${cmSubject(a)} ${e.k + 1}` : [a.type === 'count' && a.points.length === 1 ? `${cmSubject(a)} ${loneNo(a)}` : cmSubject(a), a.label].filter(Boolean).join(' – ')), tk: tradeKey(a.forTrade) || tradeKey(ob && ob.trade) });
       }
     });
     return out;
@@ -8977,11 +8978,21 @@
     }
     list.sort((x, y) => logOrder(x.e, y.e));
     const over = (r) => (to === 'room' ? [row.kids && pathText(restOf(row, r.path)), r.item || (!cm.trade && r.e.tr)].filter(Boolean).join(' · ') : to === 'cell' ? (r.a ? '' : `Every ${col.name}`) : r.a ? logWhere(r) : '');
-    return `<div class="lg-card"><div class="lg-head"><b>Notes and action items</b></div>${list.map((r) => logEntryHTML(r.e, esc(over(r)))).join('')}` +
+    return `<div class="lg-card"><div class="lg-head"><b>Notes and action items</b>${to === 'room' ? '' : ` <span class="muted small">on every ${esc(col.name)} ${to === 'type' ? 'everywhere' : 'here'}</span>`}</div>${list.map((r) => logEntryHTML(r.e, esc(over(r)))).join('')}` +
       `<div class="row gap"><button type="button" class="btn small" data-log-to="${to}" data-log-kind="note">＋ Note</button><button type="button" class="btn small" data-log-to="${to}" data-log-kind="act">＋ Action item</button></div></div>`;
   }
-  /** Under an item in a list: what's written on it; its button. */
-  const itemLogHTML = (it) => { const l = itemLog(it).sort(logOrder); return l.length ? `<div class="cm-lgs">${l.map((e) => logEntryHTML(e)).join('')}</div>` : ''; };
+  /* An item in a list: its box checks it off (only that); a tap on the rest of it opens its own notes and action items, to
+   * read and to add to. One open at a time (cm.it: its reference; '' none; null: not chosen yet, a list of one has it open). */
+  const itemKey = (it) => itRef(it) + (it.fin ? ':' + it.fin : '');
+  const itemOpen = (it) => (cm.it != null ? cm.it === itemKey(it) : !!(cm.drawer && cm.drawer.col && cm.drawer.row != null) && (cm.list || []).length === 1);
+  const itemMain = (it, i) => `<button type="button" class="cm-it-main" data-it="${i}" aria-expanded="${itemOpen(it)}" title="Its notes and action items">`;
+  /** Under it: what's written on it, and when it's open, the buttons to add. */
+  const itemLogHTML = (it, i) => {
+    const l = itemLog(it).sort(logOrder).map((e) => logEntryHTML(e)).join('');
+    if (i == null || !itemOpen(it)) return l ? `<div class="cm-lgs">${l}</div>` : '';
+    return `<div class="cm-lgs open"><div class="lg-head"><b>Notes and action items</b> <span class="muted small">on this one only</span></div>${l}` +
+      `<div class="row gap"><button type="button" class="btn small" data-log-to="i:${i}" data-log-kind="note">＋ Note</button><button type="button" class="btn small" data-log-to="i:${i}" data-log-kind="act">＋ Action item</button></div></div>`;
+  };
   const itemLogBtn = (i) => `<button type="button" class="cm-lg-b" data-log-to="i:${i}" title="Write a note or an action item on this one" aria-label="Note or action item">✎</button>`;
   /** The mark on a cell, a room or a column: how many action items are open (red: one is overdue), a dot for notes. */
   function logMark(m) {
@@ -9023,7 +9034,7 @@
     $('#cm-dsub').textContent = [said.length && `${said.length} to check`, `${open.length} to do`, late && `${late} overdue`, done.length && `${done.length} done`, notes.length && `${notes.length} note${notes.length > 1 ? 's' : ''}`].filter(Boolean).join(' · ');
     const one = (r) => logEntryHTML(r.e, [!cm.trade && r.tr ? `<b>${esc(r.tr)}</b>` : '', esc([logWhere(r), r.item].filter(Boolean).join(' · '))].filter(Boolean).join(' · '), `<button type="button" class="btn small" data-log-go="${esc(r.e.id)}">Show</button>`);
     const seg = `<div class="punch-filter lg-tabs">${[...(said.length ? [['check', `To check (${said.length})`]] : []), ['act', `Action items (${open.length})`], ['note', `Notes (${notes.length})`]].map(([k, t]) => `<button type="button" data-log-tab="${k}"${tab === k ? ' class="active"' : ''}>${t}</button>`).join('')}</div>`;
-    const none = tab === 'act' ? 'No action items yet. Tap ✎ on an item, or open a room or a column, and choose Action item.' : 'No notes yet. Tap ✎ on an item, or open a room or a column.';
+    const none = tab === 'act' ? 'No action items yet. Tap an item in a list, or open a room or a column, and choose Action item.' : 'No notes yet. Tap an item in a list, or open a room or a column.';
     const list = tab === 'check' ? checkHTML(said) : tab === 'act' ? open.map(one).join('') + (done.length ? `<div class="cm-ih">Done</div>${done.map(one).join('')}` : '') : notes.map(one).join('');
     $('#cm-items').innerHTML = seg + (list || `<p class="muted small cm-nothing">${none}</p>`);
     $('#cm-items').dataset.room = '';
@@ -9106,7 +9117,8 @@
       if (r) writeLog({ name: r.item || (r.path.length ? r.path[r.path.length - 1].name : LOG_NAME[r.e.kind]), where: logWhere(r) }, '', r.e.id);
     } else if (add) {
       const ctx = logCtx(add.dataset.logTo);
-      if (ctx) writeLog(ctx, add.dataset.logKind);
+      const own = add.closest('.cm-lgs.open'); // (an item's own: its card kept in sight as it grows)
+      if (ctx) writeLog(ctx, add.dataset.logKind).then(() => { const c = own && $('#cm-items .cm-lgs.open'); if (c) c.scrollIntoView({ block: 'nearest' }); });
     } else if (tab) {
       cm.drawer = { acts: tab.dataset.logTab };
       renderCompletion();
@@ -9198,8 +9210,20 @@
       }
       it.tk = tradeKey(it.tr);
     }
+    // fixtures marked one by one: numbered in their room, to tell them apart (Type A 1, Type A 2); a count of several has its own numbers
+    const lone = (it) => it.k === 0 && it.a.points.length === 1, room = (it) => `${spKey(it.path)}|${it.path.work || ''}|${it.key}`, top = new Map(), nos = new Map();
+    for (const it of out) if (it.k > 0) top.set(room(it), Math.max(top.get(room(it)) || 0, it.a.points.length));
+    for (const it of out) {
+      if (!lone(it)) continue;
+      if (!nos.has(it.a.id)) { const r = room(it), n = (top.get(r) || 0) + 1; top.set(r, n); nos.set(it.a.id, n); }
+      it.no = nos.get(it.a.id);
+    }
+    noMemo = { annots: state.annots, v: state.editVersion, n: state.annots.length, nos };
     return out;
   }
+  let noMemo = null;
+  /** A lone fixture's number in its room. */
+  const loneNo = (a) => { const m = noMemo; if (!m || m.annots !== state.annots || m.v !== state.editVersion || m.n !== state.annots.length) trackItems(); return noMemo.nos.get(a.id) || 1; };
   /* ---------- "says it's done" ----------
    * A contractor ticks an item on the list you sent; it stays open, and to check, until you say so. It's a note on the item
    * like any other (who and when, in Excel and on their next list) with says: 1, and once you've looked, ans: 'ok' or 'no'.
@@ -9281,7 +9305,7 @@
     const l = pageLabel(i);
     return /^\d+$/.test(l) ? `Page ${l}` : l;
   };
-  const cmItemName = (it) => (it.old ? oldName(cmItemName({ ...it, old: false })) : it.todo ? it.todo.text : it.ob ? it.ob.text.replace(/\s+/g, ' ') || it.ph.name : it.fin ? [FIN_NAME[it.fin], it.value].filter(Boolean).join(' – ') : it.k >= 0 ? `${it.subject} ${it.k + 1}` : [it.subject, it.a.label].filter(Boolean).join(' – '));
+  const cmItemName = (it) => (it.old ? oldName(cmItemName({ ...it, old: false })) : it.todo ? it.todo.text : it.ob ? it.ob.text.replace(/\s+/g, ' ') || it.ph.name : it.fin ? [FIN_NAME[it.fin], it.value].filter(Boolean).join(' – ') : it.k >= 0 ? `${it.subject} ${it.no || it.k + 1}` : [it.subject, it.a.label].filter(Boolean).join(' – '));
   function cmColumns(items) {
     const cols = new Map();
     for (const it of items) {
@@ -11582,27 +11606,27 @@
     if (it.todo) {
       return `<div class="cm-it td${it.done ? ' done' : ''}">` +
         `<button type="button" class="cm-chk" data-chk="${i}" aria-pressed="${it.done ? 'true' : 'false'}" aria-label="${it.done ? 'Done — tap to undo' : 'Check off'}"></button>` +
-        `<div class="cm-it-main" data-chk="${i}"><b>${esc(it.todo.text)}</b>${mixed && it.tr ? `<span class="muted small">${esc(it.tr)}</span>` : ''}` +
-        (it.done ? `<span class="cm-it-when">✓ Completed${info.when ? ' ' + esc(cmDay(info.when)) : ''}${info.by ? ' · ' + esc(info.by) : ''}</span>` : saysLine(it)) + '</div>' +
+        `${itemMain(it, i)}<b>${esc(it.todo.text)}</b>${mixed && it.tr ? `<span class="muted small">${esc(it.tr)}</span>` : ''}` +
+        (it.done ? `<span class="cm-it-when">✓ Completed${info.when ? ' ' + esc(cmDay(info.when)) : ''}${info.by ? ' · ' + esc(info.by) : ''}</span>` : saysLine(it)) + '</button>' +
         (pin ? `<button type="button" class="cm-pin" data-pin="${esc(pin.id)}" style="--st:${G.PUNCH_COLORS[pin.punch.status || 'Open'] || '#777'}" title="Show punch item #${pin.punch.no}">#${pin.punch.no}</button>` : '') +
-        `${it.done ? '' : `<button type="button" class="linkish small td-off" data-td-off="${i}" title="This room doesn’t have it: off its list">N/A</button>`}${itemLogBtn(i)}</div>${itemLogHTML(it)}`;
+        `${it.done ? '' : `<button type="button" class="linkish small td-off" data-td-off="${i}" title="This room doesn’t have it: off its list">N/A</button>`}</div>${itemLogHTML(it, i)}`;
     }
     if (it.ob) {
       return `<div class="cm-it ob${it.done ? ' done' : ''}">` +
         `<button type="button" class="cm-chk" data-chk="${i}" aria-pressed="${it.done ? 'true' : 'false'}" aria-label="${it.done ? 'Done — tap to undo' : 'Check off'}"></button>` +
         `<button type="button" class="ob-th" data-ob-photo="${i}" data-ob-thumb="${esc(it.ph.media)}" title="Its photo, full screen"></button>` +
-        `<div class="cm-it-main" data-chk="${i}"><b>${esc(cmItemName(it))}</b><span class="muted small">${esc([it.ob.track.col && it.ob.trade ? it.ob.trade : '', it.ob.con, cmDay(it.ph.added), sheetText(it.page)].filter(Boolean).join(' · '))}</span>` +
-        (it.done ? `<span class="cm-it-when">✓ Completed${info.when ? ' ' + esc(cmDay(info.when)) : ''}${info.by ? ' · ' + esc(info.by) : ''}</span>` : saysLine(it)) + '</div>' +
+        `${itemMain(it, i)}<b>${esc(cmItemName(it))}</b><span class="muted small">${esc([it.ob.track.col && it.ob.trade ? it.ob.trade : '', it.ob.con, cmDay(it.ph.added), sheetText(it.page)].filter(Boolean).join(' · '))}</span>` +
+        (it.done ? `<span class="cm-it-when">✓ Completed${info.when ? ' ' + esc(cmDay(info.when)) : ''}${info.by ? ' · ' + esc(info.by) : ''}</span>` : saysLine(it)) + '</button>' +
         (pin ? `<button type="button" class="cm-pin" data-pin="${esc(pin.id)}" style="--st:${G.PUNCH_COLORS[pin.punch.status || 'Open'] || '#777'}" title="Show punch item #${pin.punch.no}">#${pin.punch.no}</button>` : '') +
-        `<div class="ob-acts"><button type="button" class="btn small" data-go="${i}">Show</button><button type="button" class="linkish small" data-ob-off="${i}" title="Out of the matrix (it stays on its photo)">Take off</button>${itemLogBtn(i)}</div></div>` + itemLogHTML(it);
+        `<div class="ob-acts"><button type="button" class="btn small" data-go="${i}">Show</button><button type="button" class="linkish small" data-ob-off="${i}" title="Out of the matrix (it stays on its photo)">Take off</button></div></div>` + itemLogHTML(it, i);
     }
     return `<div class="cm-it${it.done ? ' done' : ''}${cm.hit && cm.hit.has(a.id) ? ' hit' : ''}">` +
       `<button type="button" class="cm-chk" data-chk="${i}" aria-pressed="${it.done ? 'true' : 'false'}" aria-label="${it.done ? 'Done — tap to undo' : 'Check off'}"></button>` +
-      `<div class="cm-it-main" data-chk="${i}"><b>${esc(cmItemName(it))}</b><span class="muted small">${esc(sheetText(it.page))}</span>` +
+      `${itemMain(it, i)}<b>${esc(cmItemName(it))}</b><span class="muted small">${esc(sheetText(it.page))}</span>` +
       (!it.fin && a.comment && it.k < 0 && !a.punch ? `<span class="cm-it-note">${esc(a.comment.slice(0, 160))}</span>` : '') +
       (!it.fin && a.item ? `<span class="cm-it-own">This one: ${esc(factsText(a.item) || (a.item.spec ? 'its own specification' : 'its own notes'))}</span>` : '') +
       (it.done ? `<span class="cm-it-when">✓ Completed${info.when ? ' ' + esc(cmDay(info.when)) : ''}${info.by ? ' · ' + esc(info.by) : ''}</span>` : saysLine(it)) +
-      '</div>' +
+      '</button>' +
       (pin ? `<button type="button" class="cm-pin" data-pin="${esc(pin.id)}" style="--st:${G.PUNCH_COLORS[pin.punch.status || 'Open'] || '#777'}" title="Show punch item #${pin.punch.no}">#${pin.punch.no}</button>` : '') +
       (!it.fin && (isMaterial(a) || a.hidden) ? (() => {
         // dimmed while its whole material is hidden
@@ -11610,7 +11634,7 @@
         const tip = a.hidden ? 'Hidden — tap to show it' : byMat ? `Hidden with every ${it.subject} — tap to hide just this one` : 'Tap to hide just this one';
         return `<button type="button" class="cm-eye-sm${a.hidden ? '' : ' on'}${byMat ? ' dim' : ''}" data-hide="${esc(a.id)}" title="${esc(tip)}${a.type === 'count' ? ' (the whole count)' : ''}">${a.hidden ? '🚫' : '👁'}</button>`;
       })() : '') +
-      `${itemLogBtn(i)}<button type="button" class="btn small" data-go="${i}">Show</button></div>${itemLogHTML(it)}`;
+      `<button type="button" class="btn small" data-go="${i}">Show</button></div>${itemLogHTML(it, i)}`;
   }
   /** A space's floor, wall, base and ceiling: what they are (typed here), and a check box when done. */
   function cmFinHTML(row, items, pins) {
@@ -11689,6 +11713,8 @@
     page(!!(row && !col));
     roomPageTop(r);
     cm.list = items;
+    const where = JSON.stringify([row ? row.key : null, col ? col.key : null, work == null ? null : work]);
+    if (cm.itIn !== where) Object.assign(cm, { itIn: where, it: cm.itWant || null, itWant: null }); // (another list: none open, or the one asked for)
     const pins = cmPins();
     const nDone = items.filter((it) => it.done).length;
     $('#cm-dtitle').textContent = row && col ? `${rowTitle(row)}${wn} · ${col.name}` : row ? rowTitle(row) + wn : `${col.name} — all spaces`;
@@ -12456,7 +12482,17 @@
     }
     const c = e.target.closest('[data-chk]');
     const it = c && cm.list[+c.dataset.chk];
-    if (it) setDone([it], !it.done);
+    if (it) return setDone([it], !it.done);
+    // the item itself: what's written on it, and to add to it
+    const m = e.target.closest('[data-it]'), mit = m && cm.list[+m.dataset.it];
+    if (!mit) return;
+    const on = m.getAttribute('aria-expanded') !== 'true';
+    cm.it = on ? itemKey(mit) : '';
+    renderCmDrawer();
+    const now = $('#cm-items').querySelector(`[data-it="${m.dataset.it}"]`);
+    if (!now) return;
+    now.focus({ preventScroll: true });
+    if (on) now.closest('.cm-it').nextElementSibling.scrollIntoView({ block: 'nearest' });
   });
   // a finish typed in: saved when you leave the box (or press Return)
   $('#cm-items').addEventListener('change', (e) => {

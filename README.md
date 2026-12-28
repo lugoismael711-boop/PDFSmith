@@ -530,7 +530,9 @@ the kitchens. When the work is nearly done, what's left becomes the punch list.
   checked off, and *—* means nothing has been typed yet.
 - **Checking off:** tap a cell. A list of its items opens with a big check box each (a count's
   points show as *Grab Bars 1, 2…*, matching the numbers on the drawing), with its location. Tap a
-  box to check it off, or use **✓ Check all** / **Clear**. Tap a room's name for [its page](#the-room-page-a-room-on-one-screen),
+  box to check it off, or use **✓ Check all** / **Clear**. Only the box checks it off: a tap on the item itself opens
+  its own [notes and action items](#notes-and-action-items). Windows and fixtures marked one by one are numbered in their
+  room, *Type A 1, Type A 2*, to tell them apart. Tap a room's name for [its page](#the-room-page-a-room-on-one-screen),
   or a column heading for that item in every room. **Undo** (or Ctrl+Z)
   takes back the last change. Each check-off records when it was made and who made it. On an iPad
   held upright, the list slides up from the bottom.
@@ -593,7 +595,9 @@ Tapping a cell or a column heading still opens its list beside the matrix.
 Write what you need to remember or get done, right where it belongs. Each one is stamped with the date, the time and
 your name.
 
-- **Where:** in the matrix, tap **✎** beside any item in a list. Tap a room, a cell or a column heading for **＋ Note** and
+- **On one item:** in the matrix, tap the item in a list (not its box). It opens with what's written on it and
+  **＋ Note** and **＋ Action item** for that one only, so each window of a takeoff has its own.
+- **On more than one:** tap a room, a cell or a column heading for **＋ Note** and
   **＋ Action item** on the room, on that item in the room, or on every one of that item. Select a markup or a space on
   the drawing and the same box is in Properties.
 - **Note or Action item:** one switch. Type it, or tap the microphone and say it. An action item can have who does it
