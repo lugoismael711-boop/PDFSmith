@@ -1038,7 +1038,8 @@ found, to check and fix. Nothing changes until you **Apply** (see
   replace the bookmarks there were.
 - **Links.** Every place a drawing names another sheet of the set becomes a link to it:
   - a detail or section bubble (*3* over *A-501*; the link takes in the whole bubble);
-  - a reference like *1/A-301*, *SIM. 2/A-501*, *DETAIL 3/A-501* or *SEE A-201*;
+  - a reference like *1/A-301*, *SIM. 2/A-501*, *DETAIL 3/A-501* or *SEE A-201*; a list of them (*A-403,A-803*) is a link
+    for each sheet;
   - each sheet in the drawing index on the cover.
 
   A callout that leaves off the *.00* (*3/A-501*) still links to *A-501.00*, and *A501* to
@@ -1746,7 +1747,8 @@ with its number. The schedule that says what each one is sits on another sheet. 
 keeps those schedules with the drawing, and the plans show them: **hover a tag** with the mouse and its
 row shows by it — the fixture's manufacturer and catalog number, its description, location, lamp,
 dimming and wattage. On iPad, **tap the tag** (with Select or Pan); the card stays until you tap
-somewhere else, with **Open the schedule**. A click with the mouse keeps it the same way.
+somewhere else, with **Open the schedule**. A click with the mouse keeps it the same way. The sheets named in its row
+(*2/A-402*; *A-403,A-803*) are links there: tap one to go to its details, and **← Back** comes back.
 
 **Read a schedule from the drawing** (the quick way): **Schedules › Read a schedule from the drawing** (or **Read
 from the drawing…** in the window), then drag a box around the schedule on its sheet — its whole table,
@@ -1772,9 +1774,11 @@ lines and its words:
   are (*LOCAL MANUAL 'ON/OFF' CONTROL*, *OCCUPANCY SENSOR*…): read as its headings, line by line, with what's
   under them (*TAG*, *AREA*…) and a title over some of its columns as its name;
 - **a dot in a cell** (●) — the narrative's devices for each area — and a ring (○): read as its value;
-- **the shape its tags are drawn in** — a hexagon, a circle, a diamond…: on the plans, only the words drawn
-  in that shape are its tags (a *2* in a hexagon, not every *2*). Its page says it (**Tags drawn in**); pick
-  *Any shape* to count every word that's one.
+- **the shape its tags are drawn in** — a hexagon, a circle, a pill (round ends), a diamond…: on the plans, only the
+  words drawn in that shape are its tags (a *2* in a hexagon, not every *2*; a *4.1.1* in its pill, not the one in a
+  note). Its page says it (**Tags drawn in**); pick *Any shape* to count every word that's one. A pill is found when its
+  outline is drawn in pieces too (two lines and two arcs), and with the drawing's lines running through it. The takeoff
+  says how many it left out for having no such shape round them; **Count them too** counts them.
 
 The window opens on what was read, with **As on the drawing** open — that part of the sheet, sharp —
 above its grid, to check it against: **every part of it** (*Part 1 of 2*, *Part 2 of 2*: the table and
@@ -1885,19 +1889,26 @@ schedule's **Takeoff** section at any time. The count markups already made get i
   them together. It works on any markup you track, not only a schedule's.
 - In Bluebeam, **Completed** means the new one is in. Bluebeam doesn't show the Demo check; it's kept in the PDF for PDFSmith.
 
-**Something wrong in it? Fix it on the drawing.** **Fix on the drawing** in the takeoff (or **Schedules › Fix the
-takeoff**, or a tap on a number in the table for just that type) lights up what's counted on the sheet:
+**Something wrong counted? Take it out on the schedule's page.** Tap a number in the takeoff's table, or a tag on the drawing and
+then **Take out of the takeoff…**: the schedule opens with a picture of every one of that type, sheet by sheet.
 
-- **Tap a wrong one: it's taken out** (grey, struck through; its count markup goes too). Tap it again to count it again.
+- Tick the ones that don't belong (the one you tapped on the drawing is ticked already), a whole sheet by its box, or **All**.
+- **Take out** takes them out of the count, their count markups too. **Undo** puts them back, all in one step.
+- Those taken out stay in the list, grey: tick one and **Count again**.
+- **See on the drawing** goes to them on that sheet.
+
+**Something missed? Add it on the drawing.** **Fix on the drawing** in the takeoff (or **Schedules › Fix the takeoff**) lights up
+what's counted on the sheet:
+
 - **Tap a missed one: it's added.** A tag that wasn't counted is added as its own type; anywhere else asks which type,
   once — the next taps add the same one (**Adding A ▾** changes it). Tap an added one to take it off.
+- **Tap a wrong one: it's taken out** (grey, struck through; its count markup goes too). Tap it again to count it again.
 - **Take out several:** drag a box around the wrong ones (a finger, the Pencil or the mouse).
 - Red, dashed: a count markup where there's no tag (from an earlier run). Tap it, and it's gone.
 
 It works on each sheet of the takeoff: turn the pages as usual. **Done** goes back to the table, which counts as you
 left it (a *−2* by the number for those taken out; **Count them all again** puts them back), as do the count
-markups and the Excel; it's kept in the PDF, and Undo puts any of it back. From a tag's card, **Take out of the
-takeoff** does just that one; a count markup you delete is out of the takeoff too, and a copy of one adds one. When the
+markups and the Excel; it's kept in the PDF, and Undo puts any of it back. A count markup you delete is out of the takeoff too, and a copy of one adds one. When the
 count markups on the drawing don't match the count, the takeoff says so: **Update them**. To begin again,
 **⋯ › Start the takeoff over…**
 

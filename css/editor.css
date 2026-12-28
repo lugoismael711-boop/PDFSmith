@@ -2107,8 +2107,30 @@ input.scd-titlein:focus { border-color: var(--accent); background: var(--panel);
 .fix-keys button { min-width: 44px; min-height: 40px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; font-weight: 700; cursor: pointer; }
 .fix-keys button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
 .scd-cnote { margin: 8px 0 0; }
+/* where a tag is counted, on its schedule's page: a picture of each one, ticked and taken out */
+.scd-where { position: relative; margin: 4px 0 14px; padding: 12px 12px 0; border: 1px solid var(--accent); border-radius: 10px; background: var(--panel); }
+.sw-h { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; padding-right: 38px; min-height: 28px; }
+.sw-p { margin: 8px 0 10px; font-size: 13.5px; }
+.sw-all { display: inline-flex; align-items: center; gap: 10px; min-height: 36px; font-weight: 600; cursor: pointer; }
+.scd-where input[type="checkbox"] { width: 20px; height: 20px; margin: 0; flex: none; accent-color: #e53935; }
+.sw-g { padding: 8px 0 12px; border-top: 1px solid var(--border); }
+.sw-s { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; min-height: 36px; font-size: 13px; }
+.sw-s label { display: flex; align-items: center; gap: 10px; min-width: 0; cursor: pointer; }
+.sw-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; margin-top: 6px; }
+.sw-t { position: relative; display: flex; flex-direction: column; min-width: 0; border: 2px solid var(--border); border-radius: 8px; overflow: hidden; background: var(--bg); cursor: pointer; }
+.sw-t input { position: absolute; top: 7px; left: 7px; }
+.sw-t canvas.asr-crop.tag { width: 100%; height: 96px; border: 0; border-radius: 0; }
+.sw-t small { padding: 5px 8px; min-height: 26px; font-size: 12px; line-height: 1.3; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sw-t:has(input:checked) { border-color: #e53935; }
+.sw-t.out canvas { opacity: 0.35; }
+.sw-t.out small { font-weight: 600; }
+.sw-t.out:has(input:checked) { border-color: var(--accent); }
+.sw-t.out input[type="checkbox"] { accent-color: var(--accent); }
+.sw-f { position: sticky; bottom: 0; display: flex; gap: 8px; margin: 0 -12px; padding: 10px 12px; border-top: 1px solid var(--border); border-radius: 0 0 9px 9px; background: var(--panel); }
+.scd-loose { padding: 8px 12px; border-left: 3px solid #ff8f00; }
+.tc-ref { padding: 0; font: inherit; font-weight: 600; }
 .tc-n { margin-left: auto; flex: none; font-size: 11.5px; font-weight: 600; color: #00897b; background: rgba(0, 137, 123, 0.1); padding: 1px 8px; border-radius: 999px; }
-@media (pointer: coarse) { .scd-cn { min-height: 34px; min-width: 44px; } }
+@media (pointer: coarse) { .scd-cn { min-height: 34px; min-width: 44px; } .tc-ref { padding: 6px 4px; margin: -6px -4px; } .sw-f .btn { min-height: 44px; } }
 /* a schedule's notes (read with it, not rows); joining it to another */
 .scd-notes { margin: 10px auto 4px; padding: 8px 12px; border-left: 3px solid var(--border); font-size: 13px; }
 .scd-notes ul { margin: 4px 0 0; padding-left: 18px; }

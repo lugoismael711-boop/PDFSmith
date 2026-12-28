@@ -306,7 +306,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.99.79';
+  const APP_VERSION = '1.99.80';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -17850,9 +17850,10 @@
   }
 
   /** What a small closed shape is: a circle (curves, or many short lines), else by its corners — a triangle, a diamond
-   *  or a square, a pentagon, a hexagon, an octagon. */
+   *  or a square, a pentagon, a hexagon, an octagon. Longer than it's high, with round ends: a pill. */
   function shapeKind(sp, w, h) {
-    if (sp.curves >= 2 && sp.curves >= sp.lines) return Math.min(w, h) / Math.max(w, h) > 0.8 ? 'circle' : 'oval';
+    const even = Math.min(w, h) / Math.max(w, h) > 0.8;
+    if (sp.curves >= 2 && sp.curves >= sp.lines) return even ? 'circle' : sp.lines ? 'pill' : 'oval';
     const tol = Math.max(w, h) * 0.03, near = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) <= tol;
     let P = sp.pts.filter((q, k) => !k || !near(q, sp.pts[k - 1]));
     if (P.length > 1 && near(P[0], P[P.length - 1])) P.pop();
@@ -17877,12 +17878,12 @@
       const slant = P.every((q, k) => { const r = P[(k + 1) % 4], dx = Math.abs(r[0] - q[0]), dy = Math.abs(r[1] - q[1]), L = Math.hypot(dx, dy); return dx > L * 0.3 && dy > L * 0.3; });
       return slant ? 'diamond' : Math.min(w, h) / Math.max(w, h) > 0.85 ? 'square' : 'rectangle';
     }
-    return n === 5 ? 'pentagon' : n === 6 ? 'hexagon' : n === 8 ? 'octagon' : n > 10 ? 'circle' : 'polygon';
+    return n === 5 ? 'pentagon' : n === 6 ? 'hexagon' : n === 8 ? 'octagon' : n > 10 ? (even ? 'circle' : 'pill') : 'polygon';
   }
   /* ---- the shapes a drawing's tags are drawn in (a hexagon, a circle…); a dot drawn in a schedule's cell ---- */
-  const SHAPE_OPTS = [['', 'Any shape'], ['circle', 'A circle'], ['hexagon', 'A hexagon'], ['diamond', 'A diamond'], ['square', 'A square'], ['triangle', 'A triangle'], ['octagon', 'An octagon'], ['pentagon', 'A pentagon']];
-  /** One kind for a tag's shape: an oval's a circle, a rectangle a square. */
-  const shapeGroup = (k) => (k === 'oval' ? 'circle' : k === 'rectangle' ? 'square' : k || '');
+  const SHAPE_OPTS = [['', 'Any shape'], ['circle', 'A circle'], ['pill', 'A pill (round ends)'], ['hexagon', 'A hexagon'], ['diamond', 'A diamond'], ['square', 'A square'], ['triangle', 'A triangle'], ['octagon', 'An octagon'], ['pentagon', 'A pentagon']];
+  /** One kind for a tag's shape: an oval's a pill, a rectangle a square. */
+  const shapeGroup = (k) => (k === 'oval' ? 'pill' : k === 'rectangle' ? 'square' : k || '');
   /** The shape a table's tags are drawn in on the drawings: as you set it, else as read (its tag column's) — '' for any. */
   const tagShapeOf = (t) => (t.tagShape === 'any' ? '' : shapeGroup(t.tagShape || (t.shapes && t.shapes[t.key]) || ''));
   /** A page's small closed shapes whose box holds a point (its drawing read: its content index). */
@@ -17891,16 +17892,57 @@
     if (!ci || !ci.ready || !ci.shapes) return [];
     return (ci.sgrid.get(cellKey(Math.floor(x / CELL), Math.floor(y / CELL))) || []).map((k) => ci.shapes[k]).filter((sh) => x >= sh.x0 && x <= sh.x1 && y >= sh.y0 && y <= sh.y1);
   }
-  /** The shape a word is drawn in — its tag's hexagon, circle, diamond…: the smallest one round it, not much bigger. */
-  function shapeAround(i, b) {
+  /** A pill (or a circle) drawn in pieces round a word — two lines and two arcs, each a stroke of its own, as CAD plots them: the
+   *  lines all round the word are found, and some of them make a pill, or it isn't one. */
+  function roundTraced(i, b) {
+    const ci = contentIndex.get(i), S = ci && ci.ready && ci.S;
+    if (!S || !ci.n) return null;
+    const cx = b.x + b.w / 2, cy = b.y + b.h / 2, at = `${r2(cx)}|${r2(cy)}`, memo = ci.traced || (ci.traced = new Map());
+    if (memo.has(at)) return memo.get(at);
+    const say = (v) => (memo.set(at, v), v), lim = Math.max(b.h * 4.5, b.w * 2.2), R = lim / 2, near = new Set();
+    for (let gx = Math.floor((cx - R) / CELL); gx <= Math.floor((cx + R) / CELL); gx++) {
+      for (let gy = Math.floor((cy - R) / CELL); gy <= Math.floor((cy + R) / CELL); gy++) for (const k of ci.grid.get(cellKey(gx, gy)) || []) near.add(k);
+    }
+    if (near.size < 4 || near.size > 8000) return say(null);
+    const N = 32, rays = [];
+    for (let a = 0; a < N; a++) {
+      const dx = Math.cos((a * 2 * Math.PI) / N), dy = Math.sin((a * 2 * Math.PI) / N), far = [];
+      const from = 0.7 * Math.min(b.w / 2 / Math.max(1e-9, Math.abs(dx)), b.h / 2 / Math.max(1e-9, Math.abs(dy))); // (past the word itself)
+      for (const k of near) {
+        const x = S[4 * k] - cx, y = S[4 * k + 1] - cy, ex = S[4 * k + 2] - S[4 * k], ey = S[4 * k + 3] - S[4 * k + 1], den = dx * ey - dy * ex;
+        if (Math.abs(den) < 1e-9) continue;
+        const t = (x * ey - y * ex) / den, u = (x * dy - y * dx) / den;
+        if (t > from && t <= R * 1.05 && u >= -0.02 && u <= 1.02) far.push(t);
+      }
+      rays.push({ dx, dy, far: far.sort((p, q) => p - q).slice(0, 24) });
+    }
+    // its right, foot, left and top: the nearest lines that way, or the next ones (a wall or bricks running through it)
+    const next = (k) => rays[k].far.filter((v, n, l) => !n || v - l[n - 1] > 0.2).slice(0, 5), mid = (p, q) => Math.abs(p - q) <= (p + q) * 0.3;
+    let best = null;
+    for (const right of next(0)) for (const left of next(16)) if (mid(right, left)) for (const foot of next(8)) for (const top of next(24)) {
+      const w = left + right, h = top + foot, r = Math.min(w, h) / 2, mx = (right - left) / 2, my = (foot - top) / 2, tol = Math.max(0.35, r * 0.08);
+      if (!mid(foot, top) || w < b.w * 1.05 || h < b.h * 1.05 || Math.max(w, h) > lim || (best && w * h >= best.area)) continue;
+      const on = (dx, dy) => Math.abs(Math.hypot(Math.max(0, Math.abs(dx - mx) - (w / 2 - r)), Math.max(0, Math.abs(dy - my) - (h / 2 - r))) - r) <= tol;
+      let miss = 0;
+      for (const q of rays) if (!q.far.some((d) => on(q.dx * d, q.dy * d)) && ++miss > N * 0.1) break;
+      if (miss <= N * 0.1) best = { kind: Math.min(w, h) / Math.max(w, h) > 0.8 ? 'circle' : 'pill', area: w * h };
+    }
+    return say(best);
+  }
+  /** The shape a word is drawn in — its tag's hexagon, circle, diamond…: the smallest one round it, not much bigger. (cell: the
+   *  table's cell it's in, whose own box isn't its shape.) */
+  function shapeAround(i, b, cell) {
     const cx = b.x + b.w / 2, cy = b.y + b.h / 2, lim = Math.max(b.h * 4.5, b.w * 2.2);
     let best = null;
     for (const sh of shapesAt(i, cx, cy)) {
       const w = sh.x1 - sh.x0, h = sh.y1 - sh.y0;
       if (sh.solid || w < b.w * 1.05 || h < b.h * 1.05 || Math.max(w, h) > lim) continue;
+      if (cell && w > cell.w * 0.9 && h > cell.h * 0.9 && shapeGroup(sh.kind) === 'square') continue;
       if (!best || w * h < (best.x1 - best.x0) * (best.y1 - best.y0)) best = sh;
     }
-    return best ? best.kind : '';
+    if (best && !['rectangle', 'square', 'polygon'].includes(best.kind)) return best.kind;
+    const round = roundTraced(i, b); // (none, or a box round it: maybe one drawn in pieces, inside that)
+    return round && (!best || round.area < (best.x1 - best.x0) * (best.y1 - best.y0)) ? round.kind : best ? best.kind : '';
   }
   /** What's drawn in a cell with no text: a dot (solid) — ●, a ring — ○. */
   function markIn(i, c) {
@@ -17915,7 +17957,7 @@
           seen.add(k);
           const sh = ci.shapes[k], w = sh.x1 - sh.x0, h = sh.y1 - sh.y0;
           if (sh.x0 < c.x - 0.5 || sh.x1 > c.x + c.w + 0.5 || sh.y0 < c.y - 0.5 || sh.y1 > c.y + c.h + 0.5) continue;
-          if (Math.max(w, h) < m * 0.15 || Math.max(w, h) > m * 0.95 || shapeGroup(sh.kind) !== 'circle') continue;
+          if (Math.max(w, h) < m * 0.15 || Math.max(w, h) > m * 0.95 || !['circle', 'pill'].includes(shapeGroup(sh.kind))) continue;
           if (sh.solid) return '●';
           if (sh.ring) mark = '○';
         }
@@ -20720,7 +20762,7 @@
       let m;
       while ((m = re.exec(ph.text))) {
         const a0 = charAlong(ph, m.index), a1 = charAlong(ph, m.index + m[0].length);
-        ph.tokens.push({ t: m[0], box: spanBox(ph, a0, Math.max(a1, a0 + ph.h * 0.3)), ph });
+        ph.tokens.push({ t: m[0], k: m.index, box: spanBox(ph, a0, Math.max(a1, a0 + ph.h * 0.3)), ph });
       }
     }
     return { W: vp.width, H: vp.height, phrases };
@@ -20877,6 +20919,14 @@
     const w = bareWord(word);
     return [w, ...w.split(/[/\\]/)].map(bareWord).find((s) => s && isSheetNo(s)) || '';
   };
+  /** A phrase's words, for the sheets they name: a list with no spaces in it (A-403,A-803) is each of its numbers. */
+  function refWords(ph) {
+    return ph.tokens.flatMap((tk) => {
+      const cut = (re) => (tk.k == null || !ph.segs ? [] : [...tk.t.matchAll(re)].filter((m) => refPart(m[0])));
+      const some = [/[^,;&+]+/g, /[^/\\]+/g].map(cut).find((l) => l.length > 1);
+      return some ? some.map((m) => ({ t: m[0], ph, box: spanBox(ph, charAlong(ph, tk.k + m.index), charAlong(ph, tk.k + m.index + m[0].length)) })) : [tk];
+    });
+  }
   /** The labels to link to: sheet number → page — also without its .00, its dashes or its dots, while that's still one sheet. */
   function sheetIndex(labels) {
     const exact = new Map(), base = new Map(), loose = new Map(), looseBase = new Map();
@@ -20955,7 +21005,7 @@
       const own = sheetNoOf(labels[i]);
       const mine = [], miss = [];
       for (const ph of pw.phrases) {
-        for (const tk of ph.tokens) {
+        for (const tk of refWords(ph)) {
           const here = homes.get(i), to = targetOf(tk.t, idx), mate = here && to != null ? onFloor.get(`${to}|${here.f}`) : null, t = mate != null ? mate : to;
           if (t === i) continue;
           const part = t == null ? refPart(tk.t) : '';
@@ -21972,10 +22022,11 @@
   }
   const snapCache = new Map(); // page → the sheet drawn once (the last two kept)
   let cropIO = null, cropQueue = Promise.resolve();
-  function hookCrops(root) {
+  function hookCrops(root, scroller) {
+    const its = root.querySelectorAll('canvas[data-crop]:not(.done)');
     if (cropIO) cropIO.disconnect();
     if (!('IntersectionObserver' in window)) {
-      root.querySelectorAll('canvas[data-crop]').forEach((c) => (cropQueue = cropQueue.then(() => drawCrop(c)).catch(() => {})));
+      its.forEach((c) => (cropQueue = cropQueue.then(() => drawCrop(c)).catch(() => {})));
       return;
     }
     cropIO = new IntersectionObserver((entries) => {
@@ -21984,8 +22035,8 @@
         cropIO.unobserve(en.target);
         cropQueue = cropQueue.then(() => drawCrop(en.target)).catch(() => {});
       }
-    }, { root: $('#asr-body'), rootMargin: '300px' });
-    root.querySelectorAll('canvas[data-crop]').forEach((c) => cropIO.observe(c));
+    }, { root: scroller || $('#asr-body'), rootMargin: '300px' });
+    its.forEach((c) => cropIO.observe(c));
   }
   async function pageSnap(i) {
     if (snapCache.has(i)) return snapCache.get(i);
@@ -22022,6 +22073,13 @@
     const dpr = Math.min(3, window.devicePixelRatio || 1);
     el.width = Math.round(cssW * dpr);
     el.height = Math.round(cssH * dpr);
+    if (kind === 'tag') {
+      // a tag, with what's round it: as wide as its picture
+      r.w = Math.min(pg.vp.width, Math.max(box.w * 5, box.h * 14, (box.h * 6 * cssW) / cssH));
+      r.h = Math.min(pg.vp.height, (r.w * cssH) / cssW);
+      r.x = Math.min(Math.max(0, box.x + box.w / 2 - r.w / 2), pg.vp.width - r.w);
+      r.y = Math.min(Math.max(0, box.y + box.h / 2 - r.h / 2), pg.vp.height - r.h);
+    }
     const snap = await pageSnap(i);
     if (!el.isConnected) return;
     const g = el.getContext('2d');
@@ -22031,9 +22089,9 @@
     g.fillRect(0, 0, el.width, el.height);
     g.drawImage(snap.c, r.x * snap.s, r.y * snap.s, r.w * snap.s, r.h * snap.s, dx, dy, dw, dh);
     // the spot: the link's box — or, in a wider picture (the note it's in), the reference
-    const mark = kind === 'link' ? box : mk.length === 4 ? { x: +mk[0], y: +mk[1], w: +mk[2], h: +mk[3] } : null;
+    const mark = kind === 'link' || kind === 'tag' ? padBox(box, kind === 'tag' ? box.h * 0.25 : 0) : mk.length === 4 ? { x: +mk[0], y: +mk[1], w: +mk[2], h: +mk[3] } : null;
     if (mark) {
-      g.strokeStyle = kind === 'ref' ? '#ff6d00' : '#1565c0';
+      g.strokeStyle = kind === 'ref' || kind === 'tag' ? '#ff6d00' : '#1565c0';
       g.lineWidth = (kind === 'ref' ? 2 : 1.5) * dpr;
       g.strokeRect(dx + (mark.x - r.x) * k, dy + (mark.y - r.y) * k, mark.w * k, mark.h * k);
     }
@@ -23459,9 +23517,9 @@
         const side = c.vert.length ? vertText(c.vert) : '';
         vals[c.c0] = [up, side].filter(Boolean).join(' ') || c.mark || '';
         // a short word alone in its cell (a tag): the shape it's drawn in — its hexagon, its circle
-        if (o.shapeAround && c.lines.length === 1 && !side && up.length <= 5) {
+        if (o.shapeAround && c.lines.length === 1 && !side && up.length <= 8) {
           const L = c.lines[0];
-          shapes[c.c0] = o.shapeAround({ x: L.x0, y: L.y0, w: L.x1 - L.x0, h: L.y1 - L.y0 });
+          shapes[c.c0] = o.shapeAround({ x: L.x0, y: L.y0, w: L.x1 - L.x0, h: L.y1 - L.y0 }, c.box);
         }
       }
       const wide = filled.length === 1 && filled[0].c1 - filled[0].c0 >= Math.max(2, nCols * 0.6);
@@ -23633,7 +23691,7 @@
     if (!words.length) return { error: 'notext' };
     const { hs, vs } = await ruledLinesIn(i, box);
     // (its drawing read for that: names written up the columns, what's drawn in a cell — a dot — and a tag's shape)
-    const opts = { vlines: verticalIn(pw, box), markIn: (c) => markIn(i, c), shapeAround: (b) => shapeAround(i, b) };
+    const opts = { vlines: verticalIn(pw, box), markIn: (c) => markIn(i, c), shapeAround: (b, cell) => shapeAround(i, b, cell) };
     const regions = tableRegions(hs, vs);
     let t = regions.length > 1 ? readRegions(words, hs, vs, regions, opts) : null;
     if (!t) t = latticeRead(words, hs, vs, opts);
@@ -23766,7 +23824,8 @@
       const ks = (t.shapes || []).map((r) => shapeGroup(r && r[c])).filter(Boolean), n = t.data.filter((r) => String(r[c] || '').trim()).length;
       if (ks.length < 2 || ks.length < n * 0.6) return '';
       const top = [...new Set(ks)].sort((a, b) => ks.filter((x) => x === b).length - ks.filter((x) => x === a).length)[0];
-      return ks.filter((x) => x === top).length >= ks.length * 0.8 ? top : '';
+      const most = (l) => ks.filter((x) => l.includes(x)).length >= ks.length * 0.8;
+      return most([top]) ? top : most(['circle', 'pill']) ? 'circle' : ''; // (short ones in circles, long ones in pills: a circle takes both)
     });
     return normSchedule({
       id: schedId(), kind: kd.k, name: freeName(title || kd.name), cols, key, rows: t.data, notes: t.notes || [], ...scopeFor(kd, i), parts: Array.isArray(parts) ? parts : [parts], by: state.author, when: new Date().toISOString(),
@@ -23852,6 +23911,7 @@
       scdSel = id;
       scdView = 'sched';
     } else scdView = 'home';
+    scdWhere = (opts && opts.where) || null;
     scdNote = (opts && opts.note) || '';
     scdFresh = (opts && opts.fresh) || [];
     endTagReview();
@@ -23932,7 +23992,12 @@
     } else h += lead ? scdPageHTML(lead) : scdHomeHTML(leads);
     const body = $('#scd-body'), st = body.scrollTop;
     if (scdShown === 'home' && shown !== 'home') scdHomeTop = st; // the landing page left: where it was
+    const drawn = new Map([...body.querySelectorAll('canvas[data-crop].done')].map((c) => [c.dataset.crop, c]));
     body.innerHTML = h;
+    // pictures drawn already: kept
+    body.querySelectorAll('canvas[data-crop]').forEach((c) => drawn.has(c.dataset.crop) && c.replaceWith(drawn.get(c.dataset.crop)));
+    if (body.querySelector('canvas[data-crop]')) hookCrops(body, body);
+    whereTicks();
     // the same page: where it was; back on the landing page: where you left it; another: its top
     body.scrollTop = shown === scdShown ? st : shown === 'home' ? scdHomeTop : 0;
     scdShown = shown;
@@ -23951,9 +24016,11 @@
     const bar = body.querySelector('.scd-crumbs'), barH = bar ? bar.offsetHeight : 0;
     const toTop = (el) => (body.scrollTop += el.getBoundingClientRect().top - body.getBoundingClientRect().top - barH - 6);
     // a table just put in it (or read into it): in view
-    const jump = scdJump && body.querySelector(scdJump === '~count' ? '.scd-count' : `.scd-table[data-sid="${CSS.escape(scdJump)}"]`);
+    const jump = scdJump && body.querySelector(scdJump === '~count' ? '.scd-count' : scdJump === '~where' ? '.scd-where' : `.scd-table[data-sid="${CSS.escape(scdJump)}"]`);
     scdJump = null;
     if (jump) toTop(jump);
+    const mine = jump && jump.matches('.scd-where') && jump.querySelector('[data-sw-on]:checked');
+    if (mine && mine.closest('.sw-t').getBoundingClientRect().bottom > body.getBoundingClientRect().bottom - 70) mine.closest('.sw-t').scrollIntoView({ block: 'center' });
     // back to its folder (the folder in where you are): it, lit up a moment
     const fold = scdFocusFold != null && body.querySelector(`tr.scd-folder[data-scd-fold="${CSS.escape(scdFocusFold)}"]`);
     scdFocusFold = null;
@@ -24080,8 +24147,9 @@
     const groups = schedKeys(s), many = groups.length > 1;
     const c = scdCount && scdCount.sid === s.id && scdCount.ver === schedVer ? scdCount : null;
     let h = `<div class="scd-count" data-sid="${esc(s.id)}"><div class="scd-ch"><b>Takeoff</b><span class="muted small">how many of each of ${many ? `its ${groups.length} tables'` : 'its'} tags on ${esc(takeName(s))}, not those in the schedule itself</span><span class="grow"></span>`;
-    if (!c) return h + '<button type="button" class="btn small primary" data-scd="take">Pick sheets and count…</button></div>' + (takeMarks(s).length ? demoHTML(s) : '') + '</div>'; // (marked up before: how far along it is)
-    if (c.busy) return h + `</div><p class="muted small" id="scd-cprog">Counting… sheet ${c.done} of ${c.pages.length}</p></div>`;
+    const where = whereHTML(leadOf(s));
+    if (!c) return h + '<button type="button" class="btn small primary" data-scd="take">Pick sheets and count…</button></div>' + where + (takeMarks(s).length ? demoHTML(s) : '') + '</div>'; // (marked up before: how far along it is)
+    if (c.busy) return h + `</div><p class="muted small" id="scd-cprog">Counting… sheet ${c.done} of ${c.pages.length}</p>${where}</div>`;
     const plus = addedOnes(), at = (t, k, i) => ((c.n.get(`${t.id}|${k}`) || new Map()).get(i) || 0) + (plus.get(`${t.id}|${k}|${i}`) || 0); // (with the ones you added)
     const lo = (t, k, i) => ((c.out && c.out.get(`${t.id}|${k}`)) || new Map()).get(i) || 0; // left out by you
     const pages = c.pages.filter((i) => groups.some(({ t, keys }) => keys.some((k) => at(t, k, i) || lo(t, k, i))));
@@ -24089,13 +24157,15 @@
     const onPage = (i) => groups.reduce((a, { t, keys }) => a + keys.reduce((b, k) => b + at(t, k, i), 0), 0);
     const all = pages.reduce((a, i) => a + onPage(i), 0);
     // picked, and nothing found there: said so (a scan has nothing to count until it's read)
+    const loose = looseHTML(s, c, all);
     const blank = (l = c.pages) => { const no = l.filter((i) => state.pages[i] && state.pages[i].words && noText(i, state.pages[i].words)); const one = no.length === 1; return no.length ? ` ${esc(sheetsText(no))} ${one ? 'hasn\'t' : 'haven\'t'} been read yet (${one ? 'a scan' : 'scans'})${PE.scan && PE.scan.can ? `: Count again reads ${one ? 'it' : 'them'} first` : ''}.` : ''; };
     const none = s.take ? c.pages.filter((i) => !pages.includes(i)) : [];
     const outN = pages.reduce((a, i) => a + groups.reduce((b, { t, keys }) => b + keys.reduce((d, k) => d + lo(t, k, i), 0), 0), 0);
-    h += `<button type="button" class="btn small" data-scd="take" title="The sheets it's counted on: tick the ones you want">Sheets…</button><button type="button" class="btn small" data-scd="count">Count again</button><button type="button" class="btn small" data-scd="fix" title="On the drawing: take out what isn't its tag, add what was missed">Fix on the drawing</button>${all ? `<button type="button" class="btn small primary" data-scd="countmk" title="A count markup for each of its tags, at each one — in the markups list, its totals and its Excel">Make count markups</button>` : ''}</div>`;
+    h += `<button type="button" class="btn small" data-scd="take" title="The sheets it's counted on: tick the ones you want">Sheets…</button><button type="button" class="btn small" data-scd="count">Count again</button><button type="button" class="btn small" data-scd="fix" title="On the drawing: add what was missed, take out what isn't its tag">Fix on the drawing</button>${all ? `<button type="button" class="btn small primary" data-scd="countmk" title="A count markup for each of its tags, at each one — in the markups list, its totals and its Excel">Make count markups</button>` : ''}</div>`;
+    h += where;
     const df = takeDiff(leadOf(s), c.pages);
     const diff = df && (df.extra || df.missing) ? `<p class="small scd-cout scd-diff"><span><b>The count markups on the drawing don't match:</b> ${[df.extra ? `${df.extra} ${df.extra === 1 ? 'is' : 'are'} where nothing is counted` : '', df.missing ? `${df.missing} ${df.missing === 1 ? 'tag has' : 'tags have'} none` : ''].filter(Boolean).join(', ')}.</span><button type="button" class="btn small" data-scd="remark">Update them</button></p>` : '';
-    if (!all && !outN) return h + diff + `<p class="muted small">None of its tags on ${esc(takeName(s))}${s.take ? '' : ` (${nSheets(c.pages.length)})`}.${blank()}</p></div>`;
+    if (!all && !outN) return h + diff + `<p class="muted small">None of its tags on ${esc(takeName(s))}${s.take ? '' : ` (${nSheets(c.pages.length)})`}.${blank()}</p>${loose}</div>`;
     h += `<div class="scd-scroll"><table class="srp-table scd-ctab"><thead><tr><th>${esc(many ? 'Tag' : s.cols[s.key] || 'Tag')}</th>${pages.map((i) => `<th class="num" title="${esc(scdSheet(i))}">${esc(sheetNoOf(pageLabel(i)) || scdSheet(i))}</th>`).join('')}<th class="num">Total</th></tr></thead><tbody>`;
     for (const { t, keys } of groups) {
       if (many) h += `<tr class="scd-csub"><td colspan="${pages.length + 2}">${esc(t.name)}</td></tr>`;
@@ -24103,16 +24173,24 @@
         const r = t.rows.find((x) => tagKey(x[t.key]) === k);
         h += `<tr><td class="b">${esc(r[t.key])}</td>${pages.map((i) => {
           const n = at(t, k, i), o = lo(t, k, i);
-          return `<td class="num">${n || o ? `<button type="button" class="scd-cn${n ? '' : ' none'}" data-scd-cn="${i}|${esc(k)}" title="See them on ${esc(scdSheet(i))}${o ? `, and the ${o} you took out` : ''}">${n}</button>${o ? `<span class="scd-lo" title="${o} taken out of the count">−${o}</span>` : ''}` : '<span class="muted">—</span>'}</td>`;
+          return `<td class="num">${n || o ? `<button type="button" class="scd-cn${n ? '' : ' none'}" data-scd-cn="${i}|${esc(k)}" title="See each one on ${esc(scdSheet(i))}, and take out the wrong ones${o ? ` (${o} out now)` : ''}">${n}</button>${o ? `<span class="scd-lo" title="${o} taken out of the count">−${o}</span>` : ''}` : '<span class="muted">—</span>'}</td>`;
         }).join('')}<td class="num b">${total(t, k) || '<span class="muted">—</span>'}</td></tr>`;
       }
     }
     h += `<tr class="scd-ctot"><td class="b">All</td>${pages.map((i) => `<td class="num b">${onPage(i)}</td>`).join('')}<td class="num b">${all}</td></tr></tbody></table></div>`;
-    h += diff;
+    h += diff + loose;
     if (outN) h += `<p class="small scd-cout"><span><b>${outN} taken out</b> of the count (−${outN === 1 ? '1' : 'n'} by its number)</span><button type="button" class="btn small" data-scd="unskip" title="Count every one you took out again">Count them all again</button></p>`;
     h += demoHTML(leadOf(s));
     if (none.length) h += `<p class="small scd-none">None of its tags on ${esc(sheetsText(none))}.${blank(none)}</p>`;
-    return h + '<p class="muted small scd-cnote">Tags counted: one tag that names several fixtures (TYP, a leader to each) counts once; a section\'s, an elevation\'s or a detail\'s number (1 over A-302) isn\'t a tag, nor the letter of a note (A. PROVIDE…). Something wrong? Tap its number, or <b>Fix on the drawing</b>: take out the wrong ones, add the missed ones.</p></div>';
+    return h + '<p class="muted small scd-cnote">Tags counted: one tag that names several fixtures (TYP, a leader to each) counts once; a section\'s, an elevation\'s or a detail\'s number (1 over A-302) isn\'t a tag, nor the letter of a note (A. PROVIDE…). Something wrong? <b>Tap its number</b> to see each one and take out the wrong ones. <b>Fix on the drawing</b> adds the missed ones.</p></div>';
+  }
+  /** Its tags written without the shape they're drawn in (a pill): not counted, and said so. Not for a bare 2 or A, that's on
+   *  every sheet for other reasons — unless nothing was counted at all. */
+  function looseHTML(s, c, all) {
+    const ts = tablesOf(s), t = ts.find((x) => tagShapeOf(x)), l = (c.loose || []).filter((k) => !all || /\d[-.]\d|[A-Z][-.]?\d|\d[-.]?[A-Z]/i.test(k)), n = l.length;
+    if (!t || !n) return '';
+    const shape = (SHAPE_OPTS.find(([v]) => v === tagShapeOf(t)) || ['', 'a shape'])[1].replace(/^A/, 'a').replace(/ \(.*/, '');
+    return `<p class="small scd-cout scd-loose"><span><b>${n} more</b> ${n === 1 ? 'isn’t' : 'aren’t'} drawn in ${esc(shape)}, so ${n === 1 ? 'it isn’t' : 'they aren’t'} counted.</span><button type="button" class="btn small" data-scd="anyshape" title="Tags drawn in: Any shape">Count ${n === 1 ? 'it' : 'them'} too</button></p>`;
   }
   const takeMarks = (lead) => { const ids = new Set(tablesOf(lead).map((t) => t.id)); return state.annots.filter((a) => a.fromSched && ids.has(a.fromSched.id) && isTracked(a)); };
   /** Old ones to demo first, for a whole takeoff: a switch, and how far along it is once it's marked up. */
@@ -24146,12 +24224,13 @@
   async function countsFor(s, onSheet) {
     const tables = tablesOf(s), sg = sheetGroups(), disc = (k) => (sg[k] && sg[k].disc) || '';
     const pages = takePages(s);
-    const n = new Map(), out = new Map(); // counted; left out by you
+    const n = new Map(), out = new Map(), loose = []; // counted; left out by you; written without their shape
     const shaped = (state.schedules || []).some((x) => tagShapeOf(x));
     for (const i of pages) {
       await pageWords(i);
       if (shaped) await readShapes(i);
       const m = tagCountsOn(i) || new Map();
+      for (const x of m.loose || []) if (x.ss.some((t) => tables.includes(t))) loose.push(x.key);
       for (const t of tables) {
         if (!schedOn(t, i, disc)) continue;
         for (const r of t.rows) {
@@ -24169,7 +24248,7 @@
       }
       if (onSheet && onSheet() === false) return null;
     }
-    return { pages, n, out };
+    return { pages, n, out, loose };
   }
   /** Takeoff…: tick the sheets a schedule's tags are counted on, discipline by discipline — ticked as you left them (at
    *  first: where its tags are shown). What you pick is kept with the schedule: its count, its Excel, its count markups. */
@@ -24302,11 +24381,12 @@
   }
   /** All a takeoff has on a sheet: its tags (off: taken out), the ones you added, and its count markups that aren't at a tag
    *  any more (stray). */
-  function fixSpots(i) {
-    const r = tagReview, leads = fixLeads(i), of = new Map(leads.flatMap((l) => tablesOf(l).map((t) => [t.id, l]))), out = [];
+  const fixSpots = (i) => spotsOn(i, fixLeads(i), tagReview && tagReview.key);
+  function spotsOn(i, leads, only) {
+    const of = new Map(leads.flatMap((l) => tablesOf(l).map((t) => [t.id, l]))), out = [];
     if (!leads.length) return out;
     for (const [key, e] of tagCountsOn(i) || []) {
-      if (r.key && key !== r.key) continue;
+      if (only && key !== only) continue;
       for (const box of e.boxes) {
         const its = leads.filter((l) => box.ss.some((x) => of.get(x.id) === l));
         if (its.length) out.push({ key, box, leads: its, off: its.every((l) => leftOut(l, i, box)) });
@@ -24314,7 +24394,7 @@
     }
     for (const a of state.annots) {
       const f = a.page === i && a.type === 'count' && a.fromSched, l = f && of.get(f.id);
-      if (!l || !(f.add || f.auto) || (r.key && f.key !== r.key) || !a.points.length) continue;
+      if (!l || !(f.add || f.auto) || (only && f.key !== only) || !a.points.length) continue;
       if (tagBoxes(i, f.id, f.key).some((b) => (f.auto || !leftOut(l, i, b)) && atTag(a, b))) continue;
       const [x, y] = a.points[0];
       out.push({ key: f.key, box: { x: x - 6, y: y - 6, w: 12, h: 12 }, leads: [l], mark: a, stray: !f.add, off: false });
@@ -24451,10 +24531,11 @@
     toast('None of its tags are in that box', 3000);
   }
   /** These on a sheet: out of the takeoff (their count markups go with them), or counted again. */
-  function fixThese(i, list, out) {
+  const fixThese = (i, list, out) => fixSheets([[i, list]], out);
+  function fixSheets(sheets, out) {
     const gone = new Set(), back = [];
     pushUndo();
-    for (const x of list) {
+    for (const [i, x] of sheets.flatMap(([k, list]) => list.map((y) => [k, y]))) {
       if (x.mark) {
         if (!x.mark.locked) gone.add(x.mark);
         continue;
@@ -24472,10 +24553,80 @@
     }
     state.annots = state.annots.filter((a) => !gone.has(a)).concat(back.filter(Boolean));
     schedChanged({ keepWindow: true });
-    changed([i]);
+    changed(sheets.map(([i]) => i));
     if (gone.size || back.length) renderLayers();
     drawFixes();
     recountQuiet();
+  }
+  /* ---- where a tag is counted, on its schedule's page: a picture of each one, sheet by sheet. Tick the wrong ones, Take out. ---- */
+  let scdWhere = null; // { lead: the schedule, key: the tag, on: Set(the ones ticked), page: the sheet it was asked from }
+  const whereId = (i, x) => (x.mark ? `m|${x.mark.id}` : tagSpot(i, x.box));
+  /** Its page opened at a tag's list (at: the one tapped on the drawing, ticked). Counted by itself when it isn't yet. */
+  function openWhere(lead, key, page, at) {
+    const w = { lead: lead.id, key, on: new Set(at ? [tagSpot(page, at)] : []), page };
+    scdJump = '~where';
+    if (scdOn(lead)) {
+      scdWhere = w;
+      renderSchedules();
+    } else openSchedules(lead.id, { where: w });
+    if (!scdCount || scdCount.sid !== lead.id || (scdCount.ver !== schedVer && !scdCount.busy)) countSchedule(lead);
+  }
+  /** The sheets that have it (those read so far), the one it was asked from first: [{ i, l: what's there }]. */
+  function whereSheets(lead) {
+    const w = scdWhere, on = takePages(lead).filter((i) => state.pages[i].words && tagCountsOn(i));
+    const down = (x, y) => (Math.abs(x.box.y - y.box.y) > Math.max(x.box.h, y.box.h) ? x.box.y - y.box.y : x.box.x - y.box.x);
+    return on.sort((a, b) => (b === w.page) - (a === w.page) || a - b).map((i) => ({ i, l: spotsOn(i, [lead], w.key).sort(down).map((x) => ({ ...x, id: whereId(i, x) })) })).filter((x) => x.l.length);
+  }
+  function whereHTML(lead) {
+    const w = scdWhere, t = w && w.lead === lead.id && tablesOf(lead).find((x) => x.rows.some((r) => tagKey(r[x.key]) === w.key));
+    if (!t) return '';
+    const row = t.rows.find((r) => tagKey(r[t.key]) === w.key), sheets = whereSheets(lead), all = sheets.flatMap((x) => x.l), inn = all.filter((x) => !x.off).length, out = all.length - inn, busy = scdCount && scdCount.sid === lead.id && scdCount.busy;
+    const tick = (attr, on, name) => `<input type="checkbox" ${attr}${on ? ' checked' : ''} aria-label="${esc(name)}" />`;
+    const say = (i, x) => (x.off ? 'Taken out' : x.stray ? 'A count markup at no tag' : x.mark ? 'Added by you' : spacePathAt(i, [x.box.x + x.box.w / 2, x.box.y + x.box.h / 2]).slice(-2).map((q) => q.name).join(' › '));
+    let h = `<div class="scd-where"><div class="sw-h"><span class="tc-key">${esc(row[t.key])}</span><b>${esc(schedLabel(t, row))}</b><span class="grow"></span><button type="button" class="tc-x" data-sw="close" title="Close the list" aria-label="Close the list">✕</button></div>` +
+      `<p class="sw-p">${all.length ? `<b>${inn} counted</b>${out ? `, ${out} taken out` : ''}. Tick the ones that don’t belong, then <b>Take out</b>.` : busy ? '' : 'None of it on these sheets.'}${busy ? ' <span class="muted">Looking on the other sheets…</span>' : ''}</p>`;
+    if (inn > 1) h += `<label class="sw-all">${tick('data-sw-all', false, 'Tick all of them')}<span>All ${inn}</span></label>`;
+    for (const { i, l } of sheets) {
+      const n = l.filter((x) => !x.off).length;
+      h += `<div class="sw-g" data-sw-g="${i}"><div class="sw-s"><label>${n ? tick(`data-sw-sheet="${i}"`, false, `Tick all on ${scdSheet(i)}`) : ''}<b>${esc(scdSheet(i))}</b><span class="muted">${n}</span></label><button type="button" class="linkish small" data-sw="see" data-sw-i="${i}" title="See them on the sheet, and add one it missed">See on the drawing</button></div><div class="sw-tiles">` +
+        l.map((x, k) => { const q = [x.box.x, x.box.y, x.box.w, x.box.h].map(r2).join('|'); return `<label class="sw-t${x.off ? ' out' : ''}">${tick(`data-sw-on="${esc(x.id)}"${x.off ? ' data-off' : ''}`, w.on.has(x.id), `${row[t.key]} on ${sheetShort(i)}, ${k + 1} of ${l.length}`)}<canvas class="asr-crop tag" data-crop="${i}|${q}|tag" aria-hidden="true"></canvas>${say(i, x) ? `<small>${esc(say(i, x))}</small>` : ''}</label>`; }).join('') + '</div></div>';
+    }
+    return h + (all.length ? '<div class="sw-f"><button type="button" class="btn primary" data-sw="out">Take out</button><button type="button" class="btn" data-sw="in" hidden>Count again</button></div>' : '') + '</div>';
+  }
+  /** What's ticked: the sheets' boxes, All, and what the buttons do. */
+  function whereTicks() {
+    const el = $('#scd-body .scd-where'), w = scdWhere;
+    if (!el || !w) return;
+    const of = (root) => [...root.querySelectorAll('[data-sw-on]:not([data-off])')], box = (c, l) => { const n = l.filter((x) => x.checked).length; if (c) [c.checked, c.indeterminate] = [n > 0 && n === l.length, n > 0 && n < l.length]; };
+    el.querySelectorAll('.sw-g').forEach((g) => box(g.querySelector('[data-sw-sheet]'), of(g)));
+    box(el.querySelector('[data-sw-all]'), of(el));
+    const n = of(el).filter((x) => x.checked).length, back = el.querySelectorAll('[data-sw-on][data-off]:checked').length, go = el.querySelector('[data-sw="out"]'), again = el.querySelector('[data-sw="in"]');
+    if (!go) return;
+    go.textContent = n ? `Take out ${n}` : 'Take out';
+    go.disabled = !n;
+    again.textContent = `Count ${back} again`;
+    again.hidden = !back;
+  }
+  function whereTick(t) {
+    const el = t.closest('.scd-where'), w = scdWhere;
+    if (!w) return;
+    const its = t.matches('[data-sw-on]') ? [t] : [...(t.matches('[data-sw-all]') ? el : t.closest('.sw-g')).querySelectorAll('[data-sw-on]:not([data-off])')];
+    for (const x of its) {
+      x.checked = t.checked;
+      if (t.checked) w.on.add(x.dataset.swOn);
+      else w.on.delete(x.dataset.swOn);
+    }
+    whereTicks();
+  }
+  /** The ticked ones: out of the takeoff (their count markups go with them), or counted again. One undo step. */
+  function whereTake(lead, out) {
+    const w = scdWhere, sheets = whereSheets(lead).map(({ i, l }) => [i, l.filter((x) => w.on.has(x.id) && !!x.off !== out)]).filter(([, l]) => l.length), n = sheets.reduce((a, [, l]) => a + l.length, 0);
+    if (!n) return;
+    w.on = new Set();
+    const live = scdCount && scdCount.sid === lead.id && !scdCount.busy;
+    fixSheets(sheets, out);
+    if (!live) countSchedule(lead); // (it was still counting: afresh)
+    toastAction(out ? `${n} of ${w.key} taken out of the takeoff` : `${n} of ${w.key} counted again`, 'Undo', undo, 6000);
   }
   /** A missed one added: a count markup there, of its type — counted with the others. */
   function addMissed(i, p, { id, key }) {
@@ -24528,7 +24679,7 @@
     if (act !== 'done') return;
     endTagReview();
     if (!r.back) return;
-    scdJump = '~count';
+    scdJump = scdWhere ? '~where' : '~count';
     $('#schedules').hidden = false;
     renderSchedules(); // its count as it is now
   });
@@ -25014,6 +25165,7 @@
   });
   $('#scd-body').addEventListener('focusout', () => (scdEditing = false));
   $('#scd-body').addEventListener('change', (e) => {
+    if (e.target.matches('[data-sw-on], [data-sw-sheet], [data-sw-all]')) return whereTick(e.target);
     if (e.target.matches('[data-scd-demo]')) return takeDemo(leadOf(schedAt(e.target)), e.target.checked);
     const t = e.target, s = schedAt(t);
     if (!s) return;
@@ -25060,7 +25212,16 @@
     const cn = e.target.closest('[data-scd-cn]');
     if (cn) {
       const [pi, ...k] = cn.dataset.scdCn.split('|');
-      return startFix({ sid: leadOf(schedAt(cn)).id, key: k.join('|'), page: +pi, back: true });
+      return openWhere(leadOf(schedAt(cn)), k.join('|'), +pi);
+    }
+    const sw = e.target.closest('[data-sw]'), wl = sw && scdWhere && schedById(scdWhere.lead);
+    if (wl) {
+      const what = sw.dataset.sw;
+      if (what === 'see') return startFix({ sid: wl.id, key: scdWhere.key, page: +sw.dataset.swI, back: true });
+      if (what === 'out' || what === 'in') return whereTake(wl, what === 'out');
+      scdWhere = null;
+      scdJump = '~count';
+      return renderSchedules();
     }
     const s = schedAt(e.target);
     const dr = e.target.closest('[data-scd-delrow]');
@@ -25108,6 +25269,12 @@
       if (!l.skip) return;
       pushUndo();
       delete l.skip;
+      schedChanged({ keepWindow: true });
+      return recountQuiet();
+    }
+    if (act === 'anyshape') {
+      pushUndo();
+      tablesOf(s).forEach((t) => (t.tagShape = 'any'));
       schedChanged({ keepWindow: true });
       return recountQuiet();
     }
@@ -25501,7 +25668,9 @@
   /** A word on a sheet as a schedule's tag: in the shape its tags are drawn in (a hexagon), when they're drawn in one. */
   const shapeOk = (sc, i, b) => {
     const need = tagShapeOf(sc);
-    return !need || (shapesReady(i) && shapeGroup(shapeAround(i, b)) === need);
+    if (!need) return true;
+    const is = shapesReady(i) && shapeGroup(shapeAround(i, b));
+    return is === need || (need === 'circle' && is === 'pill'); // (a circle stretched for a longer number is one too)
   };
   /** A word you left out of a schedule's count: it isn't one of its tags. */
   const leftOut = (sc, i, b) => {
@@ -25547,6 +25716,7 @@
         const cx = t.box.x + t.box.w / 2, cy = t.box.y + t.box.h / 2;
         if (own.some((b) => cx >= b.x && cx <= b.x + b.w && cy >= b.y && cy <= b.y + b.h)) continue;
         const ss = t.rows.filter((r) => shapeOk(r.s, i, t.box)).map((r) => r.s); // the schedules it's a tag of (their shape)
+        if (ss.length < t.rows.length) (out.loose || (out.loose = [])).push({ key: t.key, ss: t.rows.map((r) => r.s).filter((x) => !ss.includes(x)) });
         if (!ss.length) continue;
         if (!out.has(t.key)) out.set(t.key, { rows: t.rows, boxes: [] });
         out.get(t.key).boxes.push({ x: t.box.x, y: t.box.y, w: t.box.w, h: t.box.h, ss });
@@ -25561,7 +25731,7 @@
     return (e ? e.boxes.filter((b) => b.ss.includes(sc) && !leftOut(sc, i, b)).length : 0) + (addedOnes().get(`${sc.id}|${key}|${i}`) || 0);
   };
   /** A tag's card: is it counted for this schedule (not one in the schedule's own table)? */
-  const countedHere = (hit, sc) => tagBoxes(hit.page, sc.id, hit.key).some((b) => tagSpot(hit.page, b) === tagSpot(hit.page, hit.box));
+  const countedHere = (hit, sc) => takePages(sc).includes(hit.page) && tagBoxes(hit.page, sc.id, hit.key).some((b) => tagSpot(hit.page, b) === tagSpot(hit.page, hit.box));
   const wordsAsked = new WeakSet();
   /** A page's words read in the background (once): its tags can be found then. */
   function wordsSoon(i) {
@@ -25589,13 +25759,21 @@
     return null;
   }
   const tagCard = { hit: null, pinned: false, timer: 0, hoverKey: null };
+  /** A row's words, with the sheets they name to tap (2/A-402; A-403,A-803), not the one you're on. */
+  function sheetLinksIn(v, page) {
+    const idx = calloutSheets();
+    return String(v).split(/([\s,;&+]+)/).map((w, k) => {
+      const t = k % 2 || !w ? null : targetOf(w, idx);
+      return t == null || t === page ? esc(w) : `<button type="button" class="linkish tc-ref" data-tc-go="${t}" title="Go to ${esc(scdSheet(t))}">${esc(w)}</button>`;
+    }).join('');
+  }
   function tagCardHTML(hit, pinned) {
     const one = ({ s, row }) => {
       const kv = s.cols.map((h, c) => [h, row[c], c]).filter(([, v, c]) => c !== s.key && String(v || '').trim());
       const n = countOn(hit.page, s, hit.key);
       return `<div class="tc-one"><div class="tc-head"><span class="tc-key">${esc(row[s.key])}</span><span class="tc-name">${esc(s.name)}</span>${n ? `<span class="tc-n" title="Tags with ${esc(row[s.key])} on this sheet (not in the schedule itself)">${n} on this sheet</span>` : ''}</div>` +
-        (kv.length ? `<dl class="tc-kv">${kv.map(([h, v]) => `<dt>${esc(h || '—')}</dt><dd>${esc(v)}</dd>`).join('')}</dl>` : '<div class="muted small">Nothing in its row yet — type it in the schedule.</div>') +
-        (pinned ? `<div class="tc-foot"><button type="button" class="btn small" data-tc-open="${esc(s.id)}">Open the schedule</button>${countedHere(hit, s) ? `<button type="button" class="btn small" data-tc-out="${esc(s.id)}" title="It isn't one of its fixtures: not counted, no count markup on it">Take out of the takeoff</button>` : ''}</div>` : '') + '</div>';
+        (kv.length ? `<dl class="tc-kv">${kv.map(([h, v]) => `<dt>${esc(h || '—')}</dt><dd>${pinned ? sheetLinksIn(v, hit.page) : esc(v)}</dd>`).join('')}</dl>` : '<div class="muted small">Nothing in its row yet — type it in the schedule.</div>') +
+        (pinned ? `<div class="tc-foot"><button type="button" class="btn small" data-tc-open="${esc(s.id)}">Open the schedule</button>${countedHere(hit, s) ? `<button type="button" class="btn small" data-tc-out="${esc(s.id)}" title="Opens its schedule, with every one of them: tick the ones that don't belong, and take them out there">Take out of the takeoff…</button>` : ''}</div>` : '') + '</div>';
     };
     return (pinned ? '<button type="button" class="tc-x" data-tc="close" title="Close (Esc)" aria-label="Close">✕</button>' : '') + hit.rows.map(one).join('');
   }
@@ -25702,13 +25880,14 @@
   }
   $('#tag-card').addEventListener('click', (e) => {
     if (e.target.closest('[data-tc="close"]')) return hideTagCard();
-    const op = e.target.closest('[data-tc-open]'), out = e.target.closest('[data-tc-out]'), hit = tagCard.hit;
-    if (op) openSchedules(op.dataset.tcOpen);
-    const l = out && hit && leadOf(schedById(out.dataset.tcOut)), box = l && ((tagCountsOn(hit.page) || new Map()).get(hit.key) || { boxes: [] }).boxes.find((b) => tagSpot(hit.page, b) === tagSpot(hit.page, hit.box));
-    if (!box) return;
-    hideTagCard();
-    fixThese(hit.page, [{ key: hit.key, box, leads: [l], off: false }], true);
-    toastAction(`${hit.key} taken out of the takeoff`, 'Undo', undo, 7000, 'Fix others…', () => startFix({ page: hit.page }));
+    const op = e.target.closest('[data-tc-open]'), out = e.target.closest('[data-tc-out]'), go = e.target.closest('[data-tc-go]'), hit = tagCard.hit;
+    if (op) return openSchedules(op.dataset.tcOpen);
+    if (go) {
+      hideTagCard();
+      return followLink({ link: { page: +go.dataset.tcGo } }); // (← Back comes back here)
+    }
+    const l = out && hit && leadOf(schedById(out.dataset.tcOut));
+    if (l) openWhere(l, hit.key, hit.page, hit.box);
   });
   viewer.addEventListener('scroll', () => tagCard.hit && hideTagCard(), { passive: true });
   viewer.addEventListener('pointerleave', (e) => e.pointerType === 'mouse' && !tagCard.pinned && hideTagCard());

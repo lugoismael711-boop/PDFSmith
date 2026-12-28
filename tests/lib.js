@@ -32,6 +32,7 @@ const inPage = () => {
         if (x.no) g.drawText(x.no, { x: (x.w || 792) - 92, y: 20, size: 16, font: f });
         for (const [t, tx, ty, size] of x.text || []) g.drawText(t, { x: tx, y: ty, size: size || 10, font: f });
         for (const [x1, y1, x2, y2] of x.lines || []) g.drawLine({ start: { x: x1, y: y1 }, end: { x: x2, y: y2 }, thickness: 0.8 });
+        for (const [d, px, py] of x.paths || []) g.drawSvgPath(d, { x: px, y: py, borderWidth: 0.6, borderColor: PDFLib.rgb(0, 0, 0) }); // (an outline, its y down the page from there)
       }
       return d.save();
     },
