@@ -78,6 +78,7 @@
     count: '<circle cx="7" cy="8" r="3"/><circle cx="17" cy="8" r="3"/><circle cx="12" cy="17" r="3"/><path d="M15.8 16.5l1.5 1.5 3-3.5"/>',
     minus: '<path d="M5 12h14"/>',
     plus: '<path d="M12 5v14M5 12h14"/>',
+    countplus: '<circle cx="7" cy="8" r="3"/><circle cx="17" cy="8" r="3"/><path d="M12 13.5v7M8.5 17h7"/>',
     theme: '<path d="M20 14.5A8 8 0 019.5 4 8 8 0 1020 14.5z"/>',
     rotl: '<path d="M4 4v6h6"/><path d="M4 10a8 8 0 112.3 5.7"/>',
     rotr: '<path d="M20 4v6h-6"/><path d="M20 10a8 8 0 10-2.3 5.7"/>',

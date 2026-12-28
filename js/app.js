@@ -306,7 +306,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.99.80';
+  const APP_VERSION = '1.99.81';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -24182,7 +24182,7 @@
     if (outN) h += `<p class="small scd-cout"><span><b>${outN} taken out</b> of the count (−${outN === 1 ? '1' : 'n'} by its number)</span><button type="button" class="btn small" data-scd="unskip" title="Count every one you took out again">Count them all again</button></p>`;
     h += demoHTML(leadOf(s));
     if (none.length) h += `<p class="small scd-none">None of its tags on ${esc(sheetsText(none))}.${blank(none)}</p>`;
-    return h + '<p class="muted small scd-cnote">Tags counted: one tag that names several fixtures (TYP, a leader to each) counts once; a section\'s, an elevation\'s or a detail\'s number (1 over A-302) isn\'t a tag, nor the letter of a note (A. PROVIDE…). Something wrong? <b>Tap its number</b> to see each one and take out the wrong ones. <b>Fix on the drawing</b> adds the missed ones.</p></div>';
+    return h + '<p class="muted small scd-cnote">Tags counted: one tag that names several fixtures (TYP, a leader to each) counts once; a section\'s, an elevation\'s or a detail\'s number (1 over A-302) isn\'t a tag, nor the letter of a note (A. PROVIDE…). Something wrong? <b>Tap its number</b> to see each one and take out the wrong ones. <b>Add to count</b>, at the top, adds the missed ones.</p></div>';
   }
   /** Its tags written without the shape they're drawn in (a pill): not counted, and said so. Not for a bare 2 or A, that's on
    *  every sheet for other reasons — unless nothing was counted at all. */
@@ -24407,7 +24407,7 @@
     if ((state.schedules || []).some((x) => tagShapeOf(x))) await readShapes(i);
   }
   /** Fix the takeoff: on this sheet (or the first one of the takeoff). */
-  async function startFix({ sid = null, key = null, page = null, back = false } = {}) {
+  async function startFix({ sid = null, key = null, page = null, back = false, adding = false } = {}) {
     if (!state.doc) return toast('Open a PDF first');
     const leads = (state.schedules || []).filter((x) => leadOf(x) === x && (!sid || x.id === sid));
     if (!leads.length) return pickTakeoff(); // (none yet: how to get one)
@@ -24417,7 +24417,7 @@
     setTool('select');
     select(null);
     const t = key && leads.flatMap(tablesOf).find((x) => x.rows.some((r) => tagKey(r[x.key]) === key));
-    tagReview = { sid, key, add: t ? { id: t.id, key } : null, box: false, back };
+    tagReview = { sid, key: adding ? null : key, add: t ? { id: t.id, key } : null, box: false, back, adding, had: adding ? addedIds(leads) : null }; // (adding: every one that's counted is lit up, of any type)
     viewer.classList.add('fixing');
     $('#toast').hidden = true; // (what was said before isn't over the bar)
     if (i !== state.current) goToPage(i, true);
@@ -24425,12 +24425,14 @@
     await fixReady(i).catch(() => {});
     if (!tagReview) return;
     drawFixes();
-    const its = key ? fixSpots(i).map((x) => x.box) : [];
+    const its = key && !adding ? fixSpots(i).map((x) => x.box) : [];
     if (!its.length) return;
     const b = its.reduce((u, x) => unionBox(u, x));
     zoomToSpot(i, padBox(b, Math.max(40, Math.max(b.w, b.h) * 0.08)));
     drawFixes();
   }
+  /** The ones you added to these schedules' counts (their markups). */
+  const addedIds = (leads) => { const ids = new Set(leads.flatMap(tablesOf).map((t) => t.id)); return new Set(state.annots.filter((a) => a.type === 'count' && a.fromSched && a.fromSched.add && ids.has(a.fromSched.id)).map((a) => a.id)); };
   function endTagReview() {
     if (!tagReview) return;
     tagReview = null;
@@ -24469,16 +24471,19 @@
     if (!r) return;
     const i = state.current, pg = state.pages[i], leads = fixLeads(i), at = sheetShort(i), l = fixSpots(i), inn = l.filter((x) => !x.off && !x.stray), out = l.filter((x) => x.off).length, stray = l.filter((x) => x.stray).length;
     const ready = pg && pg.words && tagCountsOn(i);
+    const put = r.adding ? l.filter((x) => x.mark && !x.stray).length : 0;
+    $('#fix-bar').setAttribute('aria-label', r.adding ? 'Add to count' : 'Fix the takeoff');
     $('#fix-say').innerHTML = r.box ? '<b>Drag a box around the wrong ones</b>'
-      : !leads.length ? `<b>${esc(at)}</b> isn't in this takeoff. Its sheets are picked in Takeoff…`
+      : !leads.length ? `<b>${esc(at)}</b> isn't in this takeoff. ${r.adding ? `${Tap()} it to add the sheet.` : 'Its sheets are picked in Takeoff…'}`
         : !ready ? `Reading ${esc(at)}…`
+          : r.adding ? `<b>${Tap()} each one that was missed.</b> Those lit up are counted${put ? `, <b>${put}</b> added by you` : ''}.`
           : `<b>${r.key ? `${esc(r.key)} on ${esc(at)}` : esc(at)}: ${inn.length} counted</b>${out ? `, ${out} taken out` : ''}. ${Tap()} a wrong one to take it out, a missed one to add it.${stray ? ` Red: ${stray === 1 ? 'a count markup' : `${stray} count markups`} at no tag.` : ''}`;
     const add = $('#fix-add'), t = r.add && schedById(r.add.id), all = $('#fix-all'), some = $('#fix-box');
     add.hidden = r.box || !!r.key || !t || !leads.includes(leadOf(t));
     add.textContent = r.add ? `Adding ${r.add.key} ▾` : '';
-    all.hidden = r.box || !r.key || !(inn.length > 1 || (!inn.length && out));
+    all.hidden = r.box || r.adding || !r.key || !(inn.length > 1 || (!inn.length && out));
     all.textContent = inn.length ? `Take all ${inn.length} out` : 'Count them all again';
-    some.hidden = !r.box && !(leads.length && l.length > 1 && all.hidden);
+    some.hidden = r.adding || !r.box && !(leads.length && l.length > 1 && all.hidden);
     some.textContent = r.box ? 'Cancel' : 'Take out several';
     $('#fix-bar').hidden = false;
   }
@@ -24509,7 +24514,10 @@
     if (!r || !state.pages[i] || !state.pages[i].words) return;
     if (r.box) return toast('Drag a box around the wrong ones, or Cancel', 2500);
     const leads = fixLeads(i), x = fixSpotAt(i, p, tol);
+    if (!leads.length && r.adding && r.sid) return toastAction(`${sheetShort(i)} isn’t in this takeoff yet`, 'Add the sheet', () => takeSheet(schedById(r.sid), i), 7000);
     if (!leads.length) return toast(`${sheetShort(i)} isn't in this takeoff. Its sheets are picked in Schedules › Takeoff…`, 4500);
+    if (x && r.adding && !x.off && !x.mark) return toast(`That ${x.key} is counted already. Wrong ones are taken out on the schedule’s page: tap its number there`, 4500);
+    if (x && r.adding && x.stray) return keepStray(i, x.mark);
     if (x) return fixThese(i, [x], !x.off);
     if (had && had.p) return; // (a tap beside the types: not this one after all)
     const w = fixWordAt(i, p, tol, leads);
@@ -24519,6 +24527,22 @@
     const t = r.add && schedById(r.add.id);
     if (t && leads.includes(leadOf(t))) return addMissed(i, p, r.add);
     showFixPick(i, p);
+  }
+  /** A sheet put in a takeoff: its tags are counted there too. */
+  function takeSheet(lead, i) {
+    if (!lead) return;
+    pushUndo();
+    lead.take = [...new Set([...takePages(lead), i])].sort((a, b) => a - b);
+    syncGroup(lead);
+    schedChanged({ keepWindow: true });
+    fixReady(i).then(drawFixes).catch(() => {});
+  }
+  /** A count markup that's at no tag: counted, as one you added. */
+  function keepStray(i, a) {
+    pushUndo();
+    a.fromSched = { id: a.fromSched.id, key: a.fromSched.key, add: true };
+    changed([i]);
+    drawFixes();
   }
   /** A box drawn round several: those counted in it, taken out. */
   function fixBoxed(i, box) {
@@ -24682,6 +24706,10 @@
     scdJump = scdWhere ? '~where' : '~count';
     $('#schedules').hidden = false;
     renderSchedules(); // its count as it is now
+    if (!r.adding) return;
+    const lead = schedById(r.sid), n = lead ? [...addedIds([lead])].filter((id) => !r.had.has(id)).length : 0;
+    if (lead && !(scdCount && scdCount.sid === lead.id && (scdCount.busy || scdCount.ver === schedVer))) countSchedule(lead, true); // (not counted yet, or a sheet put in)
+    if (n) toast(`${n} added to the count`, 3500);
   });
   viewer.addEventListener('scroll', () => fixPick && fixPick.p && hideFixPick(), { passive: true });
   /** Have count markups been made for a takeoff? */
@@ -25263,6 +25291,11 @@
       return renderSchedules();
     }
     if (!s) return;
+    if (act === 'addcount') {
+      const l = leadOf(s), of = scdWhere && scdWhere.lead === l.id ? scdWhere.key : null;
+      if (!schedKeys(l).some((g) => g.keys.length)) return toast('It has no items yet: type them in, or read them from the drawing', 4500);
+      return startFix({ sid: l.id, key: of, back: true, adding: true });
+    }
     if (act === 'unskip') {
       // every one left out of its count: counted again
       const l = leadOf(s);

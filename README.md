@@ -1897,8 +1897,16 @@ then **Take out of the takeoff…**: the schedule opens with a picture of every 
 - Those taken out stay in the list, grey: tick one and **Count again**.
 - **See on the drawing** goes to them on that sheet.
 
-**Something missed? Add it on the drawing.** **Fix on the drawing** in the takeoff (or **Schedules › Fix the takeoff**) lights up
-what's counted on the sheet:
+**Something missed? Add to count**, in the toolbar at the top of the schedule. The drawing opens with everything that's counted
+lit up:
+
+- **Tap each one that was missed.** A tag is added as its own type; anywhere else asks which type, once, and the next taps add the
+  same one (**Adding A ▾** changes it). With a type's list open, that type is picked already.
+- Tapped by mistake? Tap it again and it's gone. A tap on one that's counted changes nothing; one you took out is counted again.
+- On a sheet that isn't in the takeoff, a tap offers **Add the sheet**.
+- **Done** goes back to the schedule, with them in the count. Each has its count markup on the drawing.
+
+**Fix on the drawing** in the takeoff (or **Schedules › Fix the takeoff**) does both on the sheet, adding and taking out:
 
 - **Tap a missed one: it's added.** A tag that wasn't counted is added as its own type; anywhere else asks which type,
   once — the next taps add the same one (**Adding A ▾** changes it). Tap an added one to take it off.
