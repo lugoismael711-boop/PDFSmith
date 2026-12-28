@@ -1706,15 +1706,22 @@ under its own name, kind and headings (*Table 2 of 3*), one under another. To pu
   one as a table of it (a schedule with tables: all of them). **⋯ › Take out** makes a table a schedule
   of its own again, in the same folder.
 
-Their tags are counted together — **How many** lists each table's under its name, **Make count markups**
+Their tags are counted together — **Takeoff** lists each table's under its name, **Make count markups**
 marks all of them — their tools are one **Tool Chest** set, **Tags shown on** is one for the schedule,
 and **Excel** has one sheet for it (its tables one under another, each with its name and headings) and
 one count sheet (each tag with its table). **⋯ › Delete this table…** takes just that one; its other tables
 stay (the next one heads the schedule). Kept in the PDF, as the schedules are.
 
-**How many of each:** the card says how many there are on its sheet (*3 on this sheet*). In the window,
-**How many › Count them** counts each of the schedule's tags on the sheets it's shown on — a column for
-each sheet that has some, a total for each type and for all. The schedule's own table isn't counted (nor
+**Takeoff: how many of each, on the sheets you pick.** **Takeoff…** on a schedule's page (or **Schedules ›
+Takeoff…**, or in the Schedules panel: pick the schedule at the top) lists the sheets by discipline. At first the
+ones its tags are shown on are ticked; tick the ones you want — a whole discipline by its box, all of them by
+the top one — and leave out an enlarged plan that shows the same fixtures again. **Count on 6 sheets** then counts
+each of the schedule's tags on those sheets — a column for each sheet that has some, a total for each type and for
+all, and which of the ones you picked have none (a scan has nothing to count until it's read: it says so). **Sheets…**
+changes them; **Count again** counts the same ones. What you pick is kept with the schedule, in the PDF, and follows
+its sheets when others go in or out; its Excel and its count markups are for those sheets, and a sheet you picked
+in another discipline shows the tags' rows too. (The card on the drawing says how many are on its sheet: *3 on this
+sheet*.) The schedule's own table isn't counted (nor
 a keynote list's own numbers), nor is a section's, an elevation's or a detail's number — the *1* in a callout
 bubble, over the number of a sheet in the set (*A-302*). Tap a number to see those tags on the drawing, lit
 up, and check them: **tap one that isn't its tag** and it's left out of the count (grey, struck through) —
@@ -1726,7 +1733,8 @@ markups** puts a count markup at each tag — **one for each fixture**, each its
 all the A's): *Type A*, with its catalog number as its label — so they're in the markups list, its
 totals and its Excel, like a Bluebeam count; made again, they're made over (not twice; older markups
 that joined a type's fixtures into one are replaced by one for each; fixtures you marked with its tools
-stay), and Undo takes them off. A drawing with fixtures marked that older way (one markup for each
+stay), and Undo takes them off. Markups made before on a sheet that's no longer in the takeoff stay too, unless you
+tick **Take off…** when it asks for the layer. A drawing with fixtures marked that older way (one markup for each
 type, a dashed box across the sheet round its fixtures when picked) gets one markup for each fixture
 when it's opened — each keeping its completion, the row lumped into its comment cleared (it shows in
 Properties); counts you made yourself stay as they are.

@@ -241,7 +241,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.99.64';
+  const APP_VERSION = '1.99.65';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -20979,6 +20979,7 @@
           if (state.scales.pages[src]) state.scales.pages[x.at] = clone(state.scales.pages[src]);
           for (const s of state.schedules || []) {
             if (s.scope === 'sheet' && s.pages.includes(src)) s.pages.push(x.at);
+            if (s.take && s.take.includes(src)) s.take = [...s.take, x.at].sort((a, b) => a - b);
             if (s.skip) s.skip.push(...s.skip.filter((q) => q.startsWith(`${src}|`)).map((q) => `${x.at}${q.slice(String(src).length)}`));
           }
           if (rec) for (const k of ['links', 'left', 'unlinked']) if (rec[k]) rec[k].push(...rec[k].filter((q) => q.page === src).map((q) => ({ ...clone(q), page: x.at, ...(q.to != null ? { to: go(q.to, x.f) } : {}) })));
@@ -22479,6 +22480,9 @@
     // the words on the plans you said aren't its tags (left out of its count): page|x|y of each
     if (Array.isArray(o.skip) && o.skip.length) o.skip = [...new Set(o.skip.filter((x) => typeof x === 'string'))];
     else delete o.skip;
+    // the sheets picked for its takeoff (none: where its tags are shown)
+    if (Array.isArray(o.take)) o.take = [...new Set(o.take.filter((i) => Number.isInteger(i) && i >= 0))].sort((a, b) => a - b);
+    if (!(o.take && o.take.length)) delete o.take;
     // its toolbox: the items in it, how each is marked up, their colors
     if (o.box) o.box = normBox(o.box);
     if (!o.box) delete o.box;
@@ -22496,8 +22500,18 @@
     const sg = sheetGroups();
     return (sg[i] && sg[i].disc) || '';
   };
-  /** Where a schedule's tags are looked for: its sheet, its discipline's sheets, or every sheet. */
-  const schedOn = (s, i, disc) => s.scope === 'all' || (s.scope === 'sheet' && s.pages.includes(i)) || (s.scope === 'disc' && !!s.disc && disc(i) === s.disc);
+  /** Where a schedule's tags are looked for: its sheet, its discipline's sheets, or every sheet — and any sheet picked for its takeoff. */
+  const inScope = (s, i, disc) => s.scope === 'all' || (s.scope === 'sheet' && s.pages.includes(i)) || (s.scope === 'disc' && !!s.disc && disc(i) === s.disc);
+  const schedOn = (s, i, disc) => inScope(s, i, disc) || !!(s.take && s.take.includes(i));
+  /** The sheets a schedule's tags are shown on; and those its takeoff is done on: the ones you picked, else the same. */
+  function scopePages(s) {
+    const sg = sheetGroups(), ts = tablesOf(s), disc = (k) => (sg[k] && sg[k].disc) || '';
+    return state.pages.map((_, i) => i).filter((i) => ts.some((t) => inScope(t, i, disc)));
+  }
+  function takePages(s) {
+    const own = ((leadOf(s) || s).take || []).filter((i) => state.pages[i]);
+    return own.length ? own : scopePages(s);
+  }
   function scopeFor(kd, i) {
     const d = discOfPage(i);
     return kd.sheet ? { scope: 'sheet', pages: [i], disc: d } : d ? { scope: 'disc', disc: d, pages: [i] } : { scope: 'all', disc: '', pages: [i] };
@@ -22508,6 +22522,8 @@
     for (const s of state.schedules || []) {
       s.pages = s.pages.map(fix).filter((p) => p != null);
       s.parts = s.parts.map((p) => ({ ...p, page: fix(p.page) })).filter((p) => p.page != null);
+      if (s.take) s.take = s.take.map(fix).filter((p) => p != null);
+      if (s.take && !s.take.length) delete s.take;
       if (s.skip) {
         // the words left out of its count: with their sheets (gone with a sheet taken out)
         s.skip = s.skip.map((k) => { const [pg, ...xy] = k.split('|'), q = fix(+pg); return q == null ? null : [q, ...xy].join('|'); }).filter(Boolean);
@@ -23118,7 +23134,11 @@
     const ts = tablesOf(lead);
     if (ts.length < 2) return;
     const pages = [...new Set(ts.flatMap((t) => t.pages))].sort((a, b) => a - b);
-    for (const t of ts) Object.assign(t, { scope: lead.scope, disc: lead.disc, pages: pages.slice() });
+    for (const t of ts) {
+      Object.assign(t, { scope: lead.scope, disc: lead.disc, pages: pages.slice() });
+      if (lead.take) t.take = lead.take.slice();
+      else delete t.take;
+    }
   }
   /** Its Tool Chest set kept up with it (when it has one). */
   function syncTools(lead) {
@@ -23258,7 +23278,7 @@
     const bar = body.querySelector('.scd-crumbs'), barH = bar ? bar.offsetHeight : 0;
     const toTop = (el) => (body.scrollTop += el.getBoundingClientRect().top - body.getBoundingClientRect().top - barH - 6);
     // a table just put in it (or read into it): in view
-    const jump = scdJump && body.querySelector(`.scd-table[data-sid="${CSS.escape(scdJump)}"]`);
+    const jump = scdJump && body.querySelector(scdJump === '~count' ? '.scd-count' : `.scd-table[data-sid="${CSS.escape(scdJump)}"]`);
     scdJump = null;
     if (jump) toTop(jump);
     // back to its folder (the folder in where you are): it, lit up a moment
@@ -23321,7 +23341,7 @@
     let h = `<section class="scd-table${many ? ' scd-many' : ''}" data-sid="${esc(t.id)}"><div class="scd-thead2"><div class="scd-tleft">` +
       (many ? `<div class="scd-thead">Table ${ti + 1} of ${tables.length}</div>` : '') +
       `<input type="text" class="scd-name scd-titlein"${id('scd-name')} value="${esc(t.name)}" aria-label="${many ? 'The table\'s name' : 'The schedule\'s name'}" title="Its name — type to change it" autocomplete="off" spellcheck="false" /></div>` +
-      `<div class="scd-tacts">${first ? `<button type="button" class="btn small primary" data-scd="toolbox" title="A tool for each of its items in the Tool Chest: pick one, then mark it on the drawing">${t.box && t.box.built ? 'Edit toolbox…' : 'Build toolbox…'}</button>` : ''}${from.length ? '<button type="button" class="btn small" data-scd="show" title="Where it was read — every part of it — lit up on the drawing">Show on the drawing</button>' : ''}` +
+      `<div class="scd-tacts">${first ? `<button type="button" class="btn small primary" data-scd="take" title="Pick the sheets, then count its tags on them">Takeoff…</button><button type="button" class="btn small" data-scd="toolbox" title="A tool for each of its items in the Tool Chest: pick one, then mark it on the drawing">${t.box && t.box.built ? 'Edit toolbox…' : 'Build toolbox…'}</button>` : ''}${from.length ? '<button type="button" class="btn small" data-scd="show" title="Where it was read — every part of it — lit up on the drawing">Show on the drawing</button>' : ''}` +
       `<div class="menu-wrap"><button type="button" class="btn small scd-morebtn" data-menu="${esc(menu)}" aria-haspopup="true" aria-label="More for ${esc(t.name)}" title="More: its headings, join it, put it in another schedule, file it, delete it">⋯</button>` +
       `<div class="menu right scd-menu" id="menu-${esc(menu)}" role="menu" hidden>` +
       '<button type="button" role="menuitem" data-scd="hdrrow" title="Its headings are really its first row (a line item, as a schedule\'s next part has no headings of its own): down into its rows">Headings are a row</button>' +
@@ -23375,13 +23395,18 @@
   /* ---- counting a schedule's tags on its sheets: how many of each, sheet by sheet ---- */
   let scdCount = null; // { sid (the schedule), ver, pages, done, busy, n: Map(table id|key -> Map(page -> n)) }
   const scopeName = (s) => (s.scope === 'sheet' ? (s.pages.length > 1 ? 'its sheets' : 'its sheet') : s.scope === 'disc' ? `the ${s.disc} sheets` : 'every sheet');
+  const nSheets = (n) => `${n} sheet${n === 1 ? '' : 's'}`;
+  /** Sheets by number, the first few named: A-101, A-102 and 5 more. */
+  const sheetsText = (l, most = 6) => (l.length > most + 1 ? `${l.slice(0, most).map(sheetShort).join(', ')} and ${l.length - most} more` : l.map(sheetShort).join(', '));
+  /** Where its takeoff is done, in words: the sheets you picked, else where its tags are shown. */
+  const takeName = (s) => (s.take ? (s.take.length > 3 ? `the ${nSheets(s.take.length)} you picked` : sheetsText(s.take)) : scopeName(s));
   /** A schedule's tables, each with its tags (in its rows' order). */
   const schedKeys = (s) => tablesOf(s).map((t) => ({ t, keys: [...new Set(t.rows.map((r) => tagKey(r[t.key])).filter(Boolean))] }));
   function countHTML(s) {
     const groups = schedKeys(s), many = groups.length > 1;
     const c = scdCount && scdCount.sid === s.id && scdCount.ver === schedVer ? scdCount : null;
-    let h = `<div class="scd-count" data-sid="${esc(s.id)}"><div class="scd-ch"><b>How many</b><span class="muted small">each of ${many ? `its ${groups.length} tables'` : 'its'} tags on ${esc(scopeName(s))} — not those in the schedule itself</span><span class="grow"></span>`;
-    if (!c) return h + '<button type="button" class="btn small primary" data-scd="count">Count them</button></div></div>';
+    let h = `<div class="scd-count" data-sid="${esc(s.id)}"><div class="scd-ch"><b>Takeoff</b><span class="muted small">how many of each of ${many ? `its ${groups.length} tables'` : 'its'} tags on ${esc(takeName(s))}, not those in the schedule itself</span><span class="grow"></span>`;
+    if (!c) return h + '<button type="button" class="btn small primary" data-scd="take">Pick sheets and count…</button></div></div>';
     if (c.busy) return h + `</div><p class="muted small" id="scd-cprog">Counting… sheet ${c.done} of ${c.pages.length}</p></div>`;
     const at = (t, k, i) => (c.n.get(`${t.id}|${k}`) || new Map()).get(i) || 0;
     const lo = (t, k, i) => ((c.out && c.out.get(`${t.id}|${k}`)) || new Map()).get(i) || 0; // left out by you
@@ -23389,9 +23414,12 @@
     const total = (t, k) => pages.reduce((a, i) => a + at(t, k, i), 0);
     const onPage = (i) => groups.reduce((a, { t, keys }) => a + keys.reduce((b, k) => b + at(t, k, i), 0), 0);
     const all = pages.reduce((a, i) => a + onPage(i), 0);
+    // picked, and nothing found there: said so (a scan has nothing to count until it's read)
+    const blank = (l = c.pages) => { const no = l.filter((i) => state.pages[i] && state.pages[i].words && noText(i, state.pages[i].words)); return no.length ? ` ${esc(sheetsText(no))} ${no.length === 1 ? 'has' : 'have'} little or no text to read: if ${no.length === 1 ? 'it\'s a scan' : 'they\'re scans'}, Document › Read scanned sheets, then Count again.` : ''; };
+    const none = s.take ? c.pages.filter((i) => !pages.includes(i)) : [];
     const outN = pages.reduce((a, i) => a + groups.reduce((b, { t, keys }) => b + keys.reduce((d, k) => d + lo(t, k, i), 0), 0), 0);
-    h += `<button type="button" class="btn small" data-scd="count">Count again</button>${all ? `<button type="button" class="btn small primary" data-scd="countmk" title="A count markup for each of its tags, at each one — in the markups list, its totals and its Excel">Make count markups</button>` : ''}</div>`;
-    if (!all && !outN) return h + `<p class="muted small">None of its tags on ${esc(scopeName(s))} (${c.pages.length} sheet${c.pages.length === 1 ? '' : 's'}).</p></div>`;
+    h += `<button type="button" class="btn small" data-scd="take" title="The sheets it's counted on: tick the ones you want">Sheets…</button><button type="button" class="btn small" data-scd="count">Count again</button>${all ? `<button type="button" class="btn small primary" data-scd="countmk" title="A count markup for each of its tags, at each one — in the markups list, its totals and its Excel">Make count markups</button>` : ''}</div>`;
+    if (!all && !outN) return h + `<p class="muted small">None of its tags on ${esc(takeName(s))}${s.take ? '' : ` (${nSheets(c.pages.length)})`}.${blank()}</p></div>`;
     h += `<div class="scd-scroll"><table class="srp-table scd-ctab"><thead><tr><th>${esc(many ? 'Tag' : s.cols[s.key] || 'Tag')}</th>${pages.map((i) => `<th class="num" title="${esc(scdSheet(i))}">${esc(sheetNoOf(pageLabel(i)) || scdSheet(i))}</th>`).join('')}<th class="num">Total</th></tr></thead><tbody>`;
     for (const { t, keys } of groups) {
       if (many) h += `<tr class="scd-csub"><td colspan="${pages.length + 2}">${esc(t.name)}</td></tr>`;
@@ -23405,13 +23433,14 @@
     }
     h += `<tr class="scd-ctot"><td class="b">All</td>${pages.map((i) => `<td class="num b">${onPage(i)}</td>`).join('')}<td class="num b">${all}</td></tr></tbody></table></div>`;
     if (outN) h += `<p class="small scd-cout"><span><b>${outN} left out</b> of the count — you said ${outN === 1 ? 'it isn\'t its tag' : 'they aren\'t its tags'} (−${outN === 1 ? '1' : 'n'} by its number)</span><button type="button" class="btn small" data-scd="unskip" title="Count every one you left out again">Count them all again</button></p>`;
+    if (none.length) h += `<p class="small scd-none">None of its tags on ${esc(sheetsText(none))}.${blank(none)}</p>`;
     return h + '<p class="muted small scd-cnote">Tags counted: one tag that names several fixtures (TYP, a leader to each) counts once; a section\'s, an elevation\'s or a detail\'s number (1 over A-302) isn\'t a tag. Tap a number to see them on the drawing — there, tap one that isn\'t its tag to leave it out.</p></div>';
   }
   /** How many of each of a schedule's tags (all its tables') on each sheet they're shown on (each sheet's words read,
    *  once): by table and tag. */
   async function countsFor(s, onSheet) {
     const tables = tablesOf(s), sg = sheetGroups(), disc = (k) => (sg[k] && sg[k].disc) || '';
-    const pages = state.pages.map((_, i) => i).filter((i) => tables.some((t) => schedOn(t, i, disc)));
+    const pages = takePages(s);
     const n = new Map(), out = new Map(); // counted; left out by you
     const shaped = (state.schedules || []).some((x) => tagShapeOf(x));
     for (const i of pages) {
@@ -23437,11 +23466,82 @@
     }
     return { pages, n, out };
   }
+  /** Takeoff…: tick the sheets a schedule's tags are counted on, discipline by discipline — ticked as you left them (at
+   *  first: where its tags are shown). What you pick is kept with the schedule: its count, its Excel, its count markups. */
+  async function pickTakeoff(sid) {
+    if (!state.doc) return toast('Open a PDF first');
+    const leads = (state.schedules || []).filter((x) => leadOf(x) === x).sort((a, b) => String(a.name).localeCompare(String(b.name), undefined, { numeric: true }));
+    if (!leads.length) {
+      const r = await dialog({ title: 'Takeoff from a schedule', html: '<p>This drawing has no schedules yet. Drag a box around one on its sheet and it’s read for you. Then pick the sheets to count its tags on.</p>', ok: 'Read a schedule', focus: false });
+      return r ? startReadSchedule() : undefined;
+    }
+    let lead = (sid && leadOf(schedById(sid))) || leads.find((x) => x.id === scdSel) || leads[0], on = new Set();
+    const groups = groupByDisc(sheetGroups()), shut = new Set(), total = state.pages.length;
+    const wait = dialog({
+      title: 'Takeoff', ok: 'Count', focus: false,
+      html: (leads.length > 1 ? `<label class="dlg-field">Schedule<select name="tk-s">${leads.map((x) => `<option value="${esc(x.id)}"${x === lead ? ' selected' : ''}>${esc(x.name || 'Schedule')}</option>`).join('')}</select></label>` : `<p class="tk-one"><b>${esc(lead.name || 'Schedule')}</b></p>`) +
+        '<div class="tb-top"><label class="tb-all"><input type="checkbox" data-tk="all" /><span id="tk-n"></span></label></div><div class="tb-list tk-list" id="tk-list"></div>',
+    });
+    const body = $('#dlg-body'), ok = $('#dlg-ok'), list = $('#tk-list'), box = (el, n, of) => { el.checked = n === of; el.indeterminate = n > 0 && n < of; };
+    const tops = () => {
+      box(body.querySelector('[data-tk="all"]'), on.size, total);
+      $('#tk-n').textContent = `${on.size} of ${nSheets(total)}`;
+      groups.forEach((g, k) => {
+        const n = g.rows.filter((r) => on.has(r.page)).length;
+        box(list.querySelector(`[data-tk="disc"][data-k="${k}"]`), n, g.rows.length);
+        list.querySelector(`[data-tk-n="${k}"]`).textContent = `${n} of ${g.rows.length}`;
+      });
+      list.querySelectorAll('[data-tk="on"]').forEach((el) => { el.checked = on.has(+el.dataset.p); });
+      ok.textContent = on.size ? `Count on ${nSheets(on.size)}` : 'Count';
+      ok.disabled = !on.size;
+    };
+    const fill = () => {
+      on = new Set(takePages(lead));
+      // a discipline with none ticked: shut, a tap on it opens it
+      shut.clear();
+      if (on.size) groups.forEach((g, k) => g.rows.some((r) => on.has(r.page)) || shut.add(k));
+      list.innerHTML = groups.map((g, k) => `<div class="tk-disc${shut.has(k) ? ' shut' : ''}" data-k="${k}"><div class="tb-tab tk-h"><input type="checkbox" data-tk="disc" data-k="${k}" aria-label="All of ${esc(g.title)}" /><button type="button" class="tk-fold" data-tk-fold="${k}" aria-expanded="${!shut.has(k)}"><span>${esc(g.title)}</span><small data-tk-n="${k}"></small><i aria-hidden="true"></i></button></div>` +
+        `<div class="tk-rows">${g.rows.map((r) => `<div class="tb-row"><label class="tb-it"><input type="checkbox" data-tk="on" data-p="${r.page}" /><span><b>${esc(r.no || `Page ${r.page + 1}`)}</b>${r.name ? `<small>${esc(r.name)}</small>` : ''}</span></label></div>`).join('')}</div></div>`).join('');
+      tops();
+    };
+    const change = (e) => {
+      const el = e.target, what = el.dataset.tk, put = (pages) => pages.forEach((i) => (el.checked ? on.add(i) : on.delete(i)));
+      if (el.name === 'tk-s') { lead = schedById(el.value); return fill(); }
+      if (what === 'all') put(state.pages.map((_, i) => i));
+      if (what === 'disc') put(groups[+el.dataset.k].rows.map((r) => r.page));
+      if (what === 'on') put([+el.dataset.p]);
+      if (what) tops();
+    };
+    const fold = (e) => {
+      const b = e.target.closest('[data-tk-fold]');
+      if (b) b.setAttribute('aria-expanded', String(!b.closest('.tk-disc').classList.toggle('shut')));
+    };
+    body.addEventListener('change', change);
+    body.addEventListener('click', fold);
+    fill();
+    const done = await wait;
+    body.removeEventListener('change', change);
+    body.removeEventListener('click', fold);
+    ok.disabled = false;
+    if (!done || !on.size || !(state.schedules || []).includes(lead)) return;
+    const now = [...on].sort((a, b) => a - b), same = (a, b) => a.join() === b.join();
+    if (!same(now, takePages(lead))) {
+      pushUndo();
+      if (same(now, scopePages(lead))) delete lead.take; // where its tags are shown: a sheet added there later counts too
+      else lead.take = now;
+      syncGroup(lead);
+      schedChanged({ keepWindow: true });
+    }
+    if ($('#schedules').hidden || scdView !== 'sched' || leadOf(schedById(scdSel)) !== lead) openSchedules(lead.id);
+    tablesOf(lead).forEach((t) => scdPicOpen.delete(t.id)); // read and checked: its picture folded, the count on top
+    await countSchedule(lead, true);
+  }
   /** Count them (the window): sheet by sheet, how far it's got shown — all of the schedule's tables. */
-  async function countSchedule(s) {
-    const lead = leadOf(s), tables = tablesOf(lead);
+  async function countSchedule(s, see) {
+    const lead = leadOf(s), up = () => { if (see) scdJump = '~count'; }; // (its count brought up)
+    up();
     const run = (scdCount = { sid: lead.id, ver: schedVer, pages: [], done: 0, busy: true, n: new Map(), out: new Map() });
-    run.pages = state.pages.map((_, i) => i).filter((i) => tables.some((t) => schedOn(t, i, (k) => discOfPage(k))));
+    run.pages = takePages(lead);
     renderSchedules();
     const c = await countsFor(lead, () => {
       if (scdCount !== run) return false; // counted again meanwhile
@@ -23452,7 +23552,7 @@
     });
     if (!c || scdCount !== run) return;
     Object.assign(run, c, { busy: false, ver: schedVer });
-    if (!$('#schedules').hidden && leadOf(schedById(scdSel)) === lead) renderSchedules();
+    if (!$('#schedules').hidden && leadOf(schedById(scdSel)) === lead) { up(); renderSchedules(); }
   }
   /* ---- a count checked on the drawing: its tags on a sheet lit up — a tap on one that isn't its tag leaves it out ---- */
   let tagReview = null; // { sid (the schedule), page, key }
@@ -23828,7 +23928,7 @@
   }
   /** Ask which layer a schedule's fixtures go on — a new one named for it, one you have, or none (the one picked last
    *  first). Its name, '' for none, null when cancelled. */
-  async function askFixtureLayer(lead, ok) {
+  async function askFixtureLayer(lead, ok, away) {
     const suggest = fixtureLayerName(lead), have = !!layerOf(suggest);
     const mine = layerGroups().mine.map((r) => r.l.name);
     const options = [
@@ -23843,12 +23943,14 @@
       fields: [
         { name: 'ly', label: 'Put its fixtures on', type: 'select', value: cur != null ? cur : have ? suggest : '\u0001new', options },
         { name: 'nm', label: 'A new layer\'s name', value: suggest },
+        ...(away && away.length ? [{ name: 'off', type: 'checkbox', value: false, label: `Take off the ${away.length === 1 ? 'count markup' : `${away.length} count markups`} made before on ${sheetsText([...new Set(away.map((x) => x.page))].sort((a, b) => a - b), 3)} (not in this takeoff)` }] : []),
       ],
       ok: ok || 'OK',
     });
     newNameField('ly', 'nm');
     const r = await asked;
     if (!r) return null;
+    if (away && !r.off) away.length = 0;
     return r.ly === '\u0001new' ? String(r.nm || '').trim() || suggest : r.ly;
   }
   /** Count markups from a schedule's tags: a markup at each tag — one fixture each — of its type (Type A, its catalog
@@ -23857,7 +23959,10 @@
   async function makeCountMarkups(s) {
     const lead = leadOf(s);
     if (!(scdCount && scdCount.sid === lead.id && !scdCount.busy)) return;
-    const layer = await askFixtureLayer(lead, 'Make count markups');
+    // made before on sheets that aren't ticked now: they stay, unless you say to take them off
+    const mine = new Set(tablesOf(lead).map((t) => t.id)), on = scdCount.pages;
+    const away = state.annots.filter((x) => x.type === 'count' && x.fromSched && x.fromSched.auto && !x.fromSched.tool && !x.locked && mine.has(x.fromSched.id) && !on.includes(x.page));
+    const layer = await askFixtureLayer(lead, 'Make count markups', away);
     if (layer == null) return; // cancelled: nothing made
     const c = scdCount && scdCount.sid === lead.id && !scdCount.busy ? scdCount : null;
     if (!c) return;
@@ -23903,7 +24008,7 @@
         }
       }
     }
-    const gone = before.filter((x) => !kept.has(x));
+    const gone = [...before.filter((x) => !kept.has(x)), ...away];
     gone.forEach((x) => pages.add(x.page));
     state.annots = state.annots.filter((x) => !gone.includes(x)).concat(made);
     // the ones made before and those marked by hand: on its layer too (a locked one stays)
@@ -24092,6 +24197,7 @@
       scdEditing = false;
       return schedChanged();
     }
+    if (act === 'take') return pickTakeoff(leadOf(s).id);
     if (act === 'count') return countSchedule(s);
     if (act === 'countmk') return makeCountMarkups(s);
     if (act === 'takeout') {
@@ -30148,6 +30254,7 @@
     schedules: () => openSchedules(),
     'read-schedule': () => startReadSchedule(),
     'build-toolbox': () => buildToolbox(),
+    takeoff: () => pickTakeoff(),
     'read-schedule-cancel': () => cancelReadSchedule(),
     'show-tags': () => toggleShowTags(),
     'sheets-view': () => activateTab('sheets'),

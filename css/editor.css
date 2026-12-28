@@ -322,6 +322,17 @@ label.block input, label.block select, label.block textarea { display: block; wi
 .tb-row input[type='color'] { flex: none; width: 34px; height: 30px; padding: 2px; border: 1px solid var(--border); border-radius: 7px; background: var(--panel-2); cursor: pointer; }
 .tb-row select, .tb-asall select { flex: none; width: 92px; min-height: 34px; color: var(--text); }
 .tb-row.off .tb-it > span, .tb-row.off input[type='color'], .tb-row.off select { opacity: 0.4; }
+/* Takeoff: the sheets to count on, by discipline */
+.tk-one { margin: 0 0 4px; }
+.tk-h { display: flex; align-items: center; gap: 10px; padding: 0 9px; }
+.tk-h input[type='checkbox'] { flex: none; width: 18px; height: 18px; margin: 0; }
+.tk-fold { flex: 1; min-width: 0; min-height: 40px; display: flex; align-items: center; gap: 8px; padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.tk-fold small { margin-left: auto; font-size: 12px; font-weight: 500; color: var(--muted); }
+.tk-fold i { flex: none; width: 8px; height: 8px; margin: 0 4px 4px; border: solid var(--muted); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.shut > .tk-h .tk-fold i { margin-bottom: 0; transform: rotate(-45deg); }
+.tk-disc.shut .tk-rows { display: none; }
+.tk-disc:last-child.shut .tk-h { border-bottom: 0; }
+.scd-none { margin: 10px 0 0; }
 .tb-how { margin: 8px 0 12px; }
 .tb-none { padding: 10px 12px; margin: 0; }
 .chest-item.active { border-color: var(--accent); background: var(--accent-soft); }
@@ -1889,6 +1900,7 @@ input.scd-titlein:focus { border-color: var(--accent); background: var(--panel);
 .scd-many input.scd-titlein { font-size: 18px; }
 .scd-tacts { display: flex; align-items: center; gap: 6px; padding-top: 4px; flex: none; }
 .scd-tacts .btn { min-height: 30px; }
+@media (max-width: 640px) { .scd-thead2 { flex-wrap: wrap; gap: 4px; } .scd-tleft { flex-basis: 100%; } .scd-tacts { flex: 1 1 100%; flex-wrap: wrap; } .scd-tacts .menu-wrap { margin-left: auto; } }
 .scd-morebtn { min-width: 36px; font-size: 15px; font-weight: 700; letter-spacing: 1px; padding: 0 8px; }
 .menu.right { left: auto; right: 0; }
 .scd-menu { min-width: 270px; }
