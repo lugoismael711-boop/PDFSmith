@@ -27,12 +27,25 @@ const inPage = () => {
       const d = await PDFLib.PDFDocument.create(), f = await d.embedFont('Helvetica');
       for (const x of sheets) {
         const g = d.addPage([x.w || 792, x.h || 612]);
+        if (x.scan) { g.drawImage(await d.embedPng(await T.scan(x)), { x: 0, y: 0, width: x.w || 792, height: x.h || 612 }); for (const [t, tx, ty, size] of x.stamp || []) g.drawText(t, { x: tx, y: ty, size: size || 10, font: f }); continue; }
         if (x.title) g.drawText(x.title, { x: (x.w || 792) - 232, y: 60, size: 12, font: f });
         if (x.no) g.drawText(x.no, { x: (x.w || 792) - 92, y: 20, size: 16, font: f });
         for (const [t, tx, ty, size] of x.text || []) g.drawText(t, { x: tx, y: ty, size: size || 10, font: f });
         for (const [x1, y1, x2, y2] of x.lines || []) g.drawLine({ start: { x: x1, y: y1 }, end: { x: x2, y: y2 }, thickness: 0.8 });
       }
       return d.save();
+    },
+    /** A sheet as a scanner has it: a picture, no text (scan: true; stamp: real text put over it). */
+    async scan(x) {
+      const W = x.w || 792, H = x.h || 612, k = 200 / 72, c = document.createElement('canvas'); c.width = W * k; c.height = H * k;
+      const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.fillStyle = g.strokeStyle = '#111'; g.lineWidth = 2;
+      const put = (t, tx, ty, size) => { g.font = `${size * k}px Helvetica, Arial, sans-serif`; g.fillText(t, tx * k, (H - ty) * k); };
+      if (x.title) put(x.title, W - 232, 60, 12);
+      if (x.no) put(x.no, W - 92, 20, 16);
+      for (const [t, tx, ty, size] of x.text || []) put(t, tx, ty, size || 10);
+      for (const [x1, y1, x2, y2] of x.lines || []) { g.beginPath(); g.moveTo(x1 * k, (H - y1) * k); g.lineTo(x2 * k, (H - y2) * k); g.stroke(); }
+      const b = await new Promise((r) => c.toBlob(r, 'image/png'));
+      return new Uint8Array(await b.arrayBuffer());
     },
     async open(sheets, name = 'Set' + Math.random() + '.pdf') {
       await PE.app.openBytes(await T.pdf(sheets), name);

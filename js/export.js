@@ -205,8 +205,9 @@
   async function addText(bytes, list) {
     const doc = await PDFDocument.load(bytes, { ignoreEncryption: true }), font = await doc.embedFont(StandardFonts.Helvetica), n = (v) => +v.toFixed(3);
     for (const { page: i, words } of list) {
-      if (!words.length) continue;
       const page = doc.getPage(i);
+      page.node.set(PDFName.of('PDFSmithRead'), PDFBool.True); // (read, even with nothing on it: not again, on any device)
+      if (!words.length) continue;
       isolate(doc, page);
       const f = page.node.newFontDictionary('Read', font.ref).toString();
       let cs = 'q BT 3 Tr\n';
@@ -219,6 +220,34 @@
       page.node.addContentStream(doc.context.register(doc.context.flateStream(cs + 'ET Q\n')));
     }
     return doc.save();
+  }
+
+  /** Of these sheets ([{ page, none: hardly any text }]), the ones to read: no text, or a picture of a sheet (a scan) with only a
+   *  stamp's or a title's words over it. Not the ones read already, nor one with next to nothing drawn on it (a blank sheet). */
+  async function toRead(bytes, list) {
+    const doc = await PDFDocument.load(bytes, { ignoreEncryption: true, updateMetadata: false }), N = (k) => PDFName.of(k);
+    let drawn = 0; // bytes of drawing on it (its lines, lettering drawn as lines)
+    const long = (o) => (o && o.contents ? o.contents.length : o && o.asArray ? o.asArray().reduce((t, x) => t + long(doc.context.lookup(x)), 0) : 0);
+    const dots = (res, deep) => { // in the pictures on it
+      const xs = res && doc.context.lookup(res.get(N('XObject')));
+      let n = 0;
+      if (xs && xs.entries) for (const [, v] of xs.entries()) {
+        const o = doc.context.lookup(v), d = o && o.dict, kind = d && doc.context.lookup(d.get(N('Subtype'))), num = (k) => { const x = doc.context.lookup(d.get(N(k))); return x && x.asNumber ? x.asNumber() : 0; };
+        if (kind === N('Image')) n += num('Width') * num('Height');
+        else if (kind === N('Form') && deep < 3) drawn += long(o), n += dots(doc.context.lookup(d.get(N('Resources'))), deep + 1);
+      }
+      return n;
+    };
+    return list.filter(({ page: i, none }) => {
+      try {
+        const g = doc.getPage(i), res = g.node.Resources(), fonts = res && doc.context.lookup(res.get(N('Font')));
+        if (g.node.get(N('PDFSmithRead')) || (fonts && fonts.keys && fonts.keys().some((k) => k.asString().startsWith('/Read-')))) return false; // (its words in it already)
+        const { width, height } = g.getSize();
+        drawn = long(doc.context.lookup(g.node.get(N('Contents'))));
+        const pics = dots(res, 0);
+        return none ? pics > 0 || drawn > 2000 : pics >= (width / 72) * (height / 72) * 60 * 60;
+      } catch (e) { return none; }
+    }).map((x) => x.page);
   }
 
   async function deletePage(bytes, index) {
@@ -3287,5 +3316,5 @@
     return doc.save();
   }
 
-  PE.pdfio = { addText, obsTag, indexReport, punchReport, openItemsReport, flatten, unflatten, annotate, extractMarkups, layerUse, extractViewports, rotatePage, deletePage, appendPdf, insertBlank, floorPages, swapSheets, putBackSheet, locked, newDocument, updateEmbeddedFiles, attachmentDescriptions, labelNumber, labelRanges, rangeLabel, setPageLabels, setOutlines };
+  PE.pdfio = { addText, toRead, obsTag, indexReport, punchReport, openItemsReport, flatten, unflatten, annotate, extractMarkups, layerUse, extractViewports, rotatePage, deletePage, appendPdf, insertBlank, floorPages, swapSheets, putBackSheet, locked, newDocument, updateEmbeddedFiles, attachmentDescriptions, labelNumber, labelRanges, rangeLabel, setPageLabels, setOutlines };
 })();

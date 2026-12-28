@@ -923,8 +923,8 @@ the punch list and every export. Open them with **Labels…** in the Pages panel
   *A-* from *101* labels the pages A-101, A-102, A-103…; the preview shows what you'll get.
 - **From the title block:** tap **📐 From the title block…** and drag a box around the sheet number
   on the page. PDFSmith reads the text in that box on every page, including text turned sideways,
-  and lists what it found so you can check and fix it before applying. Scanned sheets have no text
-  until they're [read](#reading-scanned-sheets).
+  and lists what it found so you can check and fix it before applying. Scanned sheets are
+  [read](#reading-scanned-sheets) first, by themselves.
 - **Page by page:** every page in a list to type or fix (*COVER*, *A-101*…). An empty box goes back
   to the page number. **Reset to 1, 2, 3** removes the labels.
 - Deleting or inserting pages keeps each label with its sheet, and an appended PDF brings its own
@@ -1191,7 +1191,8 @@ when the file is opened here again. Deleting or inserting pages keeps every link
 and a link to a deleted sheet goes with it.
 
 Auto Sheets needs the text in the PDF. Scanned sheets, and CAD exports whose lettering is drawn as
-lines (SHX fonts), have none: it says how many, and offers to [read them](#reading-scanned-sheets).
+lines (SHX fonts), have none: they're [read](#reading-scanned-sheets) first, then Auto Sheets goes on by itself. The bar at
+the foot shows how far it is; **Skip** goes on right away without the ones not read yet.
 
 ### Disciplines and floors: the Sheets view and the floor tabs
 
@@ -1717,7 +1718,8 @@ Takeoff…**, or in the Schedules panel: pick the schedule at the top) lists the
 ones its tags are shown on are ticked; tick the ones you want — a whole discipline by its box, all of them by
 the top one — and leave out an enlarged plan that shows the same fixtures again. **Count on 6 sheets** then counts
 each of the schedule's tags on those sheets — a column for each sheet that has some, a total for each type and for
-all, and which of the ones you picked have none (a scan has nothing to count until it's read: it says so). **Sheets…**
+all, and which of the ones you picked have none. Scanned sheets among them are [read](#reading-scanned-sheets) first, then it
+counts by itself. **Sheets…**
 changes them; **Count again** counts the same ones. What you pick is kept with the schedule, in the PDF, and follows
 its sheets when others go in or out; its Excel and its count markups are for those sheets, and a sheet you picked
 in another discipline shows the tags' rows too. (The card on the drawing says how many are on its sheet: *3 on this
@@ -1779,8 +1781,8 @@ just its circuit, *TYP* or *(E)* by it — the *A* under a fixture, the *3E* in 
 sheet, so you see which have a row. The schedules are kept in the PDF itself: open it on the iPad or the
 computer and they're there. Inserting or deleting pages keeps each with its sheets.
 
-A schedule on a scan, or with its lettering drawn as lines (SHX fonts), has no text yet: PDFSmith offers to [read the
-sheet](#reading-scanned-sheets), then the schedule. Or make it and type
+A schedule on a scan, or with its lettering drawn as lines (SHX fonts), has no text yet: PDFSmith [reads the
+sheet](#reading-scanned-sheets) first, then the schedule. Or make it and type
 it in instead.
 
 ## Line ends, text alignment and numbered markups
@@ -2083,8 +2085,12 @@ puts each word into the PDF where it is on the sheet, unseen. From then on **Fin
 links) and **schedules** (Read from the drawing, Build Toolbox, tags on the plans) work on that sheet as on any other, here,
 on your other devices, and in Bluebeam's own search. The drawing looks just the same.
 
-- It finds the sheets with no text: scans, and CAD sheets whose lettering is drawn as lines (SHX fonts). Read all of them, or
-  only the one you're on. **Find**, **Auto Sheets** and a schedule's box offer it too when they come to a sheet with no text.
+- **It starts by itself when it's needed:** **Auto Sheets**, a schedule's box and a **Takeoff** read the scanned sheets first,
+  then go on by themselves. The bar at the foot says what's next (*Reading scanned page 3 (3 of 12)… Next: Auto Sheets*);
+  **Skip** goes on right away, without the sheets not read yet. **Find** offers it.
+- It finds the sheets with no text: scans (one with only an approval stamp's words over it too), and CAD sheets whose lettering
+  is drawn as lines (SHX fonts). From the menu, read all of them or only the one you're on. A sheet is read once: the PDF
+  remembers it.
 - It takes about 20 seconds a sheet, and you can keep working. **Stop** keeps what's been read. If PDFSmith closes halfway, it
   goes on from there the next time.
 - Nothing is sent anywhere. The reader (4 MB) is downloaded the first time and stays on the device; after that it works offline.

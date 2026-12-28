@@ -241,7 +241,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.99.65';
+  const APP_VERSION = '1.99.66';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -21101,14 +21101,21 @@
     updateLinkBack();
     return res;
   }
-  /** One click: every title block and every reference read — then the review, to check and fix it all before anything changes. */
-  async function autoSheets() {
+  /** One click: scanned sheets read first; every title block and every reference read — then the review, to check and fix it all
+   *  before anything changes. asIs: with what there is (the reading skipped). */
+  async function autoSheets(asIs) {
     if (!state.doc) return toast('Open a PDF first');
     if (asr.open && asr.doc === state.pages) return showReview(); // still being reviewed
     if (autoBusy) return;
     autoBusy = true;
     const doc = state.pages;
     try {
+      if (asIs !== true) {
+        toast('Auto Sheets: reading the title blocks…', 8000);
+        const inWindow = () => $$('[aria-modal="true"]').some((el) => !el.hidden && el.getClientRects().length);
+        if (await scansFirst('Auto Sheets', (skip) => (skip || !inWindow() ? autoSheets(skip) : toastAction('The scanned sheets are read', 'Auto Sheets…', () => autoSheets(), 30000)))) return;
+        if (state.pages !== doc) return;
+      }
       toast('Auto Sheets: reading the title blocks…', 8000);
       const found = await findSheets((k, n) => toast(`Auto Sheets: reading sheet ${k + 1} of ${n}…`, 8000));
       if (state.pages !== doc) return; // another drawing on screen now
@@ -21121,7 +21128,7 @@
       if (state.pages !== doc) return;
       openReview(found);
       const scans = found.words.filter((pw, i) => noText(i, pw)).length;
-      if (scans) offerScan(`${sheets(scans)} ${scans > 1 ? 'have no text (scans)' : 'has no text (a scan)'}`, () => {
+      if (scans && asIs !== true) offerScan(`${sheets(scans)} ${scans > 1 ? 'have no text (scans)' : 'has no text (a scan)'}`, () => {
         if (asr.open && asr.dirty) return toast(`${sheets(scans)} read. Finish this review, then run Auto Sheets again for ${scans > 1 ? 'them' : 'it'}`, 8000); // (what you've fixed here stays)
         if (asr.open) closeReview();
         autoSheets();
@@ -23017,8 +23024,10 @@
     }
     $('#toast').hidden = true;
     if (t.error) {
+      const again = () => { state.readInto = into ? into.id : null; state.readBox = boxNext; readScheduleIn(i, box); };
+      if (t.error === 'notext' && (await scansFirst('the schedule', (skip) => skip || again(), [i]))) return null;
       if (t.error === 'notext' && !scn.job && PE.scan && PE.scan.can) {
-        toastAction('No text in that box: a scan, or lettering drawn as lines', 'Read this sheet', () => readSheets([i], () => { state.readInto = into ? into.id : null; state.readBox = boxNext; readScheduleIn(i, box); }), 12000);
+        toastAction('No text in that box: a scan, or lettering drawn as lines', 'Read this sheet', () => readSheets([i], again), 12000);
         return null;
       }
       const why = t.error === 'notext'
@@ -23415,7 +23424,7 @@
     const onPage = (i) => groups.reduce((a, { t, keys }) => a + keys.reduce((b, k) => b + at(t, k, i), 0), 0);
     const all = pages.reduce((a, i) => a + onPage(i), 0);
     // picked, and nothing found there: said so (a scan has nothing to count until it's read)
-    const blank = (l = c.pages) => { const no = l.filter((i) => state.pages[i] && state.pages[i].words && noText(i, state.pages[i].words)); return no.length ? ` ${esc(sheetsText(no))} ${no.length === 1 ? 'has' : 'have'} little or no text to read: if ${no.length === 1 ? 'it\'s a scan' : 'they\'re scans'}, Document › Read scanned sheets, then Count again.` : ''; };
+    const blank = (l = c.pages) => { const no = l.filter((i) => state.pages[i] && state.pages[i].words && noText(i, state.pages[i].words)); const one = no.length === 1; return no.length ? ` ${esc(sheetsText(no))} ${one ? 'hasn\'t' : 'haven\'t'} been read yet (${one ? 'a scan' : 'scans'})${PE.scan && PE.scan.can ? `: Count again reads ${one ? 'it' : 'them'} first` : ''}.` : ''; };
     const none = s.take ? c.pages.filter((i) => !pages.includes(i)) : [];
     const outN = pages.reduce((a, i) => a + groups.reduce((b, { t, keys }) => b + keys.reduce((d, k) => d + lo(t, k, i), 0), 0), 0);
     h += `<button type="button" class="btn small" data-scd="take" title="The sheets it's counted on: tick the ones you want">Sheets…</button><button type="button" class="btn small" data-scd="count">Count again</button>${all ? `<button type="button" class="btn small primary" data-scd="countmk" title="A count markup for each of its tags, at each one — in the markups list, its totals and its Excel">Make count markups</button>` : ''}</div>`;
@@ -23532,7 +23541,21 @@
       syncGroup(lead);
       schedChanged({ keepWindow: true });
     }
-    if ($('#schedules').hidden || scdView !== 'sched' || leadOf(schedById(scdSel)) !== lead) openSchedules(lead.id);
+    await takeCount(lead.id);
+  }
+  const scdOn = (lead) => !$('#schedules').hidden && scdView === 'sched' && leadOf(schedById(scdSel)) === lead;
+  /** Its tags counted: the scanned sheets among those picked are read first, then it counts by itself (skip: without them). */
+  async function takeCount(sid, skip) {
+    const lead = leadOf(schedById(sid));
+    if (!lead) return;
+    if (!scdOn(lead)) openSchedules(lead.id);
+    const go = (s) => {
+      const l = leadOf(schedById(sid));
+      if (l && (s || scdOn(l))) takeCount(sid, s);
+      else if (l) toastAction(`${l.name}: its scanned sheets are read`, 'Count its tags', () => takeCount(sid), 30000);
+    };
+    if (skip !== true && (await scansFirst('the count', go, takePages(lead)))) return;
+    if (!scdOn(lead)) return;
     tablesOf(lead).forEach((t) => scdPicOpen.delete(t.id)); // read and checked: its picture folded, the count on top
     await countSchedule(lead, true);
   }
@@ -24198,7 +24221,7 @@
       return schedChanged();
     }
     if (act === 'take') return pickTakeoff(leadOf(s).id);
-    if (act === 'count') return countSchedule(s);
+    if (act === 'count') return takeCount(leadOf(s).id);
     if (act === 'countmk') return makeCountMarkups(s);
     if (act === 'takeout') {
       const lead = leadOf(s);
@@ -25696,26 +25719,36 @@
   const lettersIn = (pw) => pw.phrases.reduce((n, p) => n + (p.text.match(/[\p{L}\p{N}]/gu) || []).length, 0);
   /** Sheets read already (a page of photos has nothing to read: not asked about again). */
   const sheetsRead = () => (store.get('pe:scanRead', {}) || {})[state.docKey] || [];
-  const noText = (i, pw) => lettersIn(pw) < 40 && !sheetsRead().includes(i);
-  async function sheetsNoText() {
+  const noText = (i, pw) => lettersIn(pw) < 40 && !sheetsRead().includes(i) && !(state.pages[i] && state.pages[i].asIs); // (asIs: looked at, nothing to read)
+  /** The sheets to read: no text, or a scan with only a stamp's words over it — of these, else of every sheet. */
+  async function sheetsNoText(only) {
     const pages = state.pages, keep = pages.length <= 300, out = [];
     let t = performance.now();
-    for (let i = 0; i < pages.length; i++) {
-      const had = pages[i].words, pw = await pageWords(i);
+    for (const i of only || pages.keys()) {
+      const had = pages[i].words, pw = await pageWords(i), n = lettersIn(pw);
       if (pages !== state.pages) return null;
-      if (noText(i, pw)) out.push(i);
+      if (n < 600 && !sheetsRead().includes(i) && !pages[i].asIs) out.push({ page: i, none: n < 40 });
       if (!keep && !had) { delete pages[i].words; delete state.textCache[i]; }
       if (performance.now() - t > 24) { await wait(0); t = performance.now(); }
     }
-    return out;
+    if (!out.length) return [];
+    try {
+      const list = await PE.pdfio.toRead(state.bytes, out);
+      if (pages !== state.pages) return null;
+      for (const x of out) if (!list.includes(x.page)) pages[x.page].asIs = true;
+      return list;
+    } catch (e) {
+      return out.filter((x) => x.none).map((x) => x.page);
+    }
   }
+  const PROTECTED = 'This drawing is a protected PDF, so words can’t be put in it. Print it to a new PDF, and open that one.';
   const sheets = (n) => `${n} sheet${n === 1 ? '' : 's'}`;
   /** Read scanned sheets…: which ones have no text, and a word about it; then it reads them while you work. then(): what it was for. */
   async function readScans(then) {
     if (!state.doc) return toast('Open a PDF first');
     if (scn.job) return toast('Still reading: how far it is shows at the foot of the drawing');
     if (!PE.scan || !PE.scan.can) return toast('This browser is too old to read scanned sheets: update it, or use the Windows app', 6000);
-    if (await PE.pdfio.locked(state.bytes)) return toast('This drawing is a protected PDF, so words can’t be put in it. Print it to a new PDF, and open that one.', 8000);
+    if (await PE.pdfio.locked(state.bytes)) return toast(PROTECTED, 8000);
     const pages = state.pages, n = pages.length, here = state.current;
     if (n > 20) toast('Looking for sheets with no text…', 20000);
     const none = await sheetsNoText();
@@ -25725,7 +25758,7 @@
     const many = none.length > 1, all = none.length === n;
     const r = await dialog({
       title: 'Read scanned sheets',
-      html: `<p>${n === 1 ? 'This sheet has' : `<b>${all ? `${n === 2 ? 'Both' : `All ${n}`} sheets` : `${none.length} of ${n} sheets`}</b> ${many ? 'have' : 'has'}`} no text: a scan, or lettering drawn as lines. Once read, Find, Auto Sheets and schedules work on ${many ? 'them' : 'it'}.</p>`
+      html: `<p>${n === 1 ? 'This sheet has' : `<b>${all ? `${n === 2 ? 'Both' : `All ${n}`} sheets` : `${none.length} of ${n} sheets`}</b> ${many ? 'have' : 'has'}`} little or no text: a scan, or lettering drawn as lines. Once read, Find, Auto Sheets and schedules work on ${many ? 'them' : 'it'}.</p>`
         + `<p class="muted small">Read on this device, nothing is sent anywhere. About 20 seconds a sheet, and you can keep working. The drawing looks the same; its words are saved in the PDF. Small or sideways numbers can be misread, so check a dimension on the drawing itself.</p>`,
       fields: many && none.includes(here) ? [{ name: 'which', type: 'select', label: 'Read', value: 'all', options: [{ value: 'all', label: `${all ? 'All' : 'The'} ${sheets(none.length)}${all ? '' : ' with no text'}` }, { value: 'here', label: `Only this one (${pageLabel(here) === String(here + 1) ? `page ${here + 1}` : pageLabel(here)})` }] }] : [],
       ok: 'Read',
@@ -25733,23 +25766,52 @@
     });
     if (r && pages === state.pages) return readSheets(r.which === 'here' ? [here] : none, then);
   }
+  /** For what needs the sheets' words (Auto Sheets, a takeoff, a schedule): the scanned ones among these sheets (else all of them)
+   *  are read first, then it goes on by itself — go(), or go(true) after Skip: with what there is. False: nothing to read first. */
+  async function scansFirst(name, go, only) {
+    if (!PE.scan || !PE.scan.can) return false;
+    const next = { name, go }, pages = state.pages;
+    while (scn.job && scn.job.doc !== state.doc) await wait(100); // (another drawing's: it's stopping)
+    if (pages !== state.pages) return true;
+    const job = scn.job;
+    if (job && job.doc === state.doc) { // being read already
+      job.next = next;
+      job.show();
+      $('#toast').hidden = true; // (the bar says it)
+      return true;
+    }
+    const list = await sheetsNoText(only);
+    if (!list || pages !== state.pages) return true; // (another drawing on screen now)
+    if (!list.length || scn.job) return false;
+    if (await PE.pdfio.locked(state.bytes)) { toast(PROTECTED, 8000); return false; }
+    $('#toast').hidden = true;
+    readSheets(list, null, next);
+    return true;
+  }
   /** "No text here" — with the way to get some. */
   const offerScan = (msg, then) => toastAction(msg, 'Read them…', () => readScans(then), 12000);
-  async function readSheets(list, then) {
+  /** next: { name, go } — what they're read for (scansFirst). */
+  async function readSheets(list, then, next) {
     if (scn.job) return;
-    const job = (scn.job = { stop: false }), doc = state.doc, tab = tabOn, key = state.docKey, name = state.fileName, got = new Map(), n = list.length;
-    const on = () => !job.stop && state.doc === doc, say = (t) => { $('#scan-msg').textContent = t; };
-    let failed = null, put = null;
+    const doc = state.doc, job = (scn.job = { stop: false, doc, next, at: '', show: () => say(job.at) }), stop = $('#scan-bar [data-scan]'), tab = tabOn, key = state.docKey, name = state.fileName, got = new Map(), n = list.length;
+    const on = () => !job.stop && state.doc === doc, say = (t) => {
+      job.at = t;
+      $('#scan-msg').textContent = t + (job.next ? ` Next: ${job.next.name}.` : '');
+      stop.textContent = job.next ? 'Skip' : 'Stop';
+      stop.title = job.next ? 'Go on now, without the sheets not read yet' : 'Stop reading: what’s been read stays';
+    };
+    let failed = null, put = null, took = 0, timed = 0;
     say('Getting the reader ready…');
     $('#scan-bar').hidden = false;
     showFound(); // (nothing more to offer)
     try {
       await PE.scan.start((f) => on() && f < 1 && say(`Getting the reader, only the first time: ${Math.round(f * 100)}%`));
       for (let k = 0; k < n && on(); k++) {
-        const i = list[k], l = pageLabel(i);
-        say(`Reading ${l === String(i + 1) ? `page ${l}` : l}${n > 1 ? ` (${k + 1} of ${n})` : ''}…`);
-        const words = (await PE.scan.kept(`${key}|${i}`)) || (await PE.scan.read(state.pages[i].pdfPage, on));
+        const i = list[k], l = pageLabel(i), left = timed ? Math.ceil(((took / timed) * (n - k)) / 60000) : 0; // (minutes, as the ones before took)
+        say(`Reading ${job.next ? 'scanned ' : ''}${l === String(i + 1) ? `page ${l}` : sheetShort(i)}${n > 1 ? ` (${k + 1} of ${n}${left > 1 ? `, about ${left} min left` : ''})` : ''}…`);
+        const kept = await PE.scan.kept(`${key}|${i}`), t = performance.now(), words = kept || (await PE.scan.read(state.pages[i].pdfPage, on));
         if (!words) break;
+        if (!kept) { took += performance.now() - t; timed++; }
         got.set(i, words);
         await PE.scan.keep(`${key}|${i}`, words);
       }
@@ -25760,7 +25822,7 @@
     }
     if (got.size && state.doc === doc) {
       say('Putting the words into the PDF…');
-      $('#scan-bar [data-scan]').hidden = true;
+      stop.hidden = true;
       try {
         put = await putWords(doc, got);
         if (put) PE.scan.forget(key);
@@ -25770,17 +25832,24 @@
       }
     }
     $('#scan-bar').hidden = true;
-    $('#scan-bar [data-scan]').hidden = false;
+    stop.hidden = false;
     scn.job = null;
+    next = state.doc === (put ? put.doc : doc) ? job.next : null; // (another drawing on screen: not on that one)
     if (!put) {
       showFound();
-      if (failed) return toast(navigator.onLine === false || /fetch|network|load/i.test(failed.message) ? 'The reader couldn’t be downloaded: check the connection, then try again' : `Couldn’t read ${n > 1 ? 'these sheets' : 'this sheet'}: ${failed.message || failed}`, 7000);
+      if (next && !failed) return next.go(true); // Skip, before any was read
+      if (failed) {
+        const why = navigator.onLine === false || /fetch|network|load/i.test(failed.message) ? 'The reader couldn’t be downloaded: check the connection, then try again' : `Couldn’t read ${n > 1 ? 'these sheets' : 'this sheet'}: ${failed.message || failed}`;
+        return next ? toastAction(why, 'Go on anyway', () => next.go(true), 15000) : toast(why, 7000);
+      }
       if (state.doc !== doc) return toast(`Stopped reading ${tabOn === tab ? 'this drawing: it changed' : `${name}: another drawing is on screen`}. Document › Read scanned sheets goes on from there`, 7000);
       return;
     }
     if (fnd.q) findNow(fnd.q, false);
     if (state.showTags) state.pages.forEach((_, i) => visible.has(i) && renderTagMarks(i));
     const left = n - got.size, says = `${got.size < n ? `Read ${got.size} of ${sheets(n)}` : `Read ${sheets(n)}`}: ${put.words ? `${put.words.toLocaleString()} word${put.words === 1 ? '' : 's'} to find` : 'no lettering found'}${failed ? '. Then it stopped' : ''}`;
+    if (next && (!left || job.stop)) { toast(says, 4000); return next.go(left > 0); } // on with what it was for
+    if (next) return toastAction(says, 'Go on without the rest', () => next.go(true), 15000);
     if (then && !left) { toast(says, 4000); return then(); }
     if (put.words && state.pages.length > 1 && !state.sheetIndex) return toastAction(says, 'Auto Sheets…', autoSheets, 9000);
     toast(says, 5000);
@@ -25835,14 +25904,16 @@
         const was1 = state.docKey;
         state.docKey = hashBytes(orig || bytes);
         sameDrawing(was1, state.docKey);
+        schedVer++; // (their tags: looked for again, in what's been read)
         setTimeout(() => doc.destroy(), 8000); // (a little picture of a page may still be on its way)
         docMetaChanged();
       }
       const all = store.get('pe:scanRead', {}) || {};
       delete all[state.docKey];
       store.set('pe:scanRead', Object.fromEntries([...Object.entries(all).slice(-40), [state.docKey, read]]));
+      const out = { words, doc: state.doc };
       if (next) await rememberProject(orig || bytes, state.fileHandle);
-      return { words };
+      return out;
     }
   }
   $('#scan-bar').addEventListener('click', (e) => {

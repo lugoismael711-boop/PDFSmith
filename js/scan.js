@@ -77,9 +77,21 @@
     return out;
   }
 
+  /** Line by line, each word after the one before it on its line: FIRST FLOOR PLAN stays one name. */
+  function inLines(list) {
+    const lines = [], at = (w) => (w.up ? w.x : w.y);
+    for (const w of [...list].sort((a, b) => (a.up ? 1 : 0) - (b.up ? 1 : 0) || at(a) - at(b))) {
+      const l = lines[lines.length - 1];
+      if (l && !l.up === !w.up && Math.abs(at(w) - l.at) < Math.min(w.h, l.h) * 0.3) l.words.push(w);
+      else lines.push({ at: at(w), h: w.h, up: w.up, words: [w] });
+    }
+    return lines.flatMap((l) => l.words.sort((a, b) => (l.up ? b.y - a.y : a.x - b.x)));
+  }
+
   /** On a drawing lettered in capitals, a small letter in a tag is a number: Ls is L5. */
   const NUM = { l: 1, i: 1, z: 2, a: 4, s: 5, e: 6, b: 6, g: 9, o: 0 };
-  const tag = (t) => (/^[A-Z]{1,2}-?[lizasebgo]$/.test(t) ? t.slice(0, -1) + NUM[t.slice(-1)] : /^[ckopsuvwxz]+$/.test(t) ? t.toUpperCase() : t); // (letters that look the same small)
+  const big = (t) => t.replace(/^[ckopsuvwxz]{1,2}(?=-?(\d{1,3}|[li])$)/, (m) => m.toUpperCase()); // (w1 and wi are W1; not we, us: words)
+  const tag = (t0, t = big(t0)) => (/^[A-Z]{1,2}-?[lizasebgo]$/.test(t) ? t.slice(0, -1) + NUM[t.slice(-1)] : /^[ckopsuvwxz]+$/.test(t) ? t.toUpperCase() : t); // (letters that look the same small)
   /** LS among L1, L2, L3… is L5 too. */
   function family(list) {
     const of = new Map(), pre = (t) => t.replace(/.$/, '');
@@ -172,7 +184,7 @@
       if (on && !on()) return null;
       const s = scale / 3, w = Math.round(W / 3), h = Math.round(H / 3), px = await piece(page, s, 0, 0, w, h);
       take(await call('read', { px, w, h, dpi: Math.round(dpi / 3), big: true }, [px]), 0, 0, s, w, h);
-      const out = once(all).sort((a, b) => a.n - b.n), text = out.map((o) => o.t).join(''), caps = (text.match(/[A-Z]/g) || []).length, small = (text.match(/[a-z]/g) || []).length;
+      const out = inLines(once(all).sort((a, b) => a.n - b.n)), text = out.map((o) => o.t).join(''), caps = (text.match(/[A-Z]/g) || []).length, small = (text.match(/[a-z]/g) || []).length;
       return family(out.map(({ t, x, y, w: ww, h: hh, up }) => ({ t: caps > small * 4 ? tag(t) : t, x, y, w: ww, h: hh, up })));
     },
     lines,
