@@ -1725,12 +1725,26 @@ its sheets when others go in or out; its Excel and its count markups are for tho
 in another discipline shows the tags' rows too. (The card on the drawing says how many are on its sheet: *3 on this
 sheet*.) The schedule's own table isn't counted (nor
 a keynote list's own numbers), nor is a section's, an elevation's or a detail's number — the *1* in a callout
-bubble, over the number of a sheet in the set (*A-302*). Tap a number to see those tags on the drawing, lit
-up, and check them: **tap one that isn't its tag** and it's left out of the count (grey, struck through) —
-tap it again to count it again; **Leave all out** in the bar does the sheet's. **↩ Back to Schedules**: the
-table counts without them, a *−2* by the number for those left out, and **Count them all again** puts them
-all back. A word left out isn't its tag anywhere — no card on it, no outline with Show Tags, no count
-markup made there — and the schedule keeps them (in the PDF too); Undo puts any of it back. **Make count
+bubble, over the number of a sheet in the set (*A-302*) — nor the letter of a note (*A. COORDINATE ALL
+SHUTDOWNS…*).
+
+**Something wrong in it? Fix it on the drawing.** **Fix on the drawing** in the takeoff (or **Schedules › Fix the
+takeoff**, or a tap on a number in the table for just that type) lights up what's counted on the sheet:
+
+- **Tap a wrong one: it's taken out** (grey, struck through; its count markup goes too). Tap it again to count it again.
+- **Tap a missed one: it's added.** A tag that wasn't counted is added as its own type; anywhere else asks which type,
+  once — the next taps add the same one (**Adding A ▾** changes it). Tap an added one to take it off.
+- **Take out several:** drag a box around the wrong ones (a finger, the Pencil or the mouse).
+- Red, dashed: a count markup where there's no tag (from an earlier run). Tap it, and it's gone.
+
+It works on each sheet of the takeoff: turn the pages as usual. **Done** goes back to the table, which counts as you
+left it (a *−2* by the number for those taken out; **Count them all again** puts them back), as do the count
+markups and the Excel; it's kept in the PDF, and Undo puts any of it back. From a tag's card, **Take out of the
+takeoff** does just that one; a count markup you delete is out of the takeoff too, and a copy of one adds one. When the
+count markups on the drawing don't match the count, the takeoff says so: **Update them**. To begin again,
+**⋯ › Start the takeoff over…**
+
+**Make count
 markups** puts a count markup at each tag — **one for each fixture**, each its own (no dashed box joining
 all the A's): *Type A*, with its catalog number as its label — so they're in the markups list, its
 totals and its Excel, like a Bluebeam count; made again, they're made over (not twice; older markups

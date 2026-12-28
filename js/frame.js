@@ -54,6 +54,7 @@
     'action:read-schedule': ['readschedule', 'Read Schedule', 'Read a schedule from the drawing: drag a box around its table — its headings and rows are read for you, to check'],
     'action:find': ['search', 'Find', 'Find (Ctrl+F): words on the drawings, your notes and spaces, on every sheet — Enter goes to the next one'],
     'action:build-toolbox': ['toolbox', 'Build Toolbox', 'Build Toolbox: a tool in the Tool Chest for each item on a schedule (each fixture, door or finish) — pick one, then count it or measure it on the drawing'],
+    'action:fix-takeoff': ['count', 'Fix Takeoff', 'Fix the takeoff on the drawing: tap a wrong one to take it out, a missed one to add it'],
     'action:takeoff': ['count', 'Takeoff', 'Takeoff: pick a schedule and the sheets, then count its tags on them — how many of each, sheet by sheet'],
     'action:show-tags': ['showtags', 'Show Tags', 'Outline the tags a schedule has (A, B, 3E…) on the sheets — hover one (tap it on iPad) to see its row'],
     'action:completion': ['matrix', 'Completion', "Completion matrix: every space and what's in it (grab bars, cabinets…) — check things off as they're done"],
@@ -158,7 +159,7 @@
       '#Photos, punch, spaces and links', ['photopin'], ['image'], ['action:add-photo'], ['punch'], ['space'], ['spacerect'], ['link'],
     ]],
     ['schedules', 'Schedules', [
-      ['action:schedules', 'Schedules…'], ['action:read-schedule', 'Read a schedule from the drawing'], ['action:takeoff', 'Takeoff…'], ['action:build-toolbox', 'Build Toolbox'], ['action:show-tags', 'Show tags'],
+      ['action:schedules', 'Schedules…'], ['action:read-schedule', 'Read a schedule from the drawing'], ['action:takeoff', 'Takeoff…'], ['action:fix-takeoff', 'Fix the takeoff'], ['action:build-toolbox', 'Build Toolbox'], ['action:show-tags', 'Show tags'],
     ]],
     ['spaces', 'Spaces', [
       ['space', 'Draw a space'], ['spacerect', 'Draw a rectangle'], ['action:space-sheet', 'Whole sheet as a space'], ['action:space-from', 'From the selected markup'], ['action:space-to-sheets', 'Add to other sheets…'], '-',

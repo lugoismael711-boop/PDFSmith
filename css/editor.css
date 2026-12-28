@@ -1964,7 +1964,7 @@ input.scd-titlein:focus { border-color: var(--accent); background: var(--panel);
 .tc-kv { display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; margin: 0; }
 .tc-kv dt { color: var(--muted); font-size: 11.5px; padding-top: 1px; max-width: 150px; }
 .tc-kv dd { margin: 0; line-height: 1.35; word-break: break-word; }
-.tc-foot { margin-top: 8px; }
+.tc-foot { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 6px; }
 .tc-x { position: absolute; top: 6px; right: 6px; border: 0; background: transparent; color: var(--muted); font-size: 15px; width: 26px; height: 26px; border-radius: 50%; cursor: pointer; }
 .tc-x:hover { background: var(--bg); }
 .l-tags, .l-tagon { pointer-events: none; }
@@ -1992,8 +1992,24 @@ input.scd-titlein:focus { border-color: var(--accent); background: var(--panel);
 /* a count checked on the drawing: those left out by each number, how many in all; in the bar, what's counted */
 .scd-lo { margin-left: 4px; font-size: 11.5px; font-weight: 600; color: #8d8d8d; white-space: nowrap; }
 .scd-cout { margin: 10px 0 0; display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; }
-.scd-rv { font-size: 13px; line-height: 1.35; padding: 0 6px; max-width: min(560px, 58vw); }
-.scd-rv[hidden] { display: none; }
+.scd-diff { padding: 8px 12px; border-left: 3px solid #ff8f00; }
+/* the takeoff being fixed on the drawing: counted, taken out, a count markup at no tag; its bar; the types to add */
+.l-fix { pointer-events: none; }
+.l-fix rect { fill: #ff9800; fill-opacity: 0.25; stroke: #ff6d00; stroke-width: 2.5px; vector-effect: non-scaling-stroke; }
+.l-fix rect.fx-stray { fill: #e53935; fill-opacity: 0.12; stroke: #e53935; stroke-dasharray: 4 3; }
+.l-fix rect.fx-o { fill: #9e9e9e; fill-opacity: 0.2; stroke: #757575; stroke-width: 2px; stroke-dasharray: 4 3; }
+.l-fix path { stroke: #757575; stroke-width: 2px; vector-effect: non-scaling-stroke; }
+.l-fix text { fill: #e65100; font-weight: 700; font-family: inherit; paint-order: stroke; stroke: #fff; stroke-width: 2px; }
+#viewer.fixing .l-tags { display: none; }
+#viewer.fixing svg.overlay { cursor: pointer; }
+.fix-bar { justify-content: center; }
+#fix-say { font-size: 13px; line-height: 1.4; flex: 0 1 auto; min-width: 0; }
+.fix-pick { max-width: min(340px, calc(100vw - 16px)); }
+.fix-h { display: block; font-size: 13px; margin: 2px 0 8px; }
+.fix-sub { margin: 8px 0 4px; font-size: 11.5px; font-weight: 600; color: var(--muted); }
+.fix-keys { display: flex; flex-wrap: wrap; gap: 6px; }
+.fix-keys button { min-width: 44px; min-height: 40px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; font-weight: 700; cursor: pointer; }
+.fix-keys button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
 .scd-cnote { margin: 8px 0 0; }
 .tc-n { margin-left: auto; flex: none; font-size: 11.5px; font-weight: 600; color: #00897b; background: rgba(0, 137, 123, 0.1); padding: 1px 8px; border-radius: 999px; }
 @media (pointer: coarse) { .scd-cn { min-height: 34px; min-width: 44px; } }

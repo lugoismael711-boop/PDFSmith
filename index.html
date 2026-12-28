@@ -52,7 +52,7 @@
         </div>
         <div class="tab-body" data-body="schedules" hidden>
           <button class="btn primary dock-main" data-action="read-schedule">Read a schedule</button>
-          <div class="row gap"><button class="btn small" data-action="schedules">All schedules…</button><button class="btn small" data-action="takeoff">Takeoff…</button><button class="btn small" data-action="build-toolbox">Build Toolbox…</button></div>
+          <div class="row gap"><button class="btn small" data-action="schedules">All schedules…</button><button class="btn small" data-action="takeoff">Takeoff…</button><button class="btn small" data-action="fix-takeoff">Fix the takeoff</button><button class="btn small" data-action="build-toolbox">Build Toolbox…</button></div>
           <div id="sc-list"></div>
         </div>
         <div class="tab-body" data-body="pages" hidden>
@@ -451,8 +451,13 @@
         </div>
         <div id="scd-back" class="cm-back asr-back" hidden>
           <button class="btn small primary" data-scd="back">↩ Back to Schedules</button>
-          <span class="scd-rv" id="scd-rv" hidden></span>
-          <button class="btn small" data-scd="rvall" id="scd-rvall" hidden>Leave all out</button>
+        </div>
+        <div id="fix-bar" class="draft-bar fix-bar" role="toolbar" aria-label="Fix the takeoff" hidden>
+          <span id="fix-say" role="status"></span>
+          <button type="button" class="btn small" data-fix="add" id="fix-add" title="What a tap on a missed one adds: change it" hidden></button>
+          <button type="button" class="btn small" data-fix="all" id="fix-all" hidden></button>
+          <button type="button" class="btn small" data-fix="box" id="fix-box" title="Drag a box around the wrong ones: all of them are taken out">Take out several</button>
+          <button type="button" class="btn small primary" data-fix="done" title="Done (Esc)">Done</button>
         </div>
         <div id="sched-bar" class="draft-bar sched-bar" hidden>
           <span>Drag a box around the schedule — its whole table, with its headings</span>
@@ -878,6 +883,7 @@
     <div class="scd-body" id="scd-body"></div>
   </div>
   <div id="tag-card" class="tag-card" role="tooltip" hidden></div>
+  <div id="fix-pick" class="tag-card pinned fix-pick" role="dialog" aria-label="Add which one?" hidden></div>
 
   <div id="compare" class="pp cmp" role="dialog" aria-modal="true" aria-label="Compare revisions" hidden>
     <div class="pp-bar">
