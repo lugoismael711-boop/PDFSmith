@@ -79,7 +79,7 @@
     return s;
   }
   // style ids (see styles below)
-  const ST = { text: 0, header: 1, num: 2, date: 3, totalText: 4, totalNum: 5, title: 6, int: 7, totalInt: 8, wrap: 9, top: 10, intTop: 11, dateTop: 12, stOpen: 13, stReady: 14, stClosed: 15, pct: 16, totalPct: 17, cDone: 18, cPart: 19, cNone: 20, center: 21, totalCenter: 22 };
+  const ST = { text: 0, header: 1, num: 2, date: 3, totalText: 4, totalNum: 5, title: 6, int: 7, totalInt: 8, wrap: 9, top: 10, intTop: 11, dateTop: 12, stOpen: 13, stReady: 14, stClosed: 15, pct: 16, totalPct: 17, cDone: 18, cPart: 19, cNone: 20, center: 21, totalCenter: 22, bold: 23, pNone: 24, pAsked: 25, pSched: 26, pGoing: 27, pDone: 28, pProblem: 29 };
   const excelDate = (d) => d.getTime() / 86400000 + 25569 - d.getTimezoneOffset() / 1440;
 
   function cellXml(ref, v, style) {
@@ -93,6 +93,7 @@
    * sheet: { name, columns:[{header,width,style}], rows:[[...]], styles?:[[...]] (per-cell overrides),
    *          title?: string, footer?: [{values, style}], rowHeights?: [points per data row],
    *          band?: [{col, span, text}] (under the title, above the headings: e.g. phases over their columns),
+   *          plain?: true (no headings, title or filter: the rows as they are, the first one staying in sight),
    *          images?: [{row (data row index), col, bytes (JPEG), w, h (pixels)}] }
    */
   function sheetXml(sh) {
@@ -105,9 +106,8 @@
       if (band) rowsXml.push(`<row r="${r + 1}">${band.map((b) => cellXml(colName(b.col) + (r + 1), b.text, ST.header)).join('')}</row>`);
       r += 2;
     }
-    const headerRow = r;
-    rowsXml.push(`<row r="${r}">${cols.map((c, i) => cellXml(colName(i) + r, c.header, ST.header)).join('')}</row>`);
-    r++;
+    const headerRow = sh.plain ? r - 1 : r;
+    if (!sh.plain) rowsXml.push(`<row r="${r++}">${cols.map((c, i) => cellXml(colName(i) + headerRow, c.header, ST.header)).join('')}</row>`);
     sh.rows.forEach((row, k) => {
       const st = (sh.styles && sh.styles[k]) || [];
       const ht = sh.rowHeights && sh.rowHeights[k];
@@ -125,10 +125,10 @@
     return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
       '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
       '<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>' + // printing: all columns across one page
-      `<sheetViews><sheetView workbookViewId="0"${sh.index === 0 ? ' tabSelected="1"' : ''}><pane ySplit="${headerRow}" topLeftCell="A${headerRow + 1}" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>` +
+      `<sheetViews><sheetView workbookViewId="0"${sh.index === 0 ? ' tabSelected="1"' : ''}><pane ySplit="${headerRow || 1}" topLeftCell="A${(headerRow || 1) + 1}" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>` +
       `<cols>${cols.map((c, i) => `<col min="${i + 1}" max="${i + 1}" width="${c.width || 12}" customWidth="1"/>`).join('')}</cols>` +
       `<sheetData>${rowsXml.join('')}</sheetData>` +
-      (sh.rows.length ? `<autoFilter ref="A${headerRow}:${last}${lastDataRow}"/>` : '') +
+      (sh.rows.length && !sh.plain ? `<autoFilter ref="A${headerRow}:${last}${lastDataRow}"/>` : '') +
       (merges.length ? `<mergeCells count="${merges.length}">${merges.map((m) => `<mergeCell ref="${m}"/>`).join('')}</mergeCells>` : '') +
       '<pageMargins left="0.5" right="0.5" top="0.75" bottom="0.75" header="0.3" footer="0.3"/>' +
       '<pageSetup orientation="landscape" fitToWidth="1" fitToHeight="0"/>' +
@@ -164,16 +164,18 @@
     '<font><b/><sz val="11"/><color rgb="FF9C0006"/><name val="Calibri"/><family val="2"/></font>' + // 4 open (dark red)
     '<font><b/><sz val="11"/><color rgb="FF9C5700"/><name val="Calibri"/><family val="2"/></font>' + // 5 ready (dark orange)
     '<font><b/><sz val="11"/><color rgb="FF006100"/><name val="Calibri"/><family val="2"/></font></fonts>' + // 6 closed (dark green)
-    '<fills count="7"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>' +
+    '<fills count="12"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>' +
     '<fill><patternFill patternType="solid"><fgColor rgb="FF1F4E79"/><bgColor indexed="64"/></patternFill></fill>' +
     '<fill><patternFill patternType="solid"><fgColor rgb="FFDDEBF7"/><bgColor indexed="64"/></patternFill></fill>' +
     '<fill><patternFill patternType="solid"><fgColor rgb="FFFFC7CE"/><bgColor indexed="64"/></patternFill></fill>' + // 4 light red
     '<fill><patternFill patternType="solid"><fgColor rgb="FFFFEB9C"/><bgColor indexed="64"/></patternFill></fill>' + // 5 light orange
-    '<fill><patternFill patternType="solid"><fgColor rgb="FFC6EFCE"/><bgColor indexed="64"/></patternFill></fill></fills>' + // 6 light green
-    '<borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border>' +
-    '<border><left/><right/><top style="thin"><color auto="1"/></top><bottom style="double"><color auto="1"/></bottom><diagonal/></border></borders>' +
+    '<fill><patternFill patternType="solid"><fgColor rgb="FFC6EFCE"/><bgColor indexed="64"/></patternFill></fill>' + // 6 light green
+    ['9DC3E6', 'FFFF00', 'FFC000', '00B050', 'FF0000'].map((c) => `<fill><patternFill patternType="solid"><fgColor rgb="FF${c}"/><bgColor indexed="64"/></patternFill></fill>`).join('') + '</fills>' + // 7–11 a schedule's: asked, scheduled, ongoing, complete, problem
+    '<borders count="3"><border><left/><right/><top/><bottom/><diagonal/></border>' +
+    '<border><left/><right/><top style="thin"><color auto="1"/></top><bottom style="double"><color auto="1"/></bottom><diagonal/></border>' +
+    `<border>${['left', 'right', 'top', 'bottom'].map((k) => `<${k} style="thin"><color rgb="FFBFBFBF"/></${k}>`).join('')}<diagonal/></border></borders>` +
     '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
-    '<cellXfs count="23">' +
+    '<cellXfs count="30">' +
     '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>' + // 0 text
     '<xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"><alignment vertical="center" wrapText="1"/></xf>' + // 1 header
     '<xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>' + // 2 number
@@ -197,6 +199,8 @@
     '<xf numFmtId="0" fontId="4" fillId="4" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="center"/></xf>' + // 20 none done (red)
     '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment horizontal="center"/></xf>' + // 21 centered
     '<xf numFmtId="0" fontId="2" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center"/></xf>' + // 22 total, centered
+    '<xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"/>' + // 23 bold
+    [0, 7, 8, 9, 10, 11].map((f) => `<xf numFmtId="0" fontId="0" fillId="${f}" borderId="2" xfId="0" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>`).join('') + // 24–29 a schedule's apartment, by its status
     '</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
 
   function workbook(sheets) {
@@ -246,7 +250,7 @@
         name: 'xl/workbook.xml',
         data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
           `<sheets>${sheets.map((s, i) => `<sheet name="${safe(s.name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets>` +
-          `<definedNames>${sheets.filter((s) => s.rows.length).map((s, i) => `<definedName name="_xlnm._FilterDatabase" localSheetId="${s.index}" hidden="1">'${safe(s.name)}'!$A$${s.title ? 3 : 1}:$${colName(s.columns.length - 1)}$${(s.title ? 3 : 1) + s.rows.length}</definedName>`).join('')}</definedNames>` +
+          `<definedNames>${sheets.filter((s) => s.rows.length && !s.plain).map((s, i) => `<definedName name="_xlnm._FilterDatabase" localSheetId="${s.index}" hidden="1">'${safe(s.name)}'!$A$${s.title ? 3 : 1}:$${colName(s.columns.length - 1)}$${(s.title ? 3 : 1) + s.rows.length}</definedName>`).join('')}</definedNames>` +
           '</workbook>',
       },
       {

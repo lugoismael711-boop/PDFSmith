@@ -152,6 +152,7 @@
     image: '<rect x="3.5" y="5" width="17" height="14" rx="1.5"/><circle cx="8.5" cy="10" r="1.5"/><path d="m4 17.5 5-5 3.5 3L16 12l4.5 4.5"/>',
     flip: '<path d="M4 11.5a8 8 0 0 1 14-4.8L20 9M20 4.5V9h-4.5"/><path d="M20 12.5a8 8 0 0 1-14 4.8L4 15M4 19.5V15h4.5"/>',
     number: '<path d="M9.5 4l-2 16M16.5 4l-2 16M4.5 9H20M4 15h15.5"/>',
+    studio: '<rect x="4" y="5.5" width="16" height="15" rx="1.5"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4M8.5 15.2l2.4 2.2 4.6-4.4"/>',
     week: '<rect x="4" y="5.5" width="16" height="15" rx="1.5"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/>',
     up: '<path d="M12 19V5M6.5 10.5 12 5l5.5 5.5"/>',
     down: '<path d="M12 5v14M6.5 13.5 12 19l5.5-5.5"/>',

@@ -29,6 +29,7 @@
   /* ---- what tells the things in a list apart; other lists are taken whole ---- */
   const KEYS = {
     photos: (x) => x.id, log: (x) => x.id, signs: (x) => x.id, schedules: (x) => x.id, tasks: (x) => x.id, files: (x) => x.id,
+    jobs: (x) => x.id, buildings: (x) => x.id, places: (x) => x.id, days: (x) => x.d, // (the Scheduling Studio's)
     obs: (x) => (x.track && x.track.id) || `${x.trade || ''}|${x.con || ''}|${x.text || ''}`,
   };
   const QUIET = new Set(['doneAt', 'doneBy', 'closed', 'created', 'author', 'at', 'by', 'when', 'added', 'ed', 'locFrom']); // (both changed them: not worth asking about)
@@ -41,7 +42,8 @@
     const k = c.path[c.path.length - 1];
     if (k === 'obs' && [b, m, t].every((v) => Array.isArray(v) && v.length === m.length)) return m.map((x, i) => three(b[i], x, t[i], step(c, i))); // (the same ones, some changed)
     if (Array.isArray(m || t) && KEYS[k] && [b, m, t].every((v) => empty(v) || (Array.isArray(v) && v.every((x) => isObj(x) && KEYS[k](x))))) return threeList(b || [], m || [], t || [], KEYS[k], c);
-    if ([m, t].every((v) => isObj(v)) && (empty(b) || isObj(b)) && !c.whole) return threeObj(b || {}, m, t, c);
+    const booked = c.path[0] === 'jobs' && c.path[c.path.length - 2] === 'st'; // (a day and its time go together)
+    if ([m, t].every((v) => isObj(v)) && (empty(b) || isObj(b)) && !c.whole && !booked) return threeObj(b || {}, m, t, c);
     if (!QUIET.has(k) && !c.path.includes('style') && !(k === 'name' && c.path.includes('photos'))) c.clash(c.path, m, t); // (its color or line: not worth asking about)
     return m;
   }
@@ -172,7 +174,7 @@
     const both = []; // (the ones made of the two)
     const ctx = (id, path) => ({ path, clash: (q, m, t, fields) => clashes.push({ id, path: id ? q.slice(1) : q, mine: clone(m), theirs: clone(t), ...(fields ? { fields } : {}) }) });
     // another program can save the PDF without what PDFSmith keeps in it besides its markups: that isn't you deleting it all
-    const spaces = (w) => w.annots.filter((a) => a.type === 'space'), OURS = ['itemTypes', 'trades', 'cons', 'schedules', 'tasks'];
+    const spaces = (w) => w.annots.filter((a) => a.type === 'space'), OURS = ['itemTypes', 'trades', 'cons', 'schedules', 'tasks', 'jobs'];
     if (!live && spaces(base).length && !spaces(theirs).length && OURS.every((k) => empty(theirs[k]))) {
       theirs = { ...theirs, ...Object.fromEntries([...OURS, 'conFor', 'phases', 'tiers', 'locFrom', 'spaceOrder', 'sheetIndex', 'sheetRuns'].map((k) => [k, base[k]])), annots: [...theirs.annots, ...spaces(base)] };
     }
@@ -233,6 +235,8 @@
     out.schedules = threeList(base.schedules || [], mine.schedules || [], there('schedules') || [], KEYS.schedules, ctx(null, ['schedules']));
     seen('tasks');
     out.tasks = threeList(base.tasks || [], mine.tasks || [], there('tasks') || [], KEYS.tasks, ctx(null, ['tasks']));
+    seen('jobs');
+    out.jobs = threeList(base.jobs || [], mine.jobs || [], there('jobs') || [], KEYS.jobs, ctx(null, ['jobs']));
     out.tiers = !same(base.tiers, mine.tiers) ? names(base.tiers, theirs.tiers, mine.tiers) : theirs.tiers || mine.tiers;
     out.locFrom = !same(base.locFrom, mine.locFrom) ? mine.locFrom : theirs.locFrom;
     const last = (k, when) => (when(mine[k]) >= when(theirs[k]) ? mine : theirs);
@@ -287,7 +291,7 @@
     const list = (w) => new Map(w.annots.map((x) => [idOf(x), x])), A = list(a), B = list(b);
     if (A.size !== B.size) return false;
     for (const [id, x] of A) if (!B.has(id) || !sameMark(x, B.get(id))) return false;
-    return ['trades', 'cons', 'conFor', 'itemTypes', 'phases', 'schedules', 'tasks', 'tiers', 'locFrom', 'spaceOrder', 'sheetIndex', 'scales', 'labels', 'bookmarks', 'files'].every((k) => same(a[k], b[k]));
+    return ['trades', 'cons', 'conFor', 'itemTypes', 'phases', 'schedules', 'tasks', 'jobs', 'tiers', 'locFrom', 'spaceOrder', 'sheetIndex', 'scales', 'labels', 'bookmarks', 'files'].every((k) => same(a[k], b[k]));
   }
 
   PE.merge = { run, choose, same, sameMark, sameWork };

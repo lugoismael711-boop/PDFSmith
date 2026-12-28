@@ -870,6 +870,46 @@ markup in Bluebeam with its own status. If someone sets a markup to *Completed* 
 sets a count point back to *None*, PDFSmith shows that when the PDF comes back. The finishes are
 saved inside the PDF with the spaces, for PDFSmith; Bluebeam doesn't show them.
 
+## Scheduling Studio: who gives access, and when
+
+**Completion › Scheduling Studio…** (or the button on the start screen) is a board of your buildings and apartments, the days you
+have open, and a record of every change with its reason.
+
+**Starting one**
+
+- **Bring in an Excel schedule**: a tab for each building with its apartments in a grid (rows are floors), what each one says
+  (`1B  Scheduled 3.1.27 - 8AM  212-555-0101`) and the colors of its legend. An *Available Dates* tab gives the open days. A plain
+  list with headings (Building, Apartment, Status, Date, Time, Phone, Notes) works too.
+- **From this drawing**: the apartments drawn as spaces, by address and floor.
+- **Start a new one**: type the building, its floors (`1-6`) and its apartments (`A-F`).
+
+**Board.** A tab for each building, a row for each floor. Tap an apartment, tap one of the open times, **Save**. The colors are:
+not scheduled, asked super, scheduled, ongoing, complete, problem. *Done?* in red is a day that has passed. **Select several**
+sets many at once, a whole floor or a whole building.
+
+**When something already set changes, it asks why** (tenant asked to change, no one home, and so on, with a note). It can't be
+saved without the reason. **Undo** takes back a slip.
+
+**Days.** Every open day with its times and who is in each. Tap an apartment and then a time, or pull it there with the mouse.
+**Open days** adds them, a week or a month at a time.
+
+**Record.** Every change: what it was, what it is now, why, who gave the access, who changed it and when. Search it by apartment,
+building or reason. Nothing in it is edited or taken out later (only **Undo**, right after a slip, takes its line back).
+
+**Ask the super.** Pick the building: the message lists the apartments with no day yet and the times still open. Copy it, text it
+or send it; they're then marked *Asked super*. When the super answers, put in the day each tenant gave.
+
+**Phases.** Each phase has a board of its own: windows first, then the painting.
+
+**Print** makes a page for each building, the days ahead for the crew, and the record if you want it. **Excel** makes a file laid
+out the same way, which can be brought back in.
+
+**Where it's kept.** In the PDF that's open. Started with no drawing open, it gets a PDF of its own; save that in OneDrive to use it
+on your tablet and your PC (changes from both are put together). Opening that file opens the studio.
+
+> The schedule has tenants' phone numbers in it, so **anyone you send that PDF to has them too**. Flattened copies and printed
+> reports of the drawing don't carry the schedule. **Print** in the studio has a box to leave the phone numbers out.
+
 ## Punch list
 
 - **New item:** tap **Punch** (the pin on the right, or Shift+O), then tap the spot that needs

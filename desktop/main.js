@@ -200,7 +200,7 @@ function createWindow() {
   // web links: in the browser; the app's own pages (and printing a PDF) stay here
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^(blob:|app:\/\/pdfsmith)/.test(url)) return { action: 'allow', overrideBrowserWindowOptions: { autoHideMenuBar: true, icon: path.join(__dirname, 'build', 'icon.png') } };
-    if (/^(https?|mailto):/i.test(url)) shell.openExternal(url);
+    if (/^(https?|mailto|sms):/i.test(url)) shell.openExternal(url);
     return { action: 'deny' };
   });
   win.webContents.on('will-navigate', (e, url) => {

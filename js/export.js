@@ -66,6 +66,7 @@
     opts = opts || {};
     const media = opts.media || new Map();
     const doc = await PDFDocument.load(bytes, { ignoreEncryption: true });
+    doc.getInfoDict().delete(PDFName.of('IshStudio')); // (the access schedule has tenants' phone numbers: not in a copy to send)
     const font = await doc.embedFont(StandardFonts.Helvetica);
     const bold = await doc.embedFont(StandardFonts.HelveticaBold);
     const faces = await embedFaces(doc, annots, font, bold);
@@ -1109,6 +1110,8 @@
     else if (opts.consJson === null) doc.getInfoDict().delete(PDFName.of('IshContractors'));
     if (opts.schedulesJson) doc.getInfoDict().set(PDFName.of('IshSchedules'), txt(opts.schedulesJson));
     else if (opts.schedulesJson === null) doc.getInfoDict().delete(PDFName.of('IshSchedules'));
+    if (opts.studioJson) doc.getInfoDict().set(PDFName.of('IshStudio'), txt(opts.studioJson));
+    else if (opts.studioJson === null) doc.getInfoDict().delete(PDFName.of('IshStudio'));
     // page labels and bookmarks, when they were changed in PDFSmith (else the file's own stay as they are)
     if (opts.pageLabels !== undefined) setPageLabels(doc, opts.pageLabels);
     if (opts.bookmarks !== undefined) setOutlines(doc, opts.bookmarks);
@@ -3316,5 +3319,5 @@
     return doc.save();
   }
 
-  PE.pdfio = { addText, toRead, obsTag, indexReport, punchReport, openItemsReport, flatten, unflatten, annotate, extractMarkups, layerUse, extractViewports, rotatePage, deletePage, appendPdf, insertBlank, floorPages, swapSheets, putBackSheet, locked, newDocument, updateEmbeddedFiles, attachmentDescriptions, labelNumber, labelRanges, rangeLabel, setPageLabels, setOutlines };
+  PE.pdfio = { sanitize, addText, toRead, obsTag, indexReport, punchReport, openItemsReport, flatten, unflatten, annotate, extractMarkups, layerUse, extractViewports, rotatePage, deletePage, appendPdf, insertBlank, floorPages, swapSheets, putBackSheet, locked, newDocument, updateEmbeddedFiles, attachmentDescriptions, labelNumber, labelRanges, rangeLabel, setPageLabels, setOutlines };
 })();

@@ -9,6 +9,9 @@ const { serve, ipad } = require('./lib'), { make } = require('./sets');
   await make(p);
   const acts = await p.evaluate(() => { window.print = () => {}; window.open = () => null; return [...new Set([...document.querySelectorAll('[data-action]')].map((x) => x.dataset.action))].sort(); });
   const bad = []; let n = 0;
+  // (two functions of the app with one name: the later one silently takes the other's place, and its button does nothing)
+  const fns = [...require('fs').readFileSync(require('path').join(__dirname, '../js/app.js'), 'utf8').matchAll(/^ {2}(?:async )?function (\w+)\(/gm)].map((x) => x[1]);
+  for (const f of new Set(fns.filter((x, i) => fns.indexOf(x) !== i))) bad.push(`FAIL ${f}: two functions of the app have this name`);
   for (const sel of ['st', null]) for (const a of acts) {
     if (/quit|reload|update|install|cloud|onedrive|signin|restore|default-app|close-file|^close$|close-all/.test(a)) continue;
     const had = errors.length, had2 = await p.evaluate(() => PE.app.state.annots.length).catch(() => -1);
