@@ -1,4 +1,4 @@
-// kinds: open save update
+// kinds: open save update window
 // time: 90
 // The Windows app: the program itself (Electron), opening PDFs from Windows, saving into them, and updating its pages.
 // It needs Electron: npm ci in desktop/ (or PDFSMITH_DESKTOP, a folder with desktop/'s files and its node_modules), and xvfb-run on Linux.
@@ -27,6 +27,15 @@ const bad = [], ok = (yes, what) => { console.log((yes ? 'ok   ' : 'FAIL ') + wh
     ok(await p.evaluate(() => location.origin === 'app://pdfsmith'), 'the pages are the program\'s own: no internet needed');
     await a.evaluate(({ app }, f) => { app.emit('second-instance', {}, ['x', f]); }, two); await opened(p, 'Two.pdf'); const tabs = await p.evaluate(() => PE.app.tabs.list().map((x) => x.name)); ok(tabs.join() === 'One.pdf,Two.pdf', 'another one opened from Windows: a tab in the same window'); ok(await a.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length === 1), '... still one window');
     await a.close();
+  } else if (part === 'window') {
+    // a sheet pulled out into a window of its own, for a second screen
+    const { a, p } = await start([one]); await opened(p, 'One.pdf'); await p.waitForTimeout(500); await mark(p); const [w] = await Promise.all([a.waitForEvent('window'), p.evaluate(() => document.querySelector('[data-action="new-window"]').click())]);
+    w.on('pageerror', (e) => errors.push(e.message)); await w.waitForFunction(() => window.PE && PE.app); await opened(w, 'One.pdf'); await w.waitForTimeout(700); ok((await file(w)).marks === 1, 'a sheet in a window of its own, with its markup'); ok(await a.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().filter((x) => x.isVisible()).length) === 2, 'two windows of the program');
+    await w.evaluate(() => { const S = PE.app.state; S.annots.push({ ...S.annots[0], id: 'there', points: [[300, 300], [360, 340]] }); PE.app.changed(); }); ok(await p.waitForFunction(() => PE.app.state.annots.length === 2, null, { timeout: 6000 }).then(() => true, () => false), 'marked up there: in the main window too');
+    await a.evaluate(({ dialog }) => { dialog.showMessageBoxSync = () => 0; dialog.showMessageBox = async () => ({ response: 0 }); }); const was = fs.statSync(one).size; await w.keyboard.press('Control+s');
+    for (let i = 0; i < 40 && fs.statSync(one).size === was; i++) { await p.waitForTimeout(250); if (await p.evaluate(() => document.querySelector('#dlg').open)) await p.locator('#dlg button.primary').last().click().catch(() => {}); }
+    await p.waitForTimeout(600); const d = await PDFDocument.load(fs.readFileSync(one)), l = d.getPages()[0].node.Annots(); ok(l && l.size() >= 2, 'Save there: into the file, with what was marked up in both');
+    const gone = w.waitForEvent('close', { timeout: 8000 }).then(() => true, () => false); await a.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows().sort((x, y) => x.id - y.id)[0].close(); }).catch(() => {}); ok(await gone, 'the main window closed: this one closes too'); await a.close().catch(() => {});
   } else if (part === 'save') {
     const { a, p } = await start([one]); await opened(p, 'One.pdf'); await p.waitForTimeout(500); const was = fs.statSync(one).size; await mark(p);
     await a.evaluate(({ dialog }) => { dialog.showMessageBoxSync = () => 0; dialog.showMessageBox = async () => ({ response: 0 }); });

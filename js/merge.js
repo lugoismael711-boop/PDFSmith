@@ -165,23 +165,24 @@
     return out;
   }
 
-  /** opts: { host: 'theirs' | 'mine' } the one whose PDF it goes on with (its markups keep their places in it). */
+  /** opts: { host: 'theirs' | 'mine' } the one whose PDF it goes on with (its markups keep their places in it).
+   *  { live: true }: two windows of one drawing (js/windows.js): what isn't in one was taken out there. */
   function run(base, mine, theirs, opts) {
-    const host = (opts && opts.host) || 'theirs', clashes = [], news = { theirs: 0, mine: 0, kept: 0 };
+    const host = (opts && opts.host) || 'theirs', live = !!(opts && opts.live), clashes = [], news = { theirs: 0, mine: 0, kept: 0 };
     const both = []; // (the ones made of the two)
     const ctx = (id, path) => ({ path, clash: (q, m, t, fields) => clashes.push({ id, path: id ? q.slice(1) : q, mine: clone(m), theirs: clone(t), ...(fields ? { fields } : {}) }) });
     // another program can save the PDF without what PDFSmith keeps in it besides its markups: that isn't you deleting it all
     const spaces = (w) => w.annots.filter((a) => a.type === 'space'), OURS = ['itemTypes', 'trades', 'cons', 'schedules', 'tasks'];
-    if (spaces(base).length && !spaces(theirs).length && OURS.every((k) => empty(theirs[k]))) {
+    if (!live && spaces(base).length && !spaces(theirs).length && OURS.every((k) => empty(theirs[k]))) {
       theirs = { ...theirs, ...Object.fromEntries([...OURS, 'conFor', 'phases', 'tiers', 'locFrom', 'spaceOrder', 'sheetIndex', 'sheetRuns'].map((k) => [k, base[k]])), annots: [...theirs.annots, ...spaces(base)] };
     }
     // (a PDFSmith from before the room checklists saved it: they weren't taken off either)
-    if (!empty(base.tasks) && empty(theirs.tasks)) {
+    if (!live && !empty(base.tasks) && empty(theirs.tasks)) {
       const had = new Map(spaces(base).map((a) => [idOf(a), a]));
       theirs = { ...theirs, tasks: base.tasks, annots: theirs.annots.map((a) => { const b = a.type === 'space' && had.get(idOf(a)); return b && b.space.chk && !a.space.chk ? { ...a, space: { ...a.space, chk: b.space.chk } } : a; }) };
     }
     const map = (w) => new Map(w.annots.map((a) => [idOf(a), a])), B = map(base), M = map(mine), T = map(theirs), annots = [];
-    const from = (a, who) => { const x = { ...a }; if (who !== host) delete x.origin; return x; };
+    const from = (a, who) => { const x = { ...a }; if (who !== host && !live) delete x.origin; return x; };
     for (const [id, t] of T) {
       const m = M.get(id), b = B.get(id);
       if (!m) {
@@ -220,7 +221,7 @@
     /* what isn't a markup: field by field too; the newer of two that are made in one go */
     const out = { annots };
     const seen = (k) => { if (!same(base[k], theirs[k]) && !same(mine[k], theirs[k])) news.theirs++; if (!same(base[k], mine[k]) && !same(mine[k], theirs[k])) news.mine++; };
-    const there = (k) => (empty(theirs[k]) ? base[k] : theirs[k]); // (nothing in the file: never saved there, or lost)
+    const there = (k) => (!live && empty(theirs[k]) ? base[k] : theirs[k]); // (nothing in the file: never saved there, or lost)
     for (const k of ['trades', 'cons']) { seen(k); out[k] = names(base[k], mine[k], there(k)); }
     for (const k of ['itemTypes', 'conFor']) { seen(k); out[k] = three(base[k], mine[k], there(k), ctx(null, [k])) || {}; }
     {

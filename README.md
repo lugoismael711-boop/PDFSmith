@@ -1360,6 +1360,18 @@ another drawing.
 - **From the Pages or Sheets list, or a tab:** on the PC, drag it onto the drawing; or right-click it, then **Open beside**. On
   the iPad, hold it for a moment, then **Open beside**.
 
+## A sheet in its own window (second screen)
+
+On the PC (the Windows program, or Chrome and Edge), pull a sheet out into a window of its own and put it on the other screen.
+
+- **Pull it out:** drag its tab, its name in Split, or its picture in the Pages or Sheets list past the edge of the window. Or
+  right-click it, then **Open in a new window** (also in **View**).
+- **It's the same drawing in both.** Every tool works in both windows. What you mark up in one shows in the other a moment later, and
+  each can be on a different sheet. Undo takes back what you did in that window, not what was done in the other one.
+- **Save** in either saves the file from the main window. Your main window can be on another drawing meanwhile.
+- **Put it back** closes the window and shows its sheet in the main one. Closing the main window closes the others.
+- **On the iPad,** the app on the Home Screen can only have one window: use **Split** there.
+
 ## The layout
 
 PDFSmith is laid out like the drawing programs you know, dark to start:

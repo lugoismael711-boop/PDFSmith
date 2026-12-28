@@ -306,11 +306,12 @@
     return out;
   }
 
-  const APP_VERSION = '1.99.71';
+  const APP_VERSION = '1.99.72';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
   const state = {
+    others: [], // what this drawing's other windows changed, for undo to go round (withOthers)
     doc: null,
     bytes: null,
     fileName: '',
@@ -1744,8 +1745,11 @@
     return { no: no || `Page ${i + 1}`, name: no ? lab.slice(no.length).replace(/^\s*[-–—:|]\s*/, '').trim() : lab };
   };
   const nameIn = (t, i) => (t === tabOn ? { ...paneName(i == null ? state.current : i) } : t.kept ? keptName(t.kept.pageLabels, i == null ? t.kept.view.page : i) : { no: t.name, name: '' });
-  function canWindow() { return false; }
-  function toWindow() {}
+  function canWindow() { return wins.can(); }
+  function toWindow(w) {
+    if (!w.tab) return false;
+    return wins.open(w);
+  }
   const split = PE.split({
     state, viewer, toast, setRoom, setZoom, goToPage, pageMarks, sheetName: paneName, nameIn,
     tabs: () => tabs, tabOn: () => tabOn, showTab: (t) => inTurn(() => showTab(t)),
@@ -1775,6 +1779,160 @@
       const o = renderParams(canvas.getContext('2d'), vp);
       if (oc) o.optionalContentConfigPromise = Promise.resolve(oc);
       return { canvas, task: pg.pdfPage.render(o) };
+    },
+  });
+
+  /* a sheet in a window of its own (js/windows.js): what it needs of the drawing in a tab */
+  /** Something done with a tab's drawing as if it were the one on screen (nothing is drawn). */
+  function asOn(t, fn) {
+    if (t === tabOn || !t.kept) return fn();
+    const k = t.kept, own = Object.keys(noDrawing()).filter((f) => f !== 'dirty'), was = own.map((f) => [f, state[f]]), on = tabOn, dirty = state.dirty, timer = saveTimer;
+    const swap = () => { state.editVersion = (state.editVersion || 0) + 1; schedVer++; };
+    try {
+      tabOn = t;
+      for (const f of own) state[f] = k[f];
+      setDirty(k.dirty);
+      swap();
+      return fn();
+    } finally {
+      for (const f of own) k[f] = state[f];
+      k.dirty = !!state.dirty;
+      tabOn = on;
+      for (const [f, v] of was) state[f] = v;
+      setDirty(dirty);
+      saveTimer = timer;
+      swap();
+    }
+  }
+  const attached = () => ({ added: state.docFilesAdded || [], removed: state.docFilesRemoved || [], edits: state.docFilesEdits || {} });
+  /** What isn't a markup and was changed, in an undo step: as it is in `o`. */
+  const notMarks = (o, than) => Object.fromEntries(Object.keys(o).filter((k) => k !== 'annots' && k !== 'at' && JSON.stringify(o[k]) !== JSON.stringify(than[k])).map((k) => [k, o[k]]));
+  /** The other window's changes, into the drawing (r: it all put together). */
+  function takeOther(t, r, parts, att) {
+    if (t !== tabOn && saveTimer) persistNow(); // (the one on screen, first)
+    asOn(t, () => {
+      const shown = t === tabOn, was = JSON.parse(snapshot()), before = JSON.stringify([state.pageLabels || null, state.bookmarks || null, state.schedules || [], state.layers || []]);
+      if (!PE.merge.same(r.labels, state.pageLabels)) [state.pageLabels, state.labelsEdited] = [r.labels, true];
+      if (!PE.merge.same(r.bookmarks, state.bookmarks)) [state.bookmarks, state.bookmarksEdited] = [r.bookmarks, true];
+      takeWork(r, { ...parts, mine: { ...parts.mine, files: [] } });
+      if (att) [state.docFilesAdded, state.docFilesRemoved, state.docFilesEdits] = [att.added, att.removed, att.edits];
+      else [state.docFilesAdded, state.docFilesRemoved, state.docFilesEdits] = [parts.att.added, parts.att.removed, parts.att.edits];
+      // (undo here goes round it)
+      const now = JSON.parse(snapshot()), key = (l) => new Map(l.map((a) => [a.id, JSON.stringify(a)])), a = key(was.annots), b = key(now.annots), diff = (l, o) => l.filter((x) => o.get(x.id) !== JSON.stringify(x));
+      state.others = [...state.others, [{ annots: diff(was.annots, b), rest: notMarks(was, now) }, { annots: diff(now.annots, a), rest: notMarks(now, was) }]];
+      if (!shown) {
+        setDirty(true);
+        persistNow();
+        return;
+      }
+      const after = JSON.stringify([state.pageLabels || null, state.bookmarks || null, state.schedules || [], state.layers || []]);
+      refreshPhaseNames();
+      if (after !== before) {
+        refreshPageLabels();
+        renderBookmarks();
+        drawingTools();
+        schedulesShown();
+        applyLayerVis();
+        if (!$('[data-body="layers"]').hidden) renderLayers();
+      } else sheetsChanged();
+      if (!selected()) state.sel = null;
+      if (state.multi) {
+        const have = new Set(state.annots.map((x) => x.id));
+        state.multi = state.multi.filter((id) => have.has(id));
+        if (state.multi.length < 2) state.multi = null;
+      }
+      changed();
+      showRoomLists();
+      if (!$('#completion').hidden) renderCompletion();
+    });
+    paintTabs();
+  }
+  const wins = PE.windows({
+    toast,
+    tabOn: () => tabOn,
+    work: (t) => asOn(t, allWork),
+    att: (t) => asOn(t, attached),
+    bytes: (t) => (t === tabOn ? state.bytes : t.kept && t.kept.bytes),
+    take: (t, r, parts, att) => takeOther(t, r, { ...parts, att: asOn(t, attached) }, att),
+    /** Not in the middle of anything: a line being drawn, a question, a page being turned. */
+    async free() {
+      while (state.drag || state.draft || state.gesture || state.inlineEditor || docBusy || working || yoursFirst() || HW.open) await wait(120);
+    },
+    async ready(t) {
+      if (t.later) await inTurn(() => showTab(t));
+      while (docBusy || working) await wait(80);
+    },
+    /** The drawing as another window can have it: its PDF, its work, what's shown. */
+    pack: (t) => asOn(t, () => {
+      const k = {}, live = new Set(['doc', 'prebuilt', 'pages', 'fileHandle', 'undo', 'redo', 'others', 'ocConfig', 'sync', 'cloud', 'projectId', 'saveNote', 'savedInPlace']);
+      for (const f of Object.keys(noDrawing())) {
+        if (live.has(f)) continue;
+        try {
+          k[f] = structuredClone(state[f]);
+        } catch (e) {
+          k[f] = null;
+        }
+      }
+      k.view = { scale: state.scale, zoomMode: 'fit-page' };
+      k.look = { showSpaces: state.showSpaces, showMaterials: state.showMaterials };
+      k.cm = { trade: cm.trade, filter: cm.filter, empties: cm.empties };
+      return k;
+    }),
+    /** Here, in the other window: that drawing, at its sheet. */
+    async first(k, page) {
+      const { look: shows, docKey, ...own } = k, doc = await loadPdfJs(own.bytes), pages = [];
+      for (let i = 1; i <= doc.numPages; i++) {
+        const p = await doc.getPage(i);
+        pages.push({ index: i - 1, pdfPage: p, vp: p.getViewport({ scale: 1 }), renderedScale: null, task: null });
+      }
+      const none = noDrawing(), t = { n: ++tabN, name: k.fileName, later: null };
+      delete none.dirty;
+      t.kept = { ...none, ...own, doc, pages, ocConfig: await doc.getOptionalContentConfig().catch(() => null), auto: {}, back: [], view: { page: Math.max(0, Math.min(pages.length - 1, page || 0)), scale: 1, zoomMode: 'fit-page', left: 0, top: 0, w: 0, h: 0 } };
+      Object.assign(state, shows);
+      tabs.push(t);
+      await inTurn(() => showTab(t));
+      setZoom('fit-page', null, true);
+      updateTitle();
+    },
+    /** The PDF itself is another now (sheets turned, added, flattened in the other window): it, and all of the drawing's work. */
+    async replace(t, k) {
+      if (t !== tabOn) await inTurn(() => showTab(t));
+      docBusy = true;
+      try {
+        const { view, look: shows, cm: c, docKey, dirty, current, ...own } = k, at = state.current;
+        Object.assign(state, own, { undo: [], redo: [], others: [], sel: null, multi: null });
+        await openBytes(own.bytes, own.fileName, { keepAnnots: true, keepPage: at });
+        state.dirty = true;
+        if (!wins.other) {
+          state.docKey = hashBytes(own.origBytes || own.bytes);
+          persist();
+          rememberProject(state.origBytes || state.bytes, state.fileHandle);
+        }
+      } finally {
+        docBusy = false;
+        state.editVersion = (state.editVersion || 0) + 1;
+        refreshAll();
+        updateUndoButtons();
+        updateTitle();
+      }
+    },
+    media: (id) => mediaStore.load(id).then((r) => (r ? { blob: r.blob, name: r.name, type: r.type, size: r.size, w: r.w, h: r.h, thumb: r.thumb, added: r.added, local: r.local, id } : null)),
+    save: (t) => inTurn(() => showTab(t)).then(() => ACTIONS.save()),
+    show(t, page) {
+      inTurn(() => showTab(t)).then(() => page != null && state.pages[page] && goToPage(page));
+      window.focus();
+    },
+    /** What the main window says of it: saved into the file, or not yet. */
+    said(m) {
+      setDirty(m.dirty);
+      state.fileName = m.name || state.fileName;
+      updateTitle();
+    },
+    alone: () => toast('This window was opened from PDFSmith. Open PDFSmith again, and take the sheet out from there.', 60000),
+    /** The main window's gone: the work is kept on this device from here, as it would. */
+    keepHere(key) {
+      state.docKey = key; // (none: the main one keeps it again)
+      return persistNow();
     },
   });
 
@@ -2104,6 +2262,7 @@
     updatePageLab();
     updateFloorTabs();
     split.heads();
+    if (wins.other) updateTitle();
     if (tagReview) { hideFixPick(); drawFixes(); }
     pasteOnto();
     if (look.v && look.page !== i) lookAt('new'); // (another sheet: the one left is as it is again)
@@ -2828,7 +2987,7 @@
 
   /* ---------------- history & persistence ---------------- */
   function snapshot() {
-    return JSON.stringify({ annots: state.annots, scales: state.scales, itemTypes: state.itemTypes || {}, phases: state.phases || null, spaceOrder: state.spaceOrder || null, spaceTiers: state.spaceTiers || null, spaceLocFrom: state.spaceLocFrom != null ? state.spaceLocFrom : null, labels: state.pageLabels || null, labelsEdited: !!state.labelsEdited, bookmarks: state.bookmarks || null, bookmarksEdited: !!state.bookmarksEdited, sheetIndex: state.sheetIndex || null, sheetRuns: state.sheetRuns || [], schedules: state.schedules || [], tasks: state.tasks || [] });
+    return JSON.stringify({ at: state.others.length, annots: state.annots, scales: state.scales, itemTypes: state.itemTypes || {}, phases: state.phases || null, spaceOrder: state.spaceOrder || null, spaceTiers: state.spaceTiers || null, spaceLocFrom: state.spaceLocFrom != null ? state.spaceLocFrom : null, labels: state.pageLabels || null, labelsEdited: !!state.labelsEdited, bookmarks: state.bookmarks || null, bookmarksEdited: !!state.bookmarksEdited, sheetIndex: state.sheetIndex || null, sheetRuns: state.sheetRuns || [], schedules: state.schedules || [], tasks: state.tasks || [] });
   }
   function pushUndo() {
     state.undo.push(snapshot());
@@ -2836,8 +2995,22 @@
     state.redo = [];
     updateUndoButtons();
   }
+  /** What another window changed since this step was kept (state.others: each time, before and after) stays as it is now:
+   *  undo takes back what you did here, not what was done there. */
+  function withOthers(o) {
+    for (const [was, now] of state.others.slice(o.at || 0)) {
+      const b = new Map(was.annots.map((a) => [a.id, a])), n = new Map(now.annots.map((a) => [a.id, a])), hit = (id) => b.has(id) || n.has(id);
+      const r = PE.merge.run({ ...was, annots: was.annots }, { ...was, annots: o.annots.filter((a) => hit(a.id)) }, { ...now, annots: now.annots }, { live: true });
+      const got = new Map(r.annots.map((a) => [a.id, a]));
+      o.annots = o.annots.filter((a) => !hit(a.id) || got.has(a.id)).map((a) => got.get(a.id) || a);
+      const have = new Set(o.annots.map((a) => a.id));
+      o.annots.push(...r.annots.filter((a) => !have.has(a.id)));
+      for (const k of Object.keys(now.rest)) if (PE.merge.same(o[k], was.rest[k])) o[k] = now.rest[k];
+    }
+    return o;
+  }
   function restore(snap, quiet) {
-    const o = JSON.parse(snap);
+    const o = withOthers(JSON.parse(snap));
     state.annots = o.annots;
     state.scales = o.scales;
     state.itemTypes = o.itemTypes || {};
@@ -3037,6 +3210,7 @@
   let saveTimer = null;
   let persisting = Promise.resolve(), persistFailed = false, docLoading = false;
   function persist() {
+    wins.soon(); // (this drawing's other windows)
     clearTimeout(saveTimer);
     saveTimer = setTimeout(persistNow, 400);
   }
@@ -3080,7 +3254,7 @@
   /** Nothing open: what a drawing has of its own, empty. */
   const noDrawing = () => ({
     doc: null, bytes: null, origBytes: null, prebuilt: null, fileName: '', docKey: '', fileHandle: null, projectId: null, cloud: null, sync: null, savedInPlace: false, saveNote: '', dirty: false, undo: [], redo: [],
-    pages: [], current: 0, textCache: {}, pageLabels: null, labelsEdited: false, bookmarks: null, bookmarksEdited: false, bmSel: null, sheetIndex: null, sheetRuns: [], scaleAsked: null,
+    others: [], pages: [], current: 0, textCache: {}, pageLabels: null, labelsEdited: false, bookmarks: null, bookmarksEdited: false, bmSel: null, sheetIndex: null, sheetRuns: [], scaleAsked: null,
     annots: [], importedIds: [], colFilter: {}, scales: { all: G.DEFAULT_SCALE, pages: {} }, flattened: [], revs: [], oldPdfs: new Map(), docFilesFromPdf: [], docFilesAdded: [], docFilesRemoved: [], docFilesEdits: {},
     layers: [], layersDropped: [], activeLayer: '', ocConfig: null, schedules: [], schedulesWhen: null, trades: [], tradesWhen: null, cons: [], consWhen: null, conFor: {}, tasks: [], tasksWhen: null,
     spaceTiers: null, spaceOrder: null, spaceLocFrom: null, matVis: {}, showIn: {}, spFold: [], itemTypes: {}, phases: { list: [], of: {} },
@@ -3222,7 +3396,7 @@
     for (const t of tabs.filter((x) => x.kept).sort((a, b) => b.used - a.used)) {
       const k = t.kept;
       room -= size(k);
-      if (room >= 0 || split.inUse(t) || !k.projectId || auto.job || (k.doc && k.doc.asked)) continue;
+      if (room >= 0 || split.inUse(t) || wins.inUse(t) || !k.projectId || auto.job || (k.doc && k.doc.asked)) continue;
       await persisting;
       const file = persistFailed ? null : await projectsDB.file(k.projectId).catch(() => null);
       if (t.kept !== k || !file || file.size !== (k.origBytes || k.bytes).length) continue; // (only what's surely on this device)
@@ -3347,6 +3521,7 @@
   function closeKept(t) {
     const k = t.kept;
     if ((k ? k.dirty && k.annots.length : t.unsaved) && !closeAnyway(t.name)) return false;
+    wins.closed(t);
     dropTab(t);
     if (k && k.doc) k.doc.destroy();
     mediaStore.dropImported(t);
@@ -3371,6 +3546,7 @@
     }
     if (pageObserver) pageObserver.disconnect();
     for (const pg of state.pages) unpaint(pg);
+    wins.closed(was);
     tabs.splice(i, 1);
     tabOn = null;
     clearDoc();
@@ -27001,8 +27177,15 @@
             this.mem.set(id, r);
             return r;
           }
-          this.missing.add(id);
-          return null;
+          return wins.file(id).then((got) => {
+            // (in this drawing's other window: from there)
+            if (!got || !got.blob) {
+              this.missing.add(id);
+              return null;
+            }
+            this.mem.set(id, { ...got, of: got.local ? undefined : new Set([tabOn]) });
+            return this.mem.get(id);
+          });
         });
         this.pending.set(id, p);
       }
@@ -27703,7 +27886,8 @@
 
   function updateTitle() {
     const name = state.fileName || 'No document';
-    document.title = state.doc ? `${state.dirty ? '● ' : ''}${name} — PDFSmith` : 'PDFSmith';
+    document.title = state.doc ? `${state.dirty ? '● ' : ''}${wins.other && state.pages[state.current] ? `${paneName(state.current).no} — ` : ''}${name} — PDFSmith` : 'PDFSmith';
+    if (tabOn) wins.state(tabOn, { dirty: !!state.dirty, name });
     const st = $('#st-file');
     st.textContent = state.doc ? name : 'No document';
     st.classList.toggle('unsaved', !!(state.doc && state.dirty));
@@ -27718,6 +27902,7 @@
 
   async function openFile(file, handle) {
     if (!file) return;
+    if (wins.other) return void toast('Open it in the main PDFSmith window', 3000);
     if (!/pdf$/i.test(file.type) && !/\.pdf$/i.test(file.name)) {
       toast('Please choose a PDF file');
       return;
@@ -31133,6 +31318,8 @@
       toast(state.repeatTool ? 'Repeat tool on — tools stay active for the next markup' : 'Repeat tool off — back to Select after each markup');
     },
     split: () => (state.doc ? split.toggle() : toast('Open a PDF first')),
+    'new-window': () => (state.doc ? toWindow({ tab: tabOn, page: state.current }) : toast('Open a PDF first')),
+    'put-back': () => wins.back(state.current),
     'view-single': () => setViewMode('single'),
     'view-continuous': () => setViewMode('continuous'),
     'view-mode': () => setViewMode(state.viewMode === 'single' ? 'continuous' : 'single'),
@@ -31392,6 +31579,7 @@
     clearDrawing();
   }, { capture: true });
   window.addEventListener('beforeunload', (e) => {
+    if (wins.other) return; // (the main window has it)
     if (saveTimer) persistNow(); // (kept here while it's asked)
     if ((state.dirty && (state.annots.length || (autoOn() && canAuto()))) || tabs.some((t) => t.kept && t.kept.dirty && t.kept.annots.length)) {
       e.preventDefault();
@@ -31590,8 +31778,8 @@
       if (!$('#completion').hidden) { $('#cm-filter').focus(); return $('#cm-filter').select(); }
       return again && fnd.q ? findStep(e.shiftKey ? -1 : 1) : openFind();
     }
-    if (mod && key === 'o') { e.preventDefault(); return pickAndOpen(); }
-    if (mod && key === 's') { e.preventDefault(); return e.shiftKey ? saveAs() : save(); }
+    if (mod && key === 'o') { e.preventDefault(); return ACTIONS.open(); }
+    if (mod && key === 's') { e.preventDefault(); return e.shiftKey ? ACTIONS['save-as']() : ACTIONS.save(); }
     if (mod && (key === 'z' || key === 'y') && inField && !$('#dlg').open && state.pages.length) {
       const f = document.activeElement, typing = f.tagName === 'TEXTAREA' || (f.tagName === 'INPUT' && !/^(checkbox|radio|range|color|button|file)$/.test(f.type));
       if (state.draft || !typing) {
@@ -31701,8 +31889,19 @@
   setViewMode(store.get('pe:view', 'single'), true);
   renderChest();
   renderProjects();
-  tabsFromLast();
-  PE.cloud.resume().then(async (p) => {
+  if (wins.can()) $('[data-menu="view"]') && document.querySelectorAll('[data-action="new-window"]').forEach((b) => (b.hidden = false));
+  if (wins.other) {
+    // a sheet taken out of the main window: that drawing alone; the files are the main window's
+    document.documentElement.classList.add('popped');
+    $('#put-back').hidden = false;
+    for (const k of ['open', 'cloud-open', 'new', 'home', 'save-as', 'save-flat', 'autosave', 'close-doc', 'backup-all', 'restore-backup', 'import-json', 'append-pdf']) ACTIONS[k] = () => toast('Do that in the main PDFSmith window', 3000);
+    ACTIONS.save = () => {
+      wins.save();
+      toast('Saved from the main PDFSmith window', 2500);
+    };
+    wins.start();
+  } else tabsFromLast();
+  (wins.other ? Promise.resolve(null) : PE.cloud.resume()).then(async (p) => {
     if (!p) return;
     if (p.action === 'error') return toast(`Microsoft sign-in didn't finish: ${p.message}`, 8000);
     if (p.projectId) {
@@ -31753,7 +31952,7 @@
   updateZoomUI();
   updateTitle();
   setTool('select');
-  setTimeout(() => cleanMedia().catch(() => {}), 8000);
+  if (!wins.other) setTimeout(() => cleanMedia().catch(() => {}), 8000);
 
   // Installable app + offline support (only when served from a website, not file:// or the desktop shell)
   let installPrompt = null;
@@ -31805,5 +32004,5 @@
   };
 
   // expose for debugging / automation
-  PE.app = { split, viewHome: home, openInMatrix, tabs: { list: () => tabs.map((t) => ({ name: t === tabOn ? state.fileName : t.name, on: t === tabOn, later: t.later, dirty: t === tabOn ? state.dirty : !!(t.kept && t.kept.dirty), asleep: !!(t.kept && !t.kept.doc) })), show: (i) => inTurn(() => showTab(tabs[i])), close: (i) => closeTab(tabs[i]), keep: () => keepTabs(), live: (n) => (TABS_LIVE = n), room: (n) => ((tabsRoom = n), inTurn(makeRoom)) }, revisions: { open: openRevisions, close: closeRevisions, rows: () => rv.rows, put: putRevisions, look: lookAt, of: revOf, toCheck, putBack: putOldBack }, joinSpaces, looseSpaces, pasteAt, nextName, spacePath, openItems, workFromTitle, planTitles, state, auto, autosave, lookForNewer, setAuto, photoList, openPreview, openMarkupPhotos, closeViewer, undo, tradeChoices, obsToMatrix, cmModel, setDone, exportCompletionExcel, editFileTrades, editFileCons, conChoices, lists: { said: saidDone, settle: settleSaid, read: async (bytes) => listBack(await loadPdfJs(bytes), 'x.pdf', bytes), take: (b) => (lists.push(b), takeLists()), waiting: () => lists.length }, roomLists: { open: openRoomLists, kinds: () => roomKinds().map((k) => ({ key: k.key, title: k.title, rooms: k.rooms.length, tasks: k.tasks.length })), kind: roomKind, items: () => taskItems().map((it) => ({ id: it.todo.id, text: it.todo.text, room: pathText(it.path), done: it.done, by: it.by })) }, openRoom, conLists: { open: openConLists, rows: () => cl.rows.map((r) => ({ con: r.con, n: r.n, acts: r.acts, late: r.late, name: r.file ? r.file.name : '' })), none: () => cl.none && { n: cl.none.n, acts: cl.none.acts }, data: conData }, changed, docSaved: () => docStore.get(state.docKey), keepNow: () => persistNow(), deskUpdateCheck, flushOutbox, showOutbox, openFromCloud, openBytes, openFile, save, saveAs, savePdf, buildPdf, sampleDrawing, setTool, setZoom, goToPage, exportCSV, exportExcel, activatePreset, select, selectMany, multiSel, flattenMarkups, unflattenOps, mediaStore, openCompletion, trackItems, activateTab, autoSheets, findSheets, pageWords, linkAt, followLink, goBack, titleCase, sheetNoOf, openSheetReport, sheetReportData, sheetGroups, floorsIn, floorTitle, floorCopy, makeFloors, openTypical, floorOf, disciplineOf, schedules: { list: () => state.schedules, fixing: () => tagReview && fixSpots(state.current).map((x) => `${x.off ? '-' : x.stray ? '?' : x.mark ? '+' : ''}${x.key}`), read: readScheduleIn, readTable: readTableAt, tagAt, open: openSchedules, startRead: startReadSchedule, kinds: SCHED_KINDS, tables: (id) => tablesOf(schedById(id)).map((t) => t.id) }, stamps: { list: allStamps, mine: () => myStamps, use: useStamp, current: currentStamp, standard: STD_STAMPS } };
+  PE.app = { split, wins, viewHome: home, openInMatrix, tabs: { list: () => tabs.map((t) => ({ name: t === tabOn ? state.fileName : t.name, on: t === tabOn, later: t.later, dirty: t === tabOn ? state.dirty : !!(t.kept && t.kept.dirty), asleep: !!(t.kept && !t.kept.doc) })), show: (i) => inTurn(() => showTab(tabs[i])), close: (i) => closeTab(tabs[i]), keep: () => keepTabs(), live: (n) => (TABS_LIVE = n), room: (n) => ((tabsRoom = n), inTurn(makeRoom)) }, revisions: { open: openRevisions, close: closeRevisions, rows: () => rv.rows, put: putRevisions, look: lookAt, of: revOf, toCheck, putBack: putOldBack }, joinSpaces, looseSpaces, pasteAt, nextName, spacePath, openItems, workFromTitle, planTitles, state, auto, autosave, lookForNewer, setAuto, photoList, openPreview, openMarkupPhotos, closeViewer, undo, tradeChoices, obsToMatrix, cmModel, setDone, exportCompletionExcel, editFileTrades, editFileCons, conChoices, lists: { said: saidDone, settle: settleSaid, read: async (bytes) => listBack(await loadPdfJs(bytes), 'x.pdf', bytes), take: (b) => (lists.push(b), takeLists()), waiting: () => lists.length }, roomLists: { open: openRoomLists, kinds: () => roomKinds().map((k) => ({ key: k.key, title: k.title, rooms: k.rooms.length, tasks: k.tasks.length })), kind: roomKind, items: () => taskItems().map((it) => ({ id: it.todo.id, text: it.todo.text, room: pathText(it.path), done: it.done, by: it.by })) }, openRoom, conLists: { open: openConLists, rows: () => cl.rows.map((r) => ({ con: r.con, n: r.n, acts: r.acts, late: r.late, name: r.file ? r.file.name : '' })), none: () => cl.none && { n: cl.none.n, acts: cl.none.acts }, data: conData }, changed, docSaved: () => docStore.get(state.docKey), keepNow: () => persistNow(), deskUpdateCheck, flushOutbox, showOutbox, openFromCloud, openBytes, openFile, save, saveAs, savePdf, buildPdf, sampleDrawing, setTool, setZoom, goToPage, exportCSV, exportExcel, activatePreset, select, selectMany, multiSel, flattenMarkups, unflattenOps, mediaStore, openCompletion, trackItems, activateTab, autoSheets, findSheets, pageWords, linkAt, followLink, goBack, titleCase, sheetNoOf, openSheetReport, sheetReportData, sheetGroups, floorsIn, floorTitle, floorCopy, makeFloors, openTypical, floorOf, disciplineOf, schedules: { list: () => state.schedules, fixing: () => tagReview && fixSpots(state.current).map((x) => `${x.off ? '-' : x.stray ? '?' : x.mark ? '+' : ''}${x.key}`), read: readScheduleIn, readTable: readTableAt, tagAt, open: openSchedules, startRead: startReadSchedule, kinds: SCHED_KINDS, tables: (id) => tablesOf(schedById(id)).map((t) => t.id) }, stamps: { list: allStamps, mine: () => myStamps, use: useStamp, current: currentStamp, standard: STD_STAMPS } };
 })();

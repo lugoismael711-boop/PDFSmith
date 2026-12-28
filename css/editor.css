@@ -241,6 +241,11 @@ textarea { resize: vertical; width: 100%; }
 /* ---------- viewer ---------- */
 .viewer-wrap { position: relative; min-width: 0; min-height: 0; }
 #viewer { position: absolute; inset: 0; overflow: auto; overscroll-behavior: contain; background: var(--viewer); outline: none; touch-action: none; -webkit-touch-callout: none; }
+/* a sheet in a window of its own (js/windows.js): that drawing and its tools, nothing about files or other drawings */
+.put-back { flex: none; display: flex; align-items: center; gap: 7px; height: 32px; margin: 0 6px; padding: 0 12px; border: 0; border-radius: 8px; background: var(--on); color: #fff; font-size: 13px; font-weight: 600; cursor: pointer; }
+.put-back svg { width: 17px; height: 17px; transform: scaleX(-1); }
+.popped #drop-hint, .popped #doc-x, .popped .docbar > [data-action='open'], .popped #st-outbox, .popped #st-auto, .popped #st-net, .popped #update-bar, .popped #menus > [data-menu='file'], .popped #menus > [data-menu='app'], .popped #strip-l [data-tab='files'] { display: none !important; }
+
 /* split screen (js/split.js): the viewer lies over the pane you're in */
 .viewer-wrap.split { overflow: hidden; background: var(--border); }
 .split #pages.single .page-label { display: none; }
