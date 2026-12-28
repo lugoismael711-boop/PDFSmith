@@ -6,13 +6,14 @@ test(async (t) => {
   const { p } = t, $ = (q) => p.locator(q), press = async (q) => { await t.press($(q).first()); await t.wait(90); }, act = (k) => press(`#studio [data-sd="${k}"]`), text = (q) => t.run((q) => [...document.querySelectorAll(q)].map((e) => e.textContent.replace(/[\s\u00a0]+/g, ' ').trim()), q), job = () => t.run(() => PE.app.state.jobs[0]);
   const st = (b, n) => t.run(([b, n]) => { const j = PE.app.state.jobs[0], x = j.places.find((q) => q.n === n && j.buildings.find((y) => y.id === q.b).name === b); return x && PE.studio.stOf(x, j.phases[0].id); }, [b, n]), last = () => t.run(() => PE.app.state.jobs[0].log[PE.app.state.jobs[0].log.length - 1]);
   const cell = async (n) => { const id = await t.run((n) => [...document.querySelectorAll('.sd-cell')].find((c) => c.querySelector('b').textContent === n).dataset.sdP, n); await press(`.sd-cell[data-sd-p="${id}"]`); }, shot = async (n) => process.env.SHOT && (await t.wait(200), await p.screenshot({ path: `${process.env.SHOT}/studio-${t.kind}-${n}.png` }));
+  const day = (d) => press(`[data-sd-cal="${d}"]`), pick = async (d, h) => { await day(d); await press(`[data-sd-pick="${d}|${h}"]`); };
   await p.clock.setFixedTime(new Date(2027, 1, 25, 10));
   await t.run(() => { PE.app.state.author = 'Sam'; });
 
   // an Excel schedule, with no drawing open: a file of its own
   await press('.drop-actions [data-action="studio"]');
-  const [pick] = await Promise.all([p.waitForEvent('filechooser'), act('bring')]);
-  await pick.setFiles(path.join(__dirname, 'files/Window_Schedule.xlsx')); await p.waitForFunction(() => PE.app.state.doc && PE.app.state.jobs.length && document.querySelector('.sd-cell')); await t.wait(400);
+  const [chooser] = await Promise.all([p.waitForEvent('filechooser'), act('bring')]);
+  await chooser.setFiles(path.join(__dirname, 'files/Window_Schedule.xlsx')); await p.waitForFunction(() => PE.app.state.doc && PE.app.state.jobs.length && document.querySelector('.sd-cell')); await t.wait(400);
   let j = await job();
   t.is([await t.run(() => PE.app.state.fileName), j.name, j.buildings.map((b) => b.name), j.places.length], ['Window Schedule.pdf', 'Window', ['34 Oak', '45 Oak'], 13], 'an Excel schedule brought in: its buildings and apartments, in a PDF of its own');
   t.is(j.days, [{ d: '2027-03-01', t: [['08:00', 1]] }, { d: '2027-03-02', t: [['08:00', 1], ['10:00', 1], ['12:00', 1]] }, { d: '2027-03-03', t: [['08:00', 2], ['10:00', 2], ['12:00', 2]] }], '... the days it has open, and how many at each time');
@@ -21,9 +22,9 @@ test(async (t) => {
   t.is([await text('.sd-blds b'), await text('.sd-fl')], [['34 Oak', '45 Oak'], ['Ground', 'Floor 1', 'Floor 2']], 'the board: a tab for each building, its floors from the lowest'); await shot('board');
 
   // booked, then moved: the reason is asked for, and kept
-  await cell('1C'); await press('[data-sd-pick="2027-03-02|10:00"]'); t.is(await st('34 Oak', '1C'), { s: '' }, 'a time picked isn’t kept till it’s saved'); await $('[data-sd-in="by"]').fill('Mr. Diaz'); await act('save');
+  await cell('1C'); await pick('2027-03-02', '10:00'); t.is(await st('34 Oak', '1C'), { s: '' }, 'a time picked isn’t kept till it’s saved'); await $('[data-sd-in="by"]').fill('Mr. Diaz'); await act('save');
   t.is([await st('34 Oak', '1C'), (({ a, z, who, why }) => [a, z.d, who, why])(await last())], [{ s: 'sched', d: '2027-03-02', t: '10:00', by: 'Mr. Diaz' }, [{ s: '' }, '2027-03-02', 'Sam', '']], 'access booked: on the board and in the record, with who gave it and who wrote it');
-  await press('[data-sd-pick="2027-03-03|12:00"]'); t.ok(await $('.sd-save [data-sd="save"]').isDisabled(), 'moved: it can’t be saved without the reason'); await shot('why'); await press('[data-sd-why="Tenant asked to change"]'); await $('[data-sd-in="note"]').fill('Works mornings'); await act('save');
+  await pick('2027-03-03', '12:00'); t.ok(await $('.sd-save [data-sd="save"]').isDisabled(), 'moved: it can’t be saved without the reason'); await shot('why'); await press('[data-sd-why="Tenant asked to change"]'); await $('[data-sd-in="note"]').fill('Works mornings'); await act('save');
   t.is((({ a, z, why, note }) => [a.d, z.d, why, note])(await last()), ['2027-03-02', '2027-03-03', 'Tenant asked to change', 'Works mornings'], '... with it: what it was, what it is, why, and the note');
   t.is(await t.run(() => document.querySelector('.sd-panel .sd-log').children.length), 2, '... both under the apartment');
   await press('[data-sd-s="problem"]'); await press('[data-sd-why="Other"]'); t.ok(await $('.sd-save [data-sd="save"]').isDisabled(), '“Other” needs its note'); await act('cancel');
@@ -34,7 +35,7 @@ test(async (t) => {
   if (t.kind !== 'phone') { await cell('1A'); await $('[data-sd-in="phone"]').fill('212-555-0177'); await cell('2B'); t.is([(await job()).places.find((q) => q.n === '1A').ph, await t.see('.sd-panel header b')], [['212-555-0177'], '2B'], 'a phone typed in, then another apartment tapped: kept, and that one opens'); await act('shut'); }
 
   // several at once
-  await press('.sd-blds button:nth-child(2)'); await act('many'); await cell('2A'); await cell('2B'); if (t.kind === 'phone') { t.is(await t.see('.sd-next b'), '2 selected', 'on a phone the board stays in sight while you pick them'); await shot('many'); await act('next'); } await press('[data-sd-pick="2027-03-03|08:00"]'); await act('save');
+  await press('.sd-blds button:nth-child(2)'); await act('many'); await cell('2A'); await cell('2B'); if (t.kind === 'phone') { t.is(await t.see('.sd-next b'), '2 selected', 'on a phone the board stays in sight while you pick them'); await shot('many'); await act('next'); } await pick('2027-03-03', '08:00'); await act('save');
   t.is([await st('45 Oak', '2A'), await st('45 Oak', '2B')], [{ s: 'sched', d: '2027-03-03', t: '08:00' }, { s: 'sched', d: '2027-03-03', t: '08:00' }], 'two apartments booked at once');
   // the days: one put on a time, and one moved
   await press('[data-sd-tab="days"]'); await shot('days'); await press('.sd-to .sd-chip:has-text("1A")'); await press('[data-sd-slot="2027-03-01|08:00"], [data-sd-slot="2027-03-02|10:00"]'); t.is((await st('45 Oak', '1A')).d, '2027-03-02', 'Days: tap an apartment, then an open time');

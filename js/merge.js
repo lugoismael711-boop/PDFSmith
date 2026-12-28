@@ -29,10 +29,10 @@
   /* ---- what tells the things in a list apart; other lists are taken whole ---- */
   const KEYS = {
     photos: (x) => x.id, log: (x) => x.id, signs: (x) => x.id, schedules: (x) => x.id, tasks: (x) => x.id, files: (x) => x.id,
-    jobs: (x) => x.id, buildings: (x) => x.id, places: (x) => x.id, days: (x) => x.d, // (the Scheduling Studio's)
+    jobs: (x) => x.id, buildings: (x) => x.id, places: (x) => x.id, days: (x) => x.d, scopes: (x) => x.id, // (the Scheduling Studio's)
     obs: (x) => (x.track && x.track.id) || `${x.trade || ''}|${x.con || ''}|${x.text || ''}`,
   };
-  const QUIET = new Set(['doneAt', 'doneBy', 'closed', 'created', 'author', 'at', 'by', 'when', 'added', 'ed', 'locFrom']); // (both changed them: not worth asking about)
+  const QUIET = new Set(['doneAt', 'doneBy', 'closed', 'created', 'author', 'at', 'by', 'when', 'added', 'ed', 'locFrom', 'okBy']); // (both changed them: not worth asking about)
 
   /** One value. c: { path, clash(path, mine, theirs, fields) } */
   function three(b, m, t, c) {

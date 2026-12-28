@@ -306,7 +306,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.99.78';
+  const APP_VERSION = '1.99.79';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -28217,7 +28217,57 @@
     }
     return out;
   }
+  /** What the Completion matrix follows in each space, with what's in the ones inside it: Map of its key → Map of scope id
+   *  (js/studio-scopes.js) → { id, name, trade, work, n, done, at, by, items }. Its columns left out in Columns… are left out. */
+  let scopeMemo = null;
+  function studioScopes() {
+    const v = JSON.stringify([state.editVersion || 0, state.annots.length, store.get('pe:cmCols', {}), store.get('pe:cmFin', {}), state.trades || []]);
+    if (scopeMemo && scopeMemo.annots === state.annots && scopeMemo.v === v) return scopeMemo;
+    const was = { ...cm }, map = new Map(), names = new Map();
+    let M;
+    Object.assign(cm, { filter: '', phase: '', trade: '', empties: false }); // (all of it, whatever the matrix is showing)
+    try {
+      M = cmModel(true);
+    } finally {
+      Object.assign(cm, was);
+    }
+    const col = new Map(M.cols.map((c, i) => [c.key, { i, name: c.name }])), byTr = tradeSorter();
+    for (const r of M.allRows) for (const it of r.items) {
+      const c = col.get(it.ck), demo = it.work === 'Demo', id = it.ck + (demo ? '|demo' : ''), d = doneInfo(it);
+      for (let k = 1; k <= r.path.length; k++) {
+        const key = spKey(r.path.slice(0, k)), g = map.get(key) || map.set(key, new Map()).get(key);
+        if (!g.has(id)) g.set(id, { id, name: c.name, trade: it.fin ? 'Finishes' : tradeWord(it.tk), tk: it.tk || '', work: demo ? 'Demo' : '', i: c.i, n: 0, done: 0, at: '', by: '', items: [] });
+        const x = g.get(id);
+        x.n++;
+        x.items.push(it);
+        if (it.done) x.done++;
+        if (d.when > x.at) [x.at, x.by] = [d.when, d.by];
+      }
+    }
+    for (const [key, g] of map) {
+      for (const x of g.values()) if (x.work === 'Demo' && g.has(x.id.slice(0, -5))) g.get(x.id.slice(0, -5)).work = 'New';
+      map.set(key, new Map([...g].sort(([, x], [, y]) => !x.tk - !y.tk || byTr(x.tk, y.tk) || x.i - y.i || (x.work < y.work ? -1 : 1))));
+    }
+    for (const x of studioSpaces()) names.set(`${x.b}|${x.n}`.toLowerCase(), x.key);
+    return (scopeMemo = { annots: state.annots, v, map, names });
+  }
+  /** Those of a place on the schedule: its space's (or, typed in or from Excel, the one with its name in that building). */
+  const scopesAt = (p, b) => { const { map, names } = studioScopes(); return map.get(p.key) || map.get(names.get(`${b}|${p.n}`.toLowerCase())) || new Map(); };
   const studioHost = {
+    tracked: () => !!state.doc && !state.jobsOwn, trades: () => tradeNames(),
+    scopes: (p, b) => (state.doc && !making ? [...scopesAt(p, b).values()].map(({ items, tk, i, ...x }) => x) : []),
+    /** Ticked in the studio: done (or not) in the matrix and on the drawing. list: [[place, building, scope id]]. → takes it back */
+    tick(list, on) {
+      const items = [...new Set(list.flatMap(([p, b, id]) => (scopesAt(p, b).get(id) || { items: [] }).items))];
+      if (!setDone(items, on)) return null;
+      const top = state.undo[state.undo.length - 1];
+      return () => { if (state.undo[state.undo.length - 1] === top) undo(); };
+    },
+    tracker(p, b) {
+      const { map, names } = studioScopes(), key = map.has(p.key) ? p.key : names.get(`${b}|${p.n}`.toLowerCase());
+      closeJobs();
+      openRoomAt(key);
+    },
     toast: (m) => toast(m), offer: (m, label, fn) => toastAction(m, label, fn, 6000),
     me: () => state.author || '',
     save() {
@@ -28253,8 +28303,8 @@
       }
     },
     project: () => (state.doc && !state.jobsOwn && openPref().projects[state.docKey]) || '',
-    async excel(job, name) {
-      await deliverFile(PE.studio.excel(job), `${inFileName(name)}.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Schedule ready');
+    async excel(job, name, checks) {
+      await deliverFile(PE.studio.excel(job, checks), `${inFileName(name)}.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Schedule ready');
       toast('Excel file made');
     },
     /** An Excel file picked: read here, as a new schedule. */

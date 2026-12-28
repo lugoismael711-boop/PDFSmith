@@ -70,7 +70,9 @@
     const called = clean(file.replace(/\.\w+$/, '').replace(/^[0-9a-f]{8}-/, '').replace(/_+/g, ' ')).replace(/\s*\(\d+\)$/, ''), dated = /^\d{4}[.\-]\d\d?[.\-]\d\d?\s*[-–]?\s*(.+)$/.exec(called), parts = dated ? dated[1].split(/\s+[-–]\s+/) : [called], of = parts.length > 1 ? parts.shift() : '';
     const job = { id: uid(), name: parts.join(' - ').replace(/\s*[-–]?\s*\bschedule$/i, '') || 'Schedule', ...(of ? { project: of } : {}), phases: [], buildings: [], days: [], places: [], log: [] }, left = [];
     const all = book.filter((s) => s.rows.length).map((s) => ({ s, h: heads(s) })), isDays = (h) => h && h.at.date !== undefined && h.at.time !== undefined && h.at.place === undefined && h.at.bld === undefined;
-    const lists = all.filter(({ h }) => h && h.at.place !== undefined), days = all.filter(({ h }) => isDays(h)), grids = all.filter((x) => !lists.includes(x) && !days.includes(x) && x.s.rows.some((r) => r.some((c) => typeof c.v === 'string' && APT.test(c.v.trim()))));
+    // (a checklist's own tab: which places have which scopes, what's done and what's approved)
+    const checks = all.filter(({ s, h }) => h && h.at.place !== undefined && s.rows.some((r) => r[0].r === h.row && r.some((c) => /^scope$/i.test(clean(c.v)))));
+    const lists = all.filter((x) => x.h && x.h.at.place !== undefined && !checks.includes(x)), days = all.filter(({ h }) => isDays(h)), grids = all.filter((x) => !lists.includes(x) && !checks.includes(x) && !days.includes(x) && x.s.rows.some((r) => r.some((c) => typeof c.v === 'string' && APT.test(c.v.trim()))));
     const text = JSON.stringify(book.map((s) => s.rows.map((r) => r.map((c) => c.v)))), years = [...text.matchAll(DATE)].map((m) => (+m[3] < 100 ? 2000 + +m[3] : +m[3])), year = years.sort((a, b) => years.filter((y) => y === b).length - years.filter((y) => y === a).length)[0] || new Date().getFullYear();
     const phase = (n) => { const name = clean(n) || 'Phase 1'; let h = job.phases.find((q) => q.name.toLowerCase() === name.toLowerCase()); if (!h) job.phases.push((h = { id: uid(), name })); return h.id; };
     const bld = (n) => { const name = clean(n) || 'Building'; let b = job.buildings.find((q) => q.name.toLowerCase() === name.toLowerCase()); if (!b) job.buildings.push((b = { id: uid(), name })); return b.id; };
@@ -116,6 +118,19 @@
       p.st[phase(say('phase'))] = tidy({ s: k != null ? k : d ? 'sched' : '', d, e: dayOf(get('to'), year), t: timeOf(get('time')) || (get('date') && typeof get('date').v === 'string' ? times(get('date').v)[0] : '') || '', u: timeOf(get('until')), by: say('by') });
     }
     if (!job.places.length) return null;
+    for (const { s, h } of checks) {
+      const top = s.rows.find((r) => r[0].r === h.row), at = (re) => (top.find((c) => re.test(clean(c.v))) || {}).c, C = { trade: at(/^trade$/i), scope: at(/^scope$/i), work: at(/^demo/i), n: at(/^items$/i), done: at(/^done$/i), when: at(/^finished$/i), by: at(/^finished by$/i), ok: at(/^approved$/i), okBy: at(/^approved by$/i) }, all = new Map();
+      for (const r of s.rows) {
+        const get = (c) => r.find((x) => x.c === c), say = (c) => { const x = get(c); return x ? clean(x.v) : ''; }, scope = say(C.scope), b = job.buildings.find((q) => q.name.toLowerCase() === say(h.at.bld).toLowerCase()), p = r[0].r > h.row && scope && job.places.find((q) => q.n.toLowerCase() === say(h.at.place).toLowerCase() && (!b || q.b === b.id));
+        if (!p) continue;
+        const demo = /^demo$/i.test(say(C.work)), id = PE.studio.scopeId(say(C.trade), scope, demo), tick = (c, by) => { const d = dayOf(get(c), year); return d ? { at: new Date(`${d}T12:00:00`).toISOString(), by: say(by) } : null; }, n = +say(C.n) || 1, was = tick(C.when, C.by) || (+say(C.done) >= n ? { at: new Date().toISOString(), by: '' } : null), ok = tick(C.ok, C.okBy);
+        if (!all.has(id)) all.set(id, { id, name: scope, trade: say(C.trade), ...(demo ? { work: 'Demo' } : {}), in: {} });
+        all.get(id).in[p.id] = 1;
+        if (was || ok) p.sc = { ...(p.sc || {}), [id]: { ...(was ? { done: was } : {}), ...(ok ? { ok } : {}), n: scope, ...(say(C.trade) ? { tr: say(C.trade) } : {}), ...(demo ? { w: 'Demo' } : {}) } };
+      }
+      for (const x of all.values()) if (Object.keys(x.in).length === job.places.length) delete x.in;
+      if (all.size) job.scopes = [...all.values()];
+    }
     if (!job.phases.length) phase('');
     job.days.sort((a, b) => (a.d < b.d ? -1 : 1));
     job.places = sorted(job.places);
@@ -126,7 +141,8 @@
   /* ---------- as Excel: laid out as the ones it reads ---------- */
   const mdy = (d) => { const [y, m, n] = d.split('-').map(Number); return `${m}/${n}/${y}`; }, ap = (t) => sayTime(t).replace(/\u00a0/g, ''), COL = { '': 'pNone', asked: 'pAsked', sched: 'pSched', going: 'pGoing', done: 'pDone', problem: 'pProblem' };
   const span = (x) => (x.d ? `${mdy(x.d)}${x.t ? ` ${ap(x.t)}` : ''}${x.e ? ` - ${mdy(x.e)}` : ''}${x.u ? `${x.e ? ' ' : ' - '}${ap(x.u)}` : ''}` : '');
-  function excel(job) {
+  /** checks: the checklist, as Studio.checklist() has it: [[place, scopes]] */
+  function excel(job, checks = []) {
     const S = PE.xlsx.ST, used = new Set(), date = (d) => (d ? new Date(`${d}T00:00:00`) : ''), many = job.phases.length > 1;
     const name = (t) => { const n = t.replace(/[\\/?*[\]:]/g, ' ').slice(0, 31).trim() || 'Sheet'; let q = n; for (let k = 2; used.has(q.toLowerCase()); k++) q = `${n.slice(0, 27)} ${k}`; used.add(q.toLowerCase()); return q; };
     const sheets = [{ name: name('Available Dates'), columns: [{ header: 'Dates', width: 14, style: S.dateTop }, { header: 'Slots', width: 10, style: S.top }, { header: 'Time', width: 34, style: S.top }, { header: 'Booked', width: 60, style: S.wrap }], rows: job.days.map((q) => [date(q.d), plural(q.t.reduce((n, t) => n + t[1], 0), 'Slot'), q.t.map((t) => ap(t[0])).join('-'), job.places.flatMap((p) => job.phases.filter((h) => stOf(p, h.id).d === q.d && ['sched', 'going'].includes(stOf(p, h.id).s)).map((h) => `${stOf(p, h.id).t ? `${ap(stOf(p, h.id).t)} ` : ''}${p.n}, ${(job.buildings.find((b) => b.id === p.b) || {}).name}`)).join('\n')]) }];
@@ -148,13 +164,15 @@
     sheets.push({ name: name('List'), columns: [C('Building', 20), C('Floor', 10), C('Apartment', 14), ...(many ? [C('Phase', 14)] : []), C('Status', 15), C('Date', 13, S.dateTop), C('To', 13, S.dateTop), C('Time', 10), C('Until', 10), C('Access given by', 20), C('Phone', 24), C('Note', 40, S.wrap)], rows: [], styles: [] });
     const list = sheets[sheets.length - 1];
     for (const p of job.places) for (const h of job.phases) { const x = stOf(p, h.id); list.rows.push([nm(p.b), p.f, p.n, ...(many ? [h.name] : []), ST[x.s], date(x.d), date(x.e), ap(x.t || ''), ap(x.u || ''), x.by || '', p.ph.join(', '), p.note]); list.styles.push(Object.assign([], { [many ? 4 : 3]: S[COL[x.s]] })); }
+    const on = (t) => (t ? date(iso(new Date(t))) : '');
+    if (checks.length) sheets.push({ name: name('Checklist'), columns: [C('Building', 20), C('Floor', 10), C('Apartment', 14), C('Trade', 20), C('Scope', 34, S.wrap), C('Demo / New', 11), C('Items', 9), C('Done', 9), C('Finished', 13, S.dateTop), C('Finished by', 18), C('Approved', 13, S.dateTop), C('Approved by', 20)], rows: checks.flatMap(([p, l]) => l.map((x) => [nm(p.b), p.f, p.n, x.trade, x.name, x.work, x.n || 1, x.n ? x.done : x.all ? 1 : 0, x.all ? on(x.at) : '', x.all ? x.by || '' : '', x.ok ? on(x.ok.at) : '', x.ok ? x.ok.by : ''])) });
     const side = (x) => [ST[x.s], span(x)].filter(Boolean).join(' ');
     sheets.push({ name: name('Record'), columns: [C('When', 18, S.date), C('Who', 18), C('Building', 20), C('Apartment', 14), ...(many ? [C('Phase', 14)] : []), C('Was', 34, S.wrap), C('Now', 34, S.wrap), C('Access given by', 20), C('Why', 28, S.wrap), C('Note', 44, S.wrap)], rows: job.log.slice().reverse().map((g) => { const p = job.places.find((q) => q.id === g.p); return [new Date(g.at), g.who, p ? nm(p.b) : '', p ? p.n : g.n || '', ...(many ? [(job.phases.find((h) => h.id === g.ph) || {}).name || ''] : []), g.a ? side(g.a) : '', g.text || side(g.z), (g.z && g.z.by) || '', g.why, g.note]; }) });
     return PE.xlsx.workbook(sheets);
   }
 
   /* ---------- to print ---------- */
-  /** o: { board, days, record, phones, b: one building, today, ph: the phase on the board, project, logo (data URL), line } → the PDF's bytes */
+  /** o: { board, days, checks: the checklist, [[place, scopes]], record, phones, b: one building, today, ph: the phase on the board, project, logo (data URL), line } → the PDF's bytes */
   async function pdf(job, o) {
     const { PDFDocument, StandardFonts, rgb } = PDFLib, doc = await PDFDocument.create(), font = await doc.embedFont(StandardFonts.Helvetica), bold = await doc.embedFont(StandardFonts.HelveticaBold);
     const W = 792, H = 612, M = 32, hex = (h) => rgb(...[1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255)), ink = hex('#1d2126'), mid = hex('#5d666f'), rule = hex('#cfd4d9'), white = rgb(1, 1, 1);
@@ -216,7 +234,7 @@
         if (y - h - (r.top ? 20 : 0) < 34) { head(`${title}, continued`, sub); top(); }
         if (r.top) { page.drawRectangle({ x: M, y: y - 17, width: W - 2 * M, height: 15, color: hex('#eef1f4') }); say(r.top, M + 4, y - 5.5, 9, bold); y -= 19; }
         let x = M;
-        t.forEach((q, i) => { if (r.box === i) page.drawRectangle({ x: x + 3, y: y - 13, width: 9, height: 9, borderColor: mid, borderWidth: 0.8 }); if (r.s !== undefined && r.mark === i) page.drawRectangle({ x: x - 1, y: y - h + 2, width: 2.5, height: h - 4, color: hex(COLOR[r.s]) }); q.forEach((s, k) => say(s, x + 4, y - 4 - k * (Z + 2), Z, r.bold === i ? bold : font)); x += ws[i]; });
+        t.forEach((q, i) => { if ([].concat(r.box).includes(i)) page.drawRectangle({ x: x + 3, y: y - 13, width: 9, height: 9, borderColor: mid, borderWidth: 0.8 }); if (r.s !== undefined && r.mark === i) page.drawRectangle({ x: x - 1, y: y - h + 2, width: 2.5, height: h - 4, color: hex(COLOR[r.s]) }); q.forEach((s, k) => say(s, x + 4, y - 4 - k * (Z + 2), Z, r.bold === i ? bold : font)); x += ws[i]; });
         y -= h;
         line(y);
       }
@@ -226,6 +244,12 @@
       let last = '';
       table('Days ahead', `${plural(l.length, 'visit')}${o.b ? ` at ${nm(o.b)}` : ''}`, [['Done', 26], ['Time', 74], ['Apartment', 62], ['Building', 110], ...(many ? [['Phase', 60]] : []), ...(o.phones ? [['Phone', 90]] : []), ['Access from', 80], ['Note', 200]],
         l.map(({ p, h, x }) => { const d = `${sayDay(x.d, true)}`, top = d === last ? '' : (last = d); return { top, box: 0, mark: 2, s: x.s, bold: 2, cells: ['', `${x.t ? sayTime(x.t) : 'Any time'}${x.u ? ` – ${sayTime(x.u)}` : ''}${x.e ? ` to ${sayDay(x.e)}` : ''}`, p.n, nm(p.b), ...(many ? [h.name] : []), ...(o.phones ? [p.ph.join(', ')] : []), x.by || '', p.note] }; }), 'Nothing is scheduled from today on.');
+    }
+    if (o.checks) {
+      const l = o.checks.filter(([p]) => !o.b || p.b === o.b), all = l.flatMap((q) => q[1]), d = (t) => new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+      let last = null;
+      table('Checklist', `${all.filter((x) => x.all).length} of ${all.length} done, ${all.filter((x) => x.ok).length} approved`, [['Apartment', 70], ['Trade', 100], ['What’s to be done', 170], ['Items', 60], ['Done', 110], ['Approved', 130], ['Note', 110]],
+        l.flatMap(([p, q]) => q.map((x) => { const top = p.b === last ? '' : ((last = p.b), nm(p.b)); return { top, bold: 2, box: [...(x.all ? [] : [4]), ...(x.ok ? [] : [5])], cells: [p.n, x.trade, `${x.name}${x.work ? ` (${x.work.toLowerCase()})` : ''}`, x.n > 1 ? `${x.done} of ${x.n}` : '', x.all ? [x.at ? d(x.at) : 'Done', x.by].filter(Boolean).join(', ') : '', x.ok ? [d(x.ok.at), x.ok.by].filter(Boolean).join(', ') : '', ''] }; })), 'Nothing on the checklist.');
     }
     if (o.record) {
       const side = (x) => [ST[x.s], when(x)].filter(Boolean).join(' · '), l = job.log.slice().reverse().filter((g) => !o.b || !g.p || (job.places.find((p) => p.id === g.p) || {}).b === o.b);

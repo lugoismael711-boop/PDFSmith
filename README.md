@@ -885,12 +885,21 @@ have open, and a record of every change with its reason.
 - **From this drawing**: the apartments drawn as spaces, by address and floor.
 - **Start a new one**: type the building, its floors (`1-6`) and its apartments (`A-F`).
 
-**Board.** A tab for each building, a row for each floor. Tap an apartment, tap one of the open times, **Save**. The colors are:
+**Board.** A tab for each building, a row for each floor. Tap an apartment, tap its day on the calendar and a time, **Save**. Open
+days stand out in green, and a number says how many are in that day already; **Several days** takes the first and the last. The colors are:
 not scheduled, asked super, scheduled, ongoing, complete, problem. *Done?* in red is a day that has passed. **Select several**
 sets many at once, a whole floor or a whole building.
 
 **When something already set changes, it asks why** (tenant asked to change, no one home, and so on, with a note). It can't be
 saved without the reason. **Undo** takes back a slip.
+
+**Checklist**, beside the day: what's to be done in that apartment, by trade, each with a box for **Done** and one for
+**Approved**. The scopes are the apartment's items in the Completion tracker (its windows, light fixtures and so on, Demo and New
+apart). Ticking one done ticks it in the tracker and on the drawing too, and the other way round. The trade's own boxes tick all of
+it. Write who approves in **Approved by**; the name and the day are kept with each one, and taking an approval back asks why.
+**Add a scope** puts in anything that isn't on the drawing, in every apartment or only that one. With **Select several**, a trade
+can be approved in many apartments at once. On the board each apartment says how far along each trade is (✓ done, ✓✓ approved);
+**Every trade** picks one trade to follow across the building.
 
 **Days.** Every open day with its times and who is in each. Tap an apartment and then a time, or pull it there with the mouse.
 **Open days** adds them, a week or a month at a time.
@@ -903,7 +912,7 @@ or send it; they're then marked *Asked super*. When the super answers, put in th
 
 **Phases.** Each phase has a board of its own: windows first, then the painting.
 
-**Print** makes a page for each building, the days ahead for the crew, and the record if you want it. **Excel** makes a file laid
+**Print** makes a page for each building, the days ahead for the crew, and the checklist and the record if you want them. **Excel** makes a file laid
 out the same way, which can be brought back in. Both are named by the day, the project and what the schedule is for:
 *2026.12.28 - 45 Oak - Window Replacement Schedule*. **Project** and **Schedule** are at the top of each window, with the name the
 file gets; write them once and they're kept with the schedule.

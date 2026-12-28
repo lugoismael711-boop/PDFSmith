@@ -2528,10 +2528,58 @@ button.sd-name { cursor: pointer; }
 .sd h4 span { font-weight: 400; color: var(--muted); }
 .sd h4 em { font-style: normal; font-weight: 600; color: var(--danger); font-size: 11.5px; }
 .sd .linkish { margin-left: auto; padding: 3px 0; border: 0; background: none; color: var(--accent); cursor: pointer; font-size: 12.5px; }
-.sd-pick { max-height: 196px; overflow: auto; border: 1px solid var(--border); border-radius: 9px; }
-.sd-pick > div { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; padding: 5px 8px; }
-.sd-pick > div + div { border-top: 1px solid var(--border); }
-.sd-pick b { width: 82px; font-size: 12px; font-weight: 600; }
+.sd-pick { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.sd-quiet + .sd-pick { margin-top: 0; }
+.sd-side { display: flex; margin: 14px 0 0; }
+.sd-side button { flex: 1; }
+.sd-side b { font-weight: 600; font-variant-numeric: tabular-nums; opacity: 0.8; }
+/* the month its day is picked in */
+.sd-cal { border: 1px solid var(--border); border-radius: 10px; padding: 6px; }
+.sd-calh { display: flex; align-items: center; gap: 2px; }
+.sd-calh b { min-width: 118px; text-align: center; font-size: 13.5px; }
+.sd-calh button { min-width: 36px; height: 36px; border: 0; border-radius: 8px; background: none; color: var(--text); font-size: 20px; line-height: 1; cursor: pointer; }
+.sd-calh .sd-span { margin-left: auto; padding: 0 10px; border: 1px solid var(--border); font-size: 12.5px; }
+.sd-calh .sd-span.on { background: var(--on); border-color: var(--on); color: #fff; }
+.sd-mo { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; margin-top: 4px; }
+.sd-mo span { color: var(--muted); font-size: 11px; text-align: center; padding: 2px 0; }
+.sd-mo button { position: relative; height: 38px; padding: 0; border: 1px solid transparent; border-radius: 8px; background: none; color: var(--text); font-size: 14px; font-variant-numeric: tabular-nums; cursor: pointer; }
+.sd-calh button:hover, .sd-mo button:hover { background: var(--tool-hover); }
+.sd-mo .far, .sd-mo .past { color: var(--muted); opacity: 0.7; }
+.sd-mo .open { border-color: var(--s-done); background: color-mix(in srgb, var(--s-done) 16%, transparent); font-weight: 650; }
+.sd-mo .full { border-color: var(--border); color: var(--muted); }
+.sd-mo .now::after { content: ''; position: absolute; left: 50%; bottom: 4px; width: 14px; height: 2px; margin-left: -7px; border-radius: 2px; background: var(--accent); }
+.sd-mo .in { background: var(--accent-soft); border-radius: 0; }
+.sd-mo button.on { background: var(--on); border-color: var(--on); border-radius: 8px; color: #fff; opacity: 1; font-weight: 700; }
+.sd-mo i { position: absolute; right: 2px; top: 2px; min-width: 14px; padding: 0 3px; border-radius: 7px; background: var(--s-sched); color: #201a00; font-size: 10px; font-style: normal; font-weight: 700; line-height: 14px; }
+.sd-with b { color: var(--text); }
+/* the checklist: each trade's scopes, done and approved */
+.sd-cks { margin-top: 10px; }
+.sd-ckr { display: grid; grid-template-columns: 1fr 50px 62px; align-items: center; min-height: 44px; border-top: 1px solid var(--border); }
+.sd-ckr > div { min-width: 0; padding: 5px 0; overflow-wrap: anywhere; }
+.sd-ckr small { display: block; color: var(--muted); font-size: 11.5px; }
+.sd-ckr em { padding: 1px 6px; border-radius: 5px; background: var(--panel-2); color: var(--muted); font-size: 11px; font-style: normal; }
+.sd-ckh { min-height: 0; border: 0; }
+.sd-ckh b { color: var(--muted); font-size: 11.5px; font-weight: 600; text-align: center; }
+.sd-ckt { min-height: 40px; margin: 0 -14px; padding: 0 14px; background: var(--strip); }
+.sd-ck { display: grid; place-items: center; width: 100%; height: 44px; padding: 0; border: 0; background: none; cursor: pointer; }
+.sd-ck i { display: grid; place-items: center; width: 24px; height: 24px; border: 2px solid var(--muted); border-radius: 7px; }
+.sd-ck:hover i { border-color: var(--accent); }
+.sd-ck[aria-checked='true'] i { border-color: var(--c); background: var(--c); }
+.sd-ck[aria-checked='true'] i::after { content: ''; width: 6px; height: 11px; margin-top: -3px; border: solid #fff; border-width: 0 2.5px 2.5px 0; transform: rotate(45deg); }
+.sd-ck[aria-checked='mixed'] i { border-color: var(--c); }
+.sd-ck[aria-checked='mixed'] i::after { content: ''; width: 11px; height: 3px; border-radius: 2px; background: var(--c); }
+.sd-ck.done { --c: var(--accent); } .sd-ck.ok { --c: var(--s-done); }
+.sd-own { min-height: 40px; border-top: 1px solid var(--border); }
+.sd-own span { flex: 1; } .sd-own small { display: block; color: var(--muted); } .sd-own .linkish { margin: 0; }
+/* ... and on the board, a tag for each trade */
+.sd-pl { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 3px; }
+.sd-pl i { display: flex; gap: 4px; max-width: 100%; padding: 1px 6px; border: 1px solid var(--border); border-radius: 5px; background: var(--panel); color: var(--muted); font-size: 11px; font-style: normal; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sd-pl i span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.sd-pl .part { color: var(--text); }
+.sd-pl .all { border-color: var(--accent); color: var(--text); }
+.sd-pl .ok { border-color: var(--s-done); background: color-mix(in srgb, var(--s-done) 26%, var(--panel)); color: var(--text); }
+.sd-trs { display: flex; align-items: center; gap: 10px; margin-left: auto; color: var(--muted); font-size: 12.5px; }
+.sd .sd-trs select { width: auto; min-height: 32px; padding: 3px 8px; font-size: 13px; }
 .sd-pick button, .sd-why button { min-height: 34px; padding: 4px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel-2); color: var(--text); cursor: pointer; font-size: 12.5px; }
 .sd-pick button:disabled { opacity: 0.4; text-decoration: line-through; cursor: default; }
 .sd-pick button.on, .sd-why button.on { background: var(--on); border-color: var(--on); color: #fff; }
