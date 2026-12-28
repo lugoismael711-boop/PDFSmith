@@ -106,6 +106,7 @@
     'action:fit-width': ['fitwidth', 'Fit Width', 'Fit page width (Ctrl+0)'],
     'action:fit-page': ['fitpage', 'Fit Page', 'Fit whole page'],
     'action:view-mode': ['singlepage', 'Single Page', 'Single page / continuous scrolling'],
+    'action:split': ['split', 'Split', 'Split screen: another sheet beside this one'],
     'action:prev-page': ['chevleft', 'Previous', 'Previous page (Page Up)'],
     'action:next-page': ['chevright', 'Next', 'Next page (Page Down)'],
     'action:toggle-markups': ['list', 'Markups List', 'Show/hide the markups list'],
@@ -141,7 +142,7 @@
       ['action:flatten', 'Flatten…'], ['action:unflatten', 'Unflatten…'], ['action:clear-markups', 'Delete all markups…'],
     ]],
     ['view', 'View', [
-      ['action:view-single', 'One sheet at a time'], ['action:view-continuous', 'Continuous'], ['action:fit-page', 'Fit page'], ['action:fit-width', 'Fit width', 'Ctrl+0'], '-',
+      ['action:view-single', 'One sheet at a time'], ['action:view-continuous', 'Continuous'], ['action:split', 'Split screen'], ['action:fit-page', 'Fit page'], ['action:fit-width', 'Fit width', 'Ctrl+0'], '-',
       ['action:toggle-markups', 'Markups list'], ['action:labels', 'Tool names'], ['action:theme', 'Dark'], '-',
       ['action:show-spaces', 'Spaces on the drawing'], ['action:show-materials', 'Materials on the drawing'], ['action:show-here', "What's Here"], ['action:show-links', 'Links'], ['action:floor-tabs', 'Floor tabs'], ['action:show-tags', 'Schedule tags'], '-',
       ['action:snap-markup', 'Snap to markups'], ['action:snap-drawing', 'Snap to the drawing'], ['action:repeat-tool', 'Repeat the tool'],
@@ -171,7 +172,7 @@
     ]],
     ['help', 'Help', [['action:shortcuts', 'Keyboard shortcuts'], ['action:copy-link', 'Copy link to this app'], '@app-version']],
   ];
-  const ICONS = { 'action:autosave': 'save', 'action:view-single': 'singlepage', 'action:view-continuous': 'continuous', 'action:append-pdf': 'plus', 'action:insert-blank': 'file', 'action:rotate-ccw': 'rotl', 'action:rotate-cw': 'rotr', 'action:delete-page': 'trash', 'action:clear-markups': 'trash', 'action:shortcuts': 'keyboard', 'action:full-keyboard': 'keyboard', 'action:fingers': 'hand' };
+  const ICONS = { 'action:autosave': 'save', 'action:view-single': 'singlepage', 'action:view-continuous': 'continuous', 'action:split': 'split', 'action:append-pdf': 'plus', 'action:insert-blank': 'file', 'action:rotate-ccw': 'rotl', 'action:rotate-cw': 'rotr', 'action:delete-page': 'trash', 'action:clear-markups': 'trash', 'action:shortcuts': 'keyboard', 'action:full-keyboard': 'keyboard', 'action:fingers': 'hand' };
 
   // the strip on the left: a panel each (its name is the panel's data-body in index.html)
   const PANELS = [

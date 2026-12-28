@@ -1343,6 +1343,23 @@ Open another PDF and it gets a tab of its own, beside the one you have. Tap a ta
   installed from the browser: in a browser tab, those keys are the browser's).
 - An iPad has less memory than a PC, so a drawing you left a while ago may take a moment to come back.
 
+## Split screen
+
+See up to four sheets at once (two on a phone): a plan beside its elevation, architectural beside plumbing, or a sheet of
+another drawing.
+
+- **Split** is on the bar at the bottom (or **View › Split screen**). Tap it and pick the other sheet from the list: this
+  drawing's sheets, then those of the other drawings open. Tap it again to go back to one.
+- **The one with the blue line is the one you're in:** the tools, the page number and the zoom are its. Tap another to go
+  to it. With the mouse or the Pencil you can just start drawing in it.
+- **The others stay live.** What you mark up on a sheet shows wherever that sheet is. A finger moves the sheet in one of
+  them, two fingers (or the mouse wheel) zoom it, without leaving the one you're in.
+- **Over each sheet:** its name (tap it for another sheet there), **＋** one more sheet, and **✕** to close it. The
+  chain moves and zooms them all together, to compare the same spot on two floors or two trades. The button beside it puts them
+  one over the other, or side by side. Drag the line between them to make one bigger.
+- **From the Pages or Sheets list, or a tab:** on the PC, drag it onto the drawing; or right-click it, then **Open beside**. On
+  the iPad, hold it for a moment, then **Open beside**.
+
 ## The layout
 
 PDFSmith is laid out like the drawing programs you know, dark to start:

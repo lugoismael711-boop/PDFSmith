@@ -241,6 +241,43 @@ textarea { resize: vertical; width: 100%; }
 /* ---------- viewer ---------- */
 .viewer-wrap { position: relative; min-width: 0; min-height: 0; }
 #viewer { position: absolute; inset: 0; overflow: auto; overscroll-behavior: contain; background: var(--viewer); outline: none; touch-action: none; -webkit-touch-callout: none; }
+/* split screen (js/split.js): the viewer lies over the pane you're in */
+.viewer-wrap.split { overflow: hidden; background: var(--border); }
+.split #pages.single .page-label { display: none; }
+.pane { position: absolute; display: flex; flex-direction: column; min-width: 0; overflow: hidden; border-left: 3px solid var(--border); background: var(--viewer); }
+.pane[style*='left: 0%'] { border-left: 0; }
+.pane-head { flex: none; display: flex; align-items: center; gap: 1px; height: 34px; padding: 0 3px 0 4px; background: var(--panel-2); border-top: 2px solid transparent; color: var(--muted); touch-action: none; }
+.pane.on .pane-head { background: var(--panel); border-top-color: var(--accent); color: var(--text); }
+.pane-name { flex: 1; min-width: 0; height: 30px; padding: 0 6px; border: 0; background: none; color: inherit; font-size: 12.5px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; touch-action: none; }
+.pane.on .pane-name::after { content: ''; display: inline-block; width: 5px; height: 5px; margin: 0 0 2px 7px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); opacity: 0.6; }
+.pane-b { flex: none; display: grid; place-items: center; width: 34px; height: 30px; border: 0; border-radius: 7px; background: none; color: inherit; cursor: pointer; }
+.pane-b svg { width: 18px; height: 18px; }
+.pane-b.on { background: var(--accent-soft); color: var(--accent); }
+@media (hover: hover) { .pane-b:hover, .pane-name:hover { background: var(--tool-hover); } }
+.pane-body { position: relative; flex: 1; min-height: 0; overflow: hidden; touch-action: none; cursor: pointer; }
+.pane-sheet { position: absolute; top: 0; left: 0; background: #fff; box-shadow: var(--shadow); transform-origin: 0 0; }
+.pane-sheet canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.pane-sheet svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.pane-pick { position: absolute; inset: 0; z-index: 2; display: flex; flex-direction: column; gap: 8px; padding: 10px; background: var(--panel); cursor: default; }
+.pane-pick input { flex: none; width: 100%; height: 38px; }
+.pane-list { flex: 1; overflow: auto; overscroll-behavior: contain; touch-action: pan-y; }
+.pane-list h4 { margin: 10px 4px 4px; color: var(--muted); font-size: 12px; font-weight: 600; }
+.pane-list button { display: flex; align-items: baseline; gap: 10px; width: 100%; min-height: 42px; padding: 10px; border: 0; border-bottom: 1px solid var(--border); background: none; font-size: 14px; text-align: left; cursor: pointer; }
+.pane-list button b { flex: none; min-width: 74px; }
+.pane-list button.cur { background: var(--accent-soft); }
+@media (hover: hover) { .pane-list button:hover { background: var(--tool-hover); } }
+.pane-bar { position: absolute; z-index: 6; touch-action: none; }
+.pane-bar i { position: absolute; border-radius: 3px; background: var(--muted); opacity: 0.55; }
+.pane-bar.x { width: 15px; margin-left: -6px; cursor: col-resize; }
+.pane-bar.x i { top: calc(50% - 18px); left: 5px; width: 5px; height: 36px; }
+.pane-bar.y { height: 13px; margin-top: -6px; cursor: row-resize; }
+.pane-bar.y i { left: calc(50% - 18px); top: 0; width: 36px; height: 5px; }
+.pull-ghost { position: fixed; top: 0; left: 0; z-index: 999; display: flex; align-items: center; gap: 6px; max-width: 320px; padding: 7px 12px; border-radius: 8px; background: var(--panel); color: var(--text); box-shadow: var(--shadow); font-size: 13px; white-space: nowrap; pointer-events: none; }
+.pull-ghost svg { width: 17px; height: 17px; opacity: 0.35; }
+.pull-ghost.out { background: var(--on); color: #fff; }
+.pull-ghost.out svg { opacity: 1; }
+.pull-zone { position: absolute; z-index: 7; top: 0; bottom: 0; right: 0; width: 50%; border: 3px solid var(--accent); background: var(--accent-soft); opacity: 0.6; pointer-events: none; }
+.pulling, .pulling * { cursor: grabbing !important; user-select: none !important; }
 #pages { display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 20px; width: max-content; min-width: 100%; }
 .page { position: relative; background: #fff; box-shadow: var(--shadow); flex: none; }
 .page canvas { position: absolute; inset: 0; width: 100%; height: 100%; }

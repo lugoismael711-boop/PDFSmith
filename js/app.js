@@ -306,7 +306,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.99.70';
+  const APP_VERSION = '1.99.71';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -1075,6 +1075,7 @@
     state.current = -1; // force the page indicator and thumbnail highlight to refresh
     goToPage(Math.min(page, state.pages.length - 1), true);
     refreshAll();
+    split.shown();
     setTimeout(camRecover, 900);
   }
 
@@ -1592,6 +1593,7 @@
       renderAnnots(i);
     });
     if (fnd.q) setTimeout(() => findNow(fnd.q, false)); // (its sheets changed: found on them again)
+    split.again();
   }
 
   function onPageIntersect(entries) {
@@ -1716,6 +1718,66 @@
   }
 
   /* ---------------- zoom & navigation ---------------- */
+  /* split screen (js/split.js): the viewer is in one of the panes; the others show their sheets with these */
+  /** A sheet's markups as they're on the screen, at a zoom of its own (its badges keep their size). */
+  function pageMarks(i, k) {
+    const pg = state.pages[i], l = pg && pg.layers;
+    if (!l) return { hl: '', main: '' };
+    const was = state.scale;
+    let badges = '';
+    try {
+      state.scale = k;
+      const list = state.annots.filter((a) => a.page === i && hasBadge(a) && markupShown(a));
+      if (list.length) badges = badgesSVG(list);
+    } finally {
+      state.scale = was;
+    }
+    return { hl: l.hl.innerHTML, main: ['spaces', 'images', 'annots'].map((n) => `<g class="l-${n}">${l[n].innerHTML}</g>`).join('') + `<g class="l-badges">${badges}</g>` };
+  }
+  const paneName = (i) => {
+    const s = sheetGroups()[i];
+    return { no: (s && s.no) || `Page ${i + 1}`, name: (s && s.name) || '' };
+  };
+  /** A sheet of a drawing that's open in a tab, from its label. */
+  const keptName = (labels, i) => {
+    const lab = String((labels && labels[i]) || ''), no = sheetNoOf(lab);
+    return { no: no || `Page ${i + 1}`, name: no ? lab.slice(no.length).replace(/^\s*[-–—:|]\s*/, '').trim() : lab };
+  };
+  const nameIn = (t, i) => (t === tabOn ? { ...paneName(i == null ? state.current : i) } : t.kept ? keptName(t.kept.pageLabels, i == null ? t.kept.view.page : i) : { no: t.name, name: '' });
+  function canWindow() { return false; }
+  function toWindow() {}
+  const split = PE.split({
+    state, viewer, toast, setRoom, setZoom, goToPage, pageMarks, sheetName: paneName, nameIn,
+    tabs: () => tabs, tabOn: () => tabOn, showTab: (t) => inTurn(() => showTab(t)),
+    lit: () => updateToggleButtons(),
+    canWindow, toWindow,
+    /** What's half done finished, before the viewer goes to another sheet of this drawing. False: not now. */
+    settle() {
+      if (docBusy || state.drag || state.gesture) return false;
+      if (state.inlineEditor) closeInlineEditor(true);
+      return true;
+    },
+    arrived() {
+      if (state.sel || state.multi) placeSelBar();
+      renderAllBadges();
+    },
+    /** The sheets to choose from: this drawing's, then those of the others open. */
+    sheets: () => [{ tab: tabOn, name: state.fileName, list: sheetGroups().map((s, i) => ({ page: i, ...paneName(i) })) },
+      ...tabs.filter((t) => t !== tabOn).map((t) => ({ tab: t, name: t.name, list: t.kept ? t.kept.pages.map((x, i) => ({ page: i, ...keptName(t.kept.pageLabels, i) })) : [{ page: 0, no: t.name, name: '' }] }))],
+    /** A sheet drawn at a zoom: { canvas, task }. */
+    drawPage(pg, scale, oc) {
+      let s = scale * (window.devicePixelRatio || 1);
+      const vp1 = pg.vp || pg.page.vp, most = 14e6;
+      if (vp1.width * vp1.height * s * s > most) s = Math.sqrt(most / (vp1.width * vp1.height));
+      const vp = pg.pdfPage.getViewport({ scale: s }), canvas = document.createElement('canvas');
+      canvas.width = Math.floor(vp.width);
+      canvas.height = Math.floor(vp.height);
+      const o = renderParams(canvas.getContext('2d'), vp);
+      if (oc) o.optionalContentConfigPromise = Promise.resolve(oc);
+      return { canvas, task: pg.pdfPage.render(o) };
+    },
+  });
+
   /** The spot of the drawing at a point of the screen. `near`: beside the sheets too (the nearest one's, beyond its edge). */
   function pointAtClient(cx, cy, near) {
     let best = null, far = Infinity;
@@ -2041,6 +2103,7 @@
     $('#page-input').value = i + 1;
     updatePageLab();
     updateFloorTabs();
+    split.heads();
     if (tagReview) { hideFixPick(); drawFixes(); }
     pasteOnto();
     if (look.v && look.page !== i) lookAt('new'); // (another sheet: the one left is as it is again)
@@ -2145,6 +2208,7 @@
     pg.layers.spaces.innerHTML = spaces + tags;
     pg.layers.badges.innerHTML = withPhotos.length ? badgesSVG(withPhotos) : '';
     renderImages(i);
+    split.changed(i);
   }
 
   /* Photos on the drawing: kept as live <image> elements (moving one doesn't reload the picture). */
@@ -2431,6 +2495,7 @@
       pg.renderedScale = null;
     }
     for (const i of visible) renderPage(i);
+    split.again();
     buildThumbs();
   }
   /** Show or hide layers (by name): their markups, and what the drawing has on them. */
@@ -2950,6 +3015,7 @@
       'show-here': state.pickRoom === 'show' || Object.values(state.showIn || {}).some(Boolean),
       'view-single': state.viewMode === 'single',
       'view-continuous': state.viewMode !== 'single',
+      split: split.n > 1,
       autosave: autoOn(),
       'ask-scale': store.get('pe:askScale', true),
       'ask-photo-desc': store.get('pe:askPhotoDesc', true),
@@ -3111,6 +3177,7 @@
     k.auto = Object.fromEntries(AUTO_KEPT.map((f) => [f, auto[f]]));
     k.cm = { trade: cm.trade, filter: cm.filter, empties: cm.empties };
     k.back = viewHistory.slice();
+    split.keep();
     if (pageObserver) pageObserver.disconnect();
     if (thumbObserver) thumbObserver.disconnect();
     visible.clear();
@@ -3138,7 +3205,7 @@
   let TABS_LIVE = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) ? 1 : 4;
   /** Only the ones shown last keep their PDF open; the others read it again from memory. */
   function resting() {
-    const live = tabs.filter((t) => t.kept && t.kept.doc && !t.kept.doc.asked).sort((a, b) => b.used - a.used);
+    const live = tabs.filter((t) => t.kept && t.kept.doc && !t.kept.doc.asked && !split.inUse(t)).sort((a, b) => b.used - a.used);
     for (const t of live.slice(TABS_LIVE)) {
       const doc = t.kept.doc;
       t.kept.doc = t.kept.ocConfig = null;
@@ -3155,7 +3222,7 @@
     for (const t of tabs.filter((x) => x.kept).sort((a, b) => b.used - a.used)) {
       const k = t.kept;
       room -= size(k);
-      if (room >= 0 || !k.projectId || auto.job || (k.doc && k.doc.asked)) continue;
+      if (room >= 0 || split.inUse(t) || !k.projectId || auto.job || (k.doc && k.doc.asked)) continue;
       await persisting;
       const file = persistFailed ? null : await projectsDB.file(k.projectId).catch(() => null);
       if (t.kept !== k || !file || file.size !== (k.origBytes || k.bytes).length) continue; // (only what's surely on this device)
@@ -3326,6 +3393,7 @@
     updateToggleButtons();
     updateTitle();
     if (dock) activateTab(dock, true);
+    split.shown();
     showStart(true);
     if (next && next.later) await showTab(next);
     return true;
@@ -16268,6 +16336,10 @@
     if (a && inMatrix(a)) rows.push(['Completion matrix', () => openInMatrix(selection().includes(a) ? selection() : [a])]);
     if (a) rows.push(['Properties', () => activateTab('props')], ['Delete', () => deleteSelected()]);
     if (!rows.length) return false;
+    return menuRows(rows, e, viewer.getBoundingClientRect());
+  }
+  /** That menu, with what's asked: [name, what it does]…, by where you pressed and within a box of the screen. */
+  function menuRows(rows, e, v) {
     sheetMenuEl.innerHTML = '';
     for (const [text, act] of rows) {
       const b = document.createElement('button');
@@ -16280,13 +16352,55 @@
     sheetMenuEl.hidden = selBar.hidden = false;
     selBar.hidden = true;
     clearTimeout(selBarT);
-    const w = sheetMenuEl.offsetWidth, h = sheetMenuEl.offsetHeight, v = viewer.getBoundingClientRect(), up = e.clientY - h - 18;
+    const w = sheetMenuEl.offsetWidth, h = sheetMenuEl.offsetHeight, up = e.clientY - h - 18;
     sheetMenuEl.style.left = `${Math.round(Math.max(v.left + 6, Math.min(v.right - w - 6, e.clientX - w / 2)))}px`;
     sheetMenuEl.style.top = `${Math.round(up >= v.top + 2 ? up : e.clientY + 18)}px`;
     return true;
   }
   document.addEventListener('pointerdown', (e) => !sheetMenuEl.hidden && !sheetMenuEl.contains(e.target) && hideSheetMenu(), true);
   document.addEventListener('keydown', (e) => e.key === 'Escape' && hideSheetMenu(), true);
+  /* a sheet in the Pages or Sheets list, a drawing's tab: dragged onto the drawing (with the mouse) it's beside the one there;
+   * right-clicked, or held with a finger, it says so */
+  function takesOut(box, sel, what) {
+    const menu = (from, e) => {
+      const w = what(from);
+      if (!w || !w.tab) return false;
+      const rows = [['Open beside', () => split.add(w)]];
+      if (canWindow()) rows.push(['Open in a new window', () => toWindow(w)]);
+      return menuRows(rows, e, { left: 0, right: innerWidth, top: 0, bottom: innerHeight });
+    };
+    let t = 0, held = false, at = null;
+    box.addEventListener('pointerdown', (e) => {
+      held = false;
+      const from = e.target.closest(sel);
+      if (!from || e.target.closest('.dt-x')) return;
+      if (e.pointerType !== 'touch') return split.pull(e, () => what(from), from);
+      at = [e.clientX, e.clientY];
+      clearTimeout(t);
+      t = setTimeout(() => (held = menu(from, { clientX: at[0], clientY: at[1] }) !== false), 550);
+    });
+    box.addEventListener('pointermove', (e) => at && Math.hypot(e.clientX - at[0], e.clientY - at[1]) > 9 && clearTimeout(t));
+    for (const k of ['pointerup', 'pointercancel']) box.addEventListener(k, () => { clearTimeout(t); at = null; });
+    box.addEventListener('scroll', () => clearTimeout(t), true);
+    box.addEventListener('click', (e) => {
+      if (!held) return;
+      held = false;
+      e.stopPropagation();
+      e.preventDefault();
+    }, true);
+    box.addEventListener('contextmenu', (e) => {
+      const from = e.target.closest(sel);
+      if (!from) return;
+      e.preventDefault();
+      if (!held && !at) menu(from, e);
+    });
+  }
+  takesOut($('#thumbs'), '.thumb', (el) => ({ tab: tabOn, page: +el.dataset.page }));
+  takesOut($('#sh-list'), '.sh-row', (el) => ({ tab: tabOn, page: +el.dataset.shPage }));
+  takesOut($('#doctabs'), '.doctab', (el) => {
+    const t = el.dataset.doc ? tabs.find((x) => x.n === +el.dataset.doc) : tabOn;
+    return t && { tab: t, page: t === tabOn ? state.current : t.kept ? t.kept.view.page : 0 };
+  });
   viewer.addEventListener('scroll', hideSheetMenu);
   /** Right-click: the menu for what's there. */
   function rightClick(e, i) {
@@ -31018,6 +31132,7 @@
       updateToggleButtons();
       toast(state.repeatTool ? 'Repeat tool on — tools stay active for the next markup' : 'Repeat tool off — back to Select after each markup');
     },
+    split: () => (state.doc ? split.toggle() : toast('Open a PDF first')),
     'view-single': () => setViewMode('single'),
     'view-continuous': () => setViewMode('continuous'),
     'view-mode': () => setViewMode(state.viewMode === 'single' ? 'continuous' : 'single'),
@@ -31690,5 +31805,5 @@
   };
 
   // expose for debugging / automation
-  PE.app = { viewHome: home, openInMatrix, tabs: { list: () => tabs.map((t) => ({ name: t === tabOn ? state.fileName : t.name, on: t === tabOn, later: t.later, dirty: t === tabOn ? state.dirty : !!(t.kept && t.kept.dirty), asleep: !!(t.kept && !t.kept.doc) })), show: (i) => inTurn(() => showTab(tabs[i])), close: (i) => closeTab(tabs[i]), keep: () => keepTabs(), live: (n) => (TABS_LIVE = n), room: (n) => ((tabsRoom = n), inTurn(makeRoom)) }, revisions: { open: openRevisions, close: closeRevisions, rows: () => rv.rows, put: putRevisions, look: lookAt, of: revOf, toCheck, putBack: putOldBack }, joinSpaces, looseSpaces, pasteAt, nextName, spacePath, openItems, workFromTitle, planTitles, state, auto, autosave, lookForNewer, setAuto, photoList, openPreview, openMarkupPhotos, closeViewer, undo, tradeChoices, obsToMatrix, cmModel, setDone, exportCompletionExcel, editFileTrades, editFileCons, conChoices, lists: { said: saidDone, settle: settleSaid, read: async (bytes) => listBack(await loadPdfJs(bytes), 'x.pdf', bytes), take: (b) => (lists.push(b), takeLists()), waiting: () => lists.length }, roomLists: { open: openRoomLists, kinds: () => roomKinds().map((k) => ({ key: k.key, title: k.title, rooms: k.rooms.length, tasks: k.tasks.length })), kind: roomKind, items: () => taskItems().map((it) => ({ id: it.todo.id, text: it.todo.text, room: pathText(it.path), done: it.done, by: it.by })) }, openRoom, conLists: { open: openConLists, rows: () => cl.rows.map((r) => ({ con: r.con, n: r.n, acts: r.acts, late: r.late, name: r.file ? r.file.name : '' })), none: () => cl.none && { n: cl.none.n, acts: cl.none.acts }, data: conData }, changed, docSaved: () => docStore.get(state.docKey), keepNow: () => persistNow(), deskUpdateCheck, flushOutbox, showOutbox, openFromCloud, openBytes, openFile, save, saveAs, savePdf, buildPdf, sampleDrawing, setTool, setZoom, goToPage, exportCSV, exportExcel, activatePreset, select, selectMany, multiSel, flattenMarkups, unflattenOps, mediaStore, openCompletion, trackItems, activateTab, autoSheets, findSheets, pageWords, linkAt, followLink, goBack, titleCase, sheetNoOf, openSheetReport, sheetReportData, sheetGroups, floorsIn, floorTitle, floorCopy, makeFloors, openTypical, floorOf, disciplineOf, schedules: { list: () => state.schedules, fixing: () => tagReview && fixSpots(state.current).map((x) => `${x.off ? '-' : x.stray ? '?' : x.mark ? '+' : ''}${x.key}`), read: readScheduleIn, readTable: readTableAt, tagAt, open: openSchedules, startRead: startReadSchedule, kinds: SCHED_KINDS, tables: (id) => tablesOf(schedById(id)).map((t) => t.id) }, stamps: { list: allStamps, mine: () => myStamps, use: useStamp, current: currentStamp, standard: STD_STAMPS } };
+  PE.app = { split, viewHome: home, openInMatrix, tabs: { list: () => tabs.map((t) => ({ name: t === tabOn ? state.fileName : t.name, on: t === tabOn, later: t.later, dirty: t === tabOn ? state.dirty : !!(t.kept && t.kept.dirty), asleep: !!(t.kept && !t.kept.doc) })), show: (i) => inTurn(() => showTab(tabs[i])), close: (i) => closeTab(tabs[i]), keep: () => keepTabs(), live: (n) => (TABS_LIVE = n), room: (n) => ((tabsRoom = n), inTurn(makeRoom)) }, revisions: { open: openRevisions, close: closeRevisions, rows: () => rv.rows, put: putRevisions, look: lookAt, of: revOf, toCheck, putBack: putOldBack }, joinSpaces, looseSpaces, pasteAt, nextName, spacePath, openItems, workFromTitle, planTitles, state, auto, autosave, lookForNewer, setAuto, photoList, openPreview, openMarkupPhotos, closeViewer, undo, tradeChoices, obsToMatrix, cmModel, setDone, exportCompletionExcel, editFileTrades, editFileCons, conChoices, lists: { said: saidDone, settle: settleSaid, read: async (bytes) => listBack(await loadPdfJs(bytes), 'x.pdf', bytes), take: (b) => (lists.push(b), takeLists()), waiting: () => lists.length }, roomLists: { open: openRoomLists, kinds: () => roomKinds().map((k) => ({ key: k.key, title: k.title, rooms: k.rooms.length, tasks: k.tasks.length })), kind: roomKind, items: () => taskItems().map((it) => ({ id: it.todo.id, text: it.todo.text, room: pathText(it.path), done: it.done, by: it.by })) }, openRoom, conLists: { open: openConLists, rows: () => cl.rows.map((r) => ({ con: r.con, n: r.n, acts: r.acts, late: r.late, name: r.file ? r.file.name : '' })), none: () => cl.none && { n: cl.none.n, acts: cl.none.acts }, data: conData }, changed, docSaved: () => docStore.get(state.docKey), keepNow: () => persistNow(), deskUpdateCheck, flushOutbox, showOutbox, openFromCloud, openBytes, openFile, save, saveAs, savePdf, buildPdf, sampleDrawing, setTool, setZoom, goToPage, exportCSV, exportExcel, activatePreset, select, selectMany, multiSel, flattenMarkups, unflattenOps, mediaStore, openCompletion, trackItems, activateTab, autoSheets, findSheets, pageWords, linkAt, followLink, goBack, titleCase, sheetNoOf, openSheetReport, sheetReportData, sheetGroups, floorsIn, floorTitle, floorCopy, makeFloors, openTypical, floorOf, disciplineOf, schedules: { list: () => state.schedules, fixing: () => tagReview && fixSpots(state.current).map((x) => `${x.off ? '-' : x.stray ? '?' : x.mark ? '+' : ''}${x.key}`), read: readScheduleIn, readTable: readTableAt, tagAt, open: openSchedules, startRead: startReadSchedule, kinds: SCHED_KINDS, tables: (id) => tablesOf(schedById(id)).map((t) => t.id) }, stamps: { list: allStamps, mine: () => myStamps, use: useStamp, current: currentStamp, standard: STD_STAMPS } };
 })();
