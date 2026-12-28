@@ -1750,6 +1750,15 @@ dimming and wattage. On iPad, **tap the tag** (with Select or Pan); the card sta
 somewhere else, with **Open the schedule**. A click with the mouse keeps it the same way. The sheets named in its row
 (*2/A-402*; *A-403,A-803*) are links there: tap one to go to its details, and **← Back** comes back.
 
+**Highlight all** on that card lights up every one of the same kind, like a highlighter: all the *7.1.3*s. Tap one on the plans,
+or its tag in the legend itself.
+
+- The bar at the bottom says how many are on this sheet and how many on all of them. **‹** and **›** go to the sheets that have
+  some, and they stay lit up.
+- Tap another tag and **Highlight all** to switch to that one. **Done** (or Esc) turns it off.
+- It's only on the screen: no markups are made, and nothing is added to the PDF.
+- The ones lit up are the ones the takeoff counts, with those you added and without those you took out.
+
 **Read a schedule from the drawing** (the quick way): **Schedules › Read a schedule from the drawing** (or **Read
 from the drawing…** in the window), then drag a box around the schedule on its sheet — its whole table,
 with its title and headings. On iPad, draw the box with a finger or the Pencil. PDFSmith reads its ruled
@@ -1871,7 +1880,8 @@ in another discipline shows the tags' rows too. (The card on the drawing says ho
 sheet*.) The schedule's own table isn't counted (nor
 a keynote list's own numbers), nor is a section's, an elevation's or a detail's number — the *1* in a callout
 bubble, over the number of a sheet in the set (*A-302*) — nor the letter of a note (*A. COORDINATE ALL
-SHUTDOWNS…*).
+SHUTDOWNS…*). The same legend drawn again on other sheets isn't counted either: its tags down a column, each with its own
+description beside it.
 
 ### Old ones to demo first
 

@@ -306,7 +306,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.99.81';
+  const APP_VERSION = '1.99.82';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -2281,6 +2281,7 @@
     split.heads();
     if (wins.other) updateTitle();
     if (tagReview) { hideFixPick(); drawFixes(); }
+    if (hlAll) drawHighlights();
     pasteOnto();
     if (look.v && look.page !== i) lookAt('new'); // (another sheet: the one left is as it is again)
     updateRevBar();
@@ -3072,6 +3073,7 @@
     }
     if (!quiet) changed();
     drawFixes(); // (a takeoff being fixed: as it is now)
+    drawHighlights();
     showRoomLists();
     if (!$('#photo-viewer').hidden && pv.ids.length) {
       writeDrop();
@@ -3346,6 +3348,7 @@
       if (state.pickRoom) cancelPickRoom();
       if (state.pickSchedule) cancelReadSchedule();
       if (tagReview) endTagReview();
+      endHighlight();
       if (placing) endPlacing();
       if (state.tool === 'cutout' || state.tool === 'calibrate' || state.tool === 'region') setTool('select');
       closeCheck();
@@ -3695,6 +3698,7 @@
     updateTitle();
     if (pages) pages.forEach(renderAnnots);
     else renderAllAnnots();
+    if (hlAll) drawHighlights();
     renderSel();
     refreshList();
     refreshProps();
@@ -23267,6 +23271,7 @@
   function schedulesShown(opts) {
     hideTagCard();
     for (const i of visible) tagsInView(i);
+    drawHighlights();
     if (!(opts && opts.keepWindow) && !$('#schedules').hidden) renderSchedules();
     renderSchedPanel();
   }
@@ -24409,6 +24414,7 @@
   /** Fix the takeoff: on this sheet (or the first one of the takeoff). */
   async function startFix({ sid = null, key = null, page = null, back = false, adding = false } = {}) {
     if (!state.doc) return toast('Open a PDF first');
+    endHighlight();
     const leads = (state.schedules || []).filter((x) => leadOf(x) === x && (!sid || x.id === sid));
     if (!leads.length) return pickTakeoff(); // (none yet: how to get one)
     const on = [...new Set(leads.flatMap(takePages))].sort((a, b) => a - b), i = page != null ? page : on.includes(state.current) ? state.current : on[0];
@@ -25728,6 +25734,29 @@
     }
     return null;
   }
+  /** A schedule's table drawn again on another sheet (the same legend on every elevation): three or more of its tags down a
+   *  column, each with its own row's words by it. Those are the legend, not tags on the plan. hits: the sheet's tags. */
+  function legendAgain(hits, pw) {
+    const out = new Set(), by = new Map(), plain = (v) => String(v || '').toUpperCase().replace(/[^A-Z0-9]+/g, ''), says = (v) => /[A-Z]{3}/i.test(v);
+    for (const h of hits) for (const { s, row } of h.rows) (by.get(s) || by.set(s, []).get(s)).push({ h, row, b: h.box, y: h.box.y + h.box.h / 2 });
+    let words = null;
+    for (const [s, l] of by) {
+      if (new Set(l.map((x) => x.h.key)).size < 3) continue;
+      words = words || pw.phrases.filter((p) => says(p.text)).map((p) => ({ b: p.box, y: p.box.y + p.box.h / 2, t: plain(p.text) }));
+      const said = l.filter(({ row, b, y }) => {
+        const cells = row.filter((v, c) => c !== s.key && says(v)).map(plain);
+        return cells.length && words.some((p) => Math.abs(p.y - y) < b.h * 1.8 && p.b.x - b.x - b.w < b.h * 40 && b.x - p.b.x - p.b.w < b.h * 40 && cells.some((c) => c.includes(p.t) || p.t.includes(c)));
+      });
+      const lined = (p, q) => Math.min(Math.abs(p.b.x - q.b.x), Math.abs(p.b.x + p.b.w / 2 - q.b.x - q.b.w / 2)) < q.b.h;
+      for (const a of said) {
+        if (out.has(a.h)) continue;
+        const col = said.filter((x) => lined(x, a)), top = Math.min(...col.map((x) => x.y)), foot = Math.max(...col.map((x) => x.y));
+        if (new Set(col.map((x) => x.h.key)).size < 3) continue;
+        l.forEach((x) => lined(x, a) && x.y >= top - 1 && x.y <= foot + 1 && out.add(x.h)); // (a row with no words of its own too)
+      }
+    }
+    return out;
+  }
   let tagCountCache = { ver: -1, by: new Map() };
   /** A sheet's tags, counted: each tag of the schedules there, where each one is — not those in the schedules' own
    *  tables (where one was read). Null while its words aren't read yet. */
@@ -25743,11 +25772,17 @@
       // tags drawn in a shape (a hexagon): the drawing's shapes read first
       if ([...idx.values()].some((rows) => rows.some((r) => tagShapeOf(r.s))) && !shapesReady(i)) return null;
       const own = (state.schedules || []).flatMap((x) => x.parts.filter((pt) => pt.page === i).map((pt) => pt.box));
+      const hits = [];
+      out.legend = []; // the tags in the schedules' own tables here
       for (const ph of pg.words.phrases) {
-        const t = tagOfPhrase(ph, idx, null, 0, pg.words);
-        if (!t) continue;
-        const cx = t.box.x + t.box.w / 2, cy = t.box.y + t.box.h / 2;
-        if (own.some((b) => cx >= b.x && cx <= b.x + b.w && cy >= b.y && cy <= b.y + b.h)) continue;
+        const cx = ph.box.x + ph.box.w / 2, cy = ph.box.y + ph.box.h / 2, mine = own.some((b) => cx >= b.x && cx <= b.x + b.w && cy >= b.y && cy <= b.y + b.h);
+        const t = tagOfPhrase(ph, idx, null, 0, mine ? null : pg.words);
+        if (t) (mine ? out.legend : hits).push(t);
+      }
+      const again = legendAgain(hits, pg.words);
+      out.legend.push(...again);
+      for (const t of hits) {
+        if (again.has(t)) continue;
         const ss = t.rows.filter((r) => shapeOk(r.s, i, t.box)).map((r) => r.s); // the schedules it's a tag of (their shape)
         if (ss.length < t.rows.length) (out.loose || (out.loose = [])).push({ key: t.key, ss: t.rows.map((r) => r.s).filter((x) => !ss.includes(x)) });
         if (!ss.length) continue;
@@ -25783,6 +25818,8 @@
       wordsSoon(i);
       return null;
     }
+    const inTable = ((tagCountsOn(i) || {}).legend || []).find((t) => inBoxTol(pt, t.box, tol)); // (in the legend itself: whatever its shape there)
+    if (inTable) return { key: inTable.key, rows: inTable.rows, box: inTable.box, page: i };
     for (const ph of pg.words.phrases) {
       if (!inBoxTol(pt, ph.box, tol)) continue;
       const hit = tagOfPhrase(ph, idx, pt, tol, pg.words);
@@ -25806,7 +25843,7 @@
       const n = countOn(hit.page, s, hit.key);
       return `<div class="tc-one"><div class="tc-head"><span class="tc-key">${esc(row[s.key])}</span><span class="tc-name">${esc(s.name)}</span>${n ? `<span class="tc-n" title="Tags with ${esc(row[s.key])} on this sheet (not in the schedule itself)">${n} on this sheet</span>` : ''}</div>` +
         (kv.length ? `<dl class="tc-kv">${kv.map(([h, v]) => `<dt>${esc(h || '—')}</dt><dd>${pinned ? sheetLinksIn(v, hit.page) : esc(v)}</dd>`).join('')}</dl>` : '<div class="muted small">Nothing in its row yet — type it in the schedule.</div>') +
-        (pinned ? `<div class="tc-foot"><button type="button" class="btn small" data-tc-open="${esc(s.id)}">Open the schedule</button>${countedHere(hit, s) ? `<button type="button" class="btn small" data-tc-out="${esc(s.id)}" title="Opens its schedule, with every one of them: tick the ones that don't belong, and take them out there">Take out of the takeoff…</button>` : ''}</div>` : '') + '</div>';
+        (pinned ? `<div class="tc-foot"><button type="button" class="btn small primary" data-tc-hl="${esc(s.id)}" title="Every ${esc(row[s.key])} lit up, on this sheet and the others">${hlAll && hlAll.sid === s.id && hlAll.key === hit.key ? 'Highlight off' : 'Highlight all'}</button><button type="button" class="btn small" data-tc-open="${esc(s.id)}">Open the schedule</button>${countedHere(hit, s) ? `<button type="button" class="btn small" data-tc-out="${esc(s.id)}" title="Opens its schedule, with every one of them: tick the ones that don't belong, and take them out there">Take out of the takeoff…</button>` : ''}</div>` : `<div class="tc-hint">Click it to highlight all</div>`) + '</div>';
     };
     return (pinned ? '<button type="button" class="tc-x" data-tc="close" title="Close (Esc)" aria-label="Close">✕</button>' : '') + hit.rows.map(one).join('');
   }
@@ -25908,11 +25945,17 @@
   /** A sheet in view: its words read ahead (a tap on a tag shows its row at once), its tags outlined (Show Tags). */
   function tagsInView(i) {
     if (tagReview) drawFix(i);
+    if (hlAll) drawHighlight(i);
     if (state.showTags) return renderTagMarks(i);
     if (tagIndexOn(i).size) wordsSoon(i);
   }
   $('#tag-card').addEventListener('click', (e) => {
     if (e.target.closest('[data-tc="close"]')) return hideTagCard();
+    const all = e.target.closest('[data-tc-hl]'), was = tagCard.hit;
+    if (all && was) {
+      hideTagCard();
+      return hlAll && hlAll.sid === all.dataset.tcHl && hlAll.key === was.key ? endHighlight() : highlightAll(all.dataset.tcHl, was.key);
+    }
     const op = e.target.closest('[data-tc-open]'), out = e.target.closest('[data-tc-out]'), go = e.target.closest('[data-tc-go]'), hit = tagCard.hit;
     if (op) return openSchedules(op.dataset.tcOpen);
     if (go) {
@@ -25924,6 +25967,106 @@
   });
   viewer.addEventListener('scroll', () => tagCard.hit && hideTagCard(), { passive: true });
   viewer.addEventListener('pointerleave', (e) => e.pointerType === 'mouse' && !tagCard.pinned && hideTagCard());
+  /* ---- Highlight all: every one of a tag (all the 7.1.3s) lit up on its sheets, from any of them or from the legend. Only
+   * on the screen: nothing's put in the PDF. ---- */
+  let hlAll = null; // { sid: its table, key, word: as it's written, n: Map(page -> how many), ver, busy: other sheets still being read }
+  function highlightAll(sid, key) {
+    const s = schedById(sid), row = s && s.rows.find((r) => tagKey(r[s.key]) === key);
+    if (!row) return;
+    if (tagReview) endTagReview();
+    hlAll = { sid, key, word: String(row[s.key]).trim(), n: new Map(), ver: -1, busy: true };
+    drawHighlights();
+  }
+  function endHighlight() {
+    if (!hlAll) return;
+    hlAll = null;
+    $$('.l-hl').forEach((g) => g.remove());
+    $('#hl-bar').hidden = true;
+  }
+  /** Those on a sheet: its tags that count, and the ones you added. Null while it isn't read yet. */
+  function highlightSpots(i) {
+    const s = schedById(hlAll.sid), c = tagCountsOn(i), e = c && c.get(hlAll.key);
+    if (!s || !c) return null;
+    const its = (e ? e.boxes : []).filter((b) => b.ss.includes(s) && !leftOut(s, i, b));
+    for (const a of state.annots) {
+      const f = a.page === i && a.type === 'count' && a.fromSched;
+      if (!f || !f.add || f.id !== s.id || f.key !== hlAll.key || !a.points.length || its.some((b) => atTag(a, b))) continue;
+      its.push({ x: a.points[0][0] - 6, y: a.points[0][1] - 6, w: 12, h: 12 });
+    }
+    return its;
+  }
+  function drawHighlight(i) {
+    const pg = state.pages[i], run = hlAll;
+    if (!run || !pg || !pg.svg) return;
+    const its = highlightSpots(i);
+    if (!its) {
+      fixReady(i).then(() => hlAll === run && pg === state.pages[i] && tagCountsOn(i) && (drawHighlight(i), highlightBar())).catch(() => {});
+      return;
+    }
+    run.n.set(pg, its.length);
+    let g = pg.svg.querySelector('.l-hl');
+    if (!g) {
+      g = svgEl('g', { class: 'l-hl' });
+      pg.svg.append(g);
+    }
+    const at = (b, c) => { const p = Math.max(2, b.h * 0.35); return `<rect class="${c}" x="${r2(b.x - p)}" y="${r2(b.y - p)}" width="${r2(b.w + p * 2)}" height="${r2(b.h + p * 2)}" rx="${r2(p)}"/>`; };
+    const s = schedById(run.sid), leg = tagCountsOn(i).legend || [];
+    g.innerHTML = its.map((b) => at(b, 'hl-halo')).join('') + its.map((b) => at(b, 'hl-on')).join('') + leg.filter((t) => t.key === run.key && t.rows.some((r) => r.s === s)).map((t) => at(t.box, 'hl-leg')).join('');
+  }
+  /** As it is now: the sheets in view lit up, the others looked through again when the schedule changed. */
+  function drawHighlights() {
+    if (!hlAll) return;
+    const s = schedById(hlAll.sid);
+    if (!s || !s.rows.some((r) => tagKey(r[s.key]) === hlAll.key)) return endHighlight(); // (its row is gone)
+    for (const i of new Set([...visible, state.current])) drawHighlight(i);
+    if (hlAll.ver !== schedVer) highlightFind();
+    highlightBar();
+  }
+  /** How many there are on each of the other sheets: read one after the other, while you go on. */
+  async function highlightFind() {
+    const run = hlAll, ver = (run.ver = schedVer), s = schedById(run.sid), here = () => hlAll === run && run.ver === ver;
+    run.busy = true;
+    run.n = new Map();
+    for (const pg of state.pages.slice()) {
+      const i = state.pages.indexOf(pg);
+      if (i < 0 || !(tagIndexOn(i).get(run.key) || []).some((r) => r.s === s)) continue;
+      await fixReady(i).catch(() => {});
+      if (!here()) return;
+      const k = state.pages.indexOf(pg), its = k < 0 ? null : highlightSpots(k);
+      if (its) run.n.set(pg, its.length);
+    }
+    run.busy = false;
+    highlightBar();
+  }
+  /** The sheets that have some, in order. */
+  const highlightPages = () => state.pages.map((pg, i) => (hlAll.n.get(pg) ? i : -1)).filter((i) => i >= 0);
+  function highlightBar() {
+    const r = hlAll;
+    if (!r) return;
+    const i = state.current, here = r.n.get(state.pages[i]), on = highlightPages(), all = on.reduce((n, k) => n + r.n.get(state.pages[k]), 0), others = on.some((k) => k !== i);
+    $('#hl-say').innerHTML = `<b class="tc-key">${esc(r.word)}</b> ${here == null && r.busy ? `Reading ${esc(sheetShort(i))}…` : `${here ? `<b>${here}</b>` : 'None'} on ${esc(sheetShort(i))}`}` +
+      (r.busy ? ', looking on the other sheets…' : others ? `, <b>${all}</b> on ${on.length} ${on.length === 1 ? 'sheet' : 'sheets'}` : here ? ', none on the others' : ', nor on the others');
+    for (const [k, to] of [['prev', on.filter((x) => x < i).pop()], ['next', on.find((x) => x > i)]]) {
+      const b = $(`#hl-bar [data-hl="${k}"]`);
+      b.hidden = !others;
+      b.disabled = to == null;
+      b.title = to == null ? 'No more that way' : `Go to ${scdSheet(to)}: ${r.n.get(state.pages[to])} there`;
+    }
+    $('#hl-bar').hidden = false;
+  }
+  $('#hl-bar').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-hl]');
+    if (!b || !hlAll) return;
+    if (b.dataset.hl === 'done') return endHighlight();
+    const on = highlightPages(), to = b.dataset.hl === 'next' ? on.find((x) => x > state.current) : on.filter((x) => x < state.current).pop();
+    if (to == null) return;
+    goToPage(to, true);
+    const its = highlightSpots(to) || [], c = its[0], pg = state.pages[to];
+    if (c && !its.some((x) => inView(to, x))) { // (zoomed in: the first one brought into view)
+      viewer.scrollLeft = pg.el.offsetLeft + (c.x + c.w / 2) * state.scale - viewer.clientWidth / 2;
+      viewer.scrollTop = pg.el.offsetTop + (c.y + c.h / 2) * state.scale - viewer.clientHeight / 2;
+    }
+  });
   /** Show Tags: every tag a schedule has, outlined on the sheets (as they come into view). */
   function renderTagMarks(i) {
     const pg = state.pages[i];
@@ -32589,6 +32732,7 @@
       if (spPick) return moving ? showCopied(null) : pickSpaces(false);
       if (spPair) return endPair();
       if (state.sel || hasMulti()) return select(null);
+      if (hlAll) return endHighlight();
       return setTool('select');
     }
     if (e.key === 'Enter' && state.draft) { e.preventDefault(); return finishDraft(); }

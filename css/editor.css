@@ -2099,6 +2099,17 @@ input.scd-titlein:focus { border-color: var(--accent); background: var(--panel);
 #viewer.fixing .l-tags { display: none; }
 #viewer.fixing svg.overlay { cursor: pointer; }
 .fix-bar { justify-content: center; }
+/* Highlight all: every one of a tag lit up on its sheets, with a halo that's seen from the whole sheet */
+.l-hl { pointer-events: none; mix-blend-mode: multiply; } /* (as a highlighter: the letters stay black) */
+.l-hl rect { vector-effect: non-scaling-stroke; }
+.l-hl .hl-halo { fill: none; stroke: #ffd600; stroke-opacity: 0.55; stroke-width: 12px; }
+.l-hl .hl-on { fill: #ffea00; fill-opacity: 0.4; stroke: #e65100; stroke-width: 2.5px; }
+.l-hl .hl-leg { fill: #ffea00; fill-opacity: 0.3; stroke: #e65100; stroke-width: 1.5px; stroke-dasharray: 4 3; }
+.draft-bar:not([hidden]) ~ .hl-bar { display: none; }
+.hl-go { display: flex; gap: 8px; }
+.hl-bar .tc-key { display: inline-block; margin-right: 4px; }
+.hl-bar [data-hl="prev"], .hl-bar [data-hl="next"] { min-width: 40px; padding: 0; font-size: 20px; line-height: 1; }
+.tc-hint { margin-top: 6px; color: var(--muted); font-size: 11.5px; }
 #fix-say { font-size: 13px; line-height: 1.4; flex: 0 1 auto; min-width: 0; }
 .fix-pick { max-width: min(340px, calc(100vw - 16px)); }
 .fix-h { display: block; font-size: 13px; margin: 2px 0 8px; }
