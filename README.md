@@ -1343,6 +1343,17 @@ Open another PDF and it gets a tab of its own, beside the one you have. Tap a ta
   installed from the browser: in a browser tab, those keys are the browser's).
 - An iPad has less memory than a PC, so a drawing you left a while ago may take a moment to come back.
 
+## Markups that come without their drawing (.fdf, .xfdf)
+
+Acrobat, Bluebeam and others can send just the markups, in a small **.fdf** (or **.xfdf**) file. Open it like any drawing:
+**Open**, drag it in, or double-click it (Windows: **Open with › PDFSmith**).
+
+- **If the PDF it was made on is open,** the markups go straight onto its sheets. If it isn't, PDFSmith says which one it's
+  for: choose that PDF, put them on the drawing that's open, or look at them on blank sheets.
+- **They're PDFSmith's own from then on:** edit them, reply, list them, and Save puts them in the PDF. Stamps made in other programs
+  are put on as they are. Opening the same file twice doesn't add them twice, and Undo takes them off.
+- **A form's answers** in an .fdf are filled into the PDF form they're for.
+
 ## Split screen
 
 See up to four sheets at once (two on a phone): a plan beside its elevation, architectural beside plumbing, or a sheet of

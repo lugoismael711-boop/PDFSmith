@@ -22,6 +22,16 @@ ManifestDPIAware true
 !define UNINSTALLER "Uninstall PDFSmith.exe"
 !define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\PDFSmith"
 !define PROGID "PDFSmith.PDF"
+!define DRAWID "PDFSmith.Drawing"
+; the other kinds of file it opens (as in main.js: OPENS): in Open with, not in place of the program they open in now
+!macro AlsoOpens EXT
+  WriteRegStr HKCU "Software\Classes\${EXT}\OpenWithProgids" "${DRAWID}" ""
+  WriteRegStr HKCU "Software\Classes\Applications\${EXE}\SupportedTypes" "${EXT}" ""
+  WriteRegStr HKCU "Software\PDFSmith\Capabilities\FileAssociations" "${EXT}" "${DRAWID}"
+!macroend
+!macro NoMore EXT
+  DeleteRegValue HKCU "Software\Classes\${EXT}\OpenWithProgids" "${DRAWID}"
+!macroend
 
 Name "${APP}"
 OutFile "${OUTFILE}"
@@ -130,6 +140,11 @@ Section "PDFSmith" SecMain
   WriteRegStr HKCU "Software\PDFSmith\Capabilities" "ApplicationName" "PDFSmith"
   WriteRegStr HKCU "Software\PDFSmith\Capabilities" "ApplicationDescription" "PDF markup, measurement and takeoff"
   WriteRegStr HKCU "Software\PDFSmith\Capabilities\FileAssociations" ".pdf" "${PROGID}"
+  WriteRegStr HKCU "Software\Classes\${DRAWID}" "" "PDFSmith drawing"
+  WriteRegStr HKCU "Software\Classes\${DRAWID}\DefaultIcon" "" "$INSTDIR\${EXE},0"
+  WriteRegStr HKCU "Software\Classes\${DRAWID}\shell\open\command" "" '"$INSTDIR\${EXE}" "%1"'
+  !insertmacro AlsoOpens ".fdf"
+  !insertmacro AlsoOpens ".xfdf"
   WriteRegStr HKCU "Software\RegisteredApplications" "PDFSmith" "Software\PDFSmith\Capabilities"
 
   ; Settings › Apps: to uninstall it
@@ -159,6 +174,9 @@ Section "Uninstall"
   Delete "$DESKTOP\PDFSmith.lnk"
   DeleteRegKey HKCU "Software\Classes\${PROGID}"
   DeleteRegValue HKCU "Software\Classes\.pdf\OpenWithProgids" "${PROGID}"
+  DeleteRegKey HKCU "Software\Classes\${DRAWID}"
+  !insertmacro NoMore ".fdf"
+  !insertmacro NoMore ".xfdf"
   DeleteRegKey HKCU "Software\Classes\Applications\${EXE}"
   DeleteRegValue HKCU "Software\RegisteredApplications" "PDFSmith"
   DeleteRegKey HKCU "Software\PDFSmith"

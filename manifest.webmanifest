@@ -15,6 +15,6 @@
     { "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml" }
   ],
   "file_handlers": [
-    { "action": "./index.html", "accept": { "application/pdf": [".pdf"] } }
+    { "action": "./index.html", "accept": { "application/pdf": [".pdf"], "application/vnd.fdf": [".fdf"], "application/vnd.adobe.xfdf": [".xfdf"] } }
   ]
 }

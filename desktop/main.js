@@ -257,7 +257,9 @@ function ownPages() {
 /* ---------------- PDFs from Windows: double-click, Open with…, the command line ---------------- */
 let rendererReady = false;
 const pending = [];
-const pdfArgs = (argv) => argv.slice(1).filter((a) => /\.pdf$/i.test(a) && !a.startsWith('-') && fs.existsSync(a));
+const OPENS = ['pdf', 'fdf', 'xfdf']; // (as js/app.js: `opens`; build/installer.nsi tells Windows the same)
+const canOpen = (p) => OPENS.includes(path.extname(p).slice(1).toLowerCase());
+const pdfArgs = (argv) => argv.slice(1).filter((a) => canOpen(a) && !a.startsWith('-') && fs.existsSync(a));
 async function sendPdf(p) {
   if (!win || !rendererReady) return pending.push(p);
   try {
@@ -286,7 +288,7 @@ ipcMain.handle('desk:ready', () => {
   return { version: app.getVersion(), pages: appVersionIn(root.dir), site: SITE }; // site: where the pages look for a newer version
 });
 ipcMain.handle('desk:open-dialog', async () => {
-  const r = await dialog.showOpenDialog(win, { title: 'Open a PDF', defaultPath: lastDir || app.getPath('documents'), filters: [{ name: 'PDF', extensions: ['pdf'] }], properties: ['openFile', 'multiSelections'] });
+  const r = await dialog.showOpenDialog(win, { title: 'Open a PDF', defaultPath: lastDir || app.getPath('documents'), filters: [{ name: 'Drawings and markups', extensions: OPENS }, { name: 'PDF', extensions: ['pdf'] }], properties: ['openFile', 'multiSelections'] });
   if (r.canceled || !r.filePaths[0]) return null;
   lastDir = path.dirname(r.filePaths[0]);
   // several picked: a tab for each
@@ -392,7 +394,7 @@ ipcMain.handle('desk:check-updates', () => checkForUpdate(true));
 /* ---------------- the default app for PDFs ---------------- */
 // Windows lets only you choose which app opens PDFs (programs can't set it themselves): PDFSmith is listed among the
 // apps for .pdf, and its page in Windows' Settings is opened, where you choose it
-const PROGID = 'PDFSmith.PDF';
+const PROGID = 'PDFSmith.PDF', DRAWID = 'PDFSmith.Drawing';
 const winReg = {
   windows: process.platform === 'win32',
   build: () => +os.release().split('.')[2] || 0,
@@ -422,6 +424,14 @@ async function listForPdfs() {
   await set('HKCU\\Software\\PDFSmith\\Capabilities', 'ApplicationName', 'PDFSmith');
   await set('HKCU\\Software\\PDFSmith\\Capabilities', 'ApplicationDescription', 'PDF markup, measurement and takeoff');
   await set('HKCU\\Software\\PDFSmith\\Capabilities\\FileAssociations', '.pdf', PROGID);
+  // the other kinds it opens: in Open with, not in place of the program they open in now
+  await set(`HKCU\\Software\\Classes\\${DRAWID}`, '', 'PDFSmith drawing');
+  await set(`HKCU\\Software\\Classes\\${DRAWID}\\DefaultIcon`, '', `${exe},0`);
+  await set(`HKCU\\Software\\Classes\\${DRAWID}\\shell\\open\\command`, '', `"${exe}" "%1"`);
+  for (const x of OPENS.slice(1)) {
+    await set(`HKCU\\Software\\Classes\\.${x}\\OpenWithProgids`, DRAWID, '');
+    await set('HKCU\\Software\\PDFSmith\\Capabilities\\FileAssociations', `.${x}`, DRAWID);
+  }
   await set('HKCU\\Software\\RegisteredApplications', 'PDFSmith', 'Software\\PDFSmith\\Capabilities');
 }
 ipcMain.handle('desk:default-app', async (e, what) => {

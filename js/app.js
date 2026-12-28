@@ -306,7 +306,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.99.72';
+  const APP_VERSION = '1.99.73';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -27900,15 +27900,110 @@
     if (lists.length && !taking && state.doc) setTimeout(takeLists);
   }
 
+  /** Files PDFSmith opens (by name, or what the device says they are). */
+  const opens = (f) => /\.(pdf|fdf|xfdf)$/i.test(f.name) || /(pdf|fdf)$/i.test(f.type || '');
+
+  /* ---- markups that come without their drawing (.fdf, .xfdf): onto the one they were made on ---- */
+  let fdfNext = null; // waiting for the PDF being picked
+  const bare = (n) => String(n || '').trim().toLowerCase().replace(/\.pdf$/, '');
+  async function openFdf(name, bytes) {
+    fdfNext = null;
+    let got;
+    try {
+      got = await PE.fdf.read(bytes);
+    } catch (e) {
+      console.warn(e);
+      return void toast(`Could not open ${name}: ${e.message || e}`, 6000);
+    }
+    const form = !got.marks && got.fields.length > 0;
+    if (!got.marks && !form) return void toast(`There are no markups in ${name}`, 4000);
+    // the drawing it says, open already
+    const t = got.file && tabs.find((x) => bare(x === tabOn ? state.fileName : x.name) === bare(got.file));
+    if (t) {
+      await inTurn(() => showTab(t));
+      return putFdf(got, name);
+    }
+    const what = form ? 'answers for a PDF form' : `${got.marks} markup${got.marks > 1 ? 's' : ''}`;
+    const r = await dialog({
+      title: name,
+      html: `<p>It has <b>${what}</b>${got.file ? `, made on <b>${esc(got.file)}</b>` : ''}. The drawing itself isn't in it.</p>`,
+      fields: [{ name: 'on', label: form ? 'Fill in' : 'Put them on', type: 'select', value: got.file || !state.doc ? 'pick' : 'here', options: [
+        { value: 'pick', label: got.file ? `${got.file} — choose it` : 'A PDF — choose it' },
+        ...(state.doc ? [{ value: 'here', label: `${state.fileName} (open now)` }] : []),
+        ...(form ? [] : [{ value: 'blank', label: 'Blank sheets' }]),
+      ] }],
+      ok: 'Open',
+    });
+    if (!r) return;
+    if (r.on === 'here') return putFdf(got, name);
+    if (r.on === 'blank') {
+      const ok = await inTurn(async () => openInTab(await PE.fdf.paper({ ...got, list: [] }, PE.fdf.blanks(got)), name.replace(/\.x?fdf$/i, '') + '.pdf'));
+      return ok ? putFdf(got, name) : undefined;
+    }
+    fdfNext = { got, name };
+    pickAndOpen();
+  }
+  /** Onto the drawing on screen: the ones made in any program as PDFSmith's own, other programs' stamps as they are. */
+  async function putFdf(got, name) {
+    const say = (n, w = 'markup') => `${n} ${w}${n === 1 ? '' : 's'}`;
+    try {
+      if (!got.marks) {
+        const a = await PE.fdf.fill(state.bytes, got.fields), o = state.origBytes ? await PE.fdf.fill(state.origBytes, got.fields) : null;
+        if (!a.n) return void toast(`${state.fileName} has no form with these answers' boxes`, 6000);
+        await changeDoc({ bytes: a.bytes, orig: o && o.bytes }, state.current, () => []);
+        return void toast(`${say(a.n, 'answer')} filled in`, 4000);
+      }
+      const paper = await PE.fdf.paper(got, state.pages.map((p) => ({ box: p.pdfPage.view, turn: p.pdfPage.rotate }))), ex = await PE.pdfio.extractMarkups(paper), rest = ex.bytes || paper;
+      const stay = await PE.fdf.onto(state.bytes, rest), orig = stay.n && state.origBytes ? await PE.fdf.onto(state.origBytes, rest) : null;
+      const scales = clone(state.scales), have = new Set(state.annots.map((a) => a.id)), all = importMarkups(ex.items, true);
+      // (its scale only where the drawing has none)
+      if (scales.all !== G.DEFAULT_SCALE && JSON.stringify(scales.all) !== JSON.stringify(G.DEFAULT_SCALE)) state.scales = scales;
+      else state.scales = { all: state.scales.all, pages: { ...state.scales.pages, ...scales.pages } };
+      const add = all.filter((a) => !have.has(a.id)), now = state.scales;
+      const put = () => {
+        for (const a of add) delete a.origin; // (they aren't in this PDF)
+        for (const id of mediaOf(add)) {
+          const m = mediaStore.rec(id);
+          if (m && !m.local) mediaStore.put(Object.assign(m, { id }));
+        }
+        state.scales = now;
+        state.annots.push(...add);
+        return [];
+      };
+      state.scales = scales;
+      if (!add.length && !stay.n) return void toast(all.length ? `The markups in ${name} are on this drawing already` : `None of ${name}'s markups are for these sheets: it has ${say(state.pages.length, 'sheet')}`, 6000);
+      const first = Math.min(...add.map((a) => a.page), ...got.list.filter((x) => !x.with).map((x) => x.page).filter((p) => state.pages[p]));
+      if (stay.n) await changeDoc({ bytes: stay.bytes, orig: orig && orig.bytes }, first, put);
+      else {
+        pushUndo();
+        put();
+        changed();
+      }
+      if (state.pages[first]) goToPage(first);
+      const over = got.list.filter((x) => !x.with && !state.pages[x.page]).length, was = all.length - add.length;
+      toast(`${say(add.length + stay.n)} from ${name}${was ? ` · ${was} here already` : ''}${over ? ` · ${over} for sheets this PDF doesn't have` : ''}`, 6000);
+    } catch (e) {
+      console.error(e);
+      toast(`Could not put them on: ${e.message || e}`, 6000);
+    }
+  }
+
   async function openFile(file, handle) {
     if (!file) return;
     if (wins.other) return void toast('Open it in the main PDFSmith window', 3000);
-    if (!/pdf$/i.test(file.type) && !/\.pdf$/i.test(file.name)) {
-      toast('Please choose a PDF file');
+    if (!opens(file)) {
+      toast('PDFSmith opens PDFs, and .fdf and .xfdf markups', 4000);
       return;
     }
     const buf = new Uint8Array(await file.arrayBuffer());
-    return inTurn(() => fileNow(file.name, buf, handle));
+    if (/\.x?fdf$/i.test(file.name) || PE.fdf.kindOf(buf)) return openFdf(file.name, buf);
+    const r = await inTurn(() => fileNow(file.name, buf, handle));
+    if (fdfNext && state.doc) {
+      const { got, name } = fdfNext;
+      fdfNext = null;
+      await putFdf(got, name);
+    }
+    return r;
   }
   /** plain: just as a PDF, even if it's a contractor's list with their ticks on it. */
   async function fileNow(name, buf, handle, plain) {
@@ -31553,7 +31648,7 @@
     const items = [...e.dataTransfer.items].filter((i) => i.kind === 'file');
     // (each one's handle asked for now: the drop is over after the first wait)
     const pdfs = files.map((f, k) => ({ f, h: items[k] && items[k].getAsFileSystemHandle ? items[k].getAsFileSystemHandle().catch(() => null) : null }))
-      .filter(({ f }) => /\.pdf$/i.test(f.name) || f.type === 'application/pdf');
+      .filter(({ f }) => opens(f)).sort((a, b) => /\.x?fdf$/i.test(a.f.name) - /\.x?fdf$/i.test(b.f.name)); // (a drawing before its markups)
     for (const { f, h } of pdfs) {
       const handle = await h;
       await openFile(f, handle && handle.kind === 'file' ? handle : null);
