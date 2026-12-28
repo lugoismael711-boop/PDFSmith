@@ -98,7 +98,7 @@ the program its version.
 | **Excel export** | **Export to Excel** builds a `.xlsx` workbook like Bluebeam's Markups Summary: a *Summary* sheet with quantities grouped by subject and label plus totals, a *By Page* sheet, and a *Markups* sheet with every markup's length, perimeter, area, depth, volume, count, scale, author, date, status, comments and trade. A *Photos* sheet has a row for each photo (its floor, apartment, trade and description), and a *By Trade* sheet a row for each space and trade, with its status and notes (each photo's description), every trade in the file listed for each apartment, like a trade status form. Each time, you tick the **sheets and columns** to export; your choice is ticked the next time. CSV is also available, with its columns chosen the same way |
 | **Tool Chest** | Tool sets ready for takeoff and review: Markup, Review Stamps, Areas & Volumes (flooring, ceilings, concrete), Linear and Counts. Each tool remembers its color, settings, subject and label, so quantities group correctly in the summary. Save your own tools, then **Export** a set to a tool set file (`.json`) that teammates can **Import** |
 | **Spaces** | Like Bluebeam's Spaces: name your levels (Floor › Apartment › Room › Closet…), draw the spaces, and every markup inside one shows where it is, e.g. *4th floor › 401 › Bedroom 2 › Closet right*. The path appears in Properties, the markups list, Excel (a column per level plus a **By Space** sheet), the punch list and its PDF. Every space tool is in the **Spaces** menu; see [Spaces](#spaces) |
-| **Completion matrix** | Before the punch list (like a Studio Session for completion): every room down the side with each level in its own column (*Floor 1 \| Room 303 \| Kitchen*), the things you track across the top (windows, light fixtures, appliances…), and how many of each are done. A tab for each **trade** shows only its list. Every item, room and product takes time-stamped **notes** and **action items**. Each item holds its specification, submittal and approval, RFI, and order and delivery dates, goes in a phase (sort and filter by phase), and takes its quantity (EA, SF, LF) from what you draw for it, room by room. **Room checklists** put a kitchen's tasks on every kitchen at once, and a **room page** has everything about one room on one screen. Tap a cell to check items off. It uses Bluebeam's own **Completed** status, so the office sees the same check-offs. **Excel** and **Punch** are one tap away; see [Completion matrix](#completion-matrix-before-the-punch-list) |
+| **Completion matrix** | Before the punch list (like a Studio Session for completion): every room down the side, under a bar that names its building and floor once (*Building A › Cellar › 45 Oak*), the things you track across the top (windows, light fixtures, appliances…), and how many of each are done. A tab for each **trade** shows only its list. Every item, room and product takes time-stamped **notes** and **action items**. Each item holds its specification, submittal and approval, RFI, and order and delivery dates, goes in a phase (sort and filter by phase), and takes its quantity (EA, SF, LF) from what you draw for it, room by room. **Room checklists** put a kitchen's tasks on every kitchen at once, and a **room page** has everything about one room on one screen. Tap a cell to check items off. It uses Bluebeam's own **Completed** status, so the office sees the same check-offs. **Excel** and **Punch** are one tap away; see [Completion matrix](#completion-matrix-before-the-punch-list) |
 | **Punch list** | Tap the spot with the **Punch** tool, add a photo, description and trade, and a numbered pin goes on the drawing. Any markup can join the list too. The **Punch** panel tracks Open, Ready for review and Closed items, and **Export Excel** writes the list with a photo in every row; see [Punch list](#punch-list) |
 | **Photos & attachments** | Put photos on the drawing with the **Photo** tool, attach photos to any markup, and attach photos or files (PDFs, spreadsheets…) to the whole PDF. All of it is saved inside the PDF where Bluebeam can open it; see [Photos and attachments](#photos-and-attachments) |
 | **Legends** | Like Bluebeam's Legend (**Tools › Legend**, Shift+L): a table of the markups on the sheet (or every sheet), each kind with its symbol, how many and how much, that keeps up as you mark up; see [Legends](#legends) |
@@ -480,20 +480,22 @@ the kitchens. When the work is nearly done, what's left becomes the punch list.
   goes where its sheet is in the set: the *Mezzanine* of A-105 comes after the *4th Floor* of A-104. Each floor's
   apartments and rooms by name, whatever order you drew them in, with an upper level before a lower one beside it (a
   Project Building before a Building). **Order** on the strip (or tap the
-  *Floor* heading; also in the Spaces list) changes it: **Highest floor first**, **As on the sheets**, or
+  *Space* heading; also in the Spaces list) changes it: **Highest floor first**, **As on the sheets**, or
   **My own order** — drag a floor by ☰ (what's in it comes along) or use ▲ ▼; an apartment or room moves
   within its floor. The matrix, the Spaces list and Excel follow it. It's kept in the PDF, and Undo takes
   it back. A floor you rename keeps its place; one drawn later goes after the ones you put in order.
-- **Reading it:** one row per room, with each of its levels in its own column, for example
-  *Floor 1 | Room 303 | Kitchen*. A space with fewer levels leaves the rest blank, for example
-  *Floor 1 | Corridor |* (blank). Next comes one column per subject (Type A, Cabinets, Grab Bars…), then
-  **Done** with the row's percentage. Rows are
-  grouped by floor, each floor showing its own progress. A floor or apartment name repeated from
-  the row above is shown lighter, so each new one stands out. Each cell shows *done / total*: green
+- **Reading it:** each place is named once, on a bar with its progress: *Building A › Cellar › 45 Oak  1/8 done · 13%*.
+  Its rooms are under it, a row each, by their own names; an apartment's rooms are under the apartment. What the bar above
+  says already is shown lighter, so each new floor or address stands out, and the bar stays at the top while you scroll its
+  rooms. Tap any name (the building, the floor, the address, a room) for its page. A room on a demolition plan and a new
+  one has two lines, **Demo** and **New**. Next to the spaces comes one column per subject (Type A, Cabinets, Grab Bars…), then
+  **Done** with the row's percentage. Each cell shows *done / total*: green
   when all are done, amber when some are, red when none are. Totals are at the bottom and the
   overall count is at the top. Every room gets a row even with nothing in it yet, so nothing is
-  missed. Markups that are in an apartment but not in one of its rooms get a row for the apartment
-  itself.
+  missed. Markups that are in an apartment but not in one of its rooms are on a row *Not in a room* under it.
+- **The line between the spaces and the items:** drag it left for more items on the screen, or right for longer room names
+  (finger, Pencil or mouse; its grip is in the headings). It stays where you leave it on that device. Tap it twice to put
+  it back.
 - **One trade at a time:** a row of tabs over the matrix has a tab for each trade (**Windows 12/40**, **Light
   fixtures 3/356**, **Appliances**…). Tap one and only its items show, in only the rooms that have some; **… more
   spaces with nothing here** at the bottom shows the rest. **All trades** has them side by side, each under its name.

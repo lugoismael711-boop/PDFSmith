@@ -306,7 +306,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.99.76';
+  const APP_VERSION = '1.99.77';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -9892,7 +9892,10 @@
     const onBands = bandIds(sg.virt.values());
     const noFloor = (path) => !path.some((x) => isFloor(x.tier)), site = (r) => inParts(r.spaces[0]) && noFloor(r.path) && (tieAll(r.spaces[0]).some((x) => !noFloor(spacePath(x))) || r.spaces.some((x) => onBands.has(x.id))) || (r.spaces.length > 0 && (noFloor(r.path) || r.path.length < 2) && r.spaces.every((x) => onBands.has(x.id))); // (a building's outline on a sheet of no floor: nothing to list till there's something in it)
     const allRows = [...rows.values()].filter((r) => (r.spaces.length && r.leaf && !site(r)) || r.items.length);
-    // a room on two plans of a sheet: one row, and under it a line for its Demo and one for its New
+    // (a space with others in it: its row is what isn't in one of them)
+    const over = new Set(allRows.flatMap((r) => r.path.slice(1).map((x, i) => spKey(r.path.slice(0, i + 1)))));
+    for (const r of allRows) r.over = over.has(r.key);
+    // a room on two plans of a sheet: a line for its Demo and one for its New
     const works = [], marked = hasWorks();
     if (marked) for (const r of allRows) {
       r.works = [...new Set([...r.spaces.map(workOf).filter(Boolean), ...r.items.map((it) => it.work)])].sort(byWork);
@@ -11785,16 +11788,75 @@
   const cmBar = (d, n) => `<i class="cm-prog"><i style="width:${cmPct(d, n)}%"></i></i>`;
   const rowTitle = (r) => (r.path.length ? r.path[r.path.length - 1].name : 'Not in a space');
   const pathText = (path) => path.map((x) => x.name).join(' › ');
+  /**
+   * The matrix's lines, each place named once: a bar for a floor and the building it's in, a line for an apartment,
+   * then the rooms by their own names. { bar: path, same: how much of it the bar above says too } | { unit: path, depth } | { row, depth }
+   */
+  function cmLines(M) {
+    const out = [], sums = new Map(), inUnit = (x) => /^(apt|room)$/.test(levelKind(tierName(x.tier)));
+    for (const r of M.rows) for (let i = 1; i <= r.path.length; i++) {
+      const k = spKey(r.path.slice(0, i)), s = sums.get(k) || sums.set(k, { n: 0, done: 0 }).get(k);
+      s.n += r.n;
+      s.done += r.done;
+    }
+    const line = (path, more) => out.push({ key: spKey(path), ...sums.get(spKey(path)), ...more });
+    const placeOf = (r) => { const at = r.over ? r.path : r.path.slice(0, -1), i = at.findIndex(inUnit); return { at, b: i < 0 ? at.length : i }; };
+    const many = M.groups.filter((g) => g.key).length > 1;
+    let last = [];
+    for (const g of M.groups) {
+      let bar = '|none', units = [];
+      const on = (path) => {
+        let same = 0;
+        while (same < path.length - 1 && last[same] && spKey([last[same]]) === spKey([path[same]])) same++;
+        line(path, { bar: path, same });
+        last = path;
+        bar = spKey(path);
+        units = [];
+      };
+      // (several buildings, with several places in this one: its name and how far along it is, first)
+      if (g.key && many && new Set(g.rows.map((r) => { const { at, b } = placeOf(r); return spKey(at.slice(0, b)); })).size > 1) on(g.rows[0].path.slice(0, 1));
+      for (const r of g.rows) {
+        const { at, b } = placeOf(r), place = at.slice(0, b), inside = at.slice(b).map((x, i) => spKey(at.slice(0, b + i + 1)));
+        if (spKey(place) !== bar) {
+          if (b) on(place);
+          else bar = '|none';
+        }
+        inside.forEach((k, i) => { if (units[i] !== k && !units.includes(k)) line(at.slice(0, b + i + 1), { unit: at.slice(0, b + i + 1), depth: i }); });
+        units = inside;
+        out.push({ row: r, depth: inside.length });
+      }
+    }
+    return out;
+  }
+  /* the line between the spaces and the items: dragged left or right, and kept for this device */
+  const cmWide = () => $('#cm-wrap').clientWidth || window.innerWidth;
+  const cmFit = (w) => Math.round(Math.max(100, Math.min(w, cmWide() - 100)));
+  const cmUsual = () => Math.max(136, Math.min(240, window.innerWidth * 0.24)); // (the same with the list at the side open)
+  function placeCmLine(w) {
+    const wrap = $('#cm-wrap'), el = $('#cm-line'), t = wrap.querySelector('.cm-table');
+    el.hidden = !t;
+    if (!t) return;
+    const at = cmFit(w || +store.get('cm-line', 0) || cmUsual());
+    wrap.style.setProperty('--cmw', `${at}px`);
+    wrap.style.setProperty('--cmv', `${cmWide()}px`);
+    // the item headings stay under the row of phases while the matrix scrolls, and each place under both
+    const phr = t.querySelector('tr.cm-phrow');
+    if (phr) t.style.setProperty('--phh', `${phr.getBoundingClientRect().height}px`);
+    wrap.style.setProperty('--hdh', `${t.tHead.getBoundingClientRect().height}px`);
+    const W = wrap.getBoundingClientRect(), q = t.getBoundingClientRect(), top = Math.max(0, q.top - W.top);
+    el.style.left = `${at}px`;
+    el.style.top = `${top}px`;
+    el.style.height = `${Math.max(0, Math.min(wrap.clientHeight, q.bottom - W.top) - top)}px`;
+    el.firstElementChild.style.top = `${t.tHead.getBoundingClientRect().height / 2}px`;
+    el.setAttribute('aria-valuenow', at);
+    return at;
+  }
   /** The table itself: the spaces down, what's tracked across. */
   function drawMatrix(M) {
     const wrap = $('#cm-wrap');
     const st = wrap.scrollTop, sl = wrap.scrollLeft;
-    const T = M.tierCols, nT = T.length;
-    // the level columns stay on the left while the rest scrolls
-    const tw = Math.max(84, Math.min(124, Math.floor((wrap.clientWidth || window.innerWidth) * 0.13)));
-    const pin = (k) => `left:${k * tw}px;width:${tw}px;min-width:${tw}px;max-width:${tw}px`;
     let h = '';
-    if (!M.hasSpaces) h += '<div class="cm-note">No spaces yet. Draw the floors, apartments and rooms in the <button class="linkish" data-cm-spaces>Spaces</button> panel — each one gets a row, with each of its levels in a column.</div>';
+    if (!M.hasSpaces) h += '<div class="cm-note">No spaces yet. Draw the floors, apartments and rooms in the <button class="linkish" data-cm-spaces>Spaces</button> panel — each one gets a row, under the building and floor it’s in.</div>';
     h += looseNote('cm-note');
     if (!M.allRows.length || !M.any) {
       h += '<div class="cm-empty"><b>Nothing to check off yet</b><p>Mark up what you track: for example a <b>Count</b> with the subject <i>Grab Bars</i> and a point on each one, or a cloud with the subject <i>Cabinets</i> in each kitchen. Every subject becomes a column.</p><p>Or put in what your photos show: <button class="linkish" data-cm-obs>Observations</button></p></div>';
@@ -11811,7 +11873,7 @@
       const pc = (j) => (phStart.has(j) ? ' ph0' : '');
       h += `<table class="cm-table${phased ? ' phased' : ''}"><thead>`;
       if (phased) {
-        h += `<tr class="cm-phrow"><th class="cm-tc cm-corner last cm-phc" colspan="${nT}" style="left:0;width:${nT * tw}px;min-width:${nT * tw}px;max-width:${nT * tw}px">${byTrade ? 'Trade' : 'Phase'}</th>`;
+        h += `<tr class="cm-phrow"><th class="cm-tc cm-corner cm-phc">${byTrade ? 'Trade' : 'Phase'}</th>`;
         if (byTrade) for (const g of runs) h += `<th class="cm-ph${g.phase ? '' : ' none'}${pc(g.from)}" colspan="${g.span}" data-tr="${esc(!g.phase ? NO_TR : M.cols[g.from].fin ? FIN_TR : tradeKey(g.phase))}" title="Tap to show only ${esc(g.phase || 'the ones with no trade')}"><span class="cm-phn">${esc(g.phase || 'No trade')}</span>${g.n ? `<span class="cm-phs">${g.done}/${g.n} · ${cmPct(g.done, g.n)}%</span>` : ''}</th>`;
         else for (const g of runs) {
           const tip = g.phase ? `${g.phase}: ${g.done} of ${g.n} done — tap to show only this phase` : 'Items with no phase — tap to show only them';
@@ -11819,20 +11881,18 @@
         }
         h += '<th class="cm-pcol cm-phc"></th></tr>';
       }
-      h += '<tr>';
-      T.forEach((t, k) => (h += `<th class="cm-tc cm-corner${k === nT - 1 ? ' last' : ''}" style="${pin(k)}"${M.hasSpaces ? ' data-cm-order title="The order of the spaces…"' : ''}>${esc(tierName(t))}</th>`));
+      h += `<tr><th class="cm-tc cm-corner"${M.hasSpaces ? ' data-cm-order title="The order of the spaces…"' : ''}>Space</th>`;
       M.cols.forEach((c, j) => {
         h += `<th class="cm-col${c.fin ? ' fin' : ''}${cur.col === c.key && cur.row == null ? ' cur' : ''}${pc(j)}" data-c="${j}" title="${esc(c.obs ? `${c.todo ? `What’s to do${c.shows ? ', and what the photos show' : ''},` : 'What the photos show'} for ${c.name}, in every space` : `${c.name} in every space`)}${c.phase ? ` · ${esc(c.phase)}` : ''}">${logMark(M.marks.get(c.key))}${!byTrade && !cm.trade && c.trade && !c.obs ? `<span class="cm-cph tr">${esc(c.trade)}</span>` : ''}${(byTrade || !phased) && c.phase ? `<span class="cm-cph">${esc(c.phase)}</span>` : ''}<span class="cm-cn">${c.fin ? '' : styleSwatch(c.key)}${c.obs ? `<i class="cm-cam" aria-hidden="true">${c.todo ? IC('checklist') : ''}${c.shows || !c.todo ? IC('camera') : ''}</i>` : ''}${esc(c.name)}</span><span class="cm-cc">${c.done}/${c.n}</span>${(c.kind === 'area' || c.kind === 'length') && c.qTot.size ? `<span class="cm-cq">${esc(fmtQ(c.qTot))}</span>` : ''}${cmBar(c.done, c.n)}${c.fin ? '' : typeChips(typeDetails(c.key))}` +
           (!c.fin && c.kind ? `<button type="button" class="cm-eye${materialShown(c.key) ? ' on' : ''}" data-vis="${esc(c.key)}" title="${materialShown(c.key) ? 'Shown on the drawing — tap to hide' : 'Hidden on the drawing — tap to show'}">${IC(materialShown(c.key) ? 'eye' : 'eyeoff')}</button>` : '') + '</th>';
       });
       h += '<th class="cm-pcol">Done</th></tr></thead><tbody>';
-      if (!M.rows.length && !(M.nothing && !cm.filter && cm.show === 'all')) h += `<tr><td class="cm-none-row" colspan="${nT + M.cols.length + 1}">No spaces match.</td></tr>`;
-      let prev = null;
-      /** A row's cell in a column; `sub`: only its Demo, or its New (the line under it). */
-      const mark = (r, c, sub) => (sub ? '' : logMark(r.marks.get(c.key)));
+      if (!M.rows.length && !(M.nothing && !cm.filter && cm.show === 'all')) h += `<tr><td class="cm-none-row" colspan="${M.cols.length + 2}">No spaces match.</td></tr>`;
+      /** A row's cell in a column; `sub`: only its Demo, or its New (a line each). */
+      const mark = (r, c, sub) => (sub && sub !== r.subs[0] ? '' : logMark(r.marks.get(c.key)));
       const cellHTML = (r, c, j, sub) => {
         const cell = (sub || r).cells.get(c.key), w = sub ? ` data-w="${esc(sub.work)}"` : '';
-        const here = (cur.row === r.key && cur.col === c.key && (cur.work == null ? !sub : !!sub && sub.work === cur.work) ? ' cur' : '') + pc(j);
+        const here = (cur.row === r.key && cur.col === c.key && (cur.work == null || (!!sub && sub.work === cur.work)) ? ' cur' : '') + pc(j);
         if (c.fin) {
           const it = cell && cell.items[0], f = r.fin[c.fin];
           if (it) {
@@ -11840,7 +11900,7 @@
             const tip = `${c.name}: ${it.value || 'not filled in'}${it.from ? ` (from ${it.from})` : ''}${it.done ? ' — done' : ''}`;
             return `<td class="cm-c fin${pc(j)} ${it.done ? 'all' : 'none'}" data-r="${r.i}" data-c="${j}"${w} title="${esc(tip)}">${mark(r, c, sub)}<span>${it.done ? (it.value ? '✓ ' : '✓') : ''}${txt}${f.qty ? `<small>${esc(fmtQ(f.qty))}</small>` : ''}</span></td>`;
           }
-          if (f && f.v && !sub) return `<td class="cm-c fin spec${pc(j)}" data-r="${r.i}" data-c="${j}" title="${esc(f.na ? 'Not applicable' : r.leaf ? 'Nothing to check off: this room is on the demolition plan only' : 'The rooms inside use this unless they have their own')}"><span>${esc(f.v)}</span></td>`;
+          if (f && f.v && (!sub || sub === r.subs[0])) return `<td class="cm-c fin spec${pc(j)}" data-r="${r.i}" data-c="${j}" title="${esc(f.na ? 'Not applicable' : r.leaf ? 'Nothing to check off: this room is on the demolition plan only' : 'The rooms inside use this unless they have their own')}"><span>${esc(f.v)}</span></td>`;
           return `<td class="cm-c empty${pc(j)}"></td>`;
         }
         if (!cell) {
@@ -11851,38 +11911,34 @@
         const cls = cell.done === cell.n ? 'all' : cell.done ? 'part' : 'none';
         return `<td class="cm-c ${cls}${here}" data-r="${r.i}" data-c="${j}"${w}>${mark(r, c, sub)}<span>${esc(cellText(c, cell, cls))}</span></td>`;
       };
-      const pctCell = (x, r, w) => `<td class="cm-p" data-r="${r.i}"${w}>${x.n ? `<span>${cmPct(x.done, x.n)}%</span>${cmBar(x.done, x.n)}<em>${x.done}/${x.n}</em>` : ''}</td></tr>`;
-      for (const g of M.groups) {
-        if (g.key) h += `<tr class="cm-grp"><th colspan="${nT + M.cols.length + 1}"><span class="cm-gname"><button type="button" class="cm-gb" data-gr="${esc(g.key)}" title="Everything in ${esc(g.name)}">${esc(g.name)}</button>${g.n ? `<span class="cm-gsum">${g.done}/${g.n} done · ${cmPct(g.done, g.n)}%</span>` : ''}</span></th></tr>`;
-        for (const r of g.rows) {
-          const isCur = cur.row === r.key && cur.col == null && cur.work == null, lone = !r.subs.length && r.works[0] === 'Demo' ? 'Demo' : '', deep = r.path.length ? r.path[r.path.length - 1].tier : -1;
-          h += `<tr${isCur ? ' class="cur-row"' : ''}>`;
-          if (!r.path.length) h += `<th class="cm-tc other last" colspan="${nT}" data-r="${r.i}" style="left:0">${logMark(r.marks.get(''))}Not in a space</th>`;
-          else {
-            // a level repeated from the row above is shown lighter, so each new floor / apartment stands out
-            let same = !!prev && prev.path.length > 0;
-            T.forEach((t, k) => {
-              const name = M.nameAt(r, t);
-              same = same && M.nameAt(prev, t) === name;
-              h += `<th class="cm-tc${same && name ? ' rep' : ''}${k === nT - 1 ? ' last' : ''}" data-r="${r.i}"${name && t < deep ? ` data-up="${r.path.filter((x) => x.tier <= t).length}"` : ''} style="${pin(k)}" title="${esc(name && t < deep ? `Everything in ${name}` : pathText(r.path))}">${k === nT - 1 ? logMark(r.marks.get('')) : ''}${esc(name)}${lone && t === deep ? `<small>${workPill(lone)}</small>` : ''}</th>`;
-            });
-          }
-          prev = r;
-          h += M.cols.map((c, j) => cellHTML(r, c, j)).join('') + pctCell(r, r, '');
-          for (const x of r.subs) {
-            const w = ` data-w="${esc(x.work)}"`;
-            h += `<tr class="cm-sub${cur.row === r.key && cur.col == null && cur.work === x.work ? ' cur-row' : ''}"><th class="cm-tc last" colspan="${nT}" data-r="${r.i}"${w} style="left:0;padding-left:${Math.max(0, T.indexOf(deep)) * tw + 16}px" title="${esc(`${pathText(r.path)}: ${x.work ? `its ${x.work}` : 'on an outline that isn’t marked'}`)}">${workPill(x.work, NO_WORK)}</th>${M.cols.map((c, j) => cellHTML(r, c, j, x)).join('')}${pctCell(x, r, w)}`;
-          }
+      const pctCell = (x, r, w) => `<td class="cm-p" data-r="${r.i}"${w}>${x.n ? `<em>${x.done}/${x.n}</em><span>${cmPct(x.done, x.n)}%</span>${cmBar(x.done, x.n)}` : ''}</td></tr>`;
+      const sumText = (x) => (x.n ? `<span class="cm-gsum">${x.done}/${x.n} done · ${cmPct(x.done, x.n)}%</span>` : ''), whole = cur.row != null && cur.col == null && cur.work == null;
+      const nameBtn1 = (path, i, cls) => { const k = spKey(path.slice(0, i + 1)); return `<button type="button" class="cm-gb${cls}${whole && cur.row === k ? ' cur' : ''}" data-gr="${esc(k)}" title="Everything in ${esc(path[i].name)}">${esc(path[i].name)}</button>`; };
+      for (const l of cmLines(M)) {
+        if (l.bar) {
+          h += `<tr class="cm-grp"><th colspan="${M.cols.length + 2}"><span class="cm-gname">${l.bar.map((x, i) => nameBtn1(l.bar, i, i < l.same ? ' rep' : '')).join('<i class="cm-gsep">›</i>')}${sumText(l)}</span></th></tr>`;
+          continue;
         }
+        if (l.unit) {
+          h += `<tr class="cm-unit"><th colspan="${M.cols.length + 2}"><span class="cm-gname" style="--d:${l.depth}">${nameBtn1(l.unit, l.unit.length - 1, '')}${sumText(l)}</span></th></tr>`;
+          continue;
+        }
+        const r = l.row, lines = r.subs.length ? r.subs : [null], lone = !r.subs.length && r.works[0] === 'Demo' ? 'Demo' : '';
+        const name = !r.path.length ? 'Not in a space' : r.over ? 'Not in a room' : rowTitle(r);
+        lines.forEach((x, n) => {
+          // its Demo and its New: a line each, the name on the first
+          const w = x ? ` data-w="${esc(x.work)}"` : '', isCur = cur.row === r.key && cur.col == null && (cur.work == null || (!!x && x.work === cur.work));
+          const pill = x ? `<button type="button" class="cm-wb" data-r="${r.i}"${w} title="${esc(`${rowTitle(r)}: ${x.work ? `its ${x.work}` : 'on an outline that isn’t marked'}`)}">${workPill(x.work, NO_WORK)}</button>` : lone ? workPill(lone) : '';
+          h += `<tr class="${[x && 'cm-sub', n && 'cm-more', x && n < lines.length - 1 && 'cm-half', isCur && 'cur-row'].filter(Boolean).join(' ')}"><th class="cm-tc${name === rowTitle(r) && r.path.length ? '' : ' other'}" data-r="${r.i}"${n ? w : ''} title="${esc(r.path.length ? pathText(r.path) : name)}"><div style="--d:${l.depth}">${n ? '<span></span>' : `<span>${esc(name)}</span>${logMark(r.marks.get(''))}`}${pill}</div></th>${M.cols.map((c, j) => cellHTML(r, c, j, x)).join('')}${pctCell(x || r, r, w)}`;
+        });
       }
-      if (M.nothing) h += `<tr><td class="cm-none-row" colspan="${nT + M.cols.length + 1}"><button type="button" class="linkish" data-cm-empties>${cm.empties ? `Hide the ${M.nothing} with nothing here` : `${M.nothing} more space${M.nothing > 1 ? 's' : ''} with nothing here — show ${M.nothing > 1 ? 'them' : 'it'}`}</button></td></tr>`;
-      h += `</tbody><tfoot><tr><th class="cm-tc last" colspan="${nT}" style="left:0">Total</th>${M.cols.map((c, j) => `<td${pc(j) ? ' class="ph0"' : ''}>${c.done}/${c.n}${(c.kind === 'area' || c.kind === 'length') && c.qTot.size ? `<small>${esc(fmtQ(c.qTot))}</small>` : ''}</td>`).join('')}` +
+      if (M.nothing) h += `<tr><td class="cm-none-row" colspan="${M.cols.length + 2}"><button type="button" class="linkish" data-cm-empties>${cm.empties ? `Hide the ${M.nothing} with nothing here` : `${M.nothing} more space${M.nothing > 1 ? 's' : ''} with nothing here — show ${M.nothing > 1 ? 'them' : 'it'}`}</button></td></tr>`;
+      h += `</tbody><tfoot><tr><th class="cm-tc">Total</th>${M.cols.map((c, j) => `<td${pc(j) ? ' class="ph0"' : ''}>${c.done}/${c.n}${(c.kind === 'area' || c.kind === 'length') && c.qTot.size ? `<small>${esc(fmtQ(c.qTot))}</small>` : ''}</td>`).join('')}` +
         `<td class="cm-p">${M.total ? `<span>${cmPct(M.done, M.total)}%</span>${cmBar(M.done, M.total)}` : ''}</td></tr></tfoot></table>`;
     }
     wrap.innerHTML = h;
     // the item headings stay under the row of phases while the matrix scrolls
-    const phr = wrap.querySelector('tr.cm-phrow');
-    if (phr) wrap.querySelector('.cm-table').style.setProperty('--phh', `${phr.getBoundingClientRect().height}px`);
+    placeCmLine();
     wrap.scrollTop = st;
     wrap.scrollLeft = sl;
   }
@@ -11912,7 +11968,7 @@
       const el = wrap.querySelector('tr.cur-row, td.cur');
       const sheet = $('#cm-drawer');
       // out of sight in a long matrix: brought to the middle
-      if (el) { const q = el.getBoundingClientRect(), w = wrap.getBoundingClientRect(); if (q.top < w.top + 90 || q.bottom > w.bottom - 8 || q.right > w.right || q.left < w.left) el.scrollIntoView({ block: 'center', inline: 'center' }); }
+      if (el) { const q = el.getBoundingClientRect(), w = wrap.getBoundingClientRect(); if (q.top < w.top + 130 || q.bottom > w.bottom - 8 || q.right > w.right || q.left < w.left) el.scrollIntoView({ block: 'center', inline: 'center' }); }
       if (el && !sheet.hidden) {
         const rr = el.getBoundingClientRect(), top = sheet.getBoundingClientRect().top;
         // the list slides up from the bottom on narrow screens: scroll the row above it
@@ -12755,6 +12811,49 @@
     renderCompletion();
     if (cm.drawer && cm.drawer.col == null) $('#cm-items').scrollTop = 0;
   });
+  {
+    const wrap = $('#cm-wrap'), el = $('#cm-line');
+    let from = null, tapped = 0;
+    const keep = (w) => { store.set('cm-line', w); placeCmLine(); };
+    el.addEventListener('pointerdown', (e) => {
+      if (e.button) return;
+      e.preventDefault();
+      try { el.setPointerCapture(e.pointerId); } catch (err) { /* let go already */ }
+      from = { id: e.pointerId, x: e.clientX, w: parseFloat(el.style.left), at: 0 };
+      el.classList.add('on');
+    });
+    el.addEventListener('pointermove', (e) => {
+      if (!from || e.pointerId !== from.id || (!from.at && Math.abs(e.clientX - from.x) < 3)) return;
+      from.at = placeCmLine(cmFit(from.w + e.clientX - from.x));
+    });
+    const up = (e) => {
+      if (!from || e.pointerId !== from.id) return;
+      const f = from, now = Date.now();
+      from = null;
+      el.classList.remove('on');
+      if (f.at) return keep(f.at);
+      // (a place's name under it: that's what was tapped)
+      el.style.pointerEvents = 'none';
+      const under = document.elementFromPoint(e.clientX, e.clientY), name = under && under.closest('.cm-gb');
+      el.style.pointerEvents = '';
+      if (name) return e.type === 'pointerup' && name.click();
+      // tapped twice: back to its usual place
+      if (e.type === 'pointerup' && now - tapped < 400) { tapped = 0; return keep(0); }
+      tapped = now;
+    };
+    for (const k of ['pointerup', 'pointercancel']) el.addEventListener(k, up);
+    // (a finger on it isn't a tap on what's beside it too)
+    for (const k of ['touchstart', 'touchend']) el.addEventListener(k, (e) => e.cancelable && e.preventDefault(), { passive: false });
+    el.addEventListener('keydown', (e) => {
+      const d = { ArrowLeft: -16, ArrowRight: 16 }[e.key];
+      if (!d) return;
+      e.preventDefault();
+      e.stopPropagation();
+      keep(cmFit(parseFloat(el.style.left) + d));
+    });
+    wrap.addEventListener('scroll', () => wrap.querySelector('.cm-note') && placeCmLine(), { passive: true });
+    new ResizeObserver(() => !$('#completion').hidden && !from && placeCmLine()).observe(wrap);
+  }
   $('#cm-dclose').addEventListener('click', () => closeRoomPage());
   $('#cm-all').addEventListener('click', () => setDone(cm.list, true));
   $('#cm-none').addEventListener('click', () => setDone(cm.list, false));
