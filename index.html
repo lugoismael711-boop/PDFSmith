@@ -46,42 +46,60 @@
       <aside class="panel" id="dock">
         <div class="dock-head"><b id="dock-name"></b><button data-action="close-panel" title="Close" aria-label="Close this panel">✕</button></div>
         <div class="tab-body" data-body="files" hidden>
-          <button class="btn primary dock-main" data-action="open">Open PDF…</button>
-          <div class="row gap"><button class="btn small" data-action="cloud-open">OneDrive…</button><button class="btn small" data-action="new">New</button><button class="btn small" data-action="home">All projects</button></div>
+          <div class="dstrip">
+            <div class="tstrip" role="toolbar" aria-label="File tools">
+              <button type="button" class="tbtn primary" data-action="open" title="Open a PDF from this device"><i data-icon="folderopen"></i><span>Open PDF</span></button>
+              <button type="button" class="tbtn" data-action="cloud-open" title="Open one from OneDrive or SharePoint"><i data-icon="cloudfile"></i><span>OneDrive</span></button>
+              <button type="button" class="tbtn" data-action="new" title="A new blank sheet"><i data-icon="file"></i><span>New</span></button>
+              <button type="button" class="tbtn" data-action="home" title="All your projects on this device"><i data-icon="home"></i><span>Projects</span></button>
+            </div>
+          </div>
           <div id="fl-recent"></div>
         </div>
         <div class="tab-body" data-body="schedules" hidden>
-          <button class="btn primary dock-main" data-action="read-schedule">Read a schedule</button>
-          <div class="row gap"><button class="btn small" data-action="schedules">All schedules…</button><button class="btn small" data-action="takeoff">Takeoff…</button><button class="btn small" data-action="fix-takeoff">Fix the takeoff</button><button class="btn small" data-action="build-toolbox">Build Toolbox…</button></div>
+          <div class="dstrip">
+            <div class="tstrip" role="toolbar" aria-label="Schedule tools">
+              <button type="button" class="tbtn primary" data-action="read-schedule" title="Drag a box around a schedule on the drawing: its table is read for you"><i data-icon="readschedule"></i><span>Read one</span></button>
+              <button type="button" class="tbtn" data-action="schedules" title="All schedules"><i data-icon="schedules"></i><span>All</span></button>
+              <button type="button" class="tbtn" data-action="takeoff" title="Pick the sheets, then count a schedule's tags on them"><i data-icon="count"></i><span>Takeoff</span></button>
+              <button type="button" class="tbtn" data-action="fix-takeoff" title="Fix the takeoff: take out what isn't its tag, add what was missed"><i data-icon="pen"></i><span>Fix</span></button>
+              <button type="button" class="tbtn" data-action="build-toolbox" title="Build Toolbox: a tool for each item on a schedule"><i data-icon="toolbox"></i><span>Toolbox</span></button>
+            </div>
+          </div>
           <div id="sc-list"></div>
         </div>
         <div class="tab-body" data-body="pages" hidden>
           <div id="pg-thumbs">
-            <div class="page-tools">
-              <button class="mini" data-action="rotate-ccw" title="Rotate current page left"><i data-icon="rotl"></i></button>
-              <button class="mini" data-action="rotate-cw" title="Rotate current page right"><i data-icon="rotr"></i></button>
-              <button class="mini" data-action="delete-page" title="Delete current page"><i data-icon="trash"></i></button>
-              <button class="mini" data-action="append-pdf" title="Append pages from another PDF"><i data-icon="plus"></i></button>
-              <span class="pl-pair">
-                <button class="btn small pl-btn" data-action="page-labels" title="Page labels: sheet numbers (A-101…) instead of 1, 2, 3"><i data-icon="tag"></i> Labels…</button>
-                <button class="btn small pl-btn" data-action="auto-sheets" title="Auto Sheets: page labels, bookmarks and links from the title blocks, in one click"><i data-icon="autosheets"></i> Auto</button>
-              </span>
+            <div class="dstrip">
+              <div class="tstrip" role="toolbar" aria-label="Page tools">
+                <button type="button" class="tbtn" data-action="rotate-ccw" title="Rotate current page left"><i data-icon="rotl"></i><span>Turn left</span></button>
+                <button type="button" class="tbtn" data-action="rotate-cw" title="Rotate current page right"><i data-icon="rotr"></i><span>Turn right</span></button>
+                <button type="button" class="tbtn" data-action="append-pdf" title="Append pages from another PDF"><i data-icon="plus"></i><span>Add PDF</span></button>
+                <button type="button" class="tbtn danger" data-action="delete-page" title="Delete current page"><i data-icon="trash"></i><span>Delete</span></button>
+                <span class="bar" aria-hidden="true"></span>
+                <button type="button" class="tbtn" data-action="page-labels" title="Page labels: sheet numbers (A-101…) instead of 1, 2, 3"><i data-icon="tag"></i><span>Labels</span></button>
+                <button type="button" class="tbtn" data-action="auto-sheets" title="Auto Sheets: page labels, bookmarks and links from the title blocks, in one click"><i data-icon="autosheets"></i><span>Auto</span></button>
+              </div>
             </div>
             <div id="thumbs"></div>
           </div>
         </div>
         <div class="tab-body" data-body="bookmarks" hidden>
           <div id="pg-bookmarks">
-            <div class="bm-tools">
-              <button class="btn small bm-add" data-bm-act="add" title="Add a bookmark for the page you're on, at the spot you're looking at">＋ Add bookmark</button>
-              <button class="mini" data-bm-act="edit" title="Rename, or change where it goes" aria-label="Edit bookmark">✎</button>
-              <button class="mini" data-bm-act="del" title="Delete" aria-label="Delete bookmark"><i data-icon="trash"></i></button>
-              <button class="mini" data-bm-act="up" title="Move up" aria-label="Move up">↑</button>
-              <button class="mini" data-bm-act="down" title="Move down" aria-label="Move down">↓</button>
-              <button class="mini" data-bm-act="in" title="Indent: put it inside the one above" aria-label="Indent">⇥</button>
-              <button class="mini" data-bm-act="out" title="Outdent: take it out of the one it's in" aria-label="Outdent">⇤</button>
-              <button class="btn small bm-create" data-bm-act="create" title="One bookmark per sheet, from the page labels or the title block">Create…</button>
-              <button class="btn small bm-auto" data-action="auto-sheets" title="Auto Sheets: page labels, a bookmark per sheet and links, read from the title blocks in one click"><i data-icon="autosheets"></i> Auto</button>
+            <div class="dstrip">
+              <div class="tstrip" role="toolbar" aria-label="Bookmark tools">
+                <button type="button" class="tbtn primary" data-bm-act="add" title="Add a bookmark for the page you're on, at the spot you're looking at"><i data-icon="plus"></i><span>Add</span></button>
+                <button type="button" class="tbtn" data-bm-act="edit" title="Rename, or change where it goes"><i data-icon="pen"></i><span>Edit</span></button>
+                <button type="button" class="tbtn" data-bm-act="del" title="Delete"><i data-icon="trash"></i><span>Delete</span></button>
+                <span class="bar" aria-hidden="true"></span>
+                <button type="button" class="tbtn" data-bm-act="up" title="Move up"><i data-icon="up"></i><span>Up</span></button>
+                <button type="button" class="tbtn" data-bm-act="down" title="Move down"><i data-icon="down"></i><span>Down</span></button>
+                <button type="button" class="tbtn" data-bm-act="in" title="Indent: put it inside the one above"><i data-icon="tabkey"></i><span>Indent</span></button>
+                <button type="button" class="tbtn" data-bm-act="out" title="Outdent: take it out of the one it's in"><i data-icon="outdentkey"></i><span>Outdent</span></button>
+                <span class="bar" aria-hidden="true"></span>
+                <button type="button" class="tbtn" data-bm-act="create" title="One bookmark per sheet, from the page labels or the title block"><i data-icon="labels"></i><span>Create all</span></button>
+                <button type="button" class="tbtn" data-action="auto-sheets" title="Auto Sheets: page labels, a bookmark per sheet and links, read from the title blocks in one click"><i data-icon="autosheets"></i><span>Auto</span></button>
+              </div>
             </div>
             <div id="bm-list" class="bm-list"></div>
           </div>
@@ -103,36 +121,46 @@
           <div id="search-results"></div>
         </div>
         <div class="tab-body layers-body" data-body="layers" hidden>
-          <div class="ly-head">
-            <button class="btn small" data-ly-new title="Make a layer to put markups on">＋ New layer</button>
-            <span class="ly-alls"><button class="linkish small" data-ly-all="on">Show all</button> · <button class="linkish small" data-ly-all="off">Hide all</button></span>
+          <div class="dstrip">
+            <div class="tstrip" id="ly-strip" role="toolbar" aria-label="Layer tools">
+              <button type="button" class="tbtn primary" data-ly-new title="Make a layer to put markups on"><i data-icon="plus"></i><span>New layer</span></button>
+              <button type="button" class="tbtn" data-ly-all="on"><i data-icon="eye"></i><span>Show all</span></button>
+              <button type="button" class="tbtn" data-ly-all="off"><i data-icon="eyeoff"></i><span>Hide all</span></button>
+            </div>
           </div>
           <div id="ly-active" class="muted small ly-active"></div>
           <div id="ly-list" class="ly-list"></div>
-          <p class="muted small ly-foot">The eye shows or hides a layer: its markups, and what the drawing itself has on it (CAD layers). ✎ puts new markups on that layer. Properties › Layer moves markups onto one. Layers are saved in the PDF, where Bluebeam and Acrobat show them in their Layers panels.</p>
+          <p class="muted small ly-foot">The eye shows or hides a layer: its markups, and what the drawing itself has on it (CAD layers). The pen puts new markups on that layer. Properties › Layer moves markups onto one. Layers are saved in the PDF, where Bluebeam and Acrobat show them in their Layers panels.</p>
         </div>
         <div class="tab-body att-body" data-body="attach" hidden>
-          <div class="att-sub">Attached to this PDF</div>
-          <div class="row gap att-actions">
-            <button class="btn small" data-action="attach-doc-photo" title="Take or choose a photo and attach it to the whole PDF">📷 Add photo</button>
-            <button class="btn small" data-action="attach-doc-file" title="Attach any file (PDF, Word, Excel…) to the whole PDF">📎 Add file</button>
+          <div class="dstrip">
+            <div class="tstrip" role="toolbar" aria-label="Attachment tools">
+              <button type="button" class="tbtn primary" data-action="attach-doc-photo" title="Take or choose a photo and attach it to the whole PDF"><i data-icon="camera"></i><span>Add photo</span></button>
+              <button type="button" class="tbtn" data-action="attach-doc-file" title="Attach any file (PDF, Word, Excel…) to the whole PDF"><i data-icon="clip"></i><span>Add file</span></button>
+            </div>
           </div>
+          <div class="att-sub">Attached to this PDF</div>
           <div id="att-doc"></div>
           <div class="att-sub">Photos on the drawing &amp; on markups</div>
           <div id="att-markups"></div>
           <p class="muted small att-foot" data-att-foot>Everything here is saved inside the PDF: Bluebeam lists it in its <b>Attachments</b> panel, and double-clicking a camera icon next to a markup opens its photo.</p>
         </div>
         <div class="tab-body spaces-body" data-body="spaces" hidden>
-          <button class="btn cm-open" data-action="completion" title="Every space and what's in it — check things off as they're done"><i data-icon="matrix"></i><span><b>Completion matrix</b><span class="muted small">Check off grab bars, cabinets… in each space</span></span></button>
-          <div class="sp-levels"><span class="muted small">Levels</span> <b id="sp-levels"></b> <button class="linkish small" data-action="space-levels" title="Name the levels: Floor, Apartment, Room, Closet…">Edit</button> · <button class="linkish small" data-action="space-order" title="The order they're listed in: by floor, or your own">⇅ Order…</button></div>
-          <div class="row gap sp-actions">
-            <button class="btn small primary" data-tool-btn="space" title="Tap each corner like a polyline; tap the first corner or ✓ Done to finish">⬠ Draw (polyline)</button>
-            <button class="btn small" data-tool-btn="spacerect" title="Drag a rectangle over it">▭ Rectangle</button>
-            <button class="btn small" data-action="space-sheet" title="The whole sheet as a space (a floor) — on one or more sheets">Whole sheet</button>
+          <div class="dstrip">
+            <div class="tstrip" id="sp-strip" role="toolbar" aria-label="Space tools">
+              <button type="button" class="tbtn primary" data-tool-btn="space" title="Tap each corner like a polyline; tap the first corner or ✓ Done to finish"><i data-icon="polygon"></i><span>Draw</span></button>
+              <button type="button" class="tbtn" data-tool-btn="spacerect" title="Drag a rectangle over it"><i data-icon="spacerect"></i><span>Rectangle</span></button>
+              <button type="button" class="tbtn" data-action="space-sheet" title="The whole sheet as a space (a floor) — on one or more sheets"><i data-icon="spacesheet"></i><span>Sheet</span></button>
+              <button type="button" class="tbtn" id="sp-select" title="Pick several, to duplicate or copy them to another sheet" hidden><i data-icon="selectmulti"></i><span>Select</span></button>
+              <button type="button" class="tbtn" data-action="completion" title="Completion matrix: every space and what's in it — check things off as they're done"><i data-icon="matrix"></i><span>Completion</span></button>
+              <span class="bar" aria-hidden="true"></span>
+              <button type="button" class="tbtn" id="sp-show" aria-pressed="true" title="Show spaces on the drawing (they show while you draw or select one)"><i data-icon="eye"></i><span>Shown</span></button>
+              <button type="button" class="tbtn" id="sp-fold-all" aria-pressed="true" title="Show the child spaces in the list, or only the top ones" hidden><i data-icon="spacetree"></i><span>Children</span></button>
+              <button type="button" class="tbtn" data-action="space-levels" title="Name the levels: Floor, Apartment, Room, Closet…"><i data-icon="levels"></i><span>Levels</span></button>
+              <button type="button" class="tbtn" data-action="space-order" title="The order they're listed in: by floor, or your own"><i data-icon="order"></i><span>Order</span></button>
+            </div>
           </div>
-          <label class="check small sp-show"><input type="checkbox" id="sp-show" /><span>Show spaces on the drawing <span class="muted">(they show while you draw or select one)</span></span></label>
           <div id="sp-pair" class="sp-pair" role="region" aria-label="Same space as" hidden></div>
-          <div class="sp-tools"><button type="button" class="linkish small sp-fold-all" id="sp-fold-all" hidden>Hide child spaces</button><button type="button" class="btn small sp-select" id="sp-select" title="Pick several, to duplicate or copy them to another sheet" hidden>Select</button></div>
           <div id="sp-tree"></div>
           <div id="sp-pick" class="sp-pick" role="toolbar" aria-label="Selected spaces" hidden>
             <div class="sp-pick-top"><b id="sp-pick-n" aria-live="polite"></b><button type="button" class="btn" data-sp-do="move" title="Move them all, here or to another sheet. Or just drag what's highlighted">Move</button><button type="button" class="btn danger" data-sp-do="del" title="Delete the selected spaces (the markups inside stay)">Delete</button></div>
@@ -140,10 +168,12 @@
           </div>
         </div>
         <div class="tab-body punch-body" data-body="punch" hidden>
-          <div class="row gap punch-actions">
-            <button class="btn small primary" data-tool-btn="punch" title="Tap the spot on the drawing, then take a photo and describe it">📍 New item</button>
-            <button class="btn small" data-action="export-punch" title="Punch list with photos as an Excel workbook">Excel</button>
-            <button class="btn small" data-action="punch-pdf" title="Punch list as a PDF report, with a print preview first">PDF</button>
+          <div class="dstrip">
+            <div class="tstrip" role="toolbar" aria-label="Punch list tools">
+              <button type="button" class="tbtn primary" data-tool-btn="punch" title="Tap the spot on the drawing, then take a photo and describe it"><i data-icon="pin"></i><span>New item</span></button>
+              <button type="button" class="tbtn" data-action="punch-pdf" title="Punch list as a PDF report, with a print preview first"><i data-icon="report"></i><span>PDF</span></button>
+              <button type="button" class="tbtn" data-action="export-punch" title="Punch list with photos as an Excel workbook"><i data-icon="excel"></i><span>Excel</span></button>
+            </div>
           </div>
           <div class="punch-filter" id="punch-filter">
             <button data-pf="all" class="active">All <b>0</b></button>
@@ -179,13 +209,13 @@
             <div class="p-face p-ends" id="p-ends-wrap" hidden>
               <span class="p-face-lab">Ends</span>
               <select id="p-head0" aria-label="Start" title="Its start"><option value="none">None</option><option value="open">Open arrow</option><option value="closed">Closed arrow</option><option value="circle">Circle</option><option value="dot">Dot</option><option value="square">Square</option><option value="diamond">Diamond</option><option value="slash">Slash (tick)</option><option value="bar">Bar</option></select>
-              <button type="button" class="btn small p-tog" id="p-ends-swap" title="Swap the start and the end" aria-label="Swap the ends">⇄</button>
+              <button type="button" class="btn small p-tog" id="p-ends-swap" title="Swap the start and the end" aria-label="Swap the ends"><i data-icon="swap"></i></button>
               <select id="p-head1" aria-label="End" title="Its end"><option value="none">None</option><option value="open">Open arrow</option><option value="closed">Closed arrow</option><option value="circle">Circle</option><option value="dot">Dot</option><option value="square">Square</option><option value="diamond">Diamond</option><option value="slash">Slash (tick)</option><option value="bar">Bar</option></select>
             </div>
             <label class="check"><input type="checkbox" id="p-dash" /> Dashed line</label>
             <label class="check" id="p-pressure-wrap" hidden><input type="checkbox" id="p-pressure" /> Pressure-sensitive (smart pen)</label>
             <div class="row gap" id="p-pen-tidy" hidden>
-              <button class="btn small" data-action="tidy-written" title="What you've written with the Pen since you picked it: its words set straight on their lines, their sizes and the gaps between them evened — in your own hand (Undo puts it back)">✨ Tidy what I wrote</button>
+              <button class="btn ib small" data-action="tidy-written" title="What you've written with the Pen since you picked it: its words set straight on their lines, their sizes and the gaps between them evened — in your own hand (Undo puts it back)"><i data-icon="tidy"></i><span>Tidy what I wrote</span></button>
             </div>
             <label id="p-depth-wrap" hidden>Depth <input type="text" id="p-depth" placeholder="0'-4&quot;" title="Depth for volume, e.g. 0'-4&quot;, 6&quot; or 0.33" /></label>
           </div>
@@ -201,12 +231,12 @@
             </div>
             <div id="pq-one">
               <label class="block">Number <span class="row"><input type="text" id="pq-text" placeholder="No number" autocomplete="off" /><button type="button" class="btn small" id="pq-clear" title="Take its number off" aria-label="Take its number off">✕</button></span></label>
-              <button type="button" class="btn small" id="pq-give" title="Give it the next number of its kind">＃ Number it</button>
+              <button type="button" class="btn ib small" id="pq-give" title="Give it the next number of its kind"><i data-icon="number"></i><span>Number it</span></button>
             </div>
           </div>
           <div id="sel-props" hidden>
             <hr />
-            <div id="p-locked" class="locked-note" hidden>🔒 Locked: it can't be moved, reshaped, restyled or deleted. Its comment and status can still change. <button type="button" class="linkish small" data-action="lock-toggle">🔓 Unlock</button></div>
+            <div id="p-locked" class="locked-note" hidden><i data-icon="lock"></i> Locked: it can't be moved, reshaped, restyled or deleted. Its comment and status can still change. <button type="button" class="linkish small" data-action="lock-toggle">Unlock</button></div>
             <div id="p-spaceof" class="spaceof" hidden></div>
             <div id="p-done" class="done-box" hidden>
               <div id="p-demo-one" hidden>
@@ -233,10 +263,10 @@
               <div class="row gap item-acts">
                 <button class="btn small" data-action="item-edit-type" title="Specification, submittal and approval, RFI and delivery for every one of these">Every…</button>
                 <button class="btn small" data-action="item-edit-own" title="Only where this one differs (say, it arrives later)">Just this one…</button>
-                <button class="btn small" data-action="item-arrived" title="This one arrived on site today">📦 Arrived today</button>
-                <button class="btn small" data-action="item-style-edit" title="Color, fill, line weight and style for every one of this item">🎨 Style…</button>
-                <button class="btn small" data-action="item-style-from" title="Give every one of this item this markup's color, fill and line">🎨 Use this style for all</button>
-                <button class="btn small" data-action="item-hide-one" title="Hide or show just this markup on the drawing">🚫 Hide this one</button>
+                <button class="btn ib small" data-action="item-arrived" title="This one arrived on site today"><i data-icon="arrived"></i><span>Arrived today</span></button>
+                <button class="btn ib small" data-action="item-style-edit" title="Color, fill, line weight and style for every one of this item"><i data-icon="style"></i><span>Style…</span></button>
+                <button class="btn ib small" data-action="item-style-from" title="Give every one of this item this markup's color, fill and line"><i data-icon="style"></i><span>Use this style for all</span></button>
+                <button class="btn ib small" data-action="item-hide-one" title="Hide or show just this markup on the drawing"><i data-icon="eyeoff"></i><span>Hide this one</span></button>
               </div>
             </div>
             <div id="p-log" class="lg-card" hidden>
@@ -267,8 +297,8 @@
               <div class="space-sheets" id="p-space-sheets" hidden></div>
               <button type="button" class="btn small primary space-tosheets" data-action="room-page" title="What's to do in it, its photos, notes and products on one screen">Open its page</button>
               <button type="button" class="btn small space-tosheets" data-action="space-to-sheets" title="Put this space on the plumbing, mechanical, electrical… sheets too: one space in the matrix, Excel and the reports">＋ Add to other disciplines' sheets…</button>
-              <button type="button" class="btn small space-tosheets" data-action="space-same" title="A detail, a diagram or a copy of a room you have already: one space, counted together">⧉ Same space as…</button>
-              <button type="button" class="btn small space-showin" id="p-space-showin" data-action="space-show-here" aria-pressed="false" title="Every markup in this space on the drawing — even what's hidden elsewhere">👁 Show what's marked up here</button>
+              <button type="button" class="btn ib small space-tosheets" data-action="space-same" title="A detail, a diagram or a copy of a room you have already: one space, counted together"><i data-icon="swap"></i><span>Same space as…</span></button>
+              <button type="button" class="btn ib small space-showin" id="p-space-showin" data-action="space-show-here" aria-pressed="false" title="Every markup in this space on the drawing — even what's hidden elsewhere"><i data-icon="eye"></i><span>Show what's marked up here</span></button>
               <div class="space-fin" id="p-space-fin">
                 <div class="sf-head"><b>Finishes</b> <span class="muted small" id="p-fin-note"></span></div>
                 <div class="sf-row"><button type="button" class="fin-chk" data-fin-chk="floor" aria-pressed="false" aria-label="Floor finish done"></button><span>Floor</span><input type="text" data-fin-in="floor" autocomplete="off" enterkeyhint="done" aria-label="Floor finish" /></div>
@@ -295,15 +325,15 @@
               <button class="linkish small" data-action="punch-remove">Remove from punch list</button>
             </div>
             <div class="row gap punch-add-row" id="p-punch-add-row" hidden>
-              <button class="btn small" data-action="punch-add" title="Make this markup an item on the punch list">📍 Add to punch list</button>
+              <button class="btn ib small" data-action="punch-add" title="Make this markup an item on the punch list"><i data-icon="pin"></i><span>Add to punch list</span></button>
             </div>
             <div id="p-photos" class="photos-box" hidden>
               <div class="photos-head">
                 <span>Photos <span class="badge" id="p-photo-count" hidden></span></span>
-                <button class="btn small" data-action="add-photo" title="Take or choose photos and attach them to this markup">📷 Add photo</button>
+                <button class="btn ib small" data-action="add-photo" title="Take or choose photos and attach them to this markup"><i data-icon="camera"></i><span>Add photo</span></button>
               </div>
               <div class="photo-strip" id="p-photo-strip" hidden></div>
-              <button class="btn small" id="p-obs-mx" data-action="obs-matrix-one" title="Something to check off in its room, under its trade" hidden></button>
+              <button class="btn small ib" id="p-obs-mx" data-action="obs-matrix-one" title="Something to check off in its room, under its trade" hidden><i data-icon="matrix"></i><span>Track in Completion…</span></button>
             </div>
             <div class="row status-row">
               <label class="block grow">Status
@@ -338,25 +368,25 @@
               </div>
             </div>
             <div class="row gap" id="p-ink-text" hidden>
-              <button class="btn small" data-action="ink-to-text" title="Write it again with Apple Pencil (iPad turns it into text) or type it — the handwriting becomes a text box">Aa Convert to text…</button>
-              <button class="btn small" data-action="tidy-ink" title="Its words set straight on their lines, their sizes and the gaps between them evened — in your own hand (Undo puts it back)">✨ Tidy writing</button>
+              <button class="btn ib small" data-action="ink-to-text" title="Write it again with Apple Pencil (iPad turns it into text) or type it — the handwriting becomes a text box"><i data-icon="text"></i><span>Convert to text…</span></button>
+              <button class="btn ib small" data-action="tidy-ink" title="Its words set straight on their lines, their sizes and the gaps between them evened — in your own hand (Undo puts it back)"><i data-icon="tidy"></i><span>Tidy writing</span></button>
             </div>
             <div class="row gap" id="p-space-from" hidden>
-              <button class="btn small" data-action="space-from" title="Make a space (floor, apartment, room…) with this outline — polylines too">⬠ Make a space from this shape</button>
+              <button class="btn ib small" data-action="space-from" title="Make a space (floor, apartment, room…) with this outline — polylines too"><i data-icon="spacefrom"></i><span>Make a space from this shape</span></button>
             </div>
-            <div class="row gap p-actions">
-              <button class="btn small" data-action="copy" title="Copy it (Ctrl+C), then tap where it goes, on this sheet or any other">Copy</button>
-              <button class="btn small" data-action="duplicate">Duplicate</button>
-              <button class="btn small" data-action="to-chest">Add to Tool Chest</button>
-              <button class="btn small" data-action="flatten" title="Burn it into the drawing: it can't be moved or edited after that">Flatten…</button>
-              <button class="btn small" id="p-lock" data-action="lock-toggle" aria-pressed="false" title="Lock it so it can't be moved, changed or deleted by accident (Bluebeam's Lock)">🔒 Lock</button>
-              <button class="btn small danger" data-action="delete">Delete</button>
+            <div class="tstrip p-actions" role="toolbar" aria-label="What to do with it">
+              <button type="button" class="tbtn" data-action="copy" title="Copy it (Ctrl+C), then tap where it goes, on this sheet or any other"><i data-icon="copy"></i><span>Copy</span></button>
+              <button type="button" class="tbtn" data-action="duplicate" title="Another one like it"><i data-icon="repeat"></i><span>Duplicate</span></button>
+              <button type="button" class="tbtn" id="p-lock" data-action="lock-toggle" aria-pressed="false" title="Lock it so it can't be moved, changed or deleted by accident (Bluebeam's Lock)"><i data-icon="lock"></i><span>Lock</span></button>
+              <button type="button" class="tbtn danger" data-action="delete"><i data-icon="trash"></i><span>Delete</span></button>
+              <button type="button" class="tbtn" data-action="to-chest" title="Add to Tool Chest: keep it as a tool"><i data-icon="toolbox"></i><span>Tool Chest</span></button>
+              <button type="button" class="tbtn" data-action="flatten" title="Burn it into the drawing: it can't be moved or edited after that"><i data-icon="flatten"></i><span>Flatten</span></button>
             </div>
           </div>
           <div id="p-multi" class="multi-box" hidden>
             <hr />
             <div id="pm-empty" class="muted small">Drag a box around the markups you want, or tap them one by one (tap one again to take it out). Then drag any of them to move them all, change their style here, or delete or flatten them.
-              <div class="row gap pm-acts"><button class="btn small" data-action="select-all-page">Select all on this page</button></div>
+              <div class="row gap pm-acts"><button class="btn small ib" data-action="select-all-page"><i data-icon="selectmulti"></i><span>Select all on this page</span></button></div>
             </div>
             <div id="pm-group">
               <div class="pm-kinds" id="pm-kinds"></div>
@@ -369,18 +399,18 @@
               <label class="block">Status
                 <select id="pm-status"><option value="__mixed" disabled>Different</option><option value="">None</option><option>Accepted</option><option>Rejected</option><option>Completed</option><option>Cancelled</option></select>
               </label>
-              <div class="row gap p-actions">
-                <button class="btn small" data-action="select-all-page">Select all on page</button>
-                <button class="btn small" data-action="select-none">Clear selection</button>
-              </div>
-              <div class="row gap p-actions">
-                <button class="btn small" data-action="copy" title="Copy them (Ctrl+C), then tap where they go, on this sheet or any other">Copy</button>
-                <button class="btn small" data-action="duplicate">Duplicate</button>
-                <button class="btn small" data-action="number-them" title="Number them in turn (1, 2, 3… or RFI-001…), across the sheet from the top">＃ Number them…</button>
-                <button class="btn small" id="pm-tidy" data-action="tidy-ink" hidden title="The handwriting among them (pen strokes): its words set straight on their lines, their sizes and the gaps between them evened — in your own hand (Undo puts it back)">✨ Tidy writing</button>
-                <button class="btn small" data-action="flatten" title="Burn them into the drawing: they can't be moved or edited after that">Flatten…</button>
-                <button class="btn small" id="pm-lock" data-action="lock-toggle" title="Lock them so they can't be moved, changed or deleted by accident">🔒 Lock all</button>
-                <button class="btn small danger" data-action="delete">Delete</button>
+              <div class="tstrip p-actions" role="toolbar" aria-label="What to do with them">
+                <button type="button" class="tbtn" data-action="copy" title="Copy them (Ctrl+C), then tap where they go, on this sheet or any other"><i data-icon="copy"></i><span>Copy</span></button>
+                <button type="button" class="tbtn" data-action="duplicate" title="More like them"><i data-icon="repeat"></i><span>Duplicate</span></button>
+                <button type="button" class="tbtn" id="pm-lock" data-action="lock-toggle" title="Lock them so they can't be moved, changed or deleted by accident"><i data-icon="lock"></i><span>Lock all</span></button>
+                <button type="button" class="tbtn danger" data-action="delete"><i data-icon="trash"></i><span>Delete</span></button>
+                <span class="bar" aria-hidden="true"></span>
+                <button type="button" class="tbtn" data-action="number-them" title="Number them in turn (1, 2, 3… or RFI-001…), across the sheet from the top"><i data-icon="number"></i><span>Number</span></button>
+                <button type="button" class="tbtn" id="pm-tidy" data-action="tidy-ink" hidden title="The handwriting among them (pen strokes): its words set straight on their lines, their sizes and the gaps between them evened — in your own hand (Undo puts it back)"><i data-icon="tidy"></i><span>Tidy</span></button>
+                <button type="button" class="tbtn" data-action="flatten" title="Burn them into the drawing: they can't be moved or edited after that"><i data-icon="flatten"></i><span>Flatten</span></button>
+                <span class="bar" aria-hidden="true"></span>
+                <button type="button" class="tbtn" data-action="select-all-page" title="Select all on this page"><i data-icon="selectmulti"></i><span>Select page</span></button>
+                <button type="button" class="tbtn" data-action="select-none" title="Clear the selection"><i data-icon="uncheck"></i><span>Clear</span></button>
               </div>
             </div>
           </div>
@@ -406,15 +436,17 @@
           </div>
         </div>
         <div class="tab-body" data-body="chest" hidden>
-          <p class="muted small">Tools saved with their colors, settings and subject. Click one to use it; right-click to edit or remove it.</p>
-          <button class="btn small chest-build" data-action="build-toolbox" title="A tool for each item on a schedule: each fixture, door or finish"><i data-icon="toolbox"></i> Build from a schedule…</button>
-          <div id="chest"></div>
-          <div class="row gap">
-            <button class="btn small" data-action="save-chest">+ Save current tool</button>
-            <button class="btn small" data-action="import-tools" title="Add tool sets from a tool set file (.json)">Import…</button>
-            <button class="btn small" data-action="export-tools" title="Save all tool sets to a file you can share">Export all</button>
+          <div class="dstrip">
+            <div class="tstrip" role="toolbar" aria-label="Tool Chest tools">
+              <button type="button" class="tbtn primary" data-action="build-toolbox" title="A tool for each item on a schedule: each fixture, door or finish"><i data-icon="toolbox"></i><span>From schedule</span></button>
+              <button type="button" class="tbtn" data-action="save-chest" title="Keep the tool you're using, with its colors and settings"><i data-icon="save"></i><span>Save tool</span></button>
+              <button type="button" class="tbtn" data-action="import-tools" title="Add tool sets from a tool set file (.json)"><i data-icon="folderopen"></i><span>Import</span></button>
+              <button type="button" class="tbtn" data-action="export-tools" title="Save all tool sets to a file you can share"><i data-icon="share"></i><span>Export</span></button>
+              <button type="button" class="tbtn" data-action="restore-tools" title="Restore the default tool sets"><i data-icon="repeat"></i><span>Restore</span></button>
+            </div>
           </div>
-          <button class="linkish small" data-action="restore-tools">Restore default tool sets</button>
+          <p class="muted small">Tools saved with their colors, settings and subject. Click one to use it; right-click to edit or remove it.</p>
+          <div id="chest"></div>
         </div>
       </aside>
 
@@ -478,12 +510,12 @@
         <div id="cm-back" class="cm-back" hidden>
           <span id="cm-back-item" class="cm-back-item" hidden></span>
           <span id="cm-back-chk" class="cm-back-item" hidden></span>
-          <button class="btn small primary" data-action="completion">▦ Back to Completion</button>
+          <button class="btn ib small primary" data-action="completion"><i data-icon="matrix"></i><span>Back to Completion</span></button>
           <button class="mini" data-action="cm-back-close" title="Hide" aria-label="Hide">✕</button>
         </div>
         <div id="draft-bar" class="draft-bar" hidden>
           <span id="draft-info"></span>
-          <button class="btn small" data-draft="undo" title="Take back the last point (Ctrl+Z)">↶ Undo point</button>
+          <button class="btn ib small" data-draft="undo" title="Take back the last point (Ctrl+Z)"><i data-icon="undo"></i><span>Undo point</span></button>
           <button class="btn small" data-draft="cancel" title="Stop without keeping it (Esc)">Cancel</button>
           <button class="btn small primary" id="draft-done" data-draft="done" title="Finish (Enter)">✓ Done</button>
         </div>
@@ -530,13 +562,16 @@
       <div class="markups-bar">
         <strong>Markups</strong> <span id="markup-count" class="badge">0</span>
         <input id="markup-filter" type="search" placeholder="Filter…" />
-        <label class="check small"><input type="checkbox" id="markup-page-only" /> Current page only</label>
-        <button class="btn small" id="list-select-all" data-action="list-select-all" title="Select every markup the list shows (as filtered), on the drawing too — Ctrl+A in the list">Select all</button>
-        <span id="col-filters" class="col-filters" hidden><span id="col-filters-what"></span> <button class="linkish small" data-action="clear-col-filters">Clear filters</button></span>
-        <span class="grow"></span>
-        <span id="markup-totals" class="muted small"></span>
-        <button class="btn small primary" data-action="export-excel" title="Bluebeam-style summary workbook">Export to Excel</button>
-        <button class="btn small" data-action="export-csv">CSV</button>
+        <div class="tstrip" id="mk-strip" role="toolbar" aria-label="Markups list">
+          <label class="tbtn tog" title="Only the markups on the page you're on"><input type="checkbox" id="markup-page-only" /><i data-icon="singlepage"></i><span>This page</span></label>
+          <button type="button" class="tbtn" id="list-select-all" data-action="list-select-all" title="Select every markup the list shows (as filtered), on the drawing too — Ctrl+A in the list"><i data-icon="selectmulti"></i><span>Select all</span></button>
+          <span id="col-filters" class="tset" hidden><button type="button" class="tbtn on" data-action="clear-col-filters"><i data-icon="funnel"></i><span>Clear filters</span></button></span>
+          <span class="bar" aria-hidden="true"></span>
+          <button type="button" class="tbtn" data-action="export-excel" title="Export to Excel: Bluebeam-style summary workbook"><i data-icon="excel"></i><span>Excel</span></button>
+          <button type="button" class="tbtn" data-action="export-csv" title="Export the list as CSV"><i data-icon="csv"></i><span>CSV</span></button>
+          <span id="col-filters-what" class="tsay small"></span>
+          <span id="markup-totals" class="tsay muted small"></span>
+        </div>
         <button class="mini" data-action="toggle-markups" title="Close the markups list" aria-label="Close the markups list">✕</button>
       </div>
       <div class="markups-table-wrap" tabindex="-1">
@@ -643,26 +678,26 @@
       <div class="cam-flash" id="cam-flash"></div>
       <div class="cam-none" id="cam-none" hidden>
         <p id="cam-none-why"></p>
-        <button class="btn primary" id="cam-pick">📷 Take or choose photos</button>
+        <button class="btn ib primary" id="cam-pick"><i data-icon="camera"></i><span>Take or choose photos</span></button>
       </div>
     </div>
     <div class="cam-strip" id="cam-strip" hidden></div>
     <div class="cam-controls">
-      <button class="cam-side" id="cam-lib" title="Choose photos from the library, several at once — or take one with the iPad's own camera"><span class="cam-ic">🖼</span><span>Library</span></button>
+      <button class="cam-side" id="cam-lib" title="Choose photos from the library, several at once — or take one with the iPad's own camera"><i class="cam-ic" data-icon="image"></i><span>Library</span></button>
       <button class="cam-shutter" id="cam-shutter" title="Take a photo (Space) — as many as you like" aria-label="Take a photo" disabled></button>
-      <button class="cam-side" id="cam-flip" title="Switch between the back and the front camera" hidden><span class="cam-ic">🔄</span><span>Flip</span></button>
+      <button class="cam-side" id="cam-flip" title="Switch between the back and the front camera" hidden><i class="cam-ic" data-icon="flip"></i><span>Flip</span></button>
     </div>
     <input type="file" id="cam-file" accept="image/*" multiple hidden />
   </div>
   <div id="photo-viewer" class="pv" role="dialog" aria-modal="true" aria-label="Photo" hidden>
     <div class="pv-bar">
       <div class="pv-title"><b id="pv-name"></b><span id="pv-sub"></span></div>
-      <div class="pv-actions">
-        <button class="btn small" id="pv-list" title="The punch list, next to the photo">☰ Punch list</button>
-        <button class="btn small" id="pv-add" title="Take or choose another photo for this item" hidden>📷 Add photo</button>
-        <button class="btn small" id="pv-markup" title="Draw on this photo: pen, arrow, circle, box, text" hidden>✏️ Markup</button>
-        <button class="btn small" id="pv-save" title="Save to Photos or Files, or send it (iPad share sheet)">Save / Share</button>
-        <button class="btn small danger" id="pv-del" title="Delete this photo (Undo brings it back)" hidden><i data-icon="trash"></i> Delete</button>
+      <div class="tstrip pv-actions" role="toolbar" aria-label="Photo tools">
+        <button type="button" class="tbtn" id="pv-list" title="The punch list, next to the photo"><i data-icon="checklist"></i><span>Punch list</span></button>
+        <button type="button" class="tbtn" id="pv-add" title="Take or choose another photo for this item" hidden><i data-icon="camera"></i><span>Add photo</span></button>
+        <button type="button" class="tbtn" id="pv-markup" title="Draw on this photo: pen, arrow, circle, box, text" hidden><i data-icon="pen"></i><span>Markup</span></button>
+        <button type="button" class="tbtn" id="pv-save" title="Save to Photos or Files, or send it (iPad share sheet)"><i data-icon="share"></i><span>Share</span></button>
+        <button type="button" class="tbtn danger" id="pv-del" title="Delete this photo (Undo brings it back)" hidden><i data-icon="trash"></i><span>Delete</span></button>
       </div>
       <button class="pv-x" id="pv-close" title="Close (Esc)" aria-label="Close">✕</button>
     </div>
@@ -671,7 +706,7 @@
       <div id="pv-file" class="pv-file" hidden></div>
       <div class="pv-ba" id="pv-ba" hidden>
         <div class="pv-seg" id="pv-baseg" role="group" aria-label="Before or after the work"><button type="button" data-ba="before">Before</button><button type="button" data-ba="after">After</button></div>
-        <button type="button" class="btn small" id="pv-after" title="Take or choose a photo of the finished work: it's beside this one in the Before and after report">📷 After photo</button>
+        <button type="button" class="btn ib small" id="pv-after" title="Take or choose a photo of the finished work: it's beside this one in the Before and after report"><i data-icon="camera"></i><span>After photo</span></button>
       </div>
     </div>
     <div class="pv-punch" id="pv-punch" hidden>
@@ -685,7 +720,7 @@
         </div>
         <button class="pv-pdesc" id="pv-pdesc" title="Edit the punch item's description"></button>
       </div>
-      <div id="pv-punch-off"><button class="btn small" id="pv-padd" title="Put this item on the punch list">📍 Add to punch list</button></div>
+      <div id="pv-punch-off"><button class="btn ib small" id="pv-padd" title="Put this item on the punch list"><i data-icon="pin"></i><span>Add to punch list</span></button></div>
     </div>
     <section class="pv-write" id="pv-write" aria-label="Describe this photo" hidden>
       <div class="pvw-head"><b id="pvw-title">What this photo shows</b><span id="pvw-where"></span></div>
@@ -700,8 +735,8 @@
     </section>
     <div class="pv-desc" id="pv-desc" hidden>
       <div class="pv-desc-text" id="pv-desc-text"></div>
-      <button class="btn small" id="pv-track" title="What this photo shows, to check off in its room under its trade" hidden>▦ Track in matrix</button>
-      <button class="btn small" id="pv-desc-edit">✎ Add a description</button>
+      <button class="btn ib small" id="pv-track" title="What this photo shows, to check off in its room under its trade" hidden><i data-icon="matrix"></i><span>Track in matrix</span></button>
+      <button class="btn ib small" id="pv-desc-edit"><i data-icon="pen"></i><span>Add a description</span></button>
     </div>
     <button class="pv-nav pv-prev" id="pv-prev" aria-label="Previous photo">‹</button>
     <button class="pv-nav pv-next" id="pv-next" aria-label="Next photo">›</button>
@@ -719,38 +754,42 @@
 
   <div id="photo-editor" class="pe-ed" role="dialog" aria-modal="true" aria-label="Mark up photo" hidden>
     <div class="pe-bar">
-      <div class="pe-group" id="pe-tools">
-        <button data-pet="pen" class="active" title="Draw freehand">✏️ Pen</button>
-        <button data-pet="arrow" title="Arrow: drag from the tail to the point">↗ Arrow</button>
-        <button data-pet="ellipse" title="Circle: drag across">◯ Circle</button>
-        <button data-pet="rect" title="Box: drag across">▭ Box</button>
-        <button data-pet="text" title="Text: tap where it goes">T Text</button>
-      </div>
-      <div class="pe-group pe-colors" id="pe-colors">
+      <button type="button" class="btn" id="pe-cancel">Cancel</button>
+      <b class="pe-title">Markup</b>
+      <button type="button" class="btn primary" id="pe-save">Save</button>
+    </div>
+    <div class="tstrip" role="toolbar" aria-label="Markup tools">
+      <span class="tset" id="pe-tools">
+        <button type="button" class="tbtn active" data-pet="pen" title="Draw freehand"><i data-icon="pen"></i><span>Pen</span></button>
+        <button type="button" class="tbtn" data-pet="arrow" title="Arrow: drag from the tail to the point"><i data-icon="arrow"></i><span>Arrow</span></button>
+        <button type="button" class="tbtn" data-pet="ellipse" title="Circle: drag across"><i data-icon="ellipse"></i><span>Circle</span></button>
+        <button type="button" class="tbtn" data-pet="rect" title="Box: drag across"><i data-icon="rect"></i><span>Box</span></button>
+        <button type="button" class="tbtn" data-pet="text" title="Text: tap where it goes"><i data-icon="text"></i><span>Text</span></button>
+      </span>
+      <span class="bar" aria-hidden="true"></span>
+      <span class="pe-group pe-colors" id="pe-colors">
         <button data-pec="#e53935" class="active" style="--c:#e53935" aria-label="Red"></button>
         <button data-pec="#fdd835" style="--c:#fdd835" aria-label="Yellow"></button>
         <button data-pec="#1e88e5" style="--c:#1e88e5" aria-label="Blue"></button>
         <button data-pec="#43a047" style="--c:#43a047" aria-label="Green"></button>
         <button data-pec="#ffffff" style="--c:#ffffff" aria-label="White"></button>
         <button data-pec="#111111" style="--c:#111111" aria-label="Black"></button>
-      </div>
-      <div class="pe-group pe-widths" id="pe-widths">
+      </span>
+      <span class="pe-group pe-widths" id="pe-widths">
         <button data-pew="s" aria-label="Thin" title="Thin"><i style="--w:3px"></i></button>
         <button data-pew="m" class="active" aria-label="Medium" title="Medium"><i style="--w:6px"></i></button>
         <button data-pew="l" aria-label="Thick" title="Thick"><i style="--w:10px"></i></button>
-      </div>
-      <button class="btn small" id="pe-undo" title="Undo (Ctrl+Z)">↶ Undo</button>
-      <button class="btn small" id="pe-clear">Clear</button>
-      <span class="grow"></span>
-      <button class="btn small" id="pe-cancel">Cancel</button>
-      <button class="btn small primary" id="pe-save">Save</button>
+      </span>
+      <span class="bar" aria-hidden="true"></span>
+      <button type="button" class="tbtn" id="pe-undo" title="Undo (Ctrl+Z)"><i data-icon="undo"></i><span>Undo</span></button>
+      <button type="button" class="tbtn" id="pe-clear" title="Take every mark off this photo"><i data-icon="trash"></i><span>Clear</span></button>
     </div>
     <div class="pe-stage" id="pe-stage"><canvas id="pe-canvas"></canvas></div>
   </div>
 
   <div id="room-lists" class="stp-wrap" role="dialog" aria-modal="true" aria-label="Room checklists" hidden>
     <div class="stp rl">
-      <div class="stp-bar"><b>Room checklists</b><span class="grow"></span><button type="button" class="btn small" id="rl-undo" data-rl="undo" title="Undo (Ctrl+Z)">↶ Undo</button><button type="button" class="pv-x" data-rl="close" title="Close (Esc)" aria-label="Close">✕</button></div>
+      <div class="stp-bar"><b>Room checklists</b><span class="grow"></span><button type="button" class="btn small ib" id="rl-undo" data-rl="undo" title="Undo (Ctrl+Z)"><i data-icon="undo"></i><span>Undo</span></button><button type="button" class="pv-x" data-rl="close" title="Close (Esc)" aria-label="Close">✕</button></div>
       <div class="rl-again" id="rl-again" hidden></div>
       <div class="rl-main">
         <div class="rl-kinds" id="rl-kinds" role="group" aria-label="Kinds of rooms"></div>
@@ -794,31 +833,31 @@
   </div>
 
   <div id="print-preview" class="pp" role="dialog" aria-modal="true" aria-label="Print preview" hidden>
-    <div class="pp-bar">
-      <b id="pp-title">Print preview</b>
-      <div class="pp-opts" id="pp-opts">
-        <label><input type="checkbox" data-ppst="Open" checked /> Open</label>
-        <label><input type="checkbox" data-ppst="Ready for review" checked /> Ready for review</label>
-        <label><input type="checkbox" data-ppst="Closed" checked /> Closed</label>
-        <label><input type="checkbox" id="pp-allphotos" /> All photos</label>
-        <label><input type="checkbox" id="pp-plan" checked /> Location on drawing</label>
+    <div class="wtop" id="pp-top">
+      <div class="pp-bar">
+        <div class="cm-title"><b id="pp-title">Print preview</b><span class="pp-info" id="pp-info"></span></div>
+        <div class="seg" role="group" aria-label="Which report" data-for="complete pics"><button type="button" data-pp-full="complete" title="Every item, its notes and action items, space by space">Completion</button><button type="button" data-pp-full="pics" title="The same items, with their pictures">Pictures</button></div>
+        <div class="seg" role="group" aria-label="Layout" data-for="open"><button type="button" data-pp-layout="log" title="A summary, then three items to a page with large photos">Photo log</button><button type="button" data-pp-layout="trade" title="A sheet for each trade, to check off and sign">By trade</button></div>
+        <span class="grow"></span>
+        <button type="button" class="pv-x" id="pp-close" title="Close (Esc)" aria-label="Close">✕</button>
       </div>
-      <div class="pp-opts pp-ropts" id="pp-ropts" hidden>
-        <div class="so-by only-full" role="group" aria-label="Which report"><button type="button" class="btn small" data-pp-full="complete" title="Every item, its notes and action items, space by space">Completion</button><button type="button" class="btn small" data-pp-full="pics" title="The same items, with their pictures">Pictures</button></div>
-        <div class="so-by only-open" role="group" aria-label="Layout"><button type="button" class="btn small" data-pp-layout="log" title="A summary, then three items to a page with large photos">Photo log</button><button type="button" class="btn small" data-pp-layout="trade" title="A sheet for each trade, to check off and sign">By trade</button></div>
-        <label class="only-week">Week <select id="pp-week" class="cm-sel" aria-label="Week"></select></label>
-        <label class="pp-sort">Order <select id="pp-sort" class="cm-sel"></select></label>
-        <button type="button" class="btn small" id="pp-floors" title="The order of the floors, apartments and rooms: from the lowest, from the highest, as on the sheets, or your own">⇅ Spaces…</button>
-        <label>For <select id="pp-trade" class="cm-sel" aria-label="For"><option value="">All trades</option></select></label>
-        <button type="button" class="btn small only-open" id="pp-each" title="A list for each contractor: only what's theirs, a PDF each, ready to send" hidden>One per contractor…</button>
-        <button type="button" class="btn small only-open" id="pp-show" title="Pick what's printed: number, trade, contractor, location, description, spot on the plan, sheet, dates…">☑ What to show…</button>
-        <button type="button" class="btn small in-week" id="pp-names" title="Your logo at the top, the project's name and who it's from">Logo and names…</button>
+      <div class="tstrip" id="pp-strip" role="toolbar" aria-label="Report tools">
+        <button type="button" class="tbtn primary" id="pp-save"><i data-icon="save"></i><span>Save PDF</span></button>
+        <button type="button" class="tbtn" id="pp-print"><i data-icon="printer"></i><span>Print</span></button>
+        <button type="button" class="tbtn" id="pp-each" data-for="open" title="One list per contractor: only what's theirs, a PDF each, ready to send" hidden><i data-icon="sendlists"></i><span>Contractors</span></button>
+        <span class="bar" aria-hidden="true"></span>
+        <label class="tbtn pick" data-for="week"><i data-icon="week"></i><span>Week</span><select id="pp-week" aria-label="Week"></select></label>
+        <label class="tbtn pick" data-for="open done complete pics"><i data-icon="trades"></i><span>Trade</span><select id="pp-trade" aria-label="For"><option value="">All trades</option></select></label>
+        <label class="tbtn pick" data-for="open done"><i data-icon="sortby"></i><span>Sort</span><select id="pp-sort" aria-label="Order of the items"></select></label>
+        <button type="button" class="tbtn" id="pp-floors" data-for="open done complete pics" title="The order of the floors, apartments and rooms: from the lowest, from the highest, as on the sheets, or your own"><i data-icon="order"></i><span>Spaces</span></button>
+        <button type="button" class="tbtn" id="pp-show" data-for="open" title="Pick what's printed: number, trade, contractor, location, description, spot on the plan, sheet, dates…"><i data-icon="details"></i><span>What to show</span></button>
+        <button type="button" class="tbtn" id="pp-names" data-for="open done week sign complete pics" title="Your logo at the top, the project's name and who it's from"><i data-icon="tag"></i><span>Logo</span></button>
+        <label class="tbtn tog" data-for="punch" title="The open items"><input type="checkbox" data-ppst="Open" checked /><i data-icon="pin"></i><span>Open</span></label>
+        <label class="tbtn tog" data-for="punch" title="The ones ready for review"><input type="checkbox" data-ppst="Ready for review" checked /><i data-icon="eye"></i><span>Ready</span></label>
+        <label class="tbtn tog" data-for="punch" title="The closed ones"><input type="checkbox" data-ppst="Closed" checked /><i data-icon="check"></i><span>Closed</span></label>
+        <label class="tbtn tog" data-for="punch" title="Every photo of each item, not only its first"><input type="checkbox" id="pp-allphotos" /><i data-icon="camera"></i><span>All photos</span></label>
+        <label class="tbtn tog" data-for="punch" title="Each item's spot on the drawing"><input type="checkbox" id="pp-plan" checked /><i data-icon="plan"></i><span>On the plan</span></label>
       </div>
-      <span class="grow"></span>
-      <span class="pp-info" id="pp-info"></span>
-      <button class="btn small" id="pp-print">Print…</button>
-      <button class="btn small primary" id="pp-save">Save PDF</button>
-      <button class="pv-x" id="pp-close" title="Close (Esc)" aria-label="Close">✕</button>
     </div>
     <p class="pp-note" id="pp-note" hidden></p>
     <div class="pp-pages" id="pp-pages"></div>
@@ -839,14 +878,17 @@
   </div>
 
   <div id="stamp-studio" class="pp sts" role="dialog" aria-modal="true" aria-label="Stamp Studio: make your own stamp" hidden>
-    <div class="pp-bar">
-      <b>Stamp Studio</b>
-      <span class="muted small" id="sts-sub"></span>
-      <span class="grow"></span>
-      <button type="button" class="btn small" data-sts="delete" title="Take it out of My stamps" hidden>Delete</button>
-      <button type="button" class="btn small" data-sts="copy" title="Make a copy of it to change" hidden>Duplicate</button>
-      <button type="button" class="btn small" data-sts="cancel" title="Leave it as it was (Esc)">Cancel</button>
-      <button type="button" class="btn small primary" data-sts="save" title="Keep it in My stamps, ready to put down">✓ Save stamp</button>
+    <div class="wtop">
+      <div class="pp-bar">
+        <div class="cm-title"><b>Stamp Studio</b><span id="sts-sub"></span></div>
+        <span class="grow"></span>
+        <button type="button" class="pv-x" data-sts="cancel" title="Close, and leave it as it was (Esc)" aria-label="Cancel">✕</button>
+      </div>
+      <div class="tstrip" role="toolbar" aria-label="Stamp Studio tools">
+        <button type="button" class="tbtn primary" data-sts="save" title="Keep it in My stamps, ready to put down"><i data-icon="save"></i><span>Save stamp</span></button>
+        <button type="button" class="tbtn" data-sts="copy" title="Make a copy of it to change" hidden><i data-icon="repeat"></i><span>Duplicate</span></button>
+        <button type="button" class="tbtn danger" data-sts="delete" title="Take it out of My stamps" hidden><i data-icon="trash"></i><span>Delete</span></button>
+      </div>
     </div>
     <div class="sts-body">
       <div class="sts-view"><div class="sts-paper" id="sts-preview"></div><p class="muted small sts-sample" id="sts-sample"></p></div>
@@ -855,39 +897,52 @@
   </div>
 
   <div id="as-review" class="pp asr" role="dialog" aria-modal="true" aria-label="Auto Sheets: check the index and the links" hidden>
-    <div class="pp-bar">
-      <b>Auto Sheets</b>
-      <span class="cmp-seg asr-tabs" role="tablist"><button type="button" data-asr-tab="index" class="on">Index <span class="badge" id="asr-n-index"></span></button><button type="button" data-asr-tab="links">Hyperlinks <span class="badge" id="asr-n-links"></span></button><button type="button" data-asr-tab="disc">Disciplines <span class="badge" id="asr-n-disc"></span></button></span>
-      <span class="grow"></span>
-      <span class="muted small asr-sum" id="asr-sum"></span>
-      <button type="button" class="btn small" data-asr="cancel" title="Leave it: nothing is changed (Esc)">Cancel</button>
-      <button type="button" class="btn small primary" data-asr="apply" title="Make the page labels, bookmarks and links as they are here">✓ Apply</button>
+    <div class="wtop">
+      <div class="pp-bar">
+        <div class="cm-title"><b>Auto Sheets</b><span class="asr-sum" id="asr-sum"></span></div>
+        <span class="cmp-seg asr-tabs" role="tablist"><button type="button" data-asr-tab="index" class="on">Index <span class="badge" id="asr-n-index"></span></button><button type="button" data-asr-tab="links">Hyperlinks <span class="badge" id="asr-n-links"></span></button><button type="button" data-asr-tab="disc">Disciplines <span class="badge" id="asr-n-disc"></span></button></span>
+        <span class="grow"></span>
+        <button type="button" class="btn" data-asr="cancel" title="Leave it: nothing is changed (Esc)">Cancel</button>
+        <button type="button" class="btn primary" data-asr="apply" title="Make the page labels, bookmarks and links as they are here">✓ Apply</button>
+      </div>
     </div>
     <div class="asr-body" id="asr-body"></div>
   </div>
 
   <div id="sheet-report" class="pp srp" role="dialog" aria-modal="true" aria-label="Index Report: the sheets and hyperlinks Auto Sheets indexed" hidden>
-    <div class="pp-bar">
-      <b>Index Report</b>
-      <span class="muted small" id="srp-sub"></span>
-      <span class="grow"></span>
-      <button type="button" class="btn small" data-srp="excel" title="The report as an Excel workbook: the sheets, the hyperlinks, what's not linked, the history">Excel</button>
-      <button type="button" class="btn small" data-srp="pdf" title="The report as a PDF: print preview, then save, share or print">PDF / Print…</button>
-      <button type="button" class="btn small" data-srp="auto" title="Read the set again: the review, then Apply">Auto Sheets…</button>
-      <button type="button" class="pv-x" data-srp="close" title="Close (Esc)" aria-label="Close">✕</button>
+    <div class="wtop">
+      <div class="pp-bar">
+        <div class="cm-title"><b>Index Report</b><span id="srp-sub"></span></div>
+        <span class="grow"></span>
+        <button type="button" class="pv-x" data-srp="close" title="Close (Esc)" aria-label="Close">✕</button>
+      </div>
+      <div class="tstrip" role="toolbar" aria-label="Index Report tools">
+        <button type="button" class="tbtn" data-srp="pdf" title="The report as a PDF: print preview, then save, share or print"><i data-icon="printer"></i><span>PDF / Print</span></button>
+        <button type="button" class="tbtn" data-srp="excel" title="The report as an Excel workbook: the sheets, the hyperlinks, what's not linked, the history"><i data-icon="excel"></i><span>Excel</span></button>
+        <span class="bar" aria-hidden="true"></span>
+        <button type="button" class="tbtn" data-srp="auto" title="Read the set again: the review, then Apply"><i data-icon="autosheets"></i><span>Auto Sheets</span></button>
+      </div>
     </div>
     <div class="srp-body" id="srp-body"></div>
   </div>
 
   <div id="schedules" class="pp scd" role="dialog" aria-modal="true" aria-label="Schedules and keynotes" hidden>
-    <div class="pp-bar">
-      <b>Schedules</b>
-      <span class="muted small" id="scd-sub"></span>
-      <span class="grow"></span>
-      <button type="button" class="btn small primary" data-scd="read" title="Drag a box around a schedule on the drawing: its table is read for you">Read from the drawing…</button>
-      <button type="button" class="btn small" data-scd="new" title="A schedule of a kind (lighting fixtures, keynotes, doors…) with its headings filled in: type its rows in">New schedule…</button>
-      <button type="button" class="btn small" data-scd="excel" title="Every schedule as a sheet of an Excel workbook">Excel</button>
-      <button type="button" class="pv-x" data-scd="close" title="Close (Esc)" aria-label="Close">✕</button>
+    <div class="wtop">
+      <div class="pp-bar">
+        <div class="cm-title"><b>Schedules</b><span id="scd-sub"></span></div>
+        <span class="grow"></span>
+        <button type="button" class="pv-x" data-scd="close" title="Close (Esc)" aria-label="Close">✕</button>
+      </div>
+      <div class="tstrip" id="scd-strip" role="toolbar" aria-label="Schedule tools">
+        <button type="button" class="tbtn primary" data-scd="take" data-one title="Pick the sheets, then count its tags on them" hidden><i data-icon="count"></i><span>Takeoff</span></button>
+        <button type="button" class="tbtn" data-scd="toolbox" id="scd-box" data-one title="A tool for each of its items in the Tool Chest: pick one, then mark it on the drawing" hidden><i data-icon="toolbox"></i><span>Toolbox</span></button>
+        <button type="button" class="tbtn" data-scd="show" id="scd-show" data-one title="Where it was read — every part of it — lit up on the drawing" hidden><i data-icon="eye"></i><span>On drawing</span></button>
+        <button type="button" class="tbtn" data-scd="readinto" data-one title="Read another table of this schedule from the drawing — its own headings — on any sheet" hidden><i data-icon="schedules"></i><span>Add table</span></button>
+        <span class="bar" aria-hidden="true"></span>
+        <button type="button" class="tbtn primary" data-scd="read" id="scd-read" title="Drag a box around a schedule on the drawing: its table is read for you"><i data-icon="readschedule"></i><span>Read one</span></button>
+        <button type="button" class="tbtn" data-scd="new" title="A schedule of a kind (lighting fixtures, keynotes, doors…) with its headings filled in: type its rows in"><i data-icon="plus"></i><span>New</span></button>
+        <button type="button" class="tbtn" data-scd="excel" title="Every schedule as a sheet of an Excel workbook"><i data-icon="excel"></i><span>Excel</span></button>
+      </div>
     </div>
     <div class="scd-body" id="scd-body"></div>
   </div>
@@ -895,20 +950,29 @@
   <div id="fix-pick" class="tag-card pinned fix-pick" role="dialog" aria-label="Add which one?" hidden></div>
 
   <div id="compare" class="pp cmp" role="dialog" aria-modal="true" aria-label="Compare revisions" hidden>
-    <div class="pp-bar">
-      <b>Compare</b>
-      <span class="cmp-key" id="cmp-key"><span class="cmp-sw cmp-new"></span><span id="cmp-new"></span><span class="cmp-sw cmp-old"></span><span id="cmp-old"></span><span class="cmp-sw cmp-both"></span><span>on both</span></span>
-      <span class="grow"></span>
-      <span class="cmp-seg" id="cmp-show"><button type="button" data-cmp-show="both" class="on">Both</button><button type="button" data-cmp-show="new">This page</button><button type="button" data-cmp-show="old">The other</button></span>
-      <span class="cmp-nudge" title="Shifted? Line the other one up with this page (arrow keys too)">Line up
-        <button type="button" data-cmp-nudge="-1,0" aria-label="Left">←</button><button type="button" data-cmp-nudge="0,-1" aria-label="Up">↑</button><button type="button" data-cmp-nudge="0,1" aria-label="Down">↓</button><button type="button" data-cmp-nudge="1,0" aria-label="Right">→</button>
-        <select id="cmp-step" aria-label="Step"><option value="0.5">½ pt</option><option value="2" selected>2 pt</option><option value="10">10 pt</option></select>
-        <span id="cmp-off" class="muted small"></span>
-      </span>
-      <button type="button" class="btn small" data-cmp="swap" title="Swap the two colours">Swap colours</button>
-      <span class="cmp-zoom"><button type="button" class="btn small" data-cmp-zoom="-1" aria-label="Zoom out">−</button><button type="button" class="btn small" data-cmp-zoom="0">Fit</button><button type="button" class="btn small" data-cmp-zoom="1" aria-label="Zoom in">＋</button></span>
-      <button type="button" class="btn small primary" data-cmp="clouds" title="Revision clouds round everything that changed, on this page">☁ Cloud the changes</button>
-      <button type="button" class="pv-x" data-cmp="close" title="Close (Esc)" aria-label="Close">✕</button>
+    <div class="wtop">
+      <div class="pp-bar">
+        <div class="cm-title"><b>Compare</b></div>
+        <span class="cmp-key" id="cmp-key"><span class="cmp-sw cmp-new"></span><span id="cmp-new"></span><span class="cmp-sw cmp-old"></span><span id="cmp-old"></span><span class="cmp-sw cmp-both"></span><span>on both</span></span>
+        <span class="grow"></span>
+        <div class="seg" id="cmp-show" role="group" aria-label="Show"><button type="button" data-cmp-show="both" class="on">Both</button><button type="button" data-cmp-show="new">This page</button><button type="button" data-cmp-show="old">The other</button></div>
+        <button type="button" class="pv-x" data-cmp="close" title="Close (Esc)" aria-label="Close">✕</button>
+      </div>
+      <div class="tstrip" role="toolbar" aria-label="Compare tools">
+        <button type="button" class="tbtn primary" data-cmp="clouds" title="Revision clouds round everything that changed, on this page"><i data-icon="cloud"></i><span>Cloud changes</span></button>
+        <button type="button" class="tbtn" data-cmp="swap" title="Swap the two colors"><i data-icon="swap"></i><span>Swap colors</span></button>
+        <span class="bar" aria-hidden="true"></span>
+        <button type="button" class="tbtn" data-cmp-nudge="-1,0" title="Shifted? Line the other one up with this page (arrow keys too)"><i data-icon="chevleft"></i><span>Left</span></button>
+        <button type="button" class="tbtn" data-cmp-nudge="1,0" title="Move the other one right"><i data-icon="chevright"></i><span>Right</span></button>
+        <button type="button" class="tbtn" data-cmp-nudge="0,-1" title="Move the other one up"><i data-icon="up"></i><span>Up</span></button>
+        <button type="button" class="tbtn" data-cmp-nudge="0,1" title="Move the other one down"><i data-icon="down"></i><span>Down</span></button>
+        <label class="tbtn pick" title="How far each one moves it"><i data-icon="dimension"></i><span>2 pt</span><select id="cmp-step" aria-label="Step"><option value="0.5">½ pt</option><option value="2" selected>2 pt</option><option value="10">10 pt</option></select></label>
+        <span id="cmp-off" class="muted small tsay"></span>
+        <span class="bar" aria-hidden="true"></span>
+        <button type="button" class="tbtn" data-cmp-zoom="-1"><i data-icon="minus"></i><span>Zoom out</span></button>
+        <button type="button" class="tbtn" data-cmp-zoom="0"><i data-icon="fitpage"></i><span>Fit</span></button>
+        <button type="button" class="tbtn" data-cmp-zoom="1"><i data-icon="plus"></i><span>Zoom in</span></button>
+      </div>
     </div>
     <div class="pp-pages cmp-stage" id="cmp-stage"><canvas id="cmp-canvas"></canvas></div>
   </div>
@@ -939,37 +1003,43 @@
   </div>
 
   <div id="completion" class="cm" role="dialog" aria-modal="true" aria-label="Completion" hidden>
-    <div class="cm-bar">
-      <div class="cm-title"><b>Completion</b><span id="cm-sum"></span></div>
-      <input type="search" id="cm-filter" placeholder="Find a space…" autocomplete="off" />
-      <div class="punch-filter cm-show" id="cm-show">
-        <button data-cms="all" class="active">All</button>
-        <button data-cms="open">Not done</button>
-        <button data-cms="done">Done</button>
+    <div class="wtop">
+      <div class="cm-bar">
+        <div class="cm-title"><b>Completion</b><span id="cm-sum"></span></div>
+        <input type="search" id="cm-filter" placeholder="Find a space…" autocomplete="off" />
+        <div class="seg" id="cm-show" role="group" aria-label="Show">
+          <button type="button" data-cms="all" class="active">All</button>
+          <button type="button" data-cms="open">Not done</button>
+          <button type="button" data-cms="done">Done</button>
+        </div>
+        <span class="grow"></span>
+        <button type="button" class="btn ib" id="cm-acts" title="What's to do, by when and for whom — and every note"><i data-icon="checklist"></i><span>Action items</span></button>
+        <button type="button" class="pv-x" id="cm-close" title="Close (Esc)" aria-label="Close">✕</button>
       </div>
-      <select id="cm-phase" class="cm-sel" title="Show one phase's items — or set up the phases" aria-label="Phase"></select>
-      <select id="cm-sort" class="cm-sel" title="The order of the item columns" aria-label="Sort items" hidden>
-      </select>
-      <span class="grow"></span>
-      <button class="btn small" id="cm-undo" title="Undo (Ctrl+Z)">↶ Undo</button>
-      <button class="btn small cm-vis" id="cm-vis-mat" title="Show or hide every material on the drawing (one material: its 👁 in the column)">👁 Materials</button>
-      <button class="btn small cm-vis" id="cm-vis-sp" title="Show or hide the spaces on the drawing">👁 Spaces</button>
-      <button class="btn small" id="cm-add" title="A product to track: cabinets, LVT-1, wall tile… — then mark it up on the plan">＋ Item</button>
-      <button class="btn small" id="cm-obs" title="Put what your photos show in the matrix: each observation to check off in its room, under its trade">📷 Observations…</button>
-      <button class="btn small" id="cm-tasks" title="What's to be done in every kitchen, every bathroom, every apartment: written once, on the list of each one">☑ Room checklists…</button>
-      <button class="btn small" id="cm-order" title="The order of the floors, apartments and rooms: by floor, or your own">⇅ Order…</button>
-      <button class="btn small" id="cm-cols" title="Choose which items (subjects) are columns">Columns…</button>
-      <button class="btn small" id="cm-punch" title="Make punch items for everything shown that isn't done">📍 Punch open items…</button>
-      <button class="btn small" id="cm-full" title="Everything on the list, done or still open, with its notes, space by space; or its pictures">📋 Completion report…</button>
-      <button class="btn small" id="cm-report" title="What's still open, with its photos and descriptions: a photo log, or a sheet for each trade — print it or save it as a PDF">🖨 Open items…</button>
-      <button class="btn small primary" id="cm-excel" title="The matrix and every item in Excel">Excel</button>
-      <button class="pv-x" id="cm-close" title="Close (Esc)" aria-label="Close">✕</button>
-    </div>
-    <div class="cm-trades" id="cm-trades" hidden>
-      <div class="cm-ttabs" id="cm-ttabs" role="tablist" aria-label="Trades"></div>
-      <button class="btn small" id="cm-sort-trades" title="Which trade each item is in: windows, light fixtures, appliances…">⇄ Sort into trades…</button>
-      <button class="btn small" id="cm-check" title="What contractors say is done, for you to check" hidden></button>
-      <button class="btn small" id="cm-acts" title="What's to do, by when and for whom — and every note">☑ Action items</button>
+      <div class="tstrip" id="cm-strip" role="toolbar" aria-label="Completion tools">
+        <button type="button" class="tbtn" id="cm-undo" title="Undo (Ctrl+Z)"><i data-icon="undo"></i><span>Undo</span></button>
+        <span class="bar" aria-hidden="true"></span>
+        <label class="tbtn pick"><i data-icon="progress"></i><span>Phase</span><select id="cm-phase" title="Show one phase's items — or set up the phases" aria-label="Phase"></select></label>
+        <label class="tbtn pick" id="cm-sort-l" hidden><i data-icon="sortby"></i><span>Sort</span><select id="cm-sort" title="The order of the item columns" aria-label="Sort items"></select></label>
+        <button type="button" class="tbtn" id="cm-cols" title="Choose which items (subjects) are columns"><i data-icon="columns"></i><span>Columns</span></button>
+        <button type="button" class="tbtn" id="cm-order" title="The order of the floors, apartments and rooms: by floor, or your own"><i data-icon="order"></i><span>Order</span></button>
+        <button type="button" class="tbtn" id="cm-sort-trades" title="Which trade each item is in: windows, light fixtures, appliances…"><i data-icon="trades"></i><span>Trades</span></button>
+        <button type="button" class="tbtn" id="cm-vis-mat" aria-pressed="false" title="Show or hide every material on the drawing (one material: its eye in the column)"><i data-icon="layers"></i><span>Materials</span></button>
+        <button type="button" class="tbtn" id="cm-vis-sp" aria-pressed="false" title="Show or hide the spaces on the drawing"><i data-icon="space"></i><span>Spaces</span></button>
+        <span class="bar" aria-hidden="true"></span>
+        <button type="button" class="tbtn warn" id="cm-check" title="What contractors say is done, for you to check" hidden><i data-icon="check"></i><span>To check</span></button>
+        <button type="button" class="tbtn" id="cm-add" title="A product to track: cabinets, LVT-1, wall tile… — then mark it up on the plan"><i data-icon="plus"></i><span>Item</span></button>
+        <button type="button" class="tbtn" id="cm-obs" title="Put what your photos show in the matrix: each observation to check off in its room, under its trade"><i data-icon="camera"></i><span>Observations</span></button>
+        <button type="button" class="tbtn" id="cm-tasks" title="Room checklists: what's to be done in every kitchen, every bathroom, every apartment, written once, on the list of each one"><i data-icon="checklist"></i><span>Checklists</span></button>
+        <button type="button" class="tbtn" id="cm-punch" title="Make punch items for everything shown that isn't done"><i data-icon="pin"></i><span>Punch</span></button>
+        <span class="bar" aria-hidden="true"></span>
+        <button type="button" class="tbtn" id="cm-full" title="Completion report: everything on the list, done or still open, with its notes, space by space; or its pictures"><i data-icon="report"></i><span>Report</span></button>
+        <button type="button" class="tbtn" id="cm-report" title="What's still open, with its photos and descriptions: a photo log, or a sheet for each trade — print it or save it as a PDF"><i data-icon="printer"></i><span>Open items</span></button>
+        <button type="button" class="tbtn" id="cm-excel" title="The matrix and every item in Excel"><i data-icon="excel"></i><span>Excel</span></button>
+      </div>
+      <div class="cm-trades" id="cm-trades" hidden>
+        <div class="cm-ttabs" id="cm-ttabs" role="tablist" aria-label="Trades"></div>
+      </div>
     </div>
     <div class="cm-main">
       <div class="cm-wrap" id="cm-wrap"></div>
@@ -980,11 +1050,12 @@
           <button type="button" class="btn small rp-step" id="rp-next" title="The next room" aria-label="The next room">›</button>
           <button class="pv-x" id="cm-dclose" title="Close" aria-label="Close">✕</button>
         </div>
-        <div class="row gap cm-dacts">
-          <button class="btn small" id="cm-all">✓ Check all</button>
-          <button class="btn small" id="cm-none">Clear</button>
-          <button class="btn small" id="cm-dpunch" title="Make punch items for the ones that aren't done">📍 Punch open</button>
-          <button class="btn small" id="rp-undo" title="Undo (Ctrl+Z)">↶ Undo</button>
+        <div class="tstrip cm-dacts" role="toolbar" aria-label="What to do with these">
+          <button type="button" class="tbtn" id="cm-all" title="Check off everything on this list"><i data-icon="check"></i><span>Check all</span></button>
+          <button type="button" class="tbtn" id="cm-dpunch" title="Make punch items for the ones that aren't done"><i data-icon="pin"></i><span>Punch</span></button>
+          <span class="tset" id="cm-dset"></span>
+          <button type="button" class="tbtn" id="cm-none" title="Take the checks off this list"><i data-icon="uncheck"></i><span>Clear</span></button>
+          <button type="button" class="tbtn" id="rp-undo" title="Undo (Ctrl+Z)"><i data-icon="undo"></i><span>Undo</span></button>
         </div>
         <div class="cm-items" id="cm-items"></div>
       </aside>
@@ -993,60 +1064,32 @@
 
   <div id="hw" class="hw" role="dialog" aria-label="Write" hidden>
     <div class="hw-bar">
-      <div class="punch-filter hw-mode" id="hw-mode">
-        <button type="button" data-hwm="ink" class="active" title="Write by hand: big here, placed small and neat on the drawing">✍ Handwriting</button>
-        <button type="button" data-hwm="text" title="Handwriting with Apple Pencil becomes typed text (or type, or dictate)">Aa Text</button>
+      <button type="button" class="btn" id="hw-cancel" title="Close without placing it (Esc)">Cancel</button>
+      <div class="seg" id="hw-mode" role="group" aria-label="Write">
+        <button type="button" data-hwm="ink" class="active" title="Write by hand: big here, placed small and neat on the drawing">Handwriting</button>
+        <button type="button" data-hwm="text" title="Handwriting with Apple Pencil becomes typed text (or type, or dictate)">Text</button>
       </div>
-      <div class="hw-size" title="Font size on the drawing — handwriting is placed to match">
-        <button type="button" class="btn small hw-step" data-hw-step="-1" title="Smaller" aria-label="Smaller">A−</button>
-        <select id="hw-size" aria-label="Font size">
-          <option value="6">6 pt</option>
-          <option value="7">7 pt</option>
-          <option value="8">8 pt</option>
-          <option value="9">9 pt</option>
-          <option value="10">10 pt</option>
-          <option value="11">11 pt</option>
-          <option value="12">12 pt</option>
-          <option value="14">14 pt</option>
-          <option value="16">16 pt</option>
-          <option value="18">18 pt</option>
-          <option value="20">20 pt</option>
-          <option value="24">24 pt</option>
-          <option value="28">28 pt</option>
-          <option value="32">32 pt</option>
-          <option value="36">36 pt</option>
-          <option value="48">48 pt</option>
-          <option value="60">60 pt</option>
-          <option value="72">72 pt</option>
-        </select>
-        <button type="button" class="btn small hw-step" data-hw-step="1" title="Bigger" aria-label="Bigger">A+</button>
-      </div>
-      <input type="color" id="hw-color" class="hw-color" value="#1a237e" title="Color" aria-label="Color" />
-      <button type="button" class="btn small hw-tidy" id="hw-tidy" aria-pressed="true" title="Tidy: on the drawing, each word set straight on its line, its size and the spaces between words evened — in your own hand">✨ Tidy</button>
-      <span class="grow"></span>
-      <button type="button" class="btn small" id="hw-next" data-hw-key="next" title="Go to the next line (the page scrolls)"><i data-icon="enterkey"></i> Next line</button>
-      <button type="button" class="btn small" id="hw-undo" title="Take back the last stroke (Ctrl+Z)"><i data-icon="undo"></i> Undo</button>
-      <button type="button" class="btn small" id="hw-clear">Clear</button>
-      <button type="button" class="btn small" id="hw-cancel" title="Close without placing it (Esc)">Cancel</button>
-      <button type="button" class="btn small primary" id="hw-place" title="Put it on the drawing (Ctrl+Enter)">✓ Place</button>
+      <button type="button" class="btn primary" id="hw-place" title="Put it on the drawing (Ctrl+Enter)">✓ Place</button>
     </div>
-    <div class="hw-bar hw-tbar" id="hw-tbar" hidden>
-      <div class="hw-face" id="hw-face">
-        <select id="hw-font" aria-label="Font" title="Font"><option value="helv">Helvetica</option><option value="times">Times</option><option value="cour">Courier</option></select>
-        <button type="button" class="btn small p-tog" data-hw-face="bold" aria-pressed="false" title="Bold"><b>B</b></button>
-        <button type="button" class="btn small p-tog" data-hw-face="italic" aria-pressed="false" title="Italic"><i>I</i></button>
-      </div>
-      <span class="hw-sep"></span>
-      <div class="hw-keys" id="hw-keys">
-        <button type="button" class="btn small" data-hw-key="bullets" title="Bullets (again: plain text) — Tab makes an item a child of the one above" aria-label="Bullets"><i data-icon="listbul"></i></button>
-        <button type="button" class="btn small" data-hw-key="numbers" title="Numbering 1. a. i. (again: plain text) — Tab makes an item a child of the one above" aria-label="Numbering"><i data-icon="listnum"></i></button>
-        <button type="button" class="btn small" data-hw-key="outdent" title="Back out a level (Shift+Tab)" aria-label="Outdent"><i data-icon="outdentkey"></i></button>
-        <button type="button" class="btn small" data-hw-key="tab" title="Indent — on a list item, a child of the one above (Tab)" aria-label="Tab"><i data-icon="tabkey"></i> Tab</button>
-        <span class="hw-sep"></span>
-        <button type="button" class="btn small" data-hw-key="bksp" title="Delete the character before the cursor — hold to keep deleting" aria-label="Backspace"><i data-icon="backspace"></i></button>
-        <button type="button" class="btn small" data-hw-key="enter" title="New line — in a list, the next item; on an empty item, back out" aria-label="Enter"><i data-icon="enterkey"></i> Enter</button>
-        <button type="button" class="btn small" id="hw-kbd" aria-pressed="false" title="The on-screen keyboard: tap to show it, again to hide it"><i data-icon="keyboard"></i> Keyboard</button>
-      </div>
+    <div class="tstrip hw-strip" role="toolbar" aria-label="Writing tools">
+      <button type="button" class="tbtn" data-hw-step="-1" title="Smaller on the drawing"><i data-icon="minus"></i><span>Smaller</span></button>
+      <label class="tbtn pick" title="Font size on the drawing — handwriting is placed to match"><i data-icon="text"></i><span>Size</span><select id="hw-size" aria-label="Font size"><option value="6">6 pt</option><option value="7">7 pt</option><option value="8">8 pt</option><option value="9">9 pt</option><option value="10">10 pt</option><option value="11">11 pt</option><option value="12">12 pt</option><option value="14">14 pt</option><option value="16">16 pt</option><option value="18">18 pt</option><option value="20">20 pt</option><option value="24">24 pt</option><option value="28">28 pt</option><option value="32">32 pt</option><option value="36">36 pt</option><option value="48">48 pt</option><option value="60">60 pt</option><option value="72">72 pt</option></select></label>
+      <button type="button" class="tbtn" data-hw-step="1" title="Bigger on the drawing"><i data-icon="plus"></i><span>Bigger</span></button>
+      <label class="tbtn" title="Color"><i><input type="color" id="hw-color" class="hw-color" value="#1a237e" aria-label="Color" /></i><span>Color</span></label>
+      <span class="tset" id="hw-face"><label class="tbtn pick" title="Font"><i data-icon="write"></i><span>Font</span><select id="hw-font" aria-label="Font"><option value="helv">Helvetica</option><option value="times">Times</option><option value="cour">Courier</option></select></label><button type="button" class="tbtn" data-hw-face="bold" aria-pressed="false" title="Bold"><i class="hw-gl"><b>B</b></i><span>Bold</span></button><button type="button" class="tbtn" data-hw-face="italic" aria-pressed="false" title="Italic"><i class="hw-gl"><em>I</em></i><span>Italic</span></button></span>
+      <button type="button" class="tbtn" id="hw-tidy" aria-pressed="true" title="Tidy: on the drawing, each word set straight on its line, its size and the spaces between words evened — in your own hand"><i data-icon="tidy"></i><span>Tidy</span></button>
+      <button type="button" class="tbtn" id="hw-next" data-hw-key="next" title="Go to the next line (the page scrolls)"><i data-icon="enterkey"></i><span>Next line</span></button>
+      <button type="button" class="tbtn" id="hw-undo" title="Take back the last stroke (Ctrl+Z)"><i data-icon="undo"></i><span>Undo</span></button>
+      <button type="button" class="tbtn" id="hw-clear" title="Start again: an empty page"><i data-icon="trash"></i><span>Clear</span></button>
+    </div>
+    <div class="tstrip hw-strip" id="hw-tbar" hidden role="toolbar" aria-label="Keys">
+      <button type="button" class="tbtn" data-hw-key="bullets" title="Bullets (again: plain text) — Indent makes an item a child of the one above"><i data-icon="listbul"></i><span>Bullets</span></button>
+      <button type="button" class="tbtn" data-hw-key="numbers" title="Numbering 1. a. i. (again: plain text) — Indent makes an item a child of the one above"><i data-icon="listnum"></i><span>Numbers</span></button>
+      <button type="button" class="tbtn" data-hw-key="outdent" title="Back out a level (Shift+Tab)"><i data-icon="outdentkey"></i><span>Outdent</span></button>
+      <button type="button" class="tbtn" data-hw-key="tab" title="Indent — on a list item, a child of the one above (Tab)"><i data-icon="tabkey"></i><span>Indent</span></button>
+      <button type="button" class="tbtn" data-hw-key="bksp" title="Delete the character before the cursor — hold to keep deleting"><i data-icon="backspace"></i><span>Delete</span></button>
+      <button type="button" class="tbtn" data-hw-key="enter" title="New line — in a list, the next item; on an empty item, back out"><i data-icon="enterkey"></i><span>Enter</span></button>
+      <button type="button" class="tbtn" id="hw-kbd" aria-pressed="false" title="The on-screen keyboard: tap to show it, again to hide it"><i data-icon="keyboard"></i><span>Keyboard</span></button>
     </div>
     <div class="hw-ref" id="hw-ref" hidden></div>
     <div class="hw-pad" id="hw-pad"><canvas id="hw-canvas"></canvas></div>

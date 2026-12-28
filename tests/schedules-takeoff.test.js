@@ -23,7 +23,7 @@ test(async (t) => {
   const row = (no) => `#tk-list .tb-row:has(b:text-is("${no}")) .tb-it`;
   const table = () => t.run(() => [...document.querySelectorAll('.scd-ctab tr')].map((r) => [...r.children].map((c) => c.textContent.trim()).join(' ')));
   const go = async () => { await t.press(t.p.locator('#dlg-ok')); await t.p.waitForSelector('.scd-ctab, .scd-count p'); await t.wait(500); };
-  await button('Takeoff…'); await t.wait(200);
+  await button('Takeoff'); await t.wait(200);
   t.is(await list(), { on: ['A-601.00', 'A-101.00', 'A-102.00', 'A-401.00'], shut: ['Structural'], ok: 'Count on 4 sheets', can: true }, 'its discipline\'s sheets ticked, the others shut');
   // not the enlarged plan (the same windows again); the framing plan too
   await tick(row('A-401.00')); await tick(row('A-601.00')); await tick('.tk-fold:has-text("Structural")'); await tick(row('S-101.00'));

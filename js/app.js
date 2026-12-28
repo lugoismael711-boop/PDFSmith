@@ -9,6 +9,71 @@
   const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
   const SVGNS = 'http://www.w3.org/2000/svg';
   const clone = (o) => JSON.parse(JSON.stringify(o));
+  /** An icon as HTML (js/icons.js); icIn: one inside a line of text, as big as its letters. */
+  const IC = PE.icons.html, icIn = (n) => `<span class="ic-in">${IC(n)}</span>`;
+  /** A tool's button in a strip: its icon and its name. */
+  const toolBtn = (icon, name, attrs = '', cls = '') => `<button type="button" class="tbtn${cls ? ' ' + cls : ''}" ${attrs}>${IC(icon)}<span>${name}</span></button>`;
+  /** The name of a button that has an icon, its count (none: no badge), and its icon when that changes. */
+  function nameBtn(b, name, n, icon) {
+    const el = typeof b === 'string' ? $(b) : b, sp = el.querySelector(':scope > span');
+    if (name != null && sp && sp.textContent !== name) sp.textContent = name;
+    let em = el.querySelector(':scope > em');
+    if (n && !em) el.append((em = document.createElement('em')));
+    if (em) n ? (em.textContent = n) : em.remove();
+    const i = icon && el.querySelector(':scope > i');
+    if (i && i.dataset.icon !== icon) i.outerHTML = IC(icon);
+  }
+  const press = (b, on) => (typeof b === 'string' ? $(b) : b).setAttribute('aria-pressed', on ? 'true' : 'false');
+  /** A choice in a strip says what's chosen; one that's on "all" (nothing chosen) has its own name. */
+  function namePicks(root) {
+    for (const l of $$('.tbtn.pick', root)) {
+      const sel = l.querySelector('select'), sp = l.querySelector(':scope > span'), o = sel.selectedOptions[0];
+      if (l.dataset.name == null) l.dataset.name = sp.textContent;
+      const t = o && sel.value !== '' ? o.textContent : l.dataset.name;
+      if (sp.textContent !== t) sp.textContent = t;
+      l.classList.toggle('on', !!o && sel.value !== '' && !sel.options[0].value);
+    }
+  }
+  /** A strip that has more than fits fades where it goes on; its dividers show only between two tools. */
+  function stripEdges(el) {
+    if (!el.clientWidth) return;
+    const seen = (x) => (x.classList.contains('tset') ? [...x.children].some(seen) : x.offsetWidth > 0);
+    let any = false, wait = null; // (a divider waits for the next tool that's there)
+    for (const x of el.children) {
+      if (x.classList.contains('bar')) {
+        x.classList.add('off');
+        if (any && !wait) wait = x;
+      } else if (seen(x)) {
+        any = true;
+        if (wait) wait.classList.remove('off');
+        wait = null;
+      }
+    }
+    el.classList.toggle('more-l', el.scrollLeft > 4);
+    el.classList.toggle('more-r', el.scrollLeft < el.scrollWidth - el.clientWidth - 4);
+  }
+  const stripSize = new ResizeObserver((l) => l.forEach((e) => stripEdges(e.target)));
+  const stripSaid = new MutationObserver((l) => new Set(l.map((m) => (m.target.closest || (() => m.target.parentElement && m.target.parentElement.closest('.tstrip'))).call(m.target, '.tstrip'))).forEach((el) => el && stripEdges(el)));
+  /** Looks after the strips in a part of the page (one that's just been drawn, too). */
+  function stripsIn(root) {
+    for (const el of $$('.tstrip', root)) {
+      if (el.dataset.strip) continue;
+      el.dataset.strip = '1';
+      stripSize.observe(el);
+      stripSaid.observe(el, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['hidden'] });
+    }
+  }
+  document.addEventListener('scroll', (e) => e.target.classList && e.target.classList.contains('tstrip') && stripEdges(e.target), true);
+  // a mouse wheel over a strip slides it sideways
+  document.addEventListener('wheel', (e) => {
+    const el = !e.ctrlKey && e.target.closest && e.target.closest('.tstrip');
+    if (!el || el.scrollWidth <= el.clientWidth + 1 || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+    e.preventDefault();
+    el.scrollLeft += e.deltaMode === 1 ? e.deltaY * 24 : e.deltaY;
+  }, { passive: false });
+  document.addEventListener('change', (e) => { const l = e.target.closest && e.target.closest('.tbtn.pick'); if (l) setTimeout(() => namePicks(l.parentElement)); });
+  stripsIn();
+  namePicks();
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
   const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 
@@ -162,7 +227,7 @@
     multi: 'Tap to add points · double-tap, ✓ Done or Enter to finish · Ctrl+Z takes back the last · Esc cancels',
     count: 'Click each item · Enter or double-click to finish',
     drag: 'Drag to draw (or click start and end) · hold Shift to constrain',
-    pen: 'Drag to draw freehand · for notes, ✍ Write gives you a pad to write on, big and neat — or turns it into text',
+    pen: 'Drag to draw freehand · for notes, Write gives you a pad to write on, big and neat — or turns it into text',
     write: 'Write: tap where the note goes — write big on the pad, and it\'s placed small and neat (or as text)',
     stamp: 'Stamp: tap the drawing where it goes — tap Stamp again for the Stamps list',
     dimension: 'Draw the dimension line, then type its value — or press Done to leave it blank',
@@ -241,7 +306,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.99.69';
+  const APP_VERSION = '1.99.70';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -1948,6 +2013,7 @@
   let dock = '', dockLast = 'pages'; // the panel that's open ('': none), and the one before
   function closePanel(keep) {
     $('#app').classList.add('no-dock');
+    placeSelBar();
     dock = '';
     if (!keep && !narrow()) store.set('pe:dock', '');
     lightDock();
@@ -2292,7 +2358,7 @@
    * restyled, erased, deleted or flattened until they're unlocked. Comment and status can still change. */
   const isLocked = (a) => !!(a && a.locked);
   function lockedNote(n) {
-    toast(n > 1 ? `${n} of them are locked — unlock them first (🔓 Unlock in Properties)` : 'It\'s locked — unlock it first (🔓 Unlock in Properties)', 3000);
+    toast(n > 1 ? `${n} of them are locked — unlock them first (Unlock in Properties)` : 'It\'s locked — unlock it first (Unlock in Properties)', 3000);
   }
   /** Lock or unlock these markups (one undo step). */
   function setLocked(list, on) {
@@ -2305,7 +2371,7 @@
     }
     if (on && state.activeVertex && list.some((a) => a.id === state.activeVertex.id)) state.activeVertex = null;
     changed([...new Set(list.map((a) => a.page))]);
-    toast(`${on ? '🔒 Locked' : '🔓 Unlocked'}${list.length > 1 ? ` ${list.length} markups` : ''}`, 1800);
+    toast(`${on ? 'Locked' : 'Unlocked'}${list.length > 1 ? ` ${list.length} markups` : ''}`, 1800);
   }
   /** A small padlock, the same size on screen at any zoom: on a locked markup's selection. */
   const lockBadge = (x, y, k) => `<g class="lock-badge" transform="translate(${x} ${y}) scale(${k})"><circle r="9" fill="#fff" stroke="#57606a" stroke-width="1.2"/>` +
@@ -2394,16 +2460,16 @@
       return;
     }
     const { mine, drawing } = layerGroups();
-    $('.ly-head .ly-alls').hidden = !mine.length;
+    $$('#ly-strip [data-ly-all]').forEach((b) => (b.hidden = !mine.length));
     const row = ({ l, k, n }) => {
       return `<div class="ly-row${l.visible ? '' : ' off'}" data-ly-k="${k}">` +
         `<button type="button" class="ly-eye" data-ly="eye" aria-pressed="${l.visible ? 'true' : 'false'}" title="${l.visible ? 'Hide' : 'Show'} this layer" aria-label="${l.visible ? 'Hide' : 'Show'} ${esc(l.name)}"><i data-icon="${l.visible ? 'eye' : 'eyeoff'}"></i></button>` +
         `<span class="ly-main" data-ly="menu" title="${esc(l.name)} — rename, select its markups, delete"><span class="ly-name">${esc(l.name)}</span>` +
         `<span class="ly-n">${n ? `${n} markup${n > 1 ? 's' : ''}` : 'no markups'}${l.inPdf && !l.own ? '<span class="ly-tag" title="A layer of the PDF itself">PDF</span>' : ''}</span></span>` +
-        `<button type="button" class="ly-act${state.activeLayer === l.name ? ' on' : ''}" data-ly="active" aria-pressed="${state.activeLayer === l.name ? 'true' : 'false'}" title="${state.activeLayer === l.name ? 'New markups go on this layer — tap to stop' : 'Put new markups on this layer'}">✎</button>` +
+        `<button type="button" class="ly-act${state.activeLayer === l.name ? ' on' : ''}" data-ly="active" aria-pressed="${state.activeLayer === l.name ? 'true' : 'false'}" title="${state.activeLayer === l.name ? 'New markups go on this layer — tap to stop' : 'Put new markups on this layer'}">${IC('pen')}</button>` +
         `<button type="button" class="mini ly-more" data-ly="menu" title="Rename, select its markups, delete" aria-label="More for ${esc(l.name)}">⋯</button></div>`;
     };
-    let h = mine.length ? mine.map(row).join('') : `<p class="muted small ly-empty">No layers of your own yet. ＋ New layer makes one: put markups on it (Properties › Layer) and show or hide them together.</p>`;
+    let h = mine.length ? mine.map(row).join('') : `<p class="muted small ly-empty">No layers of your own yet. New layer makes one: put markups on it (Properties › Layer) and show or hide them together.</p>`;
     if (drawing.length) {
       // the drawing's own layers (its CAD layers, in the file): out of the way unless asked for
       const off = drawing.filter((r) => !r.l.visible).length;
@@ -3490,7 +3556,7 @@
   // tag. The next number is worked out from the set, so an undo or a delete never leaves a gap or a twin.
   const SEQ_NO = new Set([...G.NO_SEQ, 'eraser', 'select', 'selectbox', 'pan', 'write', 'calibrate']);
   const seqOk = (t) => !!t && !SEQ_NO.has(t);
-  const SEQ_TAGS = [['circle', '○ Circle'], ['delta', '△ Delta'], ['hexagon', '⬡ Hexagon'], ['box', '▭ Box']];
+  const SEQ_TAGS = [['circle', '○ Circle'], ['delta', 'Delta'], ['hexagon', 'Hexagon'], ['box', 'Box']];
   state.seqs = store.get('pe:seqs', {}) || {};
   const seqFor = (tool) => ({ on: false, fmt: '#', start: 1, tag: 'circle', ...(state.seqs[tool] || {}) });
   /** The number in its format: "#" → 7, "RFI-###" → RFI-007 (no # in it: the number after it). */
@@ -3726,7 +3792,7 @@
   const penRunList = () => penRun.ids.map((id) => state.annots.find((x) => x.id === id)).filter((a) => a && a.type === 'pen');
   function tidyWriting(list) {
     const pens = (list || []).filter((a) => a && a.type === 'pen' && !a.locked);
-    if (!pens.length) return toast((list || []).some((a) => a && a.type === 'pen') ? '🔒 Locked: unlock it to tidy it' : 'Select the handwriting first (its pen strokes)', 3500);
+    if (!pens.length) return toast((list || []).some((a) => a && a.type === 'pen') ? 'Locked: unlock it to tidy it' : 'Select the handwriting first (its pen strokes)', 3500);
     const plan = [];
     for (const pg of new Set(pens.map((a) => a.page))) {
       const on = pens.filter((a) => a.page === pg), strokes = [], own = [];
@@ -3747,7 +3813,7 @@
         if (pts.length && JSON.stringify(pts) !== JSON.stringify(a.points)) plan.push([a, pts, br]);
       });
     }
-    if (!plan.length) return toast('✨ It\'s tidy already', 2500);
+    if (!plan.length) return toast('It\'s tidy already', 2500);
     pushUndo();
     for (const [a, pts, br] of plan) {
       a.points = pts;
@@ -3756,7 +3822,7 @@
     }
     changed([...new Set(plan.map(([a]) => a.page))]);
     renderSel();
-    toast('✨ Tidied — straight on its lines, sizes and spacing evened · Undo puts it back as written', 4000);
+    toast('Tidied — straight on its lines, sizes and spacing evened · Undo puts it back as written', 4000);
   }
 
   /** A markup just drawn with a tool: with Repeat Tool off, go back to Select (like Bluebeam). */
@@ -4149,7 +4215,7 @@
   function renderStampPicker() {
     const a = selected(), cur = stpMode === 'replace' && a && a.type === 'stamp' && a.stamp ? a.stamp.id : currentStamp().id;
     const tile = (d) => `<div class="stp-tile${d.id === cur ? ' on' : ''}" data-stp-id="${esc(d.id)}" role="button" tabindex="0" aria-label="${esc(d.name)}"><div class="stp-prev">${designSVG(d)}</div>` +
-      `<div class="stp-name">${esc(d.name)}</div><button type="button" class="stp-edit" data-stp-edit="${esc(d.id)}" title="${isStdStamp(d) ? 'Customize: make your own from it in the Stamp Studio' : 'Edit it in the Stamp Studio'}" aria-label="${isStdStamp(d) ? 'Customize' : 'Edit'} ${esc(d.name)}">✎</button></div>`;
+      `<div class="stp-name">${esc(d.name)}</div><button type="button" class="stp-edit" data-stp-edit="${esc(d.id)}" title="${isStdStamp(d) ? 'Customize: make your own from it in the Stamp Studio' : 'Edit it in the Stamp Studio'}" aria-label="${isStdStamp(d) ? 'Customize' : 'Edit'} ${esc(d.name)}">${IC('pen')}</button></div>`;
     $('#stp-body').innerHTML =
       `<div class="stp-sec"><div class="stp-h">My stamps${myStamps.length ? ` <span class="muted">${myStamps.length}</span>` : ''}</div><div class="stp-grid">${myStamps.map(tile).join('')}` +
       `<button type="button" class="stp-tile stp-new" data-stp="new"><span class="stp-plus">＋</span><span class="stp-name">Create stamp</span><span class="muted small">in the Stamp Studio</span></button></div></div>` +
@@ -4157,7 +4223,7 @@
     $('#stp-title').textContent = stpMode === 'replace' ? 'Change the stamp' : 'Stamps';
     $('#stp-hint').textContent = stpMode === 'replace'
       ? 'Tap the stamp it should be: it stays where it is, at its size.'
-      : 'Tap a stamp, then tap the drawing where it goes: your name, the date and the time fill in as you place it. ✎ makes your own from one.';
+      : 'Tap a stamp, then tap the drawing where it goes: your name, the date and the time fill in as you place it. The pen makes your own from one.';
     $('#stamps [data-stp="export"]').disabled = !myStamps.length;
   }
   function pickStamp(d) {
@@ -4925,7 +4991,7 @@
     place(a);
     camKept();
     if (describeNew(photoList(a), recs)) return;
-    toast(`📷 ${recs.length > 1 ? recs.length + ' photos' : 'Photo'} pinned here — tap the pin to see ${recs.length > 1 ? 'them' : 'it'}, mark ${recs.length > 1 ? 'them' : 'it'} up or add descriptions`, 5000);
+    toast(`${recs.length > 1 ? recs.length + ' photos' : 'Photo'} pinned here — tap the pin to see ${recs.length > 1 ? 'them' : 'it'}, mark ${recs.length > 1 ? 'them' : 'it'} up or add descriptions`, 5000);
   }
   /** More photos on a pin: the camera again. */
   async function addPinPhotos(a) {
@@ -5292,7 +5358,7 @@
     const msg = `${list.length > 1 ? `${list.length} observations are` : 'It’s'} in the Completion matrix, under ${cols.length > 3 ? `${cols.length} trades` : cols.join(', ')}` +
       (loose ? ` — ${loose === list.length ? '' : `${loose} of them `}“Not in a space”: draw the apartment around the pin to give it its row` : '');
     if (!$('#completion').hidden) return toast(msg, loose ? 9000 : 5000);
-    toastAction(msg, '▦ Open matrix', () => {
+    toastAction(msg, 'Open matrix', () => {
       const path = spacePath(one.a);
       openMatrixAt(list.length > 1 && new Set(list.map((x) => spKey(spacePath(x.a)))).size > 1 ? null : spKey(path), cols.length === 1 ? name(one).toLowerCase() : null);
     }, loose ? 9000 : 6000);
@@ -6839,15 +6905,15 @@
       return;
     }
     spacesStale = false;
-    $('#sp-levels').textContent = spaceTiers().join(' › ');
-    $('#sp-show').checked = state.showSpaces !== false;
+    $('#sp-strip [data-action="space-levels"]').title = `${spaceTiers().join(' › ')}: name the levels`;
+    press('#sp-show', state.showSpaces !== false);
     const spaces = state.annots.filter((a) => a.type === 'space' && a.space && tieHead(a) === a); // (on several sheets: once)
     $('#sp-fold-all').hidden = true;
     if (!spaces.length || (spPick && spPick.doc !== state.doc)) spPick = null;
     $('#sp-select').hidden = !spaces.length;
     if (!spaces.length) {
       lightPick();
-      $('#sp-tree').innerHTML = '<p class="muted small">No spaces yet. Draw the floor (or use <b>Whole sheet</b>), then the apartments, rooms and closets inside it. Everything drawn inside a space shows its name — like <i>4th floor › 401 › Bedroom 2 › Closet right</i>.</p>';
+      $('#sp-tree').innerHTML = '<p class="muted small">No spaces yet. Draw the floor (or use <b>Sheet</b>), then the apartments, rooms and closets inside it. Everything drawn inside a space shows its name — like <i>4th floor › 401 › Bedroom 2 › Closet right</i>.</p>';
       return;
     }
     // (an address on a floor that only its elevation has: a row of its own there)
@@ -6923,7 +6989,7 @@
     spInside = new Map(spParents.map((id) => [id, (function all(sp) { return kidsOf(sp).flatMap((c) => (c.left ? [] : [c.id]).concat(all(c))); })({ id })]));
     if (spPick) for (const id of [...spPick.ids]) if (!listed.some((sp) => sp.id === id)) spPick.ids.delete(id); // (gone since)
     $('#sp-fold-all').hidden = !spParents.length;
-    $('#sp-fold-all').textContent = spParents.some((id) => !shut.has(id)) ? 'Hide child spaces' : 'Show child spaces';
+    press('#sp-fold-all', spParents.some((id) => !shut.has(id)));
     const row = (sp, depth) => {
       if (sp.left) {
         const on = [...sp.at.keys()].sort((x, y) => x - y).map(sheetShort);
@@ -6940,7 +7006,7 @@
         `<button type="button" class="sp-del" data-sp-del="${esc(sp.band && !isFloor(sp.space.tier || 0) ? sp.band : sp.id)}" tabindex="-1" title="Delete this space (the markups inside stay)">Delete</button><div class="sp-slide">${spPick ? '<span class="sp-tick" aria-hidden="true"></span>' : ''}` +
         (inside ? `<button type="button" class="sp-fold" data-sp-fold="${esc(sp.id)}" aria-expanded="${!folded}" aria-label="${folded ? 'Show' : 'Hide'} the spaces in ${esc(sp.space.name)}" title="${folded ? 'Show' : 'Hide'} the spaces in it"><i style="border-top-color:${esc(sp.style.stroke)}"></i></button>` : `<span class="sp-dot" style="background:${esc(sp.style.stroke)}"></span>`) +
         `<span class="sp-name"><b>${esc(sp.space.name)}</b><span class="muted small${works.length ? ' wks' : ''}">${esc(tierName(sp.space.tier))}${folded ? ` · ${inside} space${inside > 1 ? 's' : ''} in it` : ''}${works.length ? ` ${works.map((w) => workPill(w)).join(' ')}` : ''}${sheets.length > 1 || spPair ? ` · <b class="sp-on" title="The same space on these sheets">${esc(sheets.join(', '))}</b>` : pagesUsed.size > 1 && !depth ? ' · ' + esc(pageLabel(sp.page)) : ''}</span></span>` +
-        (spPair ? (mate ? '<span class="sp-n muted small">This one</span>' : '') + '</div></div>' : spPick ? (tick && inside ? `<button type="button" class="btn small sp-in" data-sp-in="${esc(sp.id)}" aria-pressed="${all}" title="${all ? 'Leave out' : 'Tick'} the spaces in it too">${all ? '−' : '＋'} ${inside} inside</button>` : '') + '</div></div>' : `<span class="sp-n muted small">${n ? n + ' markup' + (n > 1 ? 's' : '') : ''}${pn ? ` · 📍${pn}` : ''}</span><button type="button" class="sp-room" data-sp-room="${esc(sp.id)}" title="What’s in ${esc(sp.space.name)}: to do, photos, notes" aria-label="What’s in ${esc(sp.space.name)}">›</button></div></div>`);
+        (spPair ? (mate ? '<span class="sp-n muted small">This one</span>' : '') + '</div></div>' : spPick ? (tick && inside ? `<button type="button" class="btn small sp-in" data-sp-in="${esc(sp.id)}" aria-pressed="${all}" title="${all ? 'Leave out' : 'Tick'} the spaces in it too">${all ? '−' : '＋'} ${inside} inside</button>` : '') + '</div></div>' : `<span class="sp-n muted small">${n ? n + ' markup' + (n > 1 ? 's' : '') : ''}${pn ? ` · ${pn} punch` : ''}</span><button type="button" class="sp-room" data-sp-room="${esc(sp.id)}" title="What’s in ${esc(sp.space.name)}: to do, photos, notes" aria-label="What’s in ${esc(sp.space.name)}">›</button></div></div>`);
       if (!folded) for (const c of sorted(kidsOf(sp))) row(c, depth + 1);
     };
     sorted(roots).forEach((sp) => row(sp, 0));
@@ -6973,7 +7039,7 @@
   function lightPick() {
     const n = spPick ? spPick.ids.size : 0;
     $('[data-body="spaces"]').classList.toggle('picking', !!spPick);
-    $('#sp-select').textContent = spPick ? 'Cancel' : 'Select';
+    nameBtn('#sp-select', spPick ? 'Cancel' : 'Select');
     $('#sp-pick').hidden = !spPick;
     $('#sp-pick-n').textContent = n ? `${n} selected` : 'Tap spaces here or on the sheet';
     $('#pick-bar').hidden = !spPick || dock === 'spaces' || !!moving;
@@ -7182,7 +7248,7 @@
     renderSpaces();
     const row = dock === 'spaces' && $(`#sp-tree [data-sp-id="${CSS.escape(ids[0])}"]`);
     if (!row) return;
-    const r = row.getBoundingClientRect(), top = $('.sp-tools').getBoundingClientRect().bottom, end = $('#sp-pick').getBoundingClientRect().top, body = $('[data-body="spaces"]');
+    const r = row.getBoundingClientRect(), top = $('#sp-strip').getBoundingClientRect().bottom, end = $('#sp-pick').getBoundingClientRect().top, body = $('[data-body="spaces"]');
     if (r.top < top) body.scrollTop -= top - r.top + 4;
     else if (r.bottom > end) body.scrollTop += r.bottom - end + 4;
   }
@@ -8117,7 +8183,7 @@
     updateToggleButtons();
     renderCompletion();
   }
-  $('#sp-show').addEventListener('change', (e) => setShowSpaces(e.target.checked));
+  $('#sp-show').addEventListener('click', () => setShowSpaces(state.showSpaces === false));
 
   /* ---------------- completion matrix: every space × what's in it (grab bars, cabinets…) ----------------
    * One row per space, each of its levels in its own column (Floor | Unit | Room…), then its finishes
@@ -8542,13 +8608,14 @@
     }
     if (sel.value !== cm.phase) sel.value = cm.phase;
     sel.classList.toggle('on', !!cm.phase);
-    const so = $('#cm-sort'), tr = cm.hasTrades && !cm.trade, ways = [...(tr ? [['trade', '⇅ By trade']] : []), ...(has ? [['phase', '⇅ By phase']] : []), ['name', '⇅ A–Z']];
-    so.hidden = ways.length < 2;
+    const so = $('#cm-sort'), tr = cm.hasTrades && !cm.trade, ways = [...(tr ? [['trade', 'By trade']] : []), ...(has ? [['phase', 'By phase']] : []), ['name', 'A–Z']];
+    $('#cm-sort-l').hidden = ways.length < 2;
     if (so.dataset.sig !== ways.join()) {
       so.innerHTML = ways.map(([v, l]) => `<option value="${v}">${l}</option>`).join('');
       so.dataset.sig = ways.join();
     }
     so.value = cmSortMode();
+    namePicks($('#cm-strip'));
   }
   /* ---------------- trades: the markups by trade (Windows, Light fixtures, Appliances…), one at a time in the matrix ----------------
    * a.forTrade: the trade a markup is in ('' = none, said so; not there = not sorted yet). It's part of what an item is: a
@@ -8781,20 +8848,19 @@
   /** The trades' tabs over the matrix: each with how far along it is. */
   function renderTradeBar(M) {
     const box = $('#cm-ttabs'), tab = (k, name, n, done) => `<button type="button" role="tab" data-tr="${esc(k)}" aria-selected="${cm.trade === k}"${cm.trade === k ? ' class="active"' : ''}>${esc(name)}${n ? `<small>${done}/${n}</small>` : ''}</button>`;
-    $('#cm-trades').hidden = !M.allRows.length;
+    $('#cm-trades').hidden = !M.allRows.length || !M.tabs.length;
     const todo = logRows().filter((r) => logHit(r) && openAct(r.e)), late = todo.some((r) => lateAct(r.e)), ab = $('#cm-acts');
-    ab.textContent = `☑ Action items${todo.length ? ` (${todo.length})` : ''}`;
+    nameBtn(ab, null, todo.length);
     ab.classList.toggle('late', late);
     ab.classList.toggle('active', !!(cm.drawer && cm.drawer.acts && cm.drawer.acts !== 'check'));
     const said = saidDone().filter(logHit).length, cb = $('#cm-check');
     cb.hidden = !said;
-    cb.textContent = `${said} to check`;
+    nameBtn(cb, null, said);
     cb.classList.toggle('active', !!(cm.drawer && cm.drawer.acts === 'check'));
     const html = M.tabs.length ? tab('', 'All trades', 0, 0) + M.tabs.map((t) => tab(t.key, t.name, t.n, t.done)).join('') : '';
     if (box.innerHTML !== html) box.innerHTML = html;
     const on = box.querySelector('.active');
     if (on && box.scrollWidth > box.clientWidth) { const r = on.getBoundingClientRect(), b = box.getBoundingClientRect(); if (r.left < b.left || r.right > b.right) box.scrollLeft += r.left - b.left - 40; }
-    $('#cm-sort-trades').textContent = M.tabs.length ? 'Trades…' : '⇄ Sort into trades…';
   }
 
   /* ---------------- notes and action items ----------------
@@ -8858,7 +8924,7 @@
     const says = saysOpen(e) || (e.back && !e.done);
     if (e.back && !e.done) line.push(`<b class="lg-says">${esc(`${e.back.by} says it’s done${e.back.said ? `: ${e.back.said}` : ''}`)}</b>`);
     return `<div class="lg ${e.kind}${e.done ? ' done' : ''}${lateAct(e) ? ' late' : ''}${says ? ' says' : ''}">` +
-      (act ? `<button type="button" class="cm-chk lg-chk" data-log-chk="${esc(e.id)}" aria-pressed="${!!e.done}" aria-label="${e.done ? 'Done — tap to undo' : 'Done'}"></button>` : '<i class="lg-n" aria-hidden="true">✎</i>') +
+      (act ? `<button type="button" class="cm-chk lg-chk" data-log-chk="${esc(e.id)}" aria-pressed="${!!e.done}" aria-label="${e.done ? 'Done — tap to undo' : 'Done'}"></button>` : `<i class="lg-n" aria-hidden="true">${IC('pen')}</i>`) +
       `<button type="button" class="lg-t" data-log-edit="${esc(e.id)}" title="Change or delete it">${top}<span class="lg-x">${esc(e.text)}</span>${line.length ? `<span class="lg-l">${line.join(' · ')}</span>` : ''}` +
       `<span class="lg-w">${esc([`${act ? 'Added ' : ''}${logStamp(e.at)}`, e.by, e.ed ? `changed ${logStamp(e.ed)}` : ''].filter(Boolean).join(' · '))}</span></button>${show || ''}</div>`;
   }
@@ -8986,14 +9052,17 @@
   const itemKey = (it) => itRef(it) + (it.fin ? ':' + it.fin : '');
   const itemOpen = (it) => (cm.it != null ? cm.it === itemKey(it) : !!(cm.drawer && cm.drawer.col && cm.drawer.row != null) && (cm.list || []).length === 1);
   const itemMain = (it, i) => `<button type="button" class="cm-it-main" data-it="${i}" aria-expanded="${itemOpen(it)}" title="Its notes and action items">`;
+  /** Just this one, on the drawing or not (not said while every one of its kind is hidden). */
+  const itemHideBtn = (it) => (it.fin || it.todo || it.ob || !(it.a.hidden || (isMaterial(it.a) && materialShown(markupTypeKey(it.a)))) ? '' :
+    `<button type="button" class="btn small ib" data-hide="${esc(it.a.id)}" title="${it.a.hidden ? 'Show it on the drawing again' : 'Take just this one off the drawing: it stays on the list'}${it.a.type === 'count' ? ' (the whole count)' : ''}">${IC(it.a.hidden ? 'eye' : 'eyeoff')}<span>${it.a.hidden ? 'Unhide' : 'Hide'}</span></button>`);
   /** Under it: what's written on it, and when it's open, the buttons to add. */
   const itemLogHTML = (it, i) => {
     const l = itemLog(it).sort(logOrder).map((e) => logEntryHTML(e)).join('');
     if (i == null || !itemOpen(it)) return l ? `<div class="cm-lgs">${l}</div>` : '';
     return `<div class="cm-lgs open"><div class="lg-head"><b>Notes and action items</b> <span class="muted small">on this one only</span></div>${l}` +
-      `<div class="row gap"><button type="button" class="btn small" data-log-to="i:${i}" data-log-kind="note">＋ Note</button><button type="button" class="btn small" data-log-to="i:${i}" data-log-kind="act">＋ Action item</button></div></div>`;
+      `<div class="row gap"><button type="button" class="btn small" data-log-to="i:${i}" data-log-kind="note">＋ Note</button><button type="button" class="btn small" data-log-to="i:${i}" data-log-kind="act">＋ Action item</button>${itemHideBtn(it)}</div></div>`;
   };
-  const itemLogBtn = (i) => `<button type="button" class="cm-lg-b" data-log-to="i:${i}" title="Write a note or an action item on this one" aria-label="Note or action item">✎</button>`;
+  const itemLogBtn = (i) => `<button type="button" class="cm-lg-b" data-log-to="i:${i}" title="Write a note or an action item on this one" aria-label="Note or action item">${IC('pen')}</button>`;
   /** The mark on a cell, a room or a column: how many action items are open (red: one is overdue), a dot for notes. */
   function logMark(m) {
     if (!m || (!m.act && !m.note && !m.says)) return '';
@@ -9825,7 +9894,7 @@
   function typeChips(d, long) {
     const out = [];
     if (d.appr) out.push(`<span class="appr" style="--ap:${APPR_COLOR[d.appr] || '#78838f'}" title="${esc(['Submittal', d.sub, '—', d.appr].filter(Boolean).join(' '))}">${esc(long ? d.appr : APPR_SHORT[d.appr] || d.appr)}</span>`);
-    if (d.onsite) out.push(`<span class="dchip onsite" title="Arrived on site ${esc(dayOf(d.onsite))}">📦 ${esc(long ? dayOf(d.onsite) : shortDay(d.onsite))}</span>`);
+    if (d.onsite) out.push(`<span class="dchip onsite" title="Arrived on site ${esc(dayOf(d.onsite))}">${icIn('arrived')} ${esc(long ? dayOf(d.onsite) : shortDay(d.onsite))}</span>`);
     else if (d.ordered) out.push(`<span class="dchip" title="Ordered ${esc(dayOf(d.ordered))}">Ordered ${esc(long ? dayOf(d.ordered) : shortDay(d.ordered))}</span>`);
     return out.length ? `<span class="cm-tchips">${out.join('')}</span>` : '';
   }
@@ -9837,26 +9906,25 @@
     if (d.notes) rows.push(`<div class="dt-notes">${esc(d.notes)}</div>`);
     return rows.join('');
   }
-  /** The card at the top of the matrix list: an item's details and quantity; Edit, Arrived today, Mark up. */
-  function detailsCard(key, name, d, roomKey) {
-    const empty = !hasDetails(d), M = cm.model;
-    const kind = measureOf(key, M);
-    const sq = M && M.subjQty.get(key);
-    const inst = M && (M.finCodes.has(key) ? M.finInstalled.get(key) : sq && sq.done);
-    const qty = sq && sq.total.size
-      ? `<div class="dt-qty">📐 <b>${esc(fmtQ(sq.total))}</b> drawn${inst && inst.size ? ` · ${esc(fmtQ(inst))} installed` : ''}</div>`
-      : kind ? `<div class="dt-qty muted">📐 ${esc(MEASURES[kind].label)} — nothing drawn yet</div>` : '';
-    const room = roomKey ? ` data-mk-room="${esc(roomKey)}"` : '';
-    const mk = kind
-      ? MEASURES[kind].tools.map(([tool, label]) => `<button type="button" class="btn small mk" data-mk="${tool}" data-mk-key="${esc(key)}" data-mk-name="${esc(name)}"${room} title="Mark up ${esc(name)} on the plan: what you draw is its quantity">${label}</button>`).join('')
-      : `<button type="button" class="btn small mk" data-mk="?" data-mk-key="${esc(key)}" data-mk-name="${esc(name)}"${room}>📐 Mark up…</button>`;
-    return '<div class="cm-det">' +
-      `<div class="cm-det-head">${styleSwatch(key)}<b>${esc(name)}</b>${typeChips(d, true)}</div>` +
-      (empty ? '<div class="muted small">No details yet: specification, submittal and approval, RFI, ordered, arrived on site.</div>' : detailsBody(d)) + qty +
-      `<div class="row gap cm-det-acts">${mk}<button type="button" class="btn small" data-det-edit="${esc(key)}" data-det-name="${esc(name)}">${empty ? 'Add details…' : 'Edit details…'}</button>` +
-      `<button type="button" class="btn small" data-style-edit="${esc(key)}" data-det-name="${esc(name)}" title="Color, fill, line weight and style for every ${esc(name)}">${styleSwatch(key) || '🎨'} Style…</button>` +
-      (kind ? `<button type="button" class="btn small" data-vis="${esc(key)}">${materialShown(key) ? '👁 Shown' : '🚫 Hidden'}</button>` : '') +
-      (d.onsite ? '' : `<button type="button" class="btn small" data-det-today="${esc(key)}" title="Every ${esc(name)} arrived on site today">📦 Arrived today</button>`) + '</div></div>';
+  /** How much of an item is drawn, and how much of that is in: "12 EA drawn · 8 EA installed". */
+  function qtyText(key) {
+    const M = cm.model, kind = measureOf(key, M), sq = M && M.subjQty.get(key), inst = M && (M.finCodes.has(key) ? M.finInstalled.get(key) : sq && sq.done);
+    return sq && sq.total.size ? `${fmtQ(sq.total)} drawn${inst && inst.size ? ` · ${fmtQ(inst)} installed` : ''}` : kind ? `${MEASURES[kind].label}: nothing drawn yet` : '';
+  }
+  /** Its tools: mark it up, its details, its style, shown on the drawing or not, arrived. */
+  function itemTools(key, name, roomKey) {
+    const kind = measureOf(key, cm.model), d = typeDetails(key), k = esc(key), n = esc(name), room = roomKey ? ` data-mk-room="${esc(roomKey)}"` : '', on = materialShown(key);
+    return (kind ? MEASURES[kind].tools : [['?', 'Mark up', 'pen']]).map(([tool, label, icon]) => toolBtn(icon, label, `data-mk="${tool}" data-mk-key="${k}" data-mk-name="${n}"${room} title="Mark up ${n} on the plan: what you draw is its quantity"`)).join('') +
+      toolBtn('details', 'Details', `data-det-edit="${k}" data-det-name="${n}" title="${hasDetails(d) ? 'Its details' : 'Add its details'}: specification, submittal and approval, RFI, ordered, arrived on site"`) +
+      toolBtn('style', 'Style', `data-style-edit="${k}" data-det-name="${n}" title="Color, fill, line weight and style for every ${n}"`) +
+      (kind ? toolBtn(on ? 'eye' : 'eyeoff', on ? 'Shown' : 'Hidden', `data-vis="${k}" aria-pressed="${on}" title="${on ? 'Shown on the drawing — tap to hide' : 'Hidden on the drawing — tap to show'}"`) : '') +
+      (d.onsite ? '' : toolBtn('arrived', 'Arrived', `data-det-today="${k}" title="Every ${n} arrived on site today"`));
+  }
+  /** The card at the top of the matrix list: an item's details (none: no card); several finishes in it: each with its tools. */
+  function detailsCard(key, name, d, tools) {
+    if (!hasDetails(d) && !tools) return '';
+    const q = tools ? qtyText(key) : '';
+    return `<div class="cm-det"><div class="cm-det-head">${styleSwatch(key)}<b>${esc(name)}</b>${typeChips(d, true)}</div>${detailsBody(d)}${q ? `<div class="dt-qty">${esc(q)}</div>` : ''}${tools ? `<div class="tstrip" role="toolbar" aria-label="${esc(name)}">${itemTools(key, name)}</div>` : ''}</div>`;
   }
   const DETAIL_COLS = (S) => [
     { header: 'Specification', width: 34, style: S.wrap }, { header: 'Submittal #', width: 14, style: S.top }, { header: 'Approval', width: 17, style: S.top },
@@ -9869,9 +9937,9 @@
   };
   /* ---------------- quantities from the drawing: counts (EA), areas (SF), lengths (LF) ---------------- */
   const MEASURES = {
-    count: { label: 'Count (EA)', tools: [['count', '✚ Count']] },
-    area: { label: 'Area (SF)', tools: [['area', '⬠ Area'], ['arearect', '▭ Rectangle']] },
-    length: { label: 'Length (LF)', tools: [['polylength', '〰 Polylength'], ['length', '⟋ Length']] },
+    count: { label: 'Count (EA)', tools: [['count', 'Count', 'count']] },
+    area: { label: 'Area (SF)', tools: [['area', 'Area', 'area'], ['arearect', 'Rectangle', 'arearect']] },
+    length: { label: 'Length (LF)', tools: [['polylength', 'Polylength', 'polylength'], ['length', 'Length', 'length']] },
   };
   const TOOL_MEASURE = { count: 'count', area: 'area', arearect: 'area', volume: 'area', length: 'length', polylength: 'length', perimeter: 'length' };
   const ITEM_COLORS = ['#1565c0', '#2e7d32', '#ef6c00', '#6a1b9a', '#00838f', '#c62828', '#5d4037', '#ad1457', '#558b2f', '#283593', '#f9a825', '#00695c'];
@@ -10112,12 +10180,12 @@
     const tot = productTotal(p.item);
     const sc = scaleFor(state.current);
     let room;
-    if (state.pickRoom === true) room = '<button type="button" class="btn small cbi-pick picking" data-action="item-pick-room" title="Tap a room on the plan (tap here to stop)">📍 Tap a room…</button>';
+    if (state.pickRoom === true) room = '<button type="button" class="btn small cbi-pick picking" data-action="item-pick-room" title="Tap a room on the plan (tap here to stop)">' + icIn('pin') + ' Tap a room…</button>';
     else if (p.room) {
       const q = roomQty(p.item, p.room), on = !!(state.showIn && state.showIn[p.room]);
-      room = `<button type="button" class="btn small cbi-pick" data-action="item-pick-room" title="${esc(spaceText(p.roomPath))} — tap to pick another room">📍 <span class="cbi-rn">${esc(roomLabel(p.roomPath))}${p.roomPath && p.roomPath.work ? ` (${esc(p.roomPath.work)})` : ''}</span>${q.size ? ` · ${esc(fmtQ(q))}` : ''}</button>` +
-        `<button type="button" class="btn small cbi-show${on ? ' on' : ''}" data-action="item-show-here" aria-pressed="${on}" title="${on ? 'Everything marked up in this room is shown — tap to hide what\'s hidden elsewhere' : 'Show everything already marked up in this room'}">👁 What's here</button>`;
-    } else room = `<button type="button" class="btn small cbi-pick" data-action="item-pick-room" title="Tap the room you'll mark up in">📍 Pick room</button>`;
+      room = `<button type="button" class="btn small cbi-pick" data-action="item-pick-room" title="${esc(spaceText(p.roomPath))} — tap to pick another room">${icIn('pin')} <span class="cbi-rn">${esc(roomLabel(p.roomPath))}${p.roomPath && p.roomPath.work ? ` (${esc(p.roomPath.work)})` : ''}</span>${q.size ? ` · ${esc(fmtQ(q))}` : ''}</button>` +
+        `<button type="button" class="btn small cbi-show${on ? ' on' : ''}" data-action="item-show-here" aria-pressed="${on}" title="${on ? 'Everything marked up in this room is shown — tap to hide what\'s hidden elsewhere' : 'Show everything already marked up in this room'}">${icIn('eye')} What's here</button>`;
+    } else room = `<button type="button" class="btn small cbi-pick" data-action="item-pick-room" title="Tap the room you'll mark up in">${icIn('pin')} Pick room</button>`;
     el.innerHTML = `<i class="cm-sw" style="background:${esc(p.style.stroke)}"></i><span class="cbi-text"><b>${esc(p.subject)}</b>${tot.size ? ` · ${esc(fmtQ(tot))}` : ''}` +
       (p.tool !== 'count' ? ` · <span class="muted">${esc(sc.name || scaleName(sc))}</span>` : '') + '</span>' +
       `<span class="cbi-room">${room}</span>` +
@@ -10140,11 +10208,11 @@
     refreshTradeList();
     const r = await dialog({
       title: 'New item',
-      html: '<p class="muted small">A product to track in every space — cabinets, grab bars, LVT-1, wall tile… Choose how it\'s measured; then tap <b>📐</b> on its card to mark it up on the plan, and what you draw becomes its quantity.</p>',
+      html: '<p class="muted small">A product to track in every space — cabinets, grab bars, LVT-1, wall tile… Choose how it\'s measured; then open its column and tap its tool to mark it up on the plan, and what you draw becomes its quantity.</p>',
       fields: [
         { name: 'name', label: 'Name', value: '', attrs: { placeholder: 'e.g. Cabinets, Grab Bars, Wall tile WT-2', autocomplete: 'off' } },
         { name: 'measure', label: 'Quantity from the drawing', type: 'select', value: 'count', options: [...Object.entries(MEASURES).map(([k, m]) => ({ value: k, label: m.label })), { value: 'none', label: 'None — just check it off' }] },
-        { name: 'color', label: 'Color on the drawing (more style: 🎨 on its card)', type: 'color', value: ITEM_COLORS[Object.keys(state.itemTypes || {}).length % ITEM_COLORS.length] },
+        { name: 'color', label: 'Color on the drawing (more in its Style)', type: 'color', value: ITEM_COLORS[Object.keys(state.itemTypes || {}).length % ITEM_COLORS.length] },
         { name: 'trade', label: 'Trade', value: cm.trade && cm.trade[0] !== '~' ? shownTrade() : '', attrs: { list: 'punch-trades', autocomplete: 'off', placeholder: 'e.g. Windows, Light fixtures, Appliances (optional)' } },
         phaseField(cm.phase && cm.phase !== NO_PHASE ? cm.phase : ''),
         ...detailFields({}, null),
@@ -10443,7 +10511,7 @@
     bar.hidden = !on;
     if (!on) return;
     const n = new Set(Object.keys(state.showIn || {}).filter((k) => state.showIn[k])).size;
-    $('#here-info').textContent = `👁 Tap a room to see what's marked up in it${n ? ` · ${n} room${n > 1 ? 's' : ''} shown` : ''}`;
+    $('#here-info').textContent = `Tap a room to see what's marked up in it${n ? ` · ${n} room${n > 1 ? 's' : ''} shown` : ''}`;
     $('#here-clear').hidden = !n;
   }
   $('#here-bar').addEventListener('click', (e) => {
@@ -10463,7 +10531,7 @@
   const HW_FONTS = [...$('#hw-size').options].map((o) => +o.value);
   const nearestFont = (v) => HW_FONTS.reduce((best, s) => (Math.abs(s - v) < Math.abs(best - v) ? s : best), 10);
   const padFont = () => +$('#hw-size').value || 10;
-  const setPadFont = (v) => ($('#hw-size').value = String(nearestFont(+v || 10)));
+  const setPadFont = (v) => { $('#hw-size').value = String(nearestFont(+v || 10)); namePicks($('#hw')); };
   /** A Tab on the pad: an indent of non-breaking spaces (it shows on the drawing and in Bluebeam as it does here). */
   const HW_INDENT = '\u00a0\u00a0\u00a0\u00a0';
   /** The pad's font, bold and italic for text (remembered). */
@@ -10474,6 +10542,7 @@
   function applyPadFace() {
     const f = HW.face;
     $('#hw-font').value = f.font;
+    namePicks($('#hw'));
     $$('#hw-face [data-hw-face]').forEach((b) => setPressed(b, !!f[b.dataset.hwFace]));
     // the box shows the look
     const ta = $('#hw-text');
@@ -10567,6 +10636,7 @@
         sel.insertBefore(op, [...sel.options].find((x) => +x.value > fsz) || null);
       }
       sel.value = String(fsz);
+      namePicks($('#hw'));
       HW.faceKept = HW.face;
       HW.face = { font: s.font === 'times' || s.font === 'cour' ? s.font : 'helv', bold: !!s.bold, italic: !!s.italic };
     }
@@ -10620,13 +10690,13 @@
     $('#hw-tidy').hidden = HW.mode !== 'ink';
     setPressed($('#hw-tidy'), HW.tidy);
     // text: its own row (font, lists, keys); handwriting: Next line
-    $('#hw-tbar').hidden = HW.mode !== 'text';
+    $('#hw-tbar').hidden = $('#hw-face').hidden = HW.mode !== 'text';
     $('#hw-next').hidden = HW.mode !== 'ink';
     applyPadFace();
     const text = HW.mode === 'text';
     $('#hw-hint').innerHTML = text
-      ? 'Write in the box with <b>Apple Pencil</b> — iPad turns it into text as you write (Scribble: Settings › Apple Pencil). The blue cursor shows where you are; tap the box to move it. <b>Bullets</b> and <b>Numbering</b> make a list: <b>Enter</b> gives the next item, <b>Tab</b> makes it a child, ⇤ (Shift+Tab) backs out, Enter on an empty item ends the list. ⌫ deletes (hold it). <b>Keyboard</b> brings up the keyboard.'
-      : `Write big, on the lines${fingersScroll() ? ' — with <b>Apple Pencil</b> (a finger scrolls the page)' : ''}; the page gives you new lines as you go, or tap <b>Enter</b>. <b>✓ Place</b> puts it on the drawing, small and neat, at the size you pick. <b>Undo</b> takes back a stroke.`;
+      ? 'Write in the box with <b>Apple Pencil</b> — iPad turns it into text as you write (Scribble: Settings › Apple Pencil). The blue cursor shows where you are; tap the box to move it. <b>Bullets</b> and <b>Numbers</b> make a list: <b>Enter</b> gives the next item, <b>Indent</b> makes it a child, <b>Outdent</b> backs out, Enter on an empty item ends the list. <b>Delete</b> takes back a letter (hold it for more). <b>Keyboard</b> brings up the keyboard.'
+      : `Write big, on the lines${fingersScroll() ? ' — with <b>Apple Pencil</b> (a finger scrolls the page)' : ''}; the page gives you new lines as you go, or tap <b>Next line</b>. <b>✓ Place</b> puts it on the drawing, small and neat, at the size you pick. <b>Undo</b> takes back a stroke.`;
     if (text) padCaret();
     else sizePad();
     showPadTarget();
@@ -10953,7 +11023,7 @@
       if (state.sel === ref.id) state.sel = a.id;
       changed([a.page]);
       select(a.id);
-      return toast('Turned into text — ↶ Undo brings the handwriting back', 3500);
+      return toast('Turned into text — Undo brings the handwriting back', 3500);
     }
     commit(a);
     afterPlace(a);
@@ -11454,7 +11524,7 @@
     if (!M.hasSpaces) h += '<div class="cm-note">No spaces yet. Draw the floors, apartments and rooms in the <button class="linkish" data-cm-spaces>Spaces</button> panel — each one gets a row, with each of its levels in a column.</div>';
     h += looseNote('cm-note');
     if (!M.allRows.length || !M.any) {
-      h += '<div class="cm-empty"><b>Nothing to check off yet</b><p>Mark up what you track: for example a <b>Count</b> with the subject <i>Grab Bars</i> and a point on each one, or a cloud with the subject <i>Cabinets</i> in each kitchen. Every subject becomes a column.</p><p>Or put in what your photos show: <button class="linkish" data-cm-obs>📷 Observations…</button></p></div>';
+      h += '<div class="cm-empty"><b>Nothing to check off yet</b><p>Mark up what you track: for example a <b>Count</b> with the subject <i>Grab Bars</i> and a point on each one, or a cloud with the subject <i>Cabinets</i> in each kitchen. Every subject becomes a column.</p><p>Or put in what your photos show: <button class="linkish" data-cm-obs>Observations</button></p></div>';
     } else if (!M.cols.length && cm.phase) {
       h += `<div class="cm-empty"><b>Nothing in ${cm.phase === NO_PHASE ? 'no phase' : esc(cm.phase)}</b><p>Put items in this phase from their cards (tap a column heading), or <button class="linkish" data-ph-all>show all phases</button>.</p></div>`;
     } else if (!M.cols.length) {
@@ -11479,8 +11549,8 @@
       h += '<tr>';
       T.forEach((t, k) => (h += `<th class="cm-tc cm-corner${k === nT - 1 ? ' last' : ''}" style="${pin(k)}"${M.hasSpaces ? ' data-cm-order title="The order of the spaces…"' : ''}>${esc(tierName(t))}</th>`));
       M.cols.forEach((c, j) => {
-        h += `<th class="cm-col${c.fin ? ' fin' : ''}${cur.col === c.key && cur.row == null ? ' cur' : ''}${pc(j)}" data-c="${j}" title="${esc(c.obs ? `${c.todo ? `What’s to do${c.shows ? ', and what the photos show' : ''},` : 'What the photos show'} for ${c.name}, in every space` : `${c.name} in every space`)}${c.phase ? ` · ${esc(c.phase)}` : ''}">${logMark(M.marks.get(c.key))}${!byTrade && !cm.trade && c.trade && !c.obs ? `<span class="cm-cph tr">${esc(c.trade)}</span>` : ''}${(byTrade || !phased) && c.phase ? `<span class="cm-cph">${esc(c.phase)}</span>` : ''}<span class="cm-cn">${c.fin ? '' : styleSwatch(c.key)}${c.obs ? `<i class="cm-cam" aria-hidden="true">${c.todo ? '☑' : ''}${c.shows || !c.todo ? '📷' : ''}</i>` : ''}${esc(c.name)}</span><span class="cm-cc">${c.done}/${c.n}</span>${(c.kind === 'area' || c.kind === 'length') && c.qTot.size ? `<span class="cm-cq">${esc(fmtQ(c.qTot))}</span>` : ''}${cmBar(c.done, c.n)}${c.fin ? '' : typeChips(typeDetails(c.key))}` +
-          (!c.fin && c.kind ? `<button type="button" class="cm-eye${materialShown(c.key) ? ' on' : ''}" data-vis="${esc(c.key)}" title="${materialShown(c.key) ? 'Shown on the drawing — tap to hide' : 'Hidden on the drawing — tap to show'}">${materialShown(c.key) ? '👁' : '🚫'}</button>` : '') + '</th>';
+        h += `<th class="cm-col${c.fin ? ' fin' : ''}${cur.col === c.key && cur.row == null ? ' cur' : ''}${pc(j)}" data-c="${j}" title="${esc(c.obs ? `${c.todo ? `What’s to do${c.shows ? ', and what the photos show' : ''},` : 'What the photos show'} for ${c.name}, in every space` : `${c.name} in every space`)}${c.phase ? ` · ${esc(c.phase)}` : ''}">${logMark(M.marks.get(c.key))}${!byTrade && !cm.trade && c.trade && !c.obs ? `<span class="cm-cph tr">${esc(c.trade)}</span>` : ''}${(byTrade || !phased) && c.phase ? `<span class="cm-cph">${esc(c.phase)}</span>` : ''}<span class="cm-cn">${c.fin ? '' : styleSwatch(c.key)}${c.obs ? `<i class="cm-cam" aria-hidden="true">${c.todo ? IC('checklist') : ''}${c.shows || !c.todo ? IC('camera') : ''}</i>` : ''}${esc(c.name)}</span><span class="cm-cc">${c.done}/${c.n}</span>${(c.kind === 'area' || c.kind === 'length') && c.qTot.size ? `<span class="cm-cq">${esc(fmtQ(c.qTot))}</span>` : ''}${cmBar(c.done, c.n)}${c.fin ? '' : typeChips(typeDetails(c.key))}` +
+          (!c.fin && c.kind ? `<button type="button" class="cm-eye${materialShown(c.key) ? ' on' : ''}" data-vis="${esc(c.key)}" title="${materialShown(c.key) ? 'Shown on the drawing — tap to hide' : 'Hidden on the drawing — tap to show'}">${IC(materialShown(c.key) ? 'eye' : 'eyeoff')}</button>` : '') + '</th>';
       });
       h += '<th class="cm-pcol">Done</th></tr></thead><tbody>';
       if (!M.rows.length && !(M.nothing && !cm.filter && cm.show === 'all')) h += `<tr><td class="cm-none-row" colspan="${nT + M.cols.length + 1}">No spaces match.</td></tr>`;
@@ -11550,12 +11620,11 @@
     $$('#cm-show [data-cms]').forEach((b) => b.classList.toggle('active', b.dataset.cms === cm.show));
     $('#cm-sum').innerHTML = M.total ? `${M.done} of ${M.total} done · ${cmPct(M.done, M.total)}%${M.works.length > 1 ? `<span class="cm-wsum">${M.works.map((w) => `${workPill(w.work, NO_WORK)} ${w.done}/${w.n}`).join(' ')}</span>` : ''}` : '';
     $('#cm-undo').disabled = $('#rp-undo').disabled = !state.undo.length;
-    $('#cm-vis-mat').classList.toggle('active', !!state.showMaterials);
-    $('#cm-vis-sp').classList.toggle('active', state.showSpaces !== false);
+    press('#cm-vis-mat', !!state.showMaterials);
+    press('#cm-vis-sp', state.showSpaces !== false);
     renderPhaseControls();
     renderTradeBar(M);
-    const nLoose = looseObs().length;
-    $('#cm-obs').textContent = nLoose ? `📷 Observations (${nLoose})…` : '📷 Observations…';
+    nameBtn('#cm-obs', null, looseObs().length);
     const wrap = $('#cm-wrap'), d = cm.drawer;
     // (a big building, with a room's page over all of it: drawn when the page is closed, so each tap there is quick)
     if (!(d && d.row != null && d.col == null && M.rows.length * M.cols.length > 3000 && cmDrawerItems())) drawMatrix(M);
@@ -11622,18 +11691,12 @@
     }
     return `<div class="cm-it${it.done ? ' done' : ''}${cm.hit && cm.hit.has(a.id) ? ' hit' : ''}">` +
       `<button type="button" class="cm-chk" data-chk="${i}" aria-pressed="${it.done ? 'true' : 'false'}" aria-label="${it.done ? 'Done — tap to undo' : 'Check off'}"></button>` +
-      `${itemMain(it, i)}<b>${esc(cmItemName(it))}</b><span class="muted small">${esc(sheetText(it.page))}</span>` +
+      `${itemMain(it, i)}<b>${esc(cmItemName(it))}</b><span class="muted small">${esc(sheetText(it.page))}${a.hidden ? ' · hidden' : ''}</span>` +
       (!it.fin && a.comment && it.k < 0 && !a.punch ? `<span class="cm-it-note">${esc(a.comment.slice(0, 160))}</span>` : '') +
       (!it.fin && a.item ? `<span class="cm-it-own">This one: ${esc(factsText(a.item) || (a.item.spec ? 'its own specification' : 'its own notes'))}</span>` : '') +
       (it.done ? `<span class="cm-it-when">✓ Completed${info.when ? ' ' + esc(cmDay(info.when)) : ''}${info.by ? ' · ' + esc(info.by) : ''}</span>` : saysLine(it)) +
       '</button>' +
       (pin ? `<button type="button" class="cm-pin" data-pin="${esc(pin.id)}" style="--st:${G.PUNCH_COLORS[pin.punch.status || 'Open'] || '#777'}" title="Show punch item #${pin.punch.no}">#${pin.punch.no}</button>` : '') +
-      (!it.fin && (isMaterial(a) || a.hidden) ? (() => {
-        // dimmed while its whole material is hidden
-        const byMat = !a.hidden && isMaterial(a) && !materialShown(markupTypeKey(a));
-        const tip = a.hidden ? 'Hidden — tap to show it' : byMat ? `Hidden with every ${it.subject} — tap to hide just this one` : 'Tap to hide just this one';
-        return `<button type="button" class="cm-eye-sm${a.hidden ? '' : ' on'}${byMat ? ' dim' : ''}" data-hide="${esc(a.id)}" title="${esc(tip)}${a.type === 'count' ? ' (the whole count)' : ''}">${a.hidden ? '🚫' : '👁'}</button>`;
-      })() : '') +
       `<button type="button" class="btn small" data-go="${i}">Show</button></div>${itemLogHTML(it, i)}`;
   }
   /** A space's floor, wall, base and ceiling: what they are (typed here), and a check box when done. */
@@ -11653,9 +11716,9 @@
         (f.v && !f.na ? (() => {
           const dk = finTypeKey(f.v), dd = typeDetails(dk);
           const kind = measureOf(dk, cm.model) || (fin === 'floor' || fin === 'ceiling' ? 'area' : 'length');
-          const [tool, tl] = MEASURES[kind].tools[0];
-          return `<span class="cm-fin-det">${typeChips(dd)}${f.qty ? `<span class="dchip qty">📐 ${esc(fmtQ(f.qty))}</span>` : ''}` +
-            `<button type="button" class="btn small mk" data-mk="${tool}" data-mk-key="${esc(dk)}" data-mk-name="${esc(String(f.v).trim())}" data-mk-room="${esc(row.key)}" title="${esc(tl)}: draw ${esc(f.v)} in this room">📐 ${f.qty ? 'Measure more' : 'Measure'}</button>` +
+          const [tool, tl, icon] = MEASURES[kind].tools[0];
+          return `<span class="cm-fin-det">${typeChips(dd)}${f.qty ? `<span class="dchip qty">${esc(fmtQ(f.qty))}</span>` : ''}` +
+            `<button type="button" class="btn small ib mk" data-mk="${tool}" data-mk-key="${esc(dk)}" data-mk-name="${esc(String(f.v).trim())}" data-mk-room="${esc(row.key)}" title="${esc(tl)}: draw ${esc(f.v)} in this room">${IC(icon)}<span>${f.qty ? 'Measure more' : 'Measure'}</span></button>` +
             `<button type="button" class="linkish small" data-det-edit="${esc(dk)}" data-det-name="${esc(f.v)}">${hasDetails(dd) ? 'Details' : 'Add details'} for ${esc(f.v)}…</button></span>`;
         })() : '') + '</label>' +
         (pin ? `<button type="button" class="cm-pin" data-pin="${esc(pin.id)}" style="--st:${G.PUNCH_COLORS[pin.punch.status || 'Open'] || '#777'}" title="Show punch item #${pin.punch.no}">#${pin.punch.no}</button>` : '') +
@@ -11669,7 +11732,7 @@
     return items.length ? { items, n: items.length, done: items.filter((it) => it.done).length } : null;
   }
   /** An item's tools, to mark it up in this room. */
-  const roomTools = (row, c, work) => `<span class="cm-mkb">${(c.kind ? MEASURES[c.kind].tools : [['?', '📐 Mark up…']]).map(([tool, label]) => `<button type="button" class="btn small mk" data-mk="${tool}" data-mk-key="${esc(c.key)}" data-mk-name="${esc(c.name)}" data-mk-room="${esc(row.key)}"${work ? ` data-mk-work="${esc(work)}"` : ''} title="Mark up ${esc(c.name)} in ${esc(rowTitle(row))}">${label}</button>`).join('')}</span>`;
+  const roomTools = (row, c, work) => `<span class="cm-mkb">${(c.kind ? MEASURES[c.kind].tools : [['?', 'Mark up', 'pen']]).map(([tool, label, icon]) => `<button type="button" class="btn small ib mk" data-mk="${tool}" data-mk-key="${esc(c.key)}" data-mk-name="${esc(c.name)}" data-mk-room="${esc(row.key)}"${work ? ` data-mk-work="${esc(work)}"` : ''} title="Mark up ${esc(c.name)} in ${esc(rowTitle(row))}">${IC(icon)}<span>${label}</span></button>`).join('')}</span>`;
   /** What else you track, that isn't in this room yet, with the tools to mark it up here. */
   function cmMarkupHereHTML(row, work) {
     const cells = work == null ? row.cells : row.subs.find((x) => x.work === work).cells, tracked = cm.model.cols.filter((c) => !c.fin && !c.obs), cols = tracked.filter((c) => !markedUp(cells, c.key));
@@ -11719,17 +11782,21 @@
     const nDone = items.filter((it) => it.done).length;
     $('#cm-dtitle').textContent = row && col ? `${rowTitle(row)}${wn} · ${col.name}` : row ? rowTitle(row) + wn : `${col.name} — all spaces`;
     $('#cm-dsub').textContent = [!row || !col ? '' : row.path.length > 1 ? pathText(row.path.slice(0, -1)) : '', row && col && row.path.length ? `Location: ${spaceLocation(row.path)}` : '',
-      items.length ? `${nDone} of ${items.length} done` : ''].filter(Boolean).join(' · ');
+      items.length ? `${nDone} of ${items.length} done` : '', col && !col.fin && !col.obs ? qtyText(col.key) : ''].filter(Boolean).join(' · ');
     $('#cm-all').disabled = nDone === items.length;
     $('#cm-none').disabled = !nDone;
     const open = items.filter((it) => !it.done && !cmPinOf(it, pins)).length;
-    $('#cm-dpunch').textContent = `📍 Punch open (${open})`;
+    nameBtn('#cm-dpunch', null, open);
     $('#cm-dpunch').disabled = !open;
     const focused = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.finV : null;
     let h = '';
     if (col && !col.fin && !col.obs) h += cmTradePickHTML(col);
     if (col) h += cmPhasePickHTML(col);
-    if (col && !col.fin && !col.obs) h += detailsCard(col.key, col.name, typeDetails(col.key), row ? row.key : null);
+    let set = '';
+    if (col && !col.fin && !col.obs) {
+      h += detailsCard(col.key, col.name, typeDetails(col.key));
+      set = itemTools(col.key, col.name, row ? row.key : null);
+    }
     else if (col && col.fin) {
       // each finish in the column (LVT-1, CPT-1…) with its details
       const codes = new Map();
@@ -11737,8 +11804,10 @@
         const k = typeKeyOf(it);
         if (k && !codes.has(k)) codes.set(k, it.value.trim());
       }
-      for (const [k, v] of codes) h += detailsCard(k, v, typeDetails(k));
+      for (const [k, v] of codes) h += detailsCard(k, v, typeDetails(k), codes.size > 1);
+      if (codes.size === 1) set = itemTools(...codes.entries().next().value);
     }
+    if ($('#cm-dset').innerHTML !== set) $('#cm-dset').innerHTML = set;
     if (col) h += logCardHTML(row, col);
     if (row && col && !col.fin && !items.length) h += `<p class="muted small cm-nothing">No ${esc(col.name)} in ${esc(rowTitle(row))} yet — tap a tool above to mark it up here.</p>`;
     let last = null, lastWork = null;
@@ -11762,6 +11831,7 @@
     const list = $('#cm-items'), roomKey = row && !col ? row.key : '';
     const keep = focused && list.dataset.room === roomKey ? `[data-fin-v="${focused}"]` : null;
     setKeepingField(list, h || '<p class="muted small">Nothing here.</p>', keep);
+    stripsIn(list);
     fillObThumbs(list);
     list.dataset.room = roomKey;
     const plan = list.querySelector('.rp-plan');
@@ -11971,8 +12041,8 @@
     let right = '';
     const its = row.spaces.length > 0 || !!bandOf(row);
     if (its) {
-      right += '<section class="rp-card rp-where"><button type="button" class="rp-plan" data-room-go title="Show it on the drawing" aria-label="Show it on the drawing"></button><div class="cm-room-acts"><button type="button" class="btn small" data-room-go title="This room on the drawing">🗺 Show on plan</button>' +
-        `<button type="button" class="btn small cm-showin${on ? ' on' : ''}" data-showin="${esc(row.key)}" aria-pressed="${on}" title="Every markup in this room on the drawing — even what's hidden elsewhere">👁 ${on ? "Showing what's marked up here" : "Show what's marked up here"}</button></div></section>`;
+      right += '<section class="rp-card rp-where"><button type="button" class="rp-plan" data-room-go title="Show it on the drawing" aria-label="Show it on the drawing"></button><div class="cm-room-acts">' + `<button type="button" class="btn small ib" data-room-go title="This room on the drawing">${IC('plan')}<span>Show on plan</span></button>` +
+        `<button type="button" class="btn small ib cm-showin${on ? ' on' : ''}" data-showin="${esc(row.key)}" aria-pressed="${on}" title="Every markup in this room on the drawing — even what's hidden elsewhere">${IC('eye')}<span>${on ? "Showing what's marked up here" : "Show what's marked up here"}</span></button></div></section>`;
     }
     right += signCardHTML(row);
     const cap = (s) => [s.after ? 'After' : '', kids ? pathText(restOf(row, s.path)) : '', s.desc.split('\n')[0]].filter(Boolean).join(' · ') || cmDay(s.added);
@@ -12425,19 +12495,21 @@
     renderCompletion();
   });
   $('#p-log').addEventListener('click', logClick);
+  /** An item's tools, in the strip or on its card: true when it was one of them. */
+  function itemToolClick(e) {
+    const b = e.target.closest('[data-mk], [data-det-edit], [data-det-today], [data-style-edit], [data-vis]'), d = b && b.dataset;
+    if (!b) return false;
+    e.preventDefault();
+    if (d.mk) markupItem(d.mkKey, d.mkName, d.mk, d.mkRoom || null, d.mkWork || '');
+    else if (d.detEdit) editTypeDetails(d.detEdit, d.detName);
+    else if (d.detToday) setTypeDetails(d.detToday, { ...typeDetails(d.detToday), onsite: todayYMD() });
+    else if (d.styleEdit) editItemStyle(d.styleEdit, d.detName);
+    else toggleMaterial(d.vis);
+    return true;
+  }
+  $('#cm-dset').addEventListener('click', itemToolClick);
   $('#cm-items').addEventListener('click', (e) => {
-    if (logClick(e)) return;
-    const de = e.target.closest('[data-det-edit]');
-    if (de) {
-      e.preventDefault();
-      return editTypeDetails(de.dataset.detEdit, de.dataset.detName);
-    }
-    const dt = e.target.closest('[data-det-today]');
-    if (dt) return setTypeDetails(dt.dataset.detToday, { ...typeDetails(dt.dataset.detToday), onsite: todayYMD() });
-    const se = e.target.closest('[data-style-edit]');
-    if (se) return editItemStyle(se.dataset.styleEdit, se.dataset.detName);
-    const vb = e.target.closest('[data-vis]');
-    if (vb) return toggleMaterial(vb.dataset.vis);
+    if (logClick(e) || itemToolClick(e)) return;
     const hb = e.target.closest('[data-hide]');
     if (hb) {
       const a = state.annots.find((x) => x.id === hb.dataset.hide);
@@ -12454,11 +12526,6 @@
       const of = r && r.work ? sps.filter((x) => workOf(x) === r.work) : sps, sp = of.find((x) => x.page === state.current) || of[0] || sps[0] || (r && r.row && bandOf(r.row));
       if (sp) cmShow({ a: sp, k: -1, page: sp.page });
       return;
-    }
-    const mk = e.target.closest('[data-mk]');
-    if (mk) {
-      e.preventDefault();
-      return markupItem(mk.dataset.mkKey, mk.dataset.mkName, mk.dataset.mk, mk.dataset.mkRoom || null, mk.dataset.mkWork || '');
     }
     const op = e.target.closest('[data-ob-photo]'), oit = op && cm.list[+op.dataset.obPhoto];
     if (oit) {
@@ -12576,14 +12643,14 @@
     const name = cmSubject(a), d = detailsOf(a);
     $('#p-item-type').textContent = name;
     const q = markupQty(a, -1), tot = q ? productTotal(markupTypeKey(a)) : null;
-    const qline = q ? `<div class="dt-qty">📐 This one: <b>${esc(fmtNum(q.v, q.unit))} ${esc(q.unit)}</b>${tot && tot.size ? ` · ${esc(name)} in all: ${esc(fmtQ(tot))}` : ''}</div>` : '';
+    const qline = q ? `<div class="dt-qty">This one: <b>${esc(fmtNum(q.v, q.unit))} ${esc(q.unit)}</b>${tot && tot.size ? ` · ${esc(name)} in all: ${esc(fmtQ(tot))}` : ''}</div>` : '';
     $('#p-item-body').innerHTML = qline + (hasDetails(d)
       ? typeChips(d, true) + detailsBody(d) + (a.item ? `<div class="muted small p-item-own">This one: ${esc(factsText(a.item) || (a.item.spec ? 'its own specification' : 'its own notes'))}</div>` : '')
       : `<div class="muted small">No details for ${esc(name)} yet: specification, submittal and approval, RFI, ordered, arrived on site.</div>`);
     $('#p-item [data-action="item-edit-type"]').textContent = `Every ${name}…`;
     $('#p-item [data-action="item-arrived"]').hidden = !!d.onsite;
-    $('#p-item [data-action="item-style-from"]').textContent = `🎨 Use this style for every ${name}`;
-    $('#p-item [data-action="item-hide-one"]').textContent = a.hidden ? '👁 Show this one' : '🚫 Hide this one';
+    nameBtn('#p-item [data-action="item-style-from"]', `Use this style for every ${name}`);
+    nameBtn('#p-item [data-action="item-hide-one"]', a.hidden ? 'Show this one' : 'Hide this one', 0, a.hidden ? 'eye' : 'eyeoff');
     $('#p-item [data-action="item-hide-one"]').hidden = !a.hidden && !isMaterial(a);
   }
   /** The Trade box: every one of the same kind goes with it (several selected: just those). */
@@ -12813,7 +12880,7 @@
     const pr = dialog({
       title: `New punch item #${no}`,
       html: (here ? `<p class="punch-space"><span class="muted small">Space</span> <b>${esc(here)}</b></p>` : '') +
-        '<div class="punch-photos"><button type="button" class="btn" id="punch-photo-btn">📷 Take or choose a photo</button><div id="punch-photo-list" class="punch-thumbs"></div></div>',
+        '<div class="punch-photos"><button type="button" class="btn ib" id="punch-photo-btn"><i data-icon="camera"></i><span>Take or choose a photo</span></button><div id="punch-photo-list" class="punch-thumbs"></div></div>',
       fields: [
         { name: 'desc', label: 'Description', type: 'textarea', rows: 3, value: '', attrs: { placeholder: 'What needs to be fixed?' } },
         { name: 'trade', label: 'Trade / responsible', value: store.get('pe:lastTrade', ''), attrs: { list: 'punch-trades', placeholder: 'e.g. Drywall', autocomplete: 'off' } },
@@ -12835,7 +12902,7 @@
       list.innerHTML = (big ? `<img class="punch-big" src="${big}" alt="">` : '') +
         (recs.length > 1 ? thumbs.map((u, i) => (u ? `<img src="${u}" alt="" data-big="${i}"${i === k ? ' class="on"' : ''}>` : '')).join('') : '') +
         (recs.length ? `<span class="muted small">${recs.length} photo${recs.length > 1 ? 's' : ''}</span>` : '');
-      $('#punch-photo-btn').textContent = recs.length ? '📷 Add another photo' : '📷 Take or choose a photo';
+      nameBtn('#punch-photo-btn', recs.length ? 'Add another photo' : 'Take or choose a photo');
     };
     list.addEventListener('click', (e) => e.target.dataset.big != null && showPhotos(+e.target.dataset.big));
     $('#punch-photo-btn').addEventListener('click', () => {
@@ -12958,7 +13025,7 @@
       `<span class="att-ic pl-ic" data-thumb="${esc(pid || '')}">${pid ? '' : '—'}</span>` +
       `<span class="pl-main"><span class="pl-top"><b>#${p.no}</b><span class="pl-st" style="--st:${G.PUNCH_COLORS[st] || '#777'}">${esc(st)}</span>${checkChip(a)}${obsWho(p) ? `<span class="pl-trade">${esc(obsWho(p))}</span>` : ''}</span>` +
       `<span class="pl-desc">${a.comment ? esc(a.comment) : '<i class="muted">No description</i>'}</span>` +
-      `<span class="muted small">${esc([pageLabel(a.page), locParts(spacePath(a)).above.map((x) => x.name).join(' › '), punchLoc(a)].filter(Boolean).join(' · '))}${hasWorks() && spacePath(a).work ? ` ${workPill(spacePath(a).work)}` : ''}${n ? ` · 📷 ${n}` : ''}</span></span></div>`;
+      `<span class="muted small">${esc([pageLabel(a.page), locParts(spacePath(a)).above.map((x) => x.name).join(' › '), punchLoc(a)].filter(Boolean).join(' · '))}${hasWorks() && spacePath(a).work ? ` ${workPill(spacePath(a).work)}` : ''}${n ? ` · ${icIn('camera')} ${n}` : ''}</span></span></div>`;
   }
 
   /** A small JPEG's pixel size (for placing photos in Excel). */
@@ -13097,7 +13164,7 @@
     $('#pv-save').disabled = true;
     if (it.empty) {
       card.hidden = false;
-      card.innerHTML = '<p><b>No photo yet</b></p><p class="muted small">Take or choose one for this item.</p><button class="btn primary" data-pv-addphoto>📷 Add photo</button>';
+      card.innerHTML = '<p><b>No photo yet</b></p><p class="muted small">Take or choose one for this item.</p><button class="btn primary ib" data-pv-addphoto><i data-icon="camera"></i><span>Add photo</span></button>';
       return;
     }
     const m = await mediaStore.load(it.media);
@@ -13136,7 +13203,7 @@
     b.hidden = !it.setDesc;
     // on a punch item the item has the description; this one is the photo's own caption
     const cap = !!(a && a.punch), has = !!$('#pv-desc-text').textContent;
-    b.textContent = has ? (cap ? '✎ Edit photo caption' : '✎ Edit description') : cap ? '✎ Add a photo caption' : '✎ Add a description';
+    nameBtn(b, has ? (cap ? 'Edit photo caption' : 'Edit description') : cap ? 'Add a photo caption' : 'Add a description');
   }
   const writeHere = (force) => {
     Object.assign(pvw, { on: true, alone: false, asked: false, force: force || '' });
@@ -13270,8 +13337,8 @@
     if (pvw.kind !== 'obs') return;
     box.innerHTML = t
       ? `<button type="button" class="mx-done${t.at ? ' on' : ''}" data-mx="done" aria-pressed="${t.at ? 'true' : 'false'}"><i></i>${t.at ? 'Done' : 'Not done'}</button>` +
-        `<button type="button" class="mx-col" data-mx="col" title="Put it in another column">▦ ${esc(obsCol({ trade: row.querySelector('.pvw-t').value.trim(), track: t }))} ▾</button><button type="button" class="mx-off" data-mx="off" title="Out of the matrix (it stays on its photo)">Take off</button>`
-      : '<button type="button" class="mx-on" data-mx="on" title="Something to check off in its room, under its trade">▦ Track in Completion matrix</button>';
+        `<button type="button" class="mx-col" data-mx="col" title="Put it in another column">${icIn('matrix')} ${esc(obsCol({ trade: row.querySelector('.pvw-t').value.trim(), track: t }))} ▾</button><button type="button" class="mx-off" data-mx="off" title="Out of the matrix (it stays on its photo)">Take off</button>`
+      : '<button type="button" class="mx-on" data-mx="on" title="Something to check off in its room, under its trade">' + icIn('matrix') + ' Track in Completion matrix</button>';
   }
   async function writeMxTap(row, what) {
     const t = row.track, val = (q) => row.querySelector(q).value.trim();
@@ -13621,7 +13688,7 @@
     const cur = viewerMarkup();
     const list = $('#pv-dlist');
     list.innerHTML = shown.length ? shown.map((a) => punchRowHTML(a, cur && cur.id)).join('')
-      : `<p class="small pv-dempty">${items.length ? 'No items with this status.' : 'No punch items yet. Use 📍 Add to punch list below the photo, or the Punch tool on the drawing.'}</p>`;
+      : `<p class="small pv-dempty">${items.length ? 'No items with this status.' : 'No punch items yet. Use Add to punch list below the photo, or the Punch tool on the drawing.'}</p>`;
     list.querySelectorAll('[data-thumb]').forEach(async (el) => {
       const id = el.dataset.thumb;
       const url = id ? await mediaStore.thumbUrl(id) : null;
@@ -14179,7 +14246,7 @@
   }
   function previewOpts() {
     return {
-      statuses: $$('#pp-opts [data-ppst]').filter((x) => x.checked).map((x) => x.dataset.ppst),
+      statuses: $$('#pp-top [data-ppst]').filter((x) => x.checked).map((x) => x.dataset.ppst),
       allPhotos: $('#pp-allphotos').checked,
       plan: $('#pp-plan').checked,
     };
@@ -14465,7 +14532,7 @@
       const more = [
         left.photo && !bare.length && `${left.photo} open item${left.photo > 1 ? 's have' : ' has'} no photo`,
         left.hidden && `${left.hidden} open item${left.hidden > 1 ? `s${ofCon ? '' : ' with photos'} are` : `${ofCon ? '' : ' with a photo'} is`} hidden in the matrix (${ofCon ? '' : 'its search, phase or '}Columns…)`,
-        left.loose && `${left.loose} photo description${left.loose > 1 ? "s aren't" : " isn't"} in the matrix yet (📷 Observations… puts ${left.loose > 1 ? 'them' : 'it'} there)`,
+        left.loose && `${left.loose} photo description${left.loose > 1 ? "s aren't" : " isn't"} in the matrix yet (Observations puts ${left.loose > 1 ? 'them' : 'it'} there)`,
       ].filter(Boolean);
       $('#pp-note').textContent = more.length ? `Not in this report: ${more.join(' · ')}.` : '';
       $('#pp-note').hidden = !more.length;
@@ -14542,7 +14609,7 @@
     const names = [...new Set(list.map((e) => e.trade))].sort(tradeRank()), cons = [...new Set(list.map((e) => e.con))].sort(conRank());
     fillFor(sel, names, cons.some((c) => c !== NO_CON) ? cons : []);
     const only = sel.value.replace(/^con:/, ''), ofCon = sel.value !== only, mine = (e) => !only || (ofCon ? e.con : e.trade) === only, items = list.filter(mine), without = all.filter((e) => mine(e) && !e.after.length).length;
-    $('#pp-note').textContent = without ? `Not in this report: ${without} completed item${without > 1 ? 's have' : ' has'} no after photo yet. Open ${without > 1 ? "an item's" : 'its'} photo and tap 📷 After photo.` : '';
+    $('#pp-note').textContent = without ? `Not in this report: ${without} completed item${without > 1 ? 's have' : ' has'} no after photo yet. Open ${without > 1 ? "an item's" : 'its'} photo and tap After photo.` : '';
     $('#pp-note').hidden = !without;
     if (!items.length) return null;
     const now = new Date(), day = (iso) => { const d = new Date(iso); return iso && !isNaN(d) ? d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...(d.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) }) : ''; };
@@ -14740,7 +14807,7 @@
     const lines = d.lines.filter(mine), bySpace = spaceSorter(), acts = acts0.filter(mine).sort((x, y) => String(x.e.due || '9').localeCompare(String(y.e.due || '9')) || !x.path.length - !y.path.length || bySpace(x.path, y.path, x.page || 0, y.page || 0)), loose = looseObs().filter((x) => !x.h.x.after).length, punch = punchItems().filter((a) => !isTracked(a) && !a.punchOf).length;
     const off = [
       d.hidden && `${much(d.hidden, 'item')} in columns the matrix hides (Columns…)`,
-      !pics && loose && `${much(loose, 'photo description')} not in the matrix yet (📷 Observations… puts ${loose > 1 ? 'them' : 'it'} there)`,
+      !pics && loose && `${much(loose, 'photo description')} not in the matrix yet (Observations puts ${loose > 1 ? 'them' : 'it'} there)`,
       !pics && punch && `${much(punch, 'punch item')} on the punch list only`,
     ].filter(Boolean);
     $('#pp-note').textContent = off.length ? `Not in this report: ${off.join(' · ')}.` : '';
@@ -14875,7 +14942,7 @@
     const now = own.length ? signSig(signList(row).list) : '', bySpace = spaceSorter();
     const one = (s) => `<div class="sg-one"><span class="sg-ink">${inkSVG(s.ink)}</span><span class="sg-by"><b>✓ ${esc(s.name)}, ${esc(s.role)}</b><small>${esc(logStamp(s.at))} · ${esc(s.n ? doneOf(s.done, s.n).toLowerCase() : 'signed')}</small>${signSig(s.list) === now ? '' : '<small class="sg-old">The list has changed since it was signed</small>'}</span>` +
       `<button type="button" class="linkish small" data-sg-del="${esc(s.id)}">Remove</button></div>`;
-    return `<section class="rp-card rp-sign"><h3><span>Sign-off</span><button type="button" class="btn small" data-sg-open="${esc(row.key)}" title="The owner or the super signs for it, here">✍ Sign off…</button></h3>` +
+    return `<section class="rp-card rp-sign"><h3><span>Sign-off</span><button type="button" class="btn small ib" data-sg-open="${esc(row.key)}" title="The owner or the super signs for it, here">${IC('sign')}<span>Sign off…</span></button></h3>` +
       `${own.length ? own.map(one).join('') + `<button type="button" class="linkish small sg-page" data-sg-page="${esc(row.spaces.map((s) => s.id).join(' '))}">Signed page…</button>` : '<p class="muted small">Not signed yet.</p>'}` +
       `${inside.length ? `<div class="sg-in"><b>Signed inside it</b>${inside.sort((x, y) => bySpace(spacePath(x), spacePath(y), x.page, y.page)).map((a) => { const s = a.signs[a.signs.length - 1]; return `<button type="button" class="linkish small" data-rp-go="${esc(spKey(spacePath(a)))}">✓ ${esc(pathText(restOf(row, spacePath(a))))}</button> <small class="muted">${esc([...new Set(a.signs.map((x) => x.name))].join(', '))} · ${esc(mdy(s.at))}</small><br />`; }).join('')}</div>` : ''}</section>`;
   }
@@ -15042,11 +15109,18 @@
   const openSort = (o) => ((o.layout === 'trade' && o.sort === 'trade') || (o.sort === 'con' && !hasCons()) ? 'floor' : o.sort);
   function showOpenPref() {
     const o = { ...openPref(), ...(pp.kind === 'done' ? { layout: 'log' } : {}) };
-    $$('#pp-ropts [data-pp-layout]').forEach((b) => { b.classList.toggle('active', b.dataset.ppLayout === o.layout); b.setAttribute('aria-pressed', b.dataset.ppLayout === o.layout); });
+    $$('#pp-top [data-pp-layout]').forEach((b) => { b.classList.toggle('active', b.dataset.ppLayout === o.layout); press(b, b.dataset.ppLayout === o.layout); });
     $('#pp-sort').innerHTML = Object.entries(OPEN_SORTS).filter(([k]) => (k !== 'trade' || o.layout !== 'trade') && (k !== 'con' || hasCons())).map(([k, t]) => `<option value="${k}">${esc(t)}</option>`).join('');
     $('#pp-sort').value = openSort(o);
-    $('#pp-floors').hidden = $('#pp-sort').value !== 'floor';
-    $('#pp-each').hidden = !hasCons();
+    previewTools();
+  }
+  /** The strip's tools for the report that's shown (data-for: the kinds each one is for). */
+  function previewTools() {
+    for (const x of $$('#pp-top [data-for]')) {
+      x.hidden = !x.dataset.for.split(' ').includes(pp.kind) || (x.id === 'pp-each' && !hasCons()) || (x.id === 'pp-floors' && /^(open|done)$/.test(pp.kind) && $('#pp-sort').value !== 'floor');
+    }
+    $$('#pp-top [data-pp-full]').forEach((b) => { b.classList.toggle('active', b.dataset.ppFull === pp.kind); press(b, b.dataset.ppFull === pp.kind); });
+    namePicks($('#pp-top'));
   }
   /** What shows on it: ticked in a list, for the layout it's in. */
   async function openShow() {
@@ -15108,7 +15182,7 @@
     if (name) projects[state.docKey] = name;
     if (setOpenPref({ logo, line: r.line.trim(), by: r.by.trim(), projects: Object.fromEntries(Object.entries(projects).slice(-200)) })) buildPreview();
   }
-  $('#pp-ropts').addEventListener('click', async (e) => {
+  $('#pp-top').addEventListener('click', async (e) => {
     const l = e.target.closest('[data-pp-layout]'), full = e.target.closest('[data-pp-full]');
     if (full) {
       if (full.dataset.ppFull !== pp.kind) await openPreview(full.dataset.ppFull, 'same');
@@ -15126,7 +15200,11 @@
     } else if (e.target.closest('#pp-show')) openShow();
     else if (e.target.closest('#pp-names')) openNames();
   });
-  $('#pp-ropts').addEventListener('change', (e) => {
+  $('#pp-top').addEventListener('change', (e) => {
+    if (pp.kind === 'punch') {
+      clearTimeout(pp.timer);
+      return void (pp.timer = setTimeout(buildPreview, 250));
+    }
     if (e.target.id === 'pp-week') return buildPreview();
     if (e.target.id === 'pp-sort') setOpenPref({ sort: e.target.value });
     showOpenPref();
@@ -15656,29 +15734,23 @@
       // its photos' words may not be on the list yet: that's the way there
       const loose = looseObs().length;
       if (loose) return obsToMatrix();
-      return toast(trackItems().some((it) => !it.done && tradeHit(it.tk)) ? 'None of the open items has a photo yet — attach one, or use the Photo Pin' : 'Nothing is open on the completion list — describe your photos, then put them in the matrix with 📷 Observations…', 6000);
+      return toast(trackItems().some((it) => !it.done && tradeHit(it.tk)) ? 'None of the open items has a photo yet — attach one, or use the Photo Pin' : 'Nothing is open on the completion list — describe your photos, then put them in the matrix with Observations', 6000);
     }
     if ((kind === 'complete' || kind === 'pics') && !trackItems().length && !logRows().length && !state.annots.some((a) => a.photos || a.media || a.signs)) return toast('Nothing on the completion list yet. Mark things up in your spaces (cabinets, windows, lights…): each is an item to check off, and the report comes from that', 7000);
     if (kind === 'week' && !weekItems().length) return toast('Nothing in the Completion matrix yet: that’s where the progress comes from', 5000);
-    if (kind === 'done' && !openItems(true).closed.some((e) => e.after.length)) return toast('No after photos yet. Open an item’s photo and tap 📷 After photo', 7000);
+    if (kind === 'done' && !openItems(true).closed.some((e) => e.after.length)) return toast('No after photos yet. Open an item’s photo and tap After photo', 7000);
     pp.kind = kind;
     $('#print-preview').hidden = false;
     $('#pp-title').textContent = kind === 'complete' ? 'Completion report' : kind === 'pics' ? 'Picture report' : kind === 'sign' ? 'Signed page' : kind === 'open' ? 'Open items report' : kind === 'done' ? 'Before and after photos' : kind === 'week' ? 'Weekly progress' : kind === 'punch' ? 'Punch list — print preview' : kind === 'index' ? 'Sheet index — print preview' : 'Drawing with markups — print preview';
-    $('#pp-opts').hidden = kind !== 'punch';
     const full = kind === 'complete' || kind === 'pics';
-    $('#pp-ropts').hidden = !['open', 'done', 'week', 'sign'].includes(kind) && !full;
-    for (const [c, on] of [['week', kind === 'week'], ['sign', kind === 'sign'], ['full', full]]) $('#pp-ropts').classList.toggle(c, on);
     if (kind === 'sign') pp.signs = forCon;
     if (full) {
       if (!forCon) { // ('same': the other of the two, for the same trade or contractor)
         $('#pp-trade').value = '';
         $('#pp-trade').dataset.sig = '';
       }
-      $('#pp-floors').hidden = false;
-      $$('#pp-ropts [data-pp-full]').forEach((b) => { b.classList.toggle('active', b.dataset.ppFull === kind); b.setAttribute('aria-pressed', b.dataset.ppFull === kind); });
     }
     if (kind === 'week') $('#pp-week').innerHTML = '';
-    $('#pp-ropts').classList.toggle('done', kind === 'done');
     $('#pp-note').hidden = true;
     if (kind === 'done') {
       $('#pp-trade').value = '';
@@ -15694,7 +15766,9 @@
       } else sel.value = '';
       showOpenPref();
     }
-    $('#pp-print').textContent = isIOS ? 'Share / Print…' : 'Print…';
+    nameBtn('#pp-print', isIOS ? 'Share, print' : 'Print', 0, isIOS ? 'share' : 'printer');
+    previewTools();
+    $('#pp-strip').scrollLeft = 0;
     await buildPreview();
   }
   async function buildPreview() {
@@ -15733,6 +15807,7 @@
     const wrap = $('#pp-pages');
     wrap.innerHTML = '';
     $('#pp-info').textContent = `${doc.numPages} page${doc.numPages > 1 ? 's' : ''} · ${fmtSize(bytes.length)}`;
+    namePicks($('#pp-top')); // (its trades and its weeks, as listed while it was made)
     const maxW = Math.max(240, Math.min(900, wrap.clientWidth - 32));
     pp.io = new IntersectionObserver((entries) => {
       for (const en of entries) {
@@ -15781,10 +15856,6 @@
     if (!$('#con-lists').hidden) makeConLists(true); // (back on them: what changed on the report is on them too)
   }
   $('#pp-close').addEventListener('click', closePreview);
-  $('#pp-opts').addEventListener('change', () => {
-    clearTimeout(pp.timer);
-    pp.timer = setTimeout(buildPreview, 250);
-  });
   const shareOrDownload = (f) => {
     if (isIOS && navigator.canShare && navigator.canShare({ files: [f] })) {
       navigator.share({ files: [f] }).catch((e) => e && e.name !== 'AbortError' && download(f, f.name));
@@ -18376,8 +18447,10 @@
     selBar.querySelector('#sel-sheets').hidden = !(list.length === 1 && list[0].type === 'space' && state.pages.length > 1);
     selBar.hidden = false;
     const w = selBar.offsetWidth, h = selBar.offsetHeight, gap = 26; // clear of the handles
+    const left = Math.max(v.left, $('#dock').getBoundingClientRect().right); // (a panel lies over the drawing on a small screen)
+    if (left > v.left && v.right - left < w + 12) return void (selBar.hidden = true); // no room beside it: it's there when the panel is closed
     const y = u.y0 - gap - h >= v.top + 2 ? u.y0 - gap - h : u.y1 + gap + h <= v.bottom - 2 ? u.y1 + gap : v.top + 6;
-    selBar.style.left = `${Math.round(Math.max(v.left + 6, Math.min(v.right - w - 6, (Math.max(u.x0, v.left) + Math.min(u.x1, v.right)) / 2 - w / 2)))}px`;
+    selBar.style.left = `${Math.round(Math.max(left + 6, Math.min(v.right - w - 6, (Math.max(u.x0, left) + Math.min(u.x1, v.right)) / 2 - w / 2)))}px`;
     selBar.style.top = `${Math.round(y)}px`;
   }
   viewer.addEventListener('scroll', placeSelBar);
@@ -18659,7 +18732,7 @@
       }
       layerOptions($('#p-layer'), a.layer || '');
       $('#p-layer').disabled = !!a.locked;
-      $('#p-lock').textContent = a.locked ? '🔓 Unlock' : '🔒 Lock';
+      nameBtn('#p-lock', a.locked ? 'Unlock' : 'Lock', 0, a.locked ? 'unlock' : 'lock');
       $('#p-lock').setAttribute('aria-pressed', a.locked ? 'true' : 'false');
       P.subject.disabled = P.label.disabled = P.text.disabled = !!a.locked;
       if (document.activeElement !== P.subject) P.subject.value = a.subject || '';
@@ -18779,7 +18852,7 @@
     const on = !!(state.showIn && state.showIn[spaceKeyOf(a)]), sb = $('#p-space-showin');
     sb.classList.toggle('on', on);
     sb.setAttribute('aria-pressed', on ? 'true' : 'false');
-    sb.textContent = on ? "👁 Showing what's marked up here" : "👁 Show what's marked up here";
+    nameBtn(sb, on ? "Showing what's marked up here" : "Show what's marked up here");
     $('#p-space-info').innerHTML = `${path.length > 1 ? `In <b>${esc(spaceText(path.slice(0, -1)))}</b><br>` : ''}Location <b>${esc(spaceLocation(path))}</b><br>${inside.length} markup${inside.length === 1 ? '' : 's'} inside${on2.some((x) => x !== a && x.page === a.page) ? `, ${inside.filter((x) => x.page === a.page && G.pointInPoly(anchorOf(x), a.points)).length} of them in this outline` : ''}${inside.some((x) => x.punch) ? ` · ${inside.filter((x) => x.punch).length} punch` : ''}${m ? ` · ${esc(m.text)}` : ''}`;
     renderSpaceFin(a);
   }
@@ -18921,7 +18994,7 @@
     const say = (it) => (it.obs && it.obs.length ? it.obs.map((o) => obsShow(a, o)).join('\n') : it.desc || '');
     const loose = looseObs(a).length;
     $('#p-obs-mx').hidden = !loose;
-    $('#p-obs-mx').textContent = `▦ Track in Completion${loose > 1 ? ` (${loose})` : ''}…`;
+    nameBtn('#p-obs-mx', `Track in Completion${loose > 1 ? ` (${loose})` : ''}…`);
     const key = a.id + '|' + items.map((x) => x.media + ':' + say(x)).join('|');
     if (strip.dataset.key === key) return;
     strip.dataset.key = key;
@@ -19132,9 +19205,9 @@
     $('#pm-demo').checked = nOld > 0 && nOld === many.filter(isTracked).length;
     $('#pm-demo').indeterminate = nOld > 0 && !$('#pm-demo').checked;
     const nLocked = many.filter((a) => a.locked).length;
-    $('#pm-lock').textContent = nLocked === many.length ? '🔓 Unlock all' : '🔒 Lock all';
+    nameBtn('#pm-lock', nLocked === many.length ? 'Unlock all' : 'Lock all', 0, nLocked === many.length ? 'unlock' : 'lock');
     $('#pm-locked').hidden = !nLocked;
-    $('#pm-locked').textContent = nLocked === many.length ? '🔒 All locked: they can\'t be moved, changed or deleted' : `🔒 ${nLocked} of them locked: those stay as they are`;
+    $('#pm-locked').innerHTML = `${icIn('lock')} ${nLocked === many.length ? 'All locked: they can\'t be moved, changed or deleted' : `${nLocked} of them locked: those stay as they are`}`;
     $('#pm-subject').disabled = nLocked === many.length;
     $('#pm-tidy').hidden = !many.some((a) => a.type === 'pen');
   }
@@ -19422,8 +19495,8 @@
     const pr = dialog({
       title: 'Page labels',
       html: '<p class="muted small">Sheet numbers (A-101, A-102…) instead of 1, 2, 3: on the thumbnails, the page box, the lists and the exports. They\'re saved in the PDF, where Bluebeam shows them too.</p>' +
-        '<div class="pl-acts"><button type="button" class="btn small" data-pl="region" title="Read each page\'s sheet number from a box you draw on the title block">📐 From the title block…</button>' +
-        '<button type="button" class="btn small" data-pl="pages" title="Type or fix each page\'s label">✎ Page by page…</button>' +
+        '<div class="pl-acts"><button type="button" class="btn small" data-pl="region" title="Read each page\'s sheet number from a box you draw on the title block">From the title block…</button>' +
+        '<button type="button" class="btn small" data-pl="pages" title="Type or fix each page\'s label">Page by page…</button>' +
         '<button type="button" class="btn small" data-pl="reset" title="Back to 1, 2, 3">Reset to 1, 2, 3</button></div>',
       fields: [
         { name: 'which', label: 'Pages', type: 'select', value: n > 1 ? 'all' : 'this', options: [{ value: 'this', label: `This page (${cur + 1}: ${pageLabel(cur)})` }, { value: 'all', label: `All pages (1–${n})` }, { value: 'range', label: 'From … to …' }] },
@@ -19695,11 +19768,11 @@
       h += `<div class="bm-row${key === state.bmSel ? ' sel' : ''}" data-bm="${key}" style="padding-left:${4 + depth * 16}px" title="${esc(title)}${lab ? ` — page ${esc(lab)}` : ''}">` +
         (kids ? `<button type="button" class="bm-tw" data-bm-tw="${key}" aria-label="${b.open === false ? 'Open' : 'Close'}">${b.open === false ? '▸' : '▾'}</button>` : '<span class="bm-tw"></span>') +
         `<span class="bm-main"><span class="bm-title">${esc(title)}</span>${long ? `<span class="bm-sub">${esc(lab)}</span>` : ''}</span>` +
-        (show && !long ? `<span class="bm-pg">${esc(lab)}</span>` : !lab && b.url ? '<span class="bm-pg">🔗</span>' : '') + '</div>';
+        (show && !long ? `<span class="bm-pg">${esc(lab)}</span>` : !lab && b.url ? `<span class="bm-pg">${icIn('link')}</span>` : '') + '</div>';
       if (kids && b.open !== false) walk(b.items, path.concat(k), depth + 1);
     });
     walk(list, [], 0);
-    box.innerHTML = h || '<div class="bm-empty"><b>No bookmarks yet</b><p class="muted small"><b>＋</b> adds one for the page you\'re on. <b>Create…</b> makes one for every sheet, from its page label or from the title block. They\'re saved in the PDF for Bluebeam.</p></div>';
+    box.innerHTML = h || '<div class="bm-empty"><b>No bookmarks yet</b><p class="muted small"><b>Add</b> makes one for the page you\'re on. <b>Create all</b> makes one for every sheet, from its page label or from the title block. They\'re saved in the PDF for Bluebeam.</p></div>';
     const sel = bmAt(state.bmSel);
     const can = { edit: !!sel, del: !!sel, up: !!sel && sel.k > 0, down: !!sel && sel.k < sel.list.length - 1, in: !!sel && sel.k > 0, out: !!sel && sel.path.length > 1 };
     $$('#pg-bookmarks [data-bm-act]').forEach((b) => {
@@ -21442,7 +21515,7 @@
     const sheetOpts = (sel, none) => (none ? `<option value=""${sel == null ? ' selected' : ''}>— not linked —</option>` : '') +
       asr.rows.map((r) => `<option value="${r.page}"${sel === r.page ? ' selected' : ''}>${esc(rowName(r))}</option>`).join('');
     const nWas = asr.links.filter((l) => leftBefore(l)).length;
-    let h = '<div class="asr-intro"><p>Every place the drawings name another sheet of this set. Check each goes to the right sheet: the picture is the spot on the drawing (<b>👁 Show</b> takes you there). ' +
+    let h = '<div class="asr-intro"><p>Every place the drawings name another sheet of this set. Check each goes to the right sheet: the picture is the spot on the drawing (<b>Show</b> takes you there). ' +
       'Untick one to leave it out, or pick another sheet. They go by the sheet numbers on the Index tab.</p>' +
       `<div class="asr-opts">${chkHTML('links', o.links, 'Make the links')}<span class="muted small">${asr.links.length} found${nWas ? ` · ${nWas} left out last time, unticked` : ''}${asr.missing.length ? ` · ${asr.missing.length} sheet number${asr.missing.length > 1 ? 's' : ''} not in this set` : ''}</span>` +
       (asr.links.length ? '<button type="button" class="btn small" data-asr="all-on">Tick all</button><button type="button" class="btn small" data-asr="all-off">Untick all</button>' : '') + '</div></div>';
@@ -21458,7 +21531,7 @@
         cropHTML(l.page, l.box, 'link') +
         (lo ? `<span class="asr-txtc">${txt}<span class="asr-ck${lo.checked ? '' : ' was'}" title="${lo.checked ? 'Checked in the Index Report: not a link' : 'Unticked the last time Auto Sheets ran'}">${lo.checked ? '✓ Checked: left out' : 'Left out last time'}</span></span>` : txt) + '<span class="asr-arrow">→</span>' +
         `<select data-asr-to="${esc(l.key)}" aria-label="Goes to">${sheetOpts(to, miss)}</select>` +
-        `<button type="button" class="btn small" data-asr-show="${esc(l.key)}" title="See it on the drawing">👁 Show</button></div>`;
+        `<button type="button" class="btn small" data-asr-show="${esc(l.key)}" title="See it on the drawing">Show</button></div>`;
     };
     h += '<div class="asr-links">';
     for (const [pg, list] of [...by.entries()].sort((a, b) => a[0] - b[0])) {
@@ -23420,7 +23493,14 @@
     const leads = list.filter((x) => leadOf(x) === x);
     if (scdView === 'sched' && !schedById(scdSel)) scdView = 'home'; // gone (deleted): every schedule
     const lead = scdView === 'sched' ? leadOf(schedById(scdSel)) : null;
-    const shown = lead ? `sched|${lead.id}` : 'home';
+    const shown = lead ? `sched|${lead.id}` : 'home', strip = $('#scd-strip');
+    if (lead) strip.dataset.sid = lead.id;
+    else delete strip.dataset.sid;
+    strip.querySelectorAll('[data-one]').forEach((b) => (b.hidden = !lead));
+    if (lead) $('#scd-show').hidden = !lead.parts.some((q) => state.pages[q.page]);
+    press('#scd-box', !!(lead && lead.box && lead.box.built));
+    $('#scd-read').classList.toggle('primary', !lead);
+    if (shown !== scdShown) strip.scrollLeft = 0;
     if (shown !== scdShown) scdPicOpen.clear(); // another page: As on the drawing shut
     scdFresh.forEach((id) => scdPicOpen.add(id));
     scdFresh = [];
@@ -23499,7 +23579,7 @@
       `<span class="scd-crumb here" aria-current="page"><i data-icon="schedules"></i><span class="scd-hn">${esc(lead.name || 'Schedule')}</span></span></nav>`;
     if (scdNote) h += `<p class="scd-note">${esc(scdNote)}</p>`;
     tables.forEach((t, k) => (h += scdTableHTML(t, k, tables)));
-    h += `<div class="scd-more" data-sid="${esc(lead.id)}"><button type="button" class="btn small" data-scd="readinto" title="Read another table of this schedule from the drawing — its own headings — on any sheet">+ A table from the drawing…</button><span class="muted small">${tables.length > 1 ? `its ${tables.length} tables: one schedule — their tags counted together, their tools in one Tool Chest set` : 'another table in it, with its own headings (the water heaters with the plumbing fixtures)'}</span></div>`;
+    if (tables.length > 1) h += `<p class="scd-more muted small">Its ${tables.length} tables are one schedule: their tags are counted together, their tools are in one Tool Chest set.</p>`;
     return h + countHTML(lead);
   }
   /** One table of a schedule: its name (the schedule's, for its first), its details (kind, its tags' column, where they
@@ -23515,7 +23595,7 @@
     let h = `<section class="scd-table${many ? ' scd-many' : ''}" data-sid="${esc(t.id)}"><div class="scd-thead2"><div class="scd-tleft">` +
       (many ? `<div class="scd-thead">Table ${ti + 1} of ${tables.length}</div>` : '') +
       `<input type="text" class="scd-name scd-titlein"${id('scd-name')} value="${esc(t.name)}" aria-label="${many ? 'The table\'s name' : 'The schedule\'s name'}" title="Its name — type to change it" autocomplete="off" spellcheck="false" /></div>` +
-      `<div class="scd-tacts">${first ? `<button type="button" class="btn small primary" data-scd="take" title="Pick the sheets, then count its tags on them">Takeoff…</button><button type="button" class="btn small" data-scd="toolbox" title="A tool for each of its items in the Tool Chest: pick one, then mark it on the drawing">${t.box && t.box.built ? 'Edit toolbox…' : 'Build toolbox…'}</button>` : ''}${from.length ? '<button type="button" class="btn small" data-scd="show" title="Where it was read — every part of it — lit up on the drawing">Show on the drawing</button>' : ''}` +
+      `<div class="scd-tacts">${!first && from.length ? '<button type="button" class="btn small" data-scd="show" title="Where it was read — every part of it — lit up on the drawing">Show on the drawing</button>' : ''}` +
       `<div class="menu-wrap"><button type="button" class="btn small scd-morebtn" data-menu="${esc(menu)}" aria-haspopup="true" aria-label="More for ${esc(t.name)}" title="More: its headings, join it, put it in another schedule, file it, delete it">⋯</button>` +
       `<div class="menu right scd-menu" id="menu-${esc(menu)}" role="menu" hidden>` +
       '<button type="button" role="menuitem" data-scd="hdrrow" title="Its headings are really its first row (a line item, as a schedule\'s next part has no headings of its own): down into its rows">Headings are a row</button>' +
@@ -25498,7 +25578,7 @@
     author: { name: 'Author', key: (r) => r.author || '' },
     date: { name: 'Date', key: (r) => ymdOf(r.date), text: (v) => dayOf(v), order: (v) => v, blank: '(no date)' },
     status: { name: 'Status', key: (r) => r.a.status || '', blank: 'None' },
-    locked: { name: 'Locked', key: (r) => (r.a.locked ? 'yes' : 'no'), text: (v) => (v === 'yes' ? '🔒 Locked' : 'Not locked') },
+    locked: { name: 'Locked', key: (r) => (r.a.locked ? 'yes' : 'no'), text: (v) => (v === 'yes' ? 'Locked' : 'Not locked') },
     layer: { name: 'Layer', key: (r) => r.a.layer || '', blank: '(no layer)' },
     photos: { name: 'Photos', key: (r) => (r.photos ? 'yes' : 'no'), text: (v) => (v === 'yes' ? 'With photos' : 'No photos') },
   };
@@ -25551,9 +25631,9 @@
       .map((r) => `<tr data-id="${r.a.id}" class="${r.a.id === state.sel || many.has(r.a.id) ? 'sel' : ''}"><td>${r.idx}</td><td>${esc(r.subject)}${checkChip(r.a)}</td><td title="Page ${r.page}">${esc(r.pageLabel)}</td><td title="${esc(r.space)}">${esc(r.space)}</td>` +
         `<td title="${esc(r.label)}">${esc(r.label)}</td><td>${esc(r.measure)}</td><td><span class="swatch" style="background:${esc(r.a.style.stroke)}"></span></td>` +
         `<td>${esc(r.author)}</td><td>${r.date ? esc(new Date(r.date).toLocaleString()) : ''}</td><td>${esc(r.status)}</td>` +
-        `<td class="ph-col">${r.photos ? `<button class="ph-count" data-list-photos="${r.a.id}" title="View photos">📷 ${r.photos}</button>` : ''}</td>` +
+        `<td class="ph-col">${r.photos ? `<button class="ph-count" data-list-photos="${r.a.id}" title="View photos">${icIn('camera')} ${r.photos}</button>` : ''}</td>` +
         `<td title="${esc(r.layer)}">${esc(r.layer)}</td>` +
-        `<td class="lock-col"><button type="button" class="lock-tog${r.locked ? ' on' : ''}" data-list-lock="${r.a.id}" aria-pressed="${r.locked ? 'true' : 'false'}" title="${r.locked ? 'Locked — tap to unlock' : 'Tap to lock it'}">${r.locked ? '🔒' : '🔓'}</button></td>` +
+        `<td class="lock-col"><button type="button" class="lock-tog${r.locked ? ' on' : ''}" data-list-lock="${r.a.id}" aria-pressed="${r.locked ? 'true' : 'false'}" title="${r.locked ? 'Locked — tap to unlock' : 'Tap to lock it'}">${IC(r.locked ? 'lock' : 'unlock')}</button></td>` +
         `<td title="${esc(r.comment)}">${esc(r.comment)}</td></tr>`)
       .join('');
     if (attachStale || !$('[data-body="attach"]').hidden) renderAttachments();
@@ -25573,9 +25653,9 @@
     });
     const cf = $('#col-filters');
     cf.hidden = !on.length;
-    if (on.length) $('#col-filters-what').textContent = `Showing ${rows.length} of ${state.annots.filter(listed).length} — filtered by ${on.map((k) => COL_FILTERS[k].name).join(', ')}`;
+    $('#col-filters-what').textContent = on.length ? `Showing ${rows.length} of ${state.annots.filter(listed).length} — filtered by ${on.map((k) => COL_FILTERS[k].name).join(', ')}` : '';
     const sa = $('#list-select-all');
-    sa.textContent = rows.length > 1 ? `Select all ${rows.length}` : 'Select all';
+    nameBtn(sa, rows.length > 1 ? `Select all ${rows.length}` : 'Select all');
     sa.disabled = !rows.length;
   }
 
@@ -27773,7 +27853,7 @@
     setFullKeyboard(false);
     PE.keyboard.hide();
     if (el) { el.blur(); el.focus({ preventScroll: true }); } // its own follows a fresh focus
-    toast(`${PE.keyboard.other} from now on. If only a small bar or a small keyboard comes, tap ⌨ Full keyboard.`, 5000);
+    toast(`${PE.keyboard.other} from now on. If only a small bar or a small keyboard comes, tap Full keyboard.`, 5000);
   };
   PE.keyboard.onHide = (el) => {
     putAway = el;
@@ -30628,6 +30708,7 @@
   function activateTab(name, quiet) {
     dock = dockLast = name;
     $('#app').classList.remove('no-dock');
+    placeSelBar();
     $('#dock-name').textContent = PE.frame.panelName(name);
     $$('#dock .tab-body').forEach((b) => (b.hidden = b.dataset.body !== name));
     if (!narrow()) store.set('pe:dock', name);
@@ -30718,7 +30799,7 @@
     'full-keyboard': () => {
       setFullKeyboard(!store.get('pe:osk', false));
       updateToggleButtons();
-      toast(store.get('pe:osk', false) ? "PDFSmith's full keyboard comes up in every box" : `${PE.keyboard.other} in every box; ⌨ Full keyboard is there when it doesn't come`, 4000);
+      toast(store.get('pe:osk', false) ? "PDFSmith's full keyboard comes up in every box" : `${PE.keyboard.other} in every box; Full keyboard is there when it doesn't come`, 4000);
     },
     'select-all-page': () => selectAllOnPage(state.current),
     compare: () => compareDialog(),

@@ -91,14 +91,14 @@ the program its version.
 | Area | What you get |
 | --- | --- |
 | **Viewing** | **One sheet at a time** (how a drawing opens; **swipe left or right to change sheets**, with two fingers on a touchpad or a finger on the screen; ‹ ›, **Ctrl+← / →**, arrow keys and Page Up/Down do too; **two fingers up and down on a touchpad, and the mouse wheel, zoom** there, about the pointer, like Bluebeam) or continuous scrolling (**View › Continuous**). **Pinch on a trackpad** to zoom with your fingers; press the wheel and drag to pan, anywhere. Hide either side panel with the toolbar buttons at each end or the `[` and `]` keys; the drawing refits to the space. Page thumbnails, fit width/page, Ctrl+wheel zoom around the cursor, pan (Space/H/middle mouse), light and dark themes |
-| **Markups** | Text boxes and callouts in **bold**, *italic*, and Helvetica, Times or Courier (Properties › Font, B, I; Bluebeam keeps them), aligned left, center or right. Lines, arrows, polylines and dimensions with the **ends** you pick (arrows, dots, ticks…), and markups **numbered** as you make them (1, 2, 3… or RFI-001…); see [Line ends, alignment and numbering](#line-ends-text-alignment-and-numbered-markups). Pen, **✍ Write** (a pad to write notes big and place them small and neat, or turn handwriting into text; see [Writing notes by hand](#writing-notes-by-hand--write)), highlighter, line, arrow, rectangle, ellipse, revision cloud, Cloud+ (polygon cloud), polyline, polygon, text box, callout, **stamps**: 20 standard ones (Approved, Approved as Noted, Revise and Resubmit, Rejected, Submittal Review with its checkboxes…) and your own, made in the **Stamp Studio** (see [Stamps](#stamps)). **Dimension** (Shift+D) draws a dimension line with arrows: when you lift the pen, a box opens to type its value (such as `8'-6"`) or leave it blank. Tap a selected dimension again to change the value |
+| **Markups** | Text boxes and callouts in **bold**, *italic*, and Helvetica, Times or Courier (Properties › Font, B, I; Bluebeam keeps them), aligned left, center or right. Lines, arrows, polylines and dimensions with the **ends** you pick (arrows, dots, ticks…), and markups **numbered** as you make them (1, 2, 3… or RFI-001…); see [Line ends, alignment and numbering](#line-ends-text-alignment-and-numbered-markups). Pen, **Write** (a pad to write notes big and place them small and neat, or turn handwriting into text; see [Writing notes by hand](#writing-notes-by-hand-write)), highlighter, line, arrow, rectangle, ellipse, revision cloud, Cloud+ (polygon cloud), polyline, polygon, text box, callout, **stamps**: 20 standard ones (Approved, Approved as Noted, Revise and Resubmit, Rejected, Submittal Review with its checkboxes…) and your own, made in the **Stamp Studio** (see [Stamps](#stamps)). **Dimension** (Shift+D) draws a dimension line with arrows: when you lift the pen, a box opens to type its value (such as `8'-6"`) or leave it blank. Tap a selected dimension again to change the value |
 | **Measurement** | Calibrate from a known dimension or pick a preset scale (architectural, engineering, metric), per page or all pages; measuring on a sheet with no scale asks for one, like Bluebeam. **Viewports** give a detail drawn at another scale its own scale (see [Viewports](#viewports-details-at-another-scale)), saved in the PDF for Bluebeam. Length, polylength, perimeter, area (polygon or rectangle), volume (area × depth, in cubic yards for imperial), diameter (with circle area), angle and count. Cutouts subtract openings from areas and volumes. Feet-inches output to 1/16" |
 | **Editing** | Select, move, reshape with vertex handles, nudge with arrow keys, copy and paste where you tap (see [Moving, copying and pasting](#moving-copying-and-pasting)), duplicate, undo/redo, color, fill, line width, opacity, dash, font size. **Select several at once** (**Select Multiple**, Shift-click, Ctrl+A) to move, restyle, delete or flatten them together, **Lock** markups so they can't be moved or changed by accident, and **Flatten** markups into the drawing; see [Selecting several markups](#selecting-several-markups), [Locking markups](#locking-markups) and [Flatten](#flatten) |
 | **Markups list** | Sortable and filterable table with subject, sheet/page label, label, measurement, author, date, status and comment, plus live totals. **Column filters** like Bluebeam's: tick the subjects, pages, colors, statuses… to show, and **Select all** selects every markup the list shows; see [Picking markups from the list](#picking-markups-from-the-list) |
 | **Excel export** | **Export to Excel** builds a `.xlsx` workbook like Bluebeam's Markups Summary: a *Summary* sheet with quantities grouped by subject and label plus totals, a *By Page* sheet, and a *Markups* sheet with every markup's length, perimeter, area, depth, volume, count, scale, author, date, status, comments and trade. A *Photos* sheet has a row for each photo (its floor, apartment, trade and description), and a *By Trade* sheet a row for each space and trade, with its status and notes (each photo's description), every trade in the file listed for each apartment, like a trade status form. Each time, you tick the **sheets and columns** to export; your choice is ticked the next time. CSV is also available, with its columns chosen the same way |
 | **Tool Chest** | Tool sets ready for takeoff and review: Markup, Review Stamps, Areas & Volumes (flooring, ceilings, concrete), Linear and Counts. Each tool remembers its color, settings, subject and label, so quantities group correctly in the summary. Save your own tools, then **Export** a set to a tool set file (`.json`) that teammates can **Import** |
 | **Spaces** | Like Bluebeam's Spaces: name your levels (Floor › Apartment › Room › Closet…), draw the spaces, and every markup inside one shows where it is, e.g. *4th floor › 401 › Bedroom 2 › Closet right*. The path appears in Properties, the markups list, Excel (a column per level plus a **By Space** sheet), the punch list and its PDF. Every space tool is in the **Spaces** menu; see [Spaces](#spaces) |
-| **Completion matrix** | Before the punch list (like a Studio Session for completion): every room down the side with each level in its own column (*Floor 1 \| Room 303 \| Kitchen*), the things you track across the top (windows, light fixtures, appliances…), and how many of each are done. A tab for each **trade** shows only its list. Every item, room and product takes time-stamped **notes** and **action items**. Each item holds its specification, submittal and approval, RFI, and order and delivery dates, goes in a phase (sort and filter by phase), and takes its quantity (EA, SF, LF) from what you draw for it, room by room. **Room checklists** put a kitchen's tasks on every kitchen at once, and a **room page** has everything about one room on one screen. Tap a cell to check items off. It uses Bluebeam's own **Completed** status, so the office sees the same check-offs. **Excel** and **📍 Punch open items** are one tap away; see [Completion matrix](#completion-matrix-before-the-punch-list) |
+| **Completion matrix** | Before the punch list (like a Studio Session for completion): every room down the side with each level in its own column (*Floor 1 \| Room 303 \| Kitchen*), the things you track across the top (windows, light fixtures, appliances…), and how many of each are done. A tab for each **trade** shows only its list. Every item, room and product takes time-stamped **notes** and **action items**. Each item holds its specification, submittal and approval, RFI, and order and delivery dates, goes in a phase (sort and filter by phase), and takes its quantity (EA, SF, LF) from what you draw for it, room by room. **Room checklists** put a kitchen's tasks on every kitchen at once, and a **room page** has everything about one room on one screen. Tap a cell to check items off. It uses Bluebeam's own **Completed** status, so the office sees the same check-offs. **Excel** and **Punch** are one tap away; see [Completion matrix](#completion-matrix-before-the-punch-list) |
 | **Punch list** | Tap the spot with the **Punch** tool, add a photo, description and trade, and a numbered pin goes on the drawing. Any markup can join the list too. The **Punch** panel tracks Open, Ready for review and Closed items, and **Export Excel** writes the list with a photo in every row; see [Punch list](#punch-list) |
 | **Photos & attachments** | Put photos on the drawing with the **Photo** tool, attach photos to any markup, and attach photos or files (PDFs, spreadsheets…) to the whole PDF. All of it is saved inside the PDF where Bluebeam can open it; see [Photos and attachments](#photos-and-attachments) |
 | **Legends** | Like Bluebeam's Legend (**Tools › Legend**, Shift+L): a table of the markups on the sheet (or every sheet), each kind with its symbol, how many and how much, that keeps up as you mark up; see [Legends](#legends) |
@@ -139,7 +139,7 @@ then.
 
 ## Photos and attachments
 
-- **🎤 Say it instead of typing it.** In a photo's description box, or a new punch item's, tap the
+- **Say it instead of typing it.** In a photo's description box, or a new punch item's, tap the
   microphone and talk. The words are typed after each pause; tap **■** when you're done. **Next ›**
   while you're talking puts the last words with their photo and goes on listening for the next one.
   Common jobsite words are spelled the way the trade does (*fire caulking*, *GFI*, *HVAC*,
@@ -153,7 +153,7 @@ then.
   - If the microphone is blocked: on Windows, **Settings › Privacy & security › Microphone**; on iPad
     and iPhone, allow it when PDFSmith asks.
 
-- **📷 Photo Pin: several photos at one spot.** Pick **Photo Pin** (the pin with a camera on the right, or the **Tools** menu) and tap the
+- **Photo Pin: several photos at one spot.** Pick **Photo Pin** (the pin with a camera on the right, or the **Tools** menu) and tap the
   spot on the drawing. The camera opens and stays open: tap the round shutter for each photo, as many
   as you like, then **✓ Done**. They're all pinned there, on a blue camera pin that shows how many.
   - Each photo appears as a thumbnail along the bottom; its **✕** leaves it out. **Library** adds
@@ -161,7 +161,7 @@ then.
     switches to the front camera. **Cancel** asks first if you've taken any.
   - **Later:** tap the pin (with Select or with the Photo Pin tool) and its photos open full screen:
     swipe or use the arrows between them, give each its own description (**✎**), mark it up
-    (**✏️ Markup**), or **📷 Add photo** to open the camera and add more (as many as you like). With
+    (**Markup**), or **Add photo** to open the camera and add more (as many as you like). With
     the pin selected, its photos are also listed at the top of Properties.
   - Drag a pin to move it: with a finger, Apple Pencil or the mouse, with **Select** or the **Photo
     Pin** tool. (A finger moves it even when fingers scroll the drawing.) **Font size** in Properties
@@ -181,7 +181,7 @@ then.
   the edge grabbed all the same: drag it back in. With a photo selected, a tap or a drag anywhere on
   it stays with the photo — a fixture's marker or another markup drawn over it isn't picked instead
   (tap off the photo first to pick what's on it).
-- **Deleting a photo:** open it, and tap **🗑 Delete** at the top of the photo viewer.
+- **Deleting a photo:** open it, and tap **Delete** at the top of the photo viewer.
   - A photo on the drawing comes off the drawing.
   - A photo attached to a markup or punch item comes off that markup or item, and the rest stay.
   - A file attached to the PDF is removed from it.
@@ -190,7 +190,7 @@ then.
   when one finger otherwise scrolls the drawing. Photos lie underneath your other markups, so
   clouds and arrows drawn over a photo stay visible.
 - **Photos on a markup:** select any markup (a cloud, a count, a Bluebeam rectangle…) and tap
-  **📷 Add photo** in Properties, or **Tools › Attach Photo**. On iPad the camera opens, so you
+  **Add photo** in Properties, or **Tools › Attach Photo**. On iPad the camera opens, so you
   can take several in a row (its **Library** chooses ones already taken); on a computer you pick the
   files, several at once. A
   blue camera badge appears on the markup; tap it to see its photos. The **Photos** column of the
@@ -277,11 +277,11 @@ from markups as attachments of the PDF.
   reads **Room 401 Bedroom Closet**. Punch items fill in their location from it, and every Excel
   export has a **Location** column. **Location starts at** (in the same Levels box) chooses the
   level it starts from.
-- **Showing them:** spaces stay hidden until you tap **Spaces** (**View › Spaces on the drawing**, the matrix, or *Show spaces*
-  in the list). They show on their own while you draw one, and a space you pick in the list shows while
+- **Showing them:** spaces stay hidden until you tap **Spaces** (**View › Spaces on the drawing**, the matrix, or **Shown**
+  over the list). They show on their own while you draw one, and a space you pick in the list shows while
   it's selected.
 - **Drawing spaces:**
-  - **Whole sheet** makes the sheet a space, such as *4th floor*. List more pages to give
+  - **Sheet** (over the list) makes the whole sheet a space, such as *4th floor*. List more pages to give
     them the same space, for example the architectural, electrical and plumbing plans of that
     floor (*4, 12, 20* or *12-14*, or sheet names).
   - **⬠ Draw (polyline)** (Shift+S): tap each corner of the apartment, room or closet, as with a
@@ -441,8 +441,8 @@ from markups as attachments of the PDF.
 - **While drawing:** the status bar shows the space under your pen or finger. After you place
   a markup, it says which space the markup went into.
 - **Hiding child spaces:** in the Spaces list, tap the arrow **▾** of a floor, building or apartment to hide the spaces in it;
-  it then says how many there are. **Hide child spaces** over the list does it for all of them, and **Show child spaces**
-  brings them back. It's only the list: the drawing, the matrix and Excel keep them all. Each drawing remembers it.
+  it then says how many there are. **Children** over the list hides them all, and brings
+  them back. It's only the list: the drawing, the matrix and Excel keep them all. Each drawing remembers it.
 - **The tree:** the space list (**Space List**) shows the floors, the apartments in them, the rooms in those, and so
   on, with how many markups and punch items are in each. Tap one to go to it. Select a space (tap
   its outline or name) to rename it, change its level or color, or move its corners.
@@ -457,7 +457,7 @@ from markups as attachments of the PDF.
   - **To delete a point,** tap it, then **Delete point** beside it (or tap it twice, or press Delete).
   - **To add one,** tap the **+** in the middle of an edge, or drag it to pull the new corner where you want it.
   - Undo takes any of these back. Deleting and adding points works the same for polygons, areas, clouds and polylines.
-  **Show spaces** hides or shows them on the drawing. Tapping inside a room never selects
+  **View › Spaces on the drawing** hides or shows them on the drawing. Tapping inside a room never selects
   the room, so you can still pick what's drawn in it.
 - Spaces are saved inside the PDF for PDFSmith, so they come back on any device. They aren't
   Bluebeam spaces, and Bluebeam doesn't show them.
@@ -472,14 +472,14 @@ the kitchens. When the work is nearly done, what's left becomes the punch list.
   point on each grab bar, or a cloud or stamp with the subject *Cabinets* in each kitchen. Every
   point of a count is checked off on its own. Saving these as tools in the **Tool Chest** keeps the
   subjects the same everywhere.
-- **Open it:** **▦ Completion matrix** at the top of the space list on the left, or **Completion ›
+- **Open it:** **Completion matrix** at the top of the space list on the left, or **Completion ›
   Completion matrix…**. **Completion › Matrix to Excel** saves the workbook without opening the matrix.
 - **Open it at a markup:** tap the markup, then **Completion matrix** in the bar over it (on the PC, right-click it). The
   matrix opens on its trade, at its room, with its line lit up and ready to check off. With several selected, theirs are.
 - **The order of the floors:** from the lowest up (Cellar, Ground, 2nd, 3rd… Roof). A floor whose name doesn't say where it is
   goes where its sheet is in the set: the *Mezzanine* of A-105 comes after the *4th Floor* of A-104. Each floor's
   apartments and rooms by name, whatever order you drew them in, with an upper level before a lower one beside it (a
-  Project Building before a Building). **⇅ Order…** on the bar (or tap the
+  Project Building before a Building). **Order** on the strip (or tap the
   *Floor* heading; also in the Spaces list) changes it: **Highest floor first**, **As on the sheets**, or
   **My own order** — drag a floor by ☰ (what's in it comes along) or use ▲ ▼; an apartment or room moves
   within its floor. The matrix, the Spaces list and Excel follow it. It's kept in the PDF, and Undo takes
@@ -500,17 +500,17 @@ the kitchens. When the work is nearly done, what's left becomes the punch list.
   - **Markups from a schedule sort themselves:** what you count from the Lighting Fixture Schedule is in *Light
     fixtures*, from the Window Schedule in *Windows*, from an Appliance Schedule in *Appliances*. A file made before
     is sorted when you open it.
-  - **Everything else:** **⇄ Sort into trades…** (later **Trades…**) lists each kind of item once. Tick them, tap
+  - **Everything else:** **Trades** lists each kind of item once. Tick them, tap
     their trade (or type one of your own), then **Save**. New markups with the same subject go in the same trade.
   - One item's trade can also be changed on its card (tap its column heading) or in Properties, for every one of
     that kind. With several markups selected, **Trade** in Properties changes just those.
   - A window *Type A* and a light *Type A* are two items, each with its own details, count and notes.
-  - **Excel**, **Open items report…**, **Punch open items…** and **＋ Item** follow the tab you're on. The matrix opens on
+  - **Excel**, **Open items**, **Punch** and **Item** follow the tab you're on. The matrix opens on
     the tab you left. In Bluebeam, each markup's comment has its trade (*Trade: Windows*).
 - **What your photos show (observations):** an observation written on a photo can be tracked too. Beside
-  the photo, tap **▦ Track in Completion matrix** under it. For many at once, tap **📷 Observations…** in the
+  the photo, tap **Track in Completion matrix** under it. For many at once, tap **Observations** in the
   matrix (also **Completion › Photo observations to the matrix…** and the pin's Properties) and tick the ones
-  to add, listed by apartment. Each goes in the room its pin is in, under its trade's column (marked 📷),
+  to add, listed by apartment. Each goes in the room its pin is in, under its trade's column (marked with a camera),
   or a column you pick, such as *Cabinets*. A pin outside every space goes under *Not in a space* until
   you draw the space around it.
   - Check it off in the matrix or beside its photo; tap its picture in the matrix to see it full screen.
@@ -539,7 +539,7 @@ the kitchens. When the work is nearly done, what's left becomes the punch list.
 - **On the drawing:** done items get a green ✓; on a count, each checked point gets one. With a
   markup selected, Properties shows a **Completed** box to tap. For a count, it shows numbered
   buttons, one per point. **Show** in the list goes to the item on the drawing (a ring pulses on
-  it), and **▦ Back to Completion** returns you to the matrix.
+  it), and **Back to Completion** returns you to the matrix.
 - **Narrowing it:** **Find a space…** filters the rows. **Not done** / **Done** show only the spaces
   with work left, or only the finished ones. **Columns…** chooses which subjects (and room finishes) are
   tracked. Notes and measurements (Pen, Text Box, Length…) start hidden.
@@ -549,15 +549,15 @@ the kitchens. When the work is nearly done, what's left becomes the punch list.
   per level, its trade, location, status, completed date, who checked it off, sheet and punch number, and
   its notes. **Notes & Actions** lists every note and action item. On a trade's tab, all of it is that
   trade's only (*<file>-completion-windows.xlsx*).
-- **Starting the punch list:** **📍 Punch open items…** makes a punch item for everything shown
+- **Starting the punch list:** **Punch** makes a punch item for everything shown
   that isn't done, at its spot on the drawing and with its location. It asks for a description (e.g.
   *Not installed*) and a trade. A point of a count gets its own numbered pin, and a room's floor,
   wall, base or ceiling gets a pin in the middle of the room; any other markup joins the list itself. Items already on the punch list are skipped, so you can run it again
-  later. The cell list has **📍 Punch open** for just those items.
+  later. The cell list has **Punch** for just those items.
 
 ### Room checklists: written once, on every room
 
-**☑ Room checklists…** in the matrix (also **Completion › Room checklists…**) has what's to be done in each *kind* of
+**Room checklists…** in the matrix (also **Completion › Room checklists…**) has what's to be done in each *kind* of
 room. Pick **Kitchen**, write its tasks, and they're on the list of every kitchen, and of the ones drawn later.
 
 - **The kinds** come from your spaces: **Every Apartment** (what's done once in each), then the rooms by their names
@@ -566,7 +566,7 @@ room. Pick **Kitchen**, write its tasks, and they're on the list of every kitche
   all**) are under it. Each gets a **trade**, guessed from its words and changed beside it.
 - **A room that doesn't have it:** the button with **All 24** lists the rooms to untick (then **23 of 24**), or tap
   **N/A** beside the task on the room's page. **Put back** there undoes it.
-- **In the matrix** a task counts under its trade (marked ☑), beside what's marked up and what the photos show. Check it
+- **In the matrix** a task counts under its trade (marked with a box), beside what's marked up and what the photos show. Check it
   off in one room and only that room's is done, with the date and your name. It takes notes and action items, and it's in
   the punch list, the open items report, the contractor lists, weekly progress and Excel (*Checklist*) like the rest.
 - **On the next job:** the window offers the checklists you wrote last (**Use them**).
@@ -606,10 +606,10 @@ your name.
 - **To change or delete one,** tap it. It keeps the time it was first written and says when it was changed.
 - **In the matrix,** a number on a cell, a room or a column is how many action items are open there, red when one is
   overdue. A gray dot is a note.
-- **☑ Action items** lists all of them for the trade you're on: overdue first, then by due date. **Notes** is beside it.
+- **Action items** lists all of them for the trade you're on: overdue first, then by due date. **Notes** is beside it.
   **Show** goes to the item.
 - **Excel** has a **Notes & Actions** sheet, and each item's notes are in the last column of **Items**. The **Open items
-  report** lists the action items still to do, and each item's notes under its description (**What to show…** turns
+  report** lists the action items still to do, and each item's notes under its description (**What to show** turns
   them off).
 - They're saved in the PDF, so your other devices have them. Bluebeam doesn't show them. A copied markup starts
   with none.
@@ -617,7 +617,7 @@ your name.
 ### Completion report and picture report
 
 Everything on the completion list, done or still open, for the owner, the architect or the next meeting. Open it with
-**📋 Completion report…** in the matrix, or **Completion › Completion report…**. **Completion | Pictures** at the top
+**Report** in the matrix, or **Completion › Completion report…**. **Completion | Pictures** at the top
 switches between the two; an item has the same number on both.
 
 - **Completion report:** the first page says how many items are done and what's overdue or ready to check, lists the action
@@ -627,7 +627,7 @@ switches between the two; an item has the same number on both.
 - **Picture report:** the same items with their pictures, two across, before and after side by side.
 - **Status:** *Overdue* (an action item on it is past its day), *Ready to check* (its contractor says it's done), *Open* or
   *Complete*, always in words as well as color.
-- **For** makes it for one trade or one contractor, with the same numbers. **⇅ Spaces…** is the order of the floors, apartments
+- **For** makes it for one trade or one contractor, with the same numbers. **Spaces** is the order of the floors, apartments
   and rooms, and **Logo and names…** is what's at the top.
 - It has everything, whatever tab or search the matrix is on. What it leaves out (a column you hid, for example) is said above
   the pages.
@@ -636,7 +636,7 @@ switches between the two; an item has the same number on both.
 
 The owner or the super signs for a room, an apartment or a floor, on the iPad:
 
-1. Open its page and tap **✍ Sign off…** (or **Completion › Sign off a space…**).
+1. Open its page and tap **Sign off…** (or **Completion › Sign off a space…**).
 2. The list is on the left, with what's still open on top. Pick who's signing, type their name, and have them sign in the box
    with the Pencil, a finger or the mouse. Tap **Sign**.
 
@@ -650,7 +650,7 @@ The owner or the super signs for a room, an apartment or a floor, on the iPad:
 ### Open items report
 
 A printed report of what's still open on the completion list, with its photos and what you wrote about them. Open it with
-**🖨 Open items…** in the matrix, or **Completion › Open items report…**.
+**Open items** in the matrix, or **Completion › Open items report…**.
 Finished items are left out.
 
 - **Photo log:** a summary by trade and floor, then up to three items to a page: a large photo, what needs to be done, the
@@ -660,9 +660,9 @@ Finished items are left out.
 - **By trade:** a sheet for each trade, with a box to check off, a date and initials for each item, and a line to sign.
   **For** picks one trade or one contractor, to send only theirs.
 - **Order:** **Spaces, in your order** follows the matrix, the same as its Excel: the floors, apartments and rooms in the
-  order you set. **⇅ Spaces…** changes it right there (lowest first, highest first, as on the sheets, or your own order). Or choose
+  order you set. **Spaces** changes it right there (lowest first, highest first, as on the sheets, or your own order). Or choose
   **Trade**, **Contractor**, **Oldest first** or **Sheet**.
-- **☑ What to show…:** tick what's printed: item number, trade, contractor, location, description, spot on the plan, sheet,
+- **What to show:** tick what's printed: item number, trade, contractor, location, description, spot on the plan, sheet,
   date added, days open, punch number, the summary table and the names at the top; on the trade sheets, the check box, date
   and initials, and the signature lines. Kept on this device.
 - **Logo and names…:** your logo and a line under it, the project's name and who it's from. Kept on this device.
@@ -700,11 +700,11 @@ phone or computer, in whatever they open PDFs with, save it and send it back. Dr
   their punch items are *Ready for review*. They're left off that contractor's next list, which says how many are being checked.
 - A note without a tick is kept as a note on the item. The same list opened twice adds nothing twice.
 - A list they printed and ticked by hand, then scanned, has no boxes to read: check those off in the matrix. To send lists
-  without the boxes, untick **Boxes to tick on the PDF and send back** under **☑ What to show…** on the report.
+  without the boxes, untick **Boxes to tick on the PDF and send back** under **What to show** on the report.
 
 #### Before and after photos
 
-- **On an item's photo:** the **📷 After photo** button adds one of the finished work, at any time. If the item is still
+- **On an item's photo:** the **After photo** button adds one of the finished work, at any time. If the item is still
   open, **✓ Mark it done** checks it off. Checking an item off doesn't ask for a photo. **Before | After** at the top of a photo says which it is, and changes it.
 - **Completion › Before and after photos…** makes the report: each finished item with its two photos side by side, their
   days, and the day it was completed. Put it in order by space, trade, contractor, date or sheet, for everyone or for one
@@ -735,12 +735,12 @@ Every item you track can hold what you'd keep in a procurement log:
 | Notes | supplier, lead time, delivery ticket… |
 
 - **For every one of an item:** tap the item's column heading in the matrix (e.g. *Cabinets*). The
-  card at the top shows its details: tap **Add details…** / **Edit details…**, or **📦 Arrived
+  card at the top shows its details: tap **Add details…** / **Edit details…**, or **Arrived
   today** when the delivery comes in. The heading then shows the approval (*As noted*,
-  *Revise*…) and the delivery date (📦 12/3) at a glance.
+  *Revise*…) and the delivery date (12/3) at a glance.
 - **Just one that differs:** select it on the drawing; Properties shows its **Item details**.
   **Just this one…** sets only what differs (say, one apartment's cabinets arriving later, or their
-  own RFI) and the rest comes from the item. **📦 Arrived today** there marks just that one. The
+  own RFI) and the rest comes from the item. **Arrived today** there marks just that one. The
   matrix list shows *This one: RFI 052 · On site 12/5* under it.
 - **Room finishes too, if you track them:** a floor, wall, base or ceiling finish (*LVT-1*, *PT-1*, *ACT-1*…) can have the same details: tap
   the room, then **Add details for LVT-1…** under the finish, or tap the finish's column heading.
@@ -759,7 +759,7 @@ Every item you track can hold what you'd keep in a procurement log:
 Put each item in a phase, such as *Rough-in, Drywall, Finishes, Trim-out* or *Phase 1, Phase 2*,
 then sort the matrix by phase.
 
-- **Set up the phases:** the **Phases** menu on the matrix's bar → **Set up phases…** (later **Edit
+- **Set up the phases:** **Phase** on the matrix's strip → **Set up phases…** (later **Edit
   phases…**). Type one phase per line, in the order the work happens.
   - Typing over a phase in its place renames it for every item in it.
   - Changing the order of the lines reorders the columns.
@@ -768,9 +768,9 @@ then sort the matrix by phase.
   its card; **＋ New phase…** adds one on the spot. **＋ Item** and **Edit details…** have a
   **Phase** box too: pick a phase or type a new one. Floor, wall, base and ceiling finishes can be
   in a phase too.
-- **Sort by phase:** **⇅ By phase** groups the columns phase by phase, in the order of the list,
+- **Sort by phase:** **By phase** groups the columns phase by phase, in the order of the list,
   with items that have no phase last. A row above the headings shows each phase with its
-  progress (*Finishes 12/40 · 30%*), and a line marks where each phase starts. **⇅ A–Z** goes back
+  progress (*Finishes 12/40 · 30%*), and a line marks where each phase starts. **A–Z** goes back
   to the usual order and shows each item's phase above its name. The matrix sorts by phase on its
   own once items have phases, and remembers your choice.
 - **One phase at a time:** pick a phase in the **Phases** menu (or tap it in the row of phases;
@@ -796,11 +796,11 @@ Each item can take its quantity from what you draw for it: a **count** (EA), an 
   **〰 Polylength** and **⟋ Length** for LF, **✚ Count** for EA. Tap one and the plan opens with that
   measuring tool, named after the item and in its color; from a room's list the room fills the screen.
   After each markup a note says what it added and the new total. The bar at the top shows the
-  item, how much is drawn and the scale; **✓ Done** ends it and **▦ Back to Completion** returns.
+  item, how much is drawn and the scale; **✓ Done** ends it and **Back to Completion** returns.
 - **Or start with the markup:** draw an area, length or count and give it the item's name as its
   **Subject** (in Properties, or with a Tool Chest tool). It shows up in the matrix with its
   quantity.
-- **Room finishes, if you track them:** in a room's list, each finish has **📐 Measure**: an area for floors and ceilings, a
+- **Room finishes, if you track them:** in a room's list, each finish has **Measure**: an area for floors and ceilings, a
   polylength for base and walls. What you draw with the finish's name (*LVT-1*) shows in that room's
   finish cell, for example *LVT-1 · 120 SF*, instead of as a column of its own.
 - **The scale first:** square and linear feet need the sheet's scale. If a sheet is still at actual
@@ -820,17 +820,17 @@ Each item can take its quantity from what you draw for it: a **count** (EA), an 
 - **The rooms show while you mark up:** while you mark up an item from the matrix, every space
   shows on the plan with its name, so you can see which room you're in. They hide again when you
   tap **✓ Done**.
-- **Pick the room on the plan:** the bar at the top has **📍 Pick room**. Tap it, then tap the
+- **Pick the room on the plan:** the bar at the top has **Pick room**. Tap it, then tap the
   room. The room gets an orange outline and fills the screen, and the bar shows its name and how
-  much of the item is in it (*📍 401 Kitchen · 120 SF*). Tap the room's name in the bar to pick
+  much of the item is in it (*401 Kitchen · 120 SF*). Tap the room's name in the bar to pick
   another one. A tap outside the rooms picks the floor (the space there); **Esc** stops picking.
 - **Or pick it in the matrix:** a room's page (tap the room's name) has its **Products**:
   each item you track that's in it, how much of it is drawn there, and its tools (⬠ Area, ▭ Rectangle,
   ✚ Count…). **＋ Mark up something else here** has the ones that aren't in it yet. An empty cell shows **＋**; tap it to open that item in that room and mark it up
-  from there. Either way the plan opens on that room. **🗺 Show on plan** shows the room itself.
-- **What's here:** **👁 What's here** in the bar shows everything already marked up in the room,
+  from there. Either way the plan opens on that room. **Show on plan** shows the room itself.
+- **What's here:** **What's here** in the bar shows everything already marked up in the room,
   including materials that are hidden elsewhere, so you can see what you've done. The same switch
-  is on the room's page (**👁 Show what's marked up here**) and in Properties when a
+  is on the room's page (**Show what's marked up here**) and in Properties when a
   space is selected. It includes the spaces inside the room (a closet in a bedroom) and stays on
   until you turn it off; the **Materials** switch turns it off for every room at once.
 - **View › What's Here** works any time, not only while marking up an item:
@@ -847,20 +847,20 @@ Each item can take its quantity from what you draw for it: a **count** (EA), an 
 
 - **Style:** each material has one look: color, fill (on or off, its color and opacity), line
   weight, solid or dashed, and opacity. Set it in the matrix: tap the item's column heading, then
-  **🎨 Style…**. Every markup of it changes, and so do the next ones you draw. While you mark an
+  **Style…**. Every markup of it changes, and so do the next ones you draw. While you mark an
   item up, Properties *is* that item's style, so changing a color or line weight there changes all
-  of it. You can also style one markup in Properties and tap **🎨 Use this style for all** in its
+  of it. You can also style one markup in Properties and tap **Use this style for all** in its
   Item details. **＋ Item** asks for its color straight away. Undo works on all of these.
 - **Hidden until you show them:** markups drawn for materials (counts, areas and lengths named
   after an item) and spaces stay hidden, so the plan stays clean. One tap shows them:
   **Materials** and **Spaces on the drawing** in the View menu, the same two switches at the
-  top of the matrix, and *Show spaces* in the Spaces list. They also show on their own while you
+  top of the matrix, and **Shown** over the Spaces list. They also show on their own while you
   work with them: an item while you're marking it up, spaces while you draw one, and any markup
   or space while it's selected (picked in the markups list, the matrix or the Spaces list). Hidden
   markups can't be tapped by accident and nothing snaps to them.
-- **One material, or one markup:** in the matrix, the **👁** under a material's column heading
-  (or **👁 Shown / 🚫 Hidden** on its card) shows or hides just that material. In a list, the 👁
-  next to a markup hides or shows just that one; Properties has **🚫 Hide this one** too.
+- **One material, or one markup:** in the matrix, tap a material's column heading, then **Shown** or **Hidden** on its
+  strip: it shows or hides just that material. In a list, tap a markup, then **Hide**, for just that one; Properties has
+  **Hide this one** too.
 - **Printing:** the print preview of the drawing prints what's shown. Saving and Bluebeam keep
   every markup; hiding is only how PDFSmith shows the plan.
 
@@ -873,7 +873,7 @@ saved inside the PDF with the spaces, for PDFSmith; Bluebeam doesn't show them.
 ## Punch list
 
 - **New item:** tap **Punch** (the pin on the right, or Shift+O), then tap the spot that needs
-  fixing. A short form opens. Tap **📷 Take or choose a photo** (add more if you like), type the
+  fixing. A short form opens. Tap **Take or choose a photo** (add more if you like), type the
   description and the trade (optional), and tap **Add punch item**. The location fills in from the
   spaces, such as *Room 401 Bedroom Closet*. Change it if you like; left as it is, it follows the
   pin if you move it to another room. A
@@ -881,18 +881,18 @@ saved inside the PDF with the spaces, for PDFSmith; Bluebeam doesn't show them.
   review, green for Closed. The Punch tool stays on for the next item, as long as Repeat Tool is
   on.
 - **Any markup on the list:** select a cloud, a photo or a dimension, for example, and tap
-  **📍 Add to punch list** in Properties. It gets the next number, shown on its corner.
+  **Add to punch list** in Properties. It gets the next number, shown on its corner.
 - **Updating:** tap an item, on the drawing or in the **Punch** panel, and change its **Status**,
   **Trade** or **Location** in Properties. The description is the Description box. Closing an item
   records the date. To add photos later, tap **Add photo**.
 - **Punch list** (**Punch** on the left, or **Completion › Punch list**): every item with its photo, number, status and trade, filtered by
   All, Open, Ready or Closed. Tap a row to go to the item, or its photo to view it.
 - **While viewing a photo:** the panel under it shows the item's number, **Open / Ready for
-  review / Closed**, trade, location and description. Change them right there, or tap **📍 Add
+  review / Closed**, trade, location and description. Change them right there, or tap **Add
   to punch list** for a markup that isn't on the list yet. **☰ Punch list** opens the whole list
-  beside the photo; tap an item to see its photos. **📷 Add photo** adds another photo to the
+  beside the photo; tap an item to see its photos. **Add photo** adds another photo to the
   item.
-- **Marking up a photo:** in the full-screen view, tap **✏️ Markup**. Draw with the pen, arrow,
+- **Marking up a photo:** in the full-screen view, tap **Markup**. Draw with the pen, arrow,
   circle, box or text tools, pick a color and line weight, and use **Undo** if needed. **Save** puts the
   marked-up photo everywhere the photo goes: the PDF and Bluebeam, the punch list, Excel and the
   PDF report. The original photo is kept on this iPad, so tapping **Markup** again lets you change
@@ -929,7 +929,7 @@ the punch list and every export. Open them with **Labels…** in the Pages panel
 - **A range of pages:** choose all pages, this page, or *From … to …*, then a numbering style
   (1, 2, 3 · i, ii, iii · I, II, III · a, b, c · A, B, C, or none), a prefix and the first number.
   *A-* from *101* labels the pages A-101, A-102, A-103…; the preview shows what you'll get.
-- **From the title block:** tap **📐 From the title block…** and drag a box around the sheet number
+- **From the title block:** tap **From the title block…** and drag a box around the sheet number
   on the page. PDFSmith reads the text in that box on every page, including text turned sideways,
   and lists what it found so you can check and fix it before applying. Scanned sheets are
   [read](#reading-scanned-sheets) first, by themselves.
@@ -946,7 +946,7 @@ it. The buttons along the top:
 
 - **＋ Add bookmark** adds a bookmark for the page you're on, at the spot you're looking at, after the selected
   one. **✎** renames it or changes where it goes (another page, or the spot you're looking at now);
-  double-clicking a bookmark does the same. **🗑** deletes it, and asks first if there are
+  double-clicking a bookmark does the same. **Delete** removes it, and asks first if there are
   bookmarks inside it.
 - **↑ ↓** move it up and down. **⇥** puts it inside the one above (a group like *Architectural*),
   **⇤** takes it back out. **▸ / ▾** fold a group.
@@ -1021,7 +1021,7 @@ When Auto Sheets has read the set, the review opens over the drawing with three 
   - what's written there (*3/A-501*);
   - the sheet it goes to, which you can change;
   - a tick to keep it.
-- **Tick all** and **Untick all** do every row. **👁 Show** takes you to the spot on the drawing,
+- **Tick all** and **Untick all** do every row. **Show** takes you to the spot on the drawing,
   zoomed in and lit up. **↩ Back to the Auto Sheets review** brings you back, as you left it.
 - **Not in this set** lists the sheet numbers the drawings name that no page has (*M-101*). Pick a
   sheet to link one anyway. One you checked in the Index Report as not in this set says
@@ -1357,12 +1357,16 @@ PDFSmith is laid out like the drawing programs you know, dark to start:
   Photos and Search. Tap one to open it, tap it again (or **✕**) to give the room back to the drawing. **[** closes and
   opens the last one, **]** Properties. The app remembers the one you left open. On a phone, the first button at the
   bottom brings them.
-- **Properties open when you ask:** select a markup and tap **⚙** beside it (or right-click › Properties). Left open,
+- **Properties open when you ask:** select a markup and tap the gear beside it (or right-click › Properties). Left open,
   the panel follows what you select.
 - **Tools on the right:** a small corner means there's more under it. Tap **Rectangle** and the ellipse, line, arrow,
   polyline and polygon come up beside it; the button keeps the one you picked last. **Tools** in the menus has them all.
 - **Along the bottom:** the markups list, one sheet or all of them, fit page and width, Pan, Select and Select Multiple,
   snapping, zoom, the sheet you're on, what the tool does, and the sheet's scale (tap it to change it).
+- **The tools of a window** (Completion, the reports, Schedules, the panels on the left, a photo…) are one strip along its
+  top: a small picture and a name for each. When there are more than fit, the strip fades at that end: slide it sideways
+  (on the PC, turn the mouse wheel over it). A small number on a tool is how many it has waiting; a small arrow, a
+  choice (*Phase*, *Trade*); a tool that's on is lit.
 - **View › Tool names** puts a name under every button. **View › Dark** (or the moon at the top) changes to light and back.
 
 ### Snapping and repeat
@@ -1429,13 +1433,13 @@ filters.
 - **Filters add up:** filter Subject to *Cloud*, then Color shows only the clouds' colors. A
   lit funnel marks a column that's filtering, and the bar says *Showing 3 of 12 — filtered by
   Subject, Color* with **Clear filters**.
-- **Select all** (in the bar, with how many) selects every markup the list shows, with its
-  filters, the search box and *Current page only*. With a keyboard, **Ctrl+A** in the list does the
+- **Select all** (on the strip, with how many) selects every markup the list shows, with its
+  filters, the search box and **This page**. With a keyboard, **Ctrl+A** in the list does the
   same, and Ctrl+A on the drawing selects the page's markups.
 - Selected markups can be on several pages. Properties says so (*3 markups selected — on 2 pages*),
   and if none is on the page you're on, the drawing goes to the first.
 - Tap a column's name to sort by it, as before.
-- **Export:** with a filter on, **Export to Excel** and **CSV** ask whether to export only the
+- **Export:** with a filter on, **Excel** and **CSV** ask whether to export only the
   markups the list shows or every markup. A filtered export's file name ends in *-filtered*, and its
   Summary title says *4 of 12 markups, as filtered*.
 
@@ -1721,7 +1725,7 @@ and **Excel** has one sheet for it (its tables one under another, each with its 
 one count sheet (each tag with its table). **⋯ › Delete this table…** takes just that one; its other tables
 stay (the next one heads the schedule). Kept in the PDF, as the schedules are.
 
-**Takeoff: how many of each, on the sheets you pick.** **Takeoff…** on a schedule's page (or **Schedules ›
+**Takeoff: how many of each, on the sheets you pick.** **Takeoff** on a schedule's page (or **Schedules ›
 Takeoff…**, or in the Schedules panel: pick the schedule at the top) lists the sheets by discipline. At first the
 ones its tags are shown on are ticked; tick the ones you want — a whole discipline by its box, all of them by
 the top one — and leave out an enlarged plan that shows the same fixtures again. **Count on 6 sheets** then counts
@@ -1883,15 +1887,15 @@ or layers you put markups on.
 
 Like Bluebeam's **Lock**: a locked markup stays exactly where it is.
 
-- **Lock it:** **🔒 Lock** in Properties (next to Delete), **🔒 Lock all** with several selected, or
-  tap the faint 🔓 in a row of the markups list (its **Lock** column). Tap again to unlock.
+- **Lock it:** **Lock** in Properties (next to Delete), **Lock all** with several selected, or
+  tap the faint padlock in a row of the markups list (its **Lock** column). Tap again to unlock.
 - **What it does:** a locked markup can still be selected, but it can't be moved, reshaped,
   restyled, renamed (subject, label, text), erased, deleted or flattened. Its **comment** and
   **status** can still change, so a review goes on. Its selection shows a padlock and no handles.
 - **With others:** dragging a group moves the unlocked ones and says how many locked ones stayed.
   Delete removes the unlocked ones. **Delete all markups** leaves locked markups too.
 - Copies of a locked markup (Duplicate, copy and paste) start unlocked.
-- The **Lock** column filters like the others: *🔒 Locked* or *Not locked*.
+- The **Lock** column filters like the others: *Locked* or *Not locked*.
 - **In the PDF:** it's the annotation's *Locked* flag, the one Bluebeam and Acrobat use. A markup
   locked in Bluebeam opens locked here, and a markup locked here opens locked in Bluebeam.
 
@@ -1907,21 +1911,21 @@ ones you draw. Each click is one **Undo** step.
   the text there.
 - **Coming back:** bold, italic, Times and Courier set in Bluebeam come back into PDFSmith.
 
-## Writing notes by hand: ✍ Write
+## Writing notes by hand: Write
 
-Writing small on a plan with a finger or the Pencil comes out hard to read. **✍ Write** (under **Pen**
+Writing small on a plan with a finger or the Pencil comes out hard to read. **Write** (under **Pen**
 on the right, or **W**) gives you a pad to write on instead:
 
 1. Tap the drawing where the note goes. A pad with ruled lines opens at the bottom of the
    screen, and a blue mark shows the spot. Tap elsewhere on the drawing to move it.
-2. **✍ Handwriting:** write big and comfortably on the lines. The drawing shows a live preview of
+2. **Handwriting:** write big and comfortably on the lines. The drawing shows a live preview of
    how it will look there.
    - **Undo** takes back a stroke and **Clear** starts over.
    - The page gives you new lines as you go: it grows a line under what you've written, and when
      you've written the last line in view to its end and rest the Pencil a moment, it scrolls on (a
      pause mid-line leaves it where it is, so your next word goes where you write it). **Enter** goes
      to the next line at once. With Apple Pencil, a finger scrolls the page.
-   - **✨ Tidy** (on unless you turn it off; remembered): on the drawing, each word is set straight on
+   - **Tidy** (on unless you turn it off; remembered): on the drawing, each word is set straight on
      its line, its size is evened a little with the others', the spaces between words are evened and
      the lines start at one margin. The letters are still your own; only where they sit changes. The
      preview on the drawing shows it as you write; turn Tidy off to place it just as written.
@@ -1942,7 +1946,7 @@ on the right, or **W**) gives you a pad to write on instead:
 
 - **Aa Text** on the pad: write in the box with **Apple Pencil**, and iPad turns your handwriting
   into typed text as you write. This is iPad's Scribble, which is on unless it was turned off in
-  Settings › Apple Pencil. You can also type, or dictate with the keyboard's 🎤. **✓ Place** puts
+  Settings › Apple Pencil. You can also type, or dictate with the keyboard's microphone. **✓ Place** puts
   it on the drawing as a text box sized to it, in the font size you picked.
   - A blue blinking cursor is always in the box, even when the box isn't active, so you can see
     where you are. It's the height of the letters and sits on the line, like the letters do. Tap the
@@ -1976,13 +1980,13 @@ on the right, or **W**) gives you a pad to write on instead:
   **Undo** brings the handwriting back. This works for any pen markup.
 
 **Tidying what you write with the Pen:** you can also write straight on the drawing with the
-**Pen**, then let ✨ Tidy set it straight, as the pad does: each line's words are set level on the
+**Pen**, then let **Tidy** set it straight, as the pad does: each line's words are set level on the
 line (where its first word stands), their sizes and the spaces between them are evened, and the
 lines start at one margin. The letters are still your own; only where they sit changes.
 
-- **✨ Tidy what I wrote** in the Pen's Properties tidies everything written since you picked the
+- **Tidy what I wrote** in the Pen's Properties tidies everything written since you picked the
   Pen.
-- **✨ Tidy writing** tidies what's selected: one note (beside **Aa Convert to text…**), or the strokes
+- **Tidy writing** tidies what's selected: one note (beside **Aa Convert to text…**), or the strokes
   picked with **Select Multiple**. Among them, a shape that isn't writing (a circle round the note, an
   arrow) stays as you drew it, and locked markups stay as they are.
 - There are no ruled lines on the drawing, so the lines and the size of the writing are worked out
@@ -2022,11 +2026,11 @@ Works with Apple Pencil (iPad), Surface Pen, Wacom and other styluses in Chrome,
     **#+=** more of them; a space after a number goes back to the letters.
   - **Hold** a key for the characters like it: accents, and on **1** the fractions (½ ¼ ¾ ⅛).
   - **Hold space** and slide to move the cursor. **Space twice** ends the sentence with a period. **⇧ twice** keeps capitals on.
-  - **🎤**, in a box you can talk to, starts and stops listening.
+  - **The microphone**, in a box you can talk to, starts and stops listening.
   - The row above the keys: undo, redo, the cursor left and right, **Select all**, **Cut**, **Copy**, **Paste**, **Delete** (for what's
     selected), and on the iPad ½ ¼ ¾ ° ×.
   - The key in the corner with a small keyboard on it puts it away, and the iPad's own doesn't come up instead. Tap the box to
-    have it back. **🌐** goes back to the iPad's own. The writing pad's **Keyboard** key brings it up too.
+    have it back. **The globe** goes back to the iPad's own. The writing pad's **Keyboard** key brings it up too.
 - **Swipe to turn the page:** a quick flick to the left for the next page, to the right for the one before, with one finger or
   two, in single page and continuous view. Up and down never turns it. A slower drag moves the sheet instead. Zoomed in, flick
   from the sheet's side. Once a Pencil has been used, it works with any tool.

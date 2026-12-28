@@ -22,7 +22,7 @@ test(async (t) => {
   const table = () => t.run(() => [...document.querySelectorAll('.scd-ctab tr')].map((r) => [...r.children].map((c) => c.textContent.trim()).join(' ')).slice(1));
   const lit = () => t.run(() => (PE.app.schedules.fixing() || []).sort().join(' ')), say = () => t.see('#fix-say'), marks = () => t.run(() => PE.app.state.annots.filter((a) => a.type === 'count').map((a) => `${a.page}${a.fromSched.key}`).sort().join(' '));
   const act = (a) => t.press(t.p.locator(`#fix-bar [data-fix="${a}"]`)), counted = async () => { await t.p.waitForSelector('.scd-ctab'); await t.wait(400); };
-  await button('Takeoff…'); await t.wait(200); if (!(await t.run(() => [...document.querySelectorAll('#tk-list [data-tk="on"]')].every((x) => x.checked)))) await t.press(t.p.locator('.tb-all')); await t.press(t.p.locator('#dlg-ok')); await counted();
+  await button('Takeoff'); await t.wait(200); if (!(await t.run(() => [...document.querySelectorAll('#tk-list [data-tk="on"]')].every((x) => x.checked)))) await t.press(t.p.locator('.tb-all')); await t.press(t.p.locator('#dlg-ok')); await counted();
   t.is(await table(), ['A 3 1 4', 'B 1 1 2', 'G 2 — 2', 'All 6 2 8'], 'the letters of the notes (A. ANY EXISTING…) aren\'t counted');
   await button('Make count markups'); await t.wait(200); await t.dialog(); await t.wait(400); t.is(await marks(), '1A 1A 1A 1B 1G 1G 2A 2B', 'a count markup at each');
   // on the drawing: a wrong one out

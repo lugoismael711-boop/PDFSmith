@@ -35,7 +35,7 @@ test(async (t) => {
   await over(); await t.p.waitForFunction(() => document.querySelector('#dlg').open || !document.querySelector('#schedules').hidden, null, { timeout: 20000 }); if (await t.run(() => document.querySelector('#dlg').open)) await t.dialog(); await t.wait(300);
   t.is(await t.run(() => PE.app.schedules.list().map((s) => s.rows.map((r) => r.join(', ')).join(' / '))), ['W1, DOUBLE HUNG WINDOW, ACME / W2, FIXED WINDOW, ACME'], 'then the schedule, by itself');
   // a takeoff on scanned plans: read, then counted
-  await t.press(t.p.locator('#schedules').getByRole('button', { name: 'Takeoff…', exact: true })); await t.wait(200);
+  await t.press(t.p.locator('#schedules').getByRole('button', { name: 'Takeoff', exact: true })); await t.wait(200);
   if (!(await t.run(() => [...document.querySelectorAll('#tk-list [data-tk="on"]')].every((x) => x.checked)))) await t.press(t.p.locator('.tb-all'));
   await t.press(t.p.locator('#dlg-ok')); await reading(); t.ok(/\(1 of 2\)… Next: the count\./.test(await bar()), 'a takeoff on scanned plans: those read first');
   await over(); await t.p.waitForSelector('.scd-ctab', { timeout: 20000 }); await t.wait(400);

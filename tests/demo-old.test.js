@@ -16,7 +16,7 @@ test(async (t) => {
   const button = (name, on = '#schedules') => t.press(t.p.locator(on).getByRole('button', { name, exact: true }).first()), shot = (n) => process.env.SHOT && t.p.screenshot({ path: `${process.env.SHOT}/${n}-${t.kind}.png` });
   const items = () => t.run(() => PE.app.trackItems().map((x) => `${x.work || '-'} ${x.subject.slice(-1)} ${x.path.map((y) => y.name).pop() || '-'}${x.done ? ' done' : ''}`).sort()), demo = async () => (await items()).filter((x) => /^Demo/.test(x)), done = async () => (await items()).filter((x) => /done/.test(x));
   // the takeoff, with old ones to demo
-  await button('Takeoff…'); await t.wait(200); await t.press(t.p.locator('.tb-all')); if (!(await t.run(() => [...document.querySelectorAll('#tk-list [data-tk="on"]')].every((x) => x.checked)))) await t.press(t.p.locator('.tb-all'));
+  await button('Takeoff'); await t.wait(200); await t.press(t.p.locator('.tb-all')); if (!(await t.run(() => [...document.querySelectorAll('#tk-list [data-tk="on"]')].every((x) => x.checked)))) await t.press(t.p.locator('.tb-all'));
   await shot('dm1'); await t.press(t.p.locator('.tk-demo')); await t.press(t.p.locator('#dlg-ok')); await t.p.waitForSelector('.scd-ctab'); await t.wait(300);
   t.ok(await t.run(() => document.querySelector('[data-scd-demo]').checked), 'ticked in the Takeoff box: on with the count'); await button('Make count markups'); await t.wait(200); await t.dialog(); await t.wait(400);
   t.is(await items(), ['Demo B 2L', 'Demo B 3L', 'Demo C -', 'Demo C 2R', 'Demo C 3R', 'New B 2L', 'New B 3L', 'New C -', 'New C 2R', 'New C 3R'], 'each window: its Demo and its New, one marker'); t.is(await t.run(() => PE.app.state.annots.filter((a) => a.type === 'count').length), 5, 'five markers for five windows');

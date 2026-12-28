@@ -304,7 +304,7 @@
     const job = work(s.list).then((r) => write(s.box, tidy(r.text)), (e) => {
       flag(false); // checked again next time
       if (S.on) stop();
-      show(s.box, `<p>Couldn't turn speech into words on this device (${esc(e.message)}). ${apple ? 'The 🎤 on the iPad keyboard types what you say too.' : windows ? 'Windows key + H types what you say too.' : ''}</p><div><button type="button" data-say="no">OK</button></div>`, 'bad');
+      show(s.box, `<p>Couldn't turn speech into words on this device (${esc(e.message)}). ${apple ? 'The microphone on the iPad keyboard types what you say too.' : windows ? 'Windows key + H types what you say too.' : ''}</p><div><button type="button" data-say="no">OK</button></div>`, 'bad');
       s.box.failed = true;
     }).then(() => { S.waiting.delete(job); listening(''); });
     S.waiting.add(job);

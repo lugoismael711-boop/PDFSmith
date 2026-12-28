@@ -127,14 +127,34 @@
     showtags: '<path d="M3.5 12.2V5a1.5 1.5 0 011.5-1.5h7.2a1.5 1.5 0 011.06.44l7.3 7.3a1.5 1.5 0 010 2.12l-7.2 7.2a1.5 1.5 0 01-2.12 0l-7.3-7.3A1.5 1.5 0 013.5 12.2z"/><circle cx="8.2" cy="8.2" r="1.4"/>',
     showlinks: '<rect x="3" y="7" width="18" height="10" rx="1.5" stroke-dasharray="3 2"/><path d="M9.5 13.2a2.4 2.4 0 003.4.2l1.8-1.8a2.4 2.4 0 00-3.4-3.4l-.9.9"/><path d="M14.5 10.8a2.4 2.4 0 00-3.4-.2l-1.8 1.8a2.4 2.4 0 003.4 3.4l.9-.9"/>',
     flatten: '<path d="M12 3v8.5"/><path d="M8.5 8.5 12 12l3.5-3.5"/><path d="M3 16.5 12 13l9 3.5-9 3.5z"/>',
+    columns: '<rect x="4" y="5" width="16" height="14" rx="1.5"/><path d="M9.3 5v14M14.7 5v14"/>',
+    order: '<path d="M8 5v14M8 5 5 8M8 5l3 3M16 19V5M16 19l-3-3M16 19l3-3"/>',
+    trades: '<path d="M4 7h11M4 12h7M4 17h9"/><path d="m15 14 3 3 3-3M18 8v9"/>',
+    sortby: '<path d="M4 7h16M4 12h11M4 17h6"/>',
+    check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+    uncheck: '<rect x="4.5" y="4.5" width="15" height="15" rx="3"/><path d="M8.5 12h7"/>',
+    details: '<path d="M6 3.5h8l4 4v13H6z"/><path d="M14 3.5v4h4M9 12h6M9 15.5h6"/>',
+    style: '<path d="M12 3.5a8.5 8.5 0 1 0 0 17c1.4 0 2-.9 2-1.9 0-1.3-1-1.5-1-2.6 0-.9.7-1.5 1.7-1.5H17a3.5 3.5 0 0 0 3.5-3.6c0-4.2-3.8-7.4-8.5-7.4z"/><circle cx="7.9" cy="11.2" r=".9"/><circle cx="10.4" cy="7.6" r=".9"/><circle cx="14.9" cy="7.8" r=".9"/>',
+    arrived: '<path d="M4 8.3 12 4.2l8 4.1v7.9l-8 4-8-4z"/><path d="m4 8.3 8 4 8-4M12 12.3v7.9"/>',
+    lock: '<rect x="5.5" y="11" width="13" height="9" rx="1.5"/><path d="M8.5 11V8a3.5 3.5 0 0 1 7 0v3"/>',
+    unlock: '<rect x="5.5" y="11" width="13" height="9" rx="1.5"/><path d="M8.5 11V7.5a3.5 3.5 0 0 1 6.7-1.4"/>',
+    plan: '<path d="m3.5 6.5 5.5-2 6 2 5.5-2v13l-5.5 2-6-2-5.5 2z"/><path d="M9 4.5v13M15 6.5v13"/>',
+    tidy: '<path d="m10.5 4 1.7 4.8 4.8 1.7-4.8 1.7-1.7 4.8-1.7-4.8L4 10.5l4.8-1.7z"/><path d="M18 15.5v4.5M15.8 17.7h4.5"/>',
+    image: '<rect x="3.5" y="5" width="17" height="14" rx="1.5"/><circle cx="8.5" cy="10" r="1.5"/><path d="m4 17.5 5-5 3.5 3L16 12l4.5 4.5"/>',
+    flip: '<path d="M4 11.5a8 8 0 0 1 14-4.8L20 9M20 4.5V9h-4.5"/><path d="M20 12.5a8 8 0 0 1-14 4.8L4 15M4 19.5V15h4.5"/>',
+    number: '<path d="M9.5 4l-2 16M16.5 4l-2 16M4.5 9H20M4 15h15.5"/>',
+    week: '<rect x="4" y="5.5" width="16" height="15" rx="1.5"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/>',
+    up: '<path d="M12 19V5M6.5 10.5 12 5l5.5 5.5"/>',
+    down: '<path d="M12 5v14M6.5 13.5 12 19l5.5-5.5"/>',
   };
+  /** An icon as HTML: <i> with its picture in it. */
+  const svg = (n) => `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[n] || ''}</svg>`;
+  const html = (n) => `<i data-icon="${n}">${svg(n)}</i>`;
   function hydrate(root) {
     (root || document).querySelectorAll('i[data-icon]').forEach((el) => {
-      const d = I[el.dataset.icon];
-      if (!d || el.firstChild) return;
-      el.innerHTML = `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+      if (I[el.dataset.icon] && !el.firstChild) el.innerHTML = svg(el.dataset.icon);
     });
   }
   window.PE = window.PE || {};
-  window.PE.icons = { I, hydrate };
+  window.PE.icons = { I, hydrate, html };
 })();
