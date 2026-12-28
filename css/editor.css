@@ -1168,6 +1168,7 @@ body.osk-on .hw-hint { display: none; } /* room for the writing pad above it */
 .sel-bar button { min-height: 42px; padding: 0 15px; border: 0; border-left: 1px solid rgba(255, 255, 255, 0.16); background: none; color: inherit; font: inherit; font-size: 15px; cursor: pointer; }
 .sel-bar button:first-child { border-left: 0; }
 .sel-bar .del { background: #c62828; font-weight: 600; }
+.sel-bar button > span { white-space: nowrap; }
 @media (max-width: 520px) { .sel-bar { flex-wrap: wrap; max-width: calc(100vw - 12px); } .sel-bar button { flex: 1 1 auto; padding: 0 9px; font-size: 14px; } }
 .dlg-no { margin: 0 0 8px; color: #c62828; font-weight: 600; font-size: 13px; }
 :root[data-theme='dark'] .dlg-no { color: #ff8a80; }
@@ -1389,7 +1390,8 @@ body.osk-on .toast { bottom: calc(var(--osk-h, 0px) + 12px); z-index: 311; }
 .done-head .btn { white-space: nowrap; padding: 3px 8px; }
 .done-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 4px; }
 .done-chip { min-width: 32px; height: 30px; border-radius: 7px; border: 1.5px solid var(--border); background: var(--panel); color: var(--text); font-weight: 600; cursor: pointer; padding: 0 6px; }
-.done-chip.on { background: #2e7d32; border-color: #2e7d32; color: #fff; }
+.done-chip.old.on, .done-toggle.old.on .done-tick { background: #b3261e; border-color: #b3261e; color: #fff; }
+.done-chip.on:not(.old) { background: #2e7d32; border-color: #2e7d32; color: #fff; }
 .done-box .linkish { margin-top: 6px; }
 
 /* the matrix drawer: a space's finishes */
@@ -1991,6 +1993,13 @@ input.scd-titlein:focus { border-color: var(--accent); background: var(--panel);
 .scd-cn.none { background: rgba(117, 117, 117, 0.14); color: var(--muted); }
 /* a count checked on the drawing: those left out by each number, how many in all; in the bar, what's counted */
 .scd-lo { margin-left: 4px; font-size: 11.5px; font-weight: 600; color: #8d8d8d; white-space: nowrap; }
+.cm-it.hit { background: color-mix(in srgb, var(--accent) 16%, transparent); box-shadow: inset 4px 0 0 var(--accent); }
+.p-demo-l { display: flex; align-items: center; gap: 8px; min-height: 34px; font-size: 13px; }
+.scd-demo { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin: 12px 0 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; }
+.scd-demo label, .tk-demo { display: flex; align-items: center; gap: 10px; cursor: pointer; }
+.tk-demo { margin-top: 12px; }
+.scd-demo input, .tk-demo input { width: 20px; height: 20px; flex: none; }
+.scd-demo small, .tk-demo small { display: block; color: var(--muted); font-size: 12px; font-weight: 400; margin-top: 1px; }
 .scd-cout { margin: 10px 0 0; display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; }
 .scd-diff { padding: 8px 12px; border-left: 3px solid #ff8f00; }
 /* the takeoff being fixed on the drawing: counted, taken out, a count markup at no tag; its bar; the types to add */

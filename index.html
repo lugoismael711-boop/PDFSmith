@@ -209,15 +209,23 @@
             <div id="p-locked" class="locked-note" hidden>🔒 Locked: it can't be moved, reshaped, restyled or deleted. Its comment and status can still change. <button type="button" class="linkish small" data-action="lock-toggle">🔓 Unlock</button></div>
             <div id="p-spaceof" class="spaceof" hidden></div>
             <div id="p-done" class="done-box" hidden>
+              <div id="p-demo-one" hidden>
+                <button type="button" class="done-toggle old" id="p-demo-btn" aria-pressed="false"><span class="done-tick"></span><span><b>Demo: the old one is out</b><span class="muted small" id="p-demo-info"></span></span></button>
+              </div>
+              <div id="p-demo-count" hidden>
+                <div class="done-head"><b id="p-demo-n"></b></div>
+                <div class="done-chips" id="p-demo-chips"></div>
+              </div>
               <div id="p-done-one">
-                <button type="button" class="done-toggle" id="p-done-btn" aria-pressed="false"><span class="done-tick"></span><span><b>Completed</b><span class="muted small" id="p-done-info"></span></span></button>
+                <button type="button" class="done-toggle" id="p-done-btn" aria-pressed="false"><span class="done-tick"></span><span><b id="p-done-word">Completed</b><span class="muted small" id="p-done-info"></span></span></button>
               </div>
               <div id="p-done-count" hidden>
                 <div class="done-head"><b id="p-done-n"></b><span class="grow"></span><button class="btn small" data-action="done-all">✓ All</button><button class="btn small" data-action="done-none">Clear</button></div>
                 <div class="done-chips" id="p-done-chips"></div>
                 <div class="muted small">Tap a number to check that one off</div>
               </div>
-              <button class="linkish small" data-action="completion">Completion matrix…</button>
+              <label class="p-demo-l"><input type="checkbox" id="p-demo" /> Old one to demo first</label>
+              <button class="linkish small" data-action="in-matrix">Completion matrix…</button>
             </div>
             <div id="p-item" class="item-box" hidden>
               <div class="item-head"><b>Item details</b> <span class="muted small" id="p-item-type"></span></div>
@@ -355,6 +363,7 @@
               <div class="locked-note" id="pm-locked" hidden></div>
               <div class="muted small">Drag any of them to move them all · the settings above change all of them</div>
               <label class="block">Subject <input type="text" id="pm-subject" autocomplete="off" /></label>
+              <label class="p-demo-l" id="pm-demo-wrap"><input type="checkbox" id="pm-demo" /> Old ones to demo first</label>
               <label class="block" id="pm-trade-wrap">Trade <select id="pm-trade" title="Their list in the Completion matrix, Excel and reports"></select></label>
               <label class="block">Layer <select id="pm-layer" title="Put them all on a layer"></select></label>
               <label class="block">Status

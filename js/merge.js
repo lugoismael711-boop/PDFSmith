@@ -105,6 +105,7 @@
   function threeMark(b, m, t, c) {
     if (m.type === 'count' && t.type === 'count') return threeCount(b, m, t, c);
     const B = clone(b || {}), M = clone(m), T = clone(t), took = [];
+    if (M.demoPts && T.demoPts) { T.demoPts = clone(M.demoPts); if (M.demoPtsBy) T.demoPtsBy = clone(M.demoPtsBy); else delete T.demoPtsBy; } // (the old one's out, said on both)
     for (const g of TOGETHER) {
       const all = [...g.says, ...g.also], of = (o) => g.says.map((p) => at(o, p)), [vb, vm, vt] = [B, M, T].map(of), byM = !same(vb, vm), byT = !same(vb, vt);
       let from = null;
@@ -128,15 +129,17 @@
       return ((a && a.points) || []).map((p, i) => {
         const k0 = `${Math.round(p[0] * 2)},${Math.round(p[1] * 2)}`, n = seen.get(k0) || 0;
         seen.set(k0, n + 1);
-        return { id: `${k0},${n}`, p, done: (a.donePts && a.donePts[i]) || '', by: (a.donePtsBy && a.donePtsBy[i]) || '' };
+        return { id: `${k0},${n}`, p, done: (a.donePts && a.donePts[i]) || '', by: (a.donePtsBy && a.donePtsBy[i]) || '', old: (a.demoPts && a.demoPts[i]) || '', oldBy: (a.demoPtsBy && a.demoPtsBy[i]) || '' };
       });
     };
-    const bare = (a) => { if (!a) return a; const { points, donePts, donePtsBy, ...x } = a; return x; };
+    const bare = (a) => { if (!a) return a; const { points, donePts, donePtsBy, demoPts, demoPtsBy, ...x } = a; return x; };
     const list = threeList(dots(b), dots(m), dots(t), (x) => x.id, { path: [...c.path, 'points'], clash: () => {} }), out = threeMark({ ...bare(b), type: '' }, { ...bare(m), type: '' }, { ...bare(t), type: '' }, c);
     out.type = 'count';
     out.points = list.map((x) => x.p);
-    const done = {}, by = {};
-    list.forEach((x, i) => { if (x.done) done[i] = x.done; if (x.by) by[i] = x.by; });
+    const done = {}, by = {}, old = {}, oldBy = {};
+    list.forEach((x, i) => { if (x.done) done[i] = x.done; if (x.by) by[i] = x.by; if (x.old) old[i] = x.old; if (x.oldBy) oldBy[i] = x.oldBy; });
+    if (out.demo && Object.keys(old).length) out.demoPts = old;
+    if (out.demo && Object.keys(oldBy).length) out.demoPtsBy = oldBy;
     if (Object.keys(done).length) out.donePts = done;
     if (Object.keys(by).length) out.donePtsBy = by;
     if (out.status === 'Completed' && Object.keys(done).length < list.length && Object.keys(done).length) { out.status = ''; delete out.doneAt; delete out.doneBy; } // (points added there, not done yet)

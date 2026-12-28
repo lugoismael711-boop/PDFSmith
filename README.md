@@ -330,6 +330,8 @@ from markups as attachments of the PDF.
   - **Excel, the punch list and the open items report** say Demo or New on every item: a **Demo / New** column in
     Excel, a colored mark in the reports. In Bluebeam, a punch item's comment has it (*Work: Demo*).
   - With no Demo in a file, nothing says New either.
+  - A window or fixture that replaces an old one has a Demo and a New of its own, on one marker: see
+    [Old ones to demo first](#old-ones-to-demo-first).
 - **A new space like one you have: Duplicate.** Tap a space, then **Duplicate** (beside Copy; Ctrl+D, or right-click, on a
   computer), and tap where the new one goes, on this sheet or another. It has the same shape, size, level and color, and
   **no ties** to the first: its own row in the matrix, nothing checked off.
@@ -472,6 +474,8 @@ the kitchens. When the work is nearly done, what's left becomes the punch list.
   subjects the same everywhere.
 - **Open it:** **▦ Completion matrix** at the top of the space list on the left, or **Completion ›
   Completion matrix…**. **Completion › Matrix to Excel** saves the workbook without opening the matrix.
+- **Open it at a markup:** tap the markup, then **Completion matrix** in the bar over it (on the PC, right-click it). The
+  matrix opens on its trade, at its room, with its line lit up and ready to check off. With several selected, theirs are.
 - **The order of the floors:** from the lowest up (Cellar, Ground, 2nd, 3rd… Roof). A floor whose name doesn't say where it is
   goes where its sheet is in the set: the *Mezzanine* of A-105 comes after the *4th Floor* of A-104. Each floor's
   apartments and rooms by name, whatever order you drew them in, with an upper level before a lower one beside it (a
@@ -1727,6 +1731,22 @@ sheet*.) The schedule's own table isn't counted (nor
 a keynote list's own numbers), nor is a section's, an elevation's or a detail's number — the *1* in a callout
 bubble, over the number of a sheet in the set (*A-302*) — nor the letter of a note (*A. COORDINATE ALL
 SHUTDOWNS…*).
+
+### Old ones to demo first
+
+Replacing windows, fixtures or doors? Tick **Old ones to demo first** when you pick the sheets for the takeoff, or in the
+schedule's **Takeoff** section at any time. The count markups already made get it too.
+
+- Each one is checked off twice: **Demo** when the old one is out, then **New** when the new one is in. It stays one marker
+  on the drawing, and the count is still the number of new ones.
+- **In the Completion matrix** each room has a **Demo** line and a **New** line, and the totals at the top count them apart.
+  Excel, the punch list and the reports say **Demo of old Type C**.
+- **On the drawing** a red **✓ Demo** under the marker means the old one is out and the new one isn't in yet. The green ✓ is
+  the new one in. Checking off New takes the old one as out.
+- **The takeoff** shows how far along it is: *Demo 12 of 179, New 3 of 179*.
+- **A new opening with nothing to demo?** Tap it, and untick **Old one to demo first** in Properties. Select several to do
+  them together. It works on any markup you track, not only a schedule's.
+- In Bluebeam, **Completed** means the new one is in. Bluebeam doesn't show the Demo check; it's kept in the PDF for PDFSmith.
 
 **Something wrong in it? Fix it on the drawing.** **Fix on the drawing** in the takeoff (or **Schedules › Fix the
 takeoff**, or a tap on a number in the table for just that type) lights up what's counted on the sheet:
