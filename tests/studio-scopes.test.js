@@ -16,7 +16,7 @@ test(async (t) => {
     win('w1', 50, 60, { demo: 1 }); win('w2', 100, 60, { demo: 1 }); win('w3', 140, 60, { demo: 1 }); win('w4', 190, 60, { demo: 1 }); win('w5', 300, 60); win('w6', 500, 60);
     T.mark('l1', 0, 'count', [[60, 100], [150, 100]], { subject: 'L1', forTrade: 'Light fixtures' }); PE.app.changed();
   });
-  await t.act('studio'); await act('fromdrawing');
+  await t.act('studio'); await p.waitForSelector('.sd-cell');
 
   // the calendar
   await cell('1A'); t.is([await t.see('.sd-calh b'), await t.see('.sd-mo .now')], ['February 2027', '15'], 'the apartment opens on a calendar, on this month'); await shot('month');

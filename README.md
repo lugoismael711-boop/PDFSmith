@@ -877,12 +877,19 @@ saved inside the PDF with the spaces, for PDFSmith; Bluebeam doesn't show them.
 **Completion › Scheduling Studio…** (or the button on the start screen) is a board of your buildings and apartments, the days you
 have open, and a record of every change with its reason.
 
-**Starting one**
+**It's linked to the drawing set that's open.** Open a set, then the studio: the apartments drawn as spaces are on the board
+already, by address and floor, with nothing to start or bring in. It follows the drawing from then on: an apartment you draw later
+comes in, one you rename is renamed, and one you delete goes, unless something was entered for it. Take one off the board and it
+stays off (**Add places** brings it back). Nothing is kept until you enter something. If you have a schedule in a file of its own
+with the same apartments, a line at the top offers to use it for this set; its file stays as it was. With no drawing open, it asks
+which set first.
+
+**Other ways to start**
 
 - **Bring in an Excel schedule**: a tab for each building with its apartments in a grid (rows are floors), what each one says
   (`1B  Scheduled 3.1.27 - 8AM  212-555-0101`) and the colors of its legend. An *Available Dates* tab gives the open days. A plain
-  list with headings (Building, Apartment, Status, Date, Time, Phone, Notes) works too.
-- **From this drawing**: the apartments drawn as spaces, by address and floor.
+  list with headings (Building, Apartment, Status, Date, Time, Phone, Notes) works too. With a drawing open, its apartments are
+  matched to the drawing's by building and name, and the ones it lacks are added.
 - **Start a new one**: type the building, its floors (`1-6`) and its apartments (`A-F`).
 
 **Board.** A tab for each building, a row for each floor. Tap an apartment, tap its day on the calendar and a time, **Save**. Open
@@ -928,7 +935,10 @@ on your tablet and your PC (changes from both are put together). Opening that fi
 **Completion › Subcontractor Studio…** (or the button on the start screen) keeps your subcontractors, what each one has to do, their
 contract and their reqs (applications for payment), and makes your own G702 and G703 for the owner.
 
-Open it from the drawing: its schedules and what the Completion tracker shows is done on it come in by themselves, each time.
+**It's linked to the drawing set that's open.** Open a set, then the studio: its team comes up, or a new one with the set's trades
+and schedules is there to fill in (closed with nothing entered, nothing is left of it). What the Completion tracker shows is done on
+the drawing goes to the team by itself, also when you open the subs' file on its own. If the set is part of a job you have already,
+a line at the top puts it in that team. With no drawing open, it asks which set first.
 
 **Team.** A card for each trade on the drawings. Tap one to pick its sub: the company, contact, contract amount and retainage. Or
 **Bring in Excel**, a list with headings (Trade, Company, Contact, Phone, Email, Contract).
@@ -960,6 +970,8 @@ them with their formulas. **Mark as sent** keeps it as it went out, and the next
 
 **Where it's kept.** In a PDF of its own, never in the drawing's, so sending a drawing never shows a contract or a payment. **Save**
 it in OneDrive to use it on your tablet and your PC (changes from both are put together). Opening that file opens the studio.
+The drawing keeps only the name of its team, so another device can tell: it says which file the subs are in, and once you've opened
+that file there, they're linked on that device too. A flattened copy leaves the name out.
 
 ## Punch list
 

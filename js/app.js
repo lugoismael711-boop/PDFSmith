@@ -306,7 +306,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.99.85';
+  const APP_VERSION = '1.99.86';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -323,6 +323,7 @@
     toolStyles: Object.fromEntries(Object.keys(DEFAULT_STYLES).map((k) => [k, { ...DEFAULT_STYLES[k], ...(savedStyles[k] || {}) }])),
     annots: [],
     team: null, teamWhen: null, inTeam: false, // the subcontractors, in a PDF of their own (Completion › Subcontractor Studio…; js/subs.js)
+    subsOf: null, // on a drawing: which team it's in, { id, name, file, src }. Only that: nothing of theirs goes in a drawing's PDF
     jobs: [], jobsWhen: null, jobsOwn: false, // who gets work when (Completion › Scheduling Studio…; js/studio.js)
     schedules: [], // the drawing's schedules and keynotes (Schedules › Schedules…): [{id, kind, name, cols, key, rows, scope…}]
     schedulesWhen: null,
@@ -927,6 +928,8 @@
       const mySb = saved && saved.team ? { when: saved.teamWhen || '', team: saved.team } : null, nowSb = fileTeam && fileTeam.team && (!mySb || String(fileTeam.when || '') > String(mySb.when)) ? fileTeam : mySb;
       state.team = nowSb ? PE.subs.norm(nowSb.team) : null;
       state.teamWhen = (nowSb && nowSb.when) || null;
+      state.subsOf = teamRef(fileItems && fileItems.subs) || teamRef(saved && saved.subsOf);
+      state.inTeam = false;
       state.spaceTiers = (saved && saved.spaceTiers) || null;
       // the order of the spaces: this device's, or the PDF's — whichever was changed last
       const myO = normSpaceOrder(saved && saved.spaceOrder), fileO = normSpaceOrder(fileSpaces && fileSpaces.order);
@@ -1065,7 +1068,7 @@
       if (first) keepBase(state.docKey, state.docKey, JSON.stringify(allWork()));
     }
     showDrawing(keepPage);
-    if (!opts.keepAnnots && !opts.fresh) setTimeout(ownStudio);
+    if (!opts.keepAnnots && !opts.fresh) setTimeout(atOpen);
     return true;
   }
   /** A viewport of the PDF as its markup here ({ mark }); one over the whole page is that page's scale ({ scale }). */
@@ -3258,9 +3261,10 @@
     clearTimeout(saveTimer);
     saveTimer = null;
     if (!state.docKey || docLoading) return persisting;
+    snapSoon();
     if (state.projectId) projectsDB.patch(state.projectId, (state.cloud || state.fileHandle) && state.dirty ? { markups: nMarkups(), unsynced: true, team: teamCard() } : { markups: nMarkups(), team: teamCard() });
     const docFiles = { added: state.docFilesAdded || [], removed: state.docFilesRemoved || [], edits: state.docFilesEdits || {} };
-    const key = state.docKey, data = { annots: state.annots, scales: state.scales, imported: state.importedIds || [], importVersion: IMPORT_VERSION, docFiles, spaceTiers: state.spaceTiers || null, spaceOrder: normSpaceOrder(state.spaceOrder), spaceLocFrom: state.spaceLocFrom != null ? state.spaceLocFrom : null, itemTypes: state.itemTypes || {}, phases: normPhases(state.phases), matVis: state.matVis || {}, showIn: state.showIn || {}, spFold: state.spFold || [], layers: state.layers, layersDropped: state.layersDropped, activeLayer: state.activeLayer, labels: state.labelsEdited ? state.pageLabels || false : null, bookmarks: state.bookmarksEdited ? state.bookmarks || [] : null, sheetIndex: state.sheetIndex || null, sheetRuns: state.sheetRuns || [], schedules: state.schedules || [], schedulesWhen: state.schedulesWhen || null, trades: state.trades || [], tradesWhen: state.tradesWhen || null, cons: state.cons || [], conFor: state.conFor || {}, consWhen: state.consWhen || null, tasks: state.tasks || [], tasksWhen: state.tasksWhen || null, jobs: state.jobs || [], jobsWhen: state.jobsWhen || null, jobsOwn: !!state.jobsOwn, team: state.team || null, teamWhen: state.teamWhen || null, name: state.fileName, t: Date.now() };
+    const key = state.docKey, data = { annots: state.annots, scales: state.scales, imported: state.importedIds || [], importVersion: IMPORT_VERSION, docFiles, spaceTiers: state.spaceTiers || null, spaceOrder: normSpaceOrder(state.spaceOrder), spaceLocFrom: state.spaceLocFrom != null ? state.spaceLocFrom : null, itemTypes: state.itemTypes || {}, phases: normPhases(state.phases), matVis: state.matVis || {}, showIn: state.showIn || {}, spFold: state.spFold || [], layers: state.layers, layersDropped: state.layersDropped, activeLayer: state.activeLayer, labels: state.labelsEdited ? state.pageLabels || false : null, bookmarks: state.bookmarksEdited ? state.bookmarks || [] : null, sheetIndex: state.sheetIndex || null, sheetRuns: state.sheetRuns || [], schedules: state.schedules || [], schedulesWhen: state.schedulesWhen || null, trades: state.trades || [], tradesWhen: state.tradesWhen || null, cons: state.cons || [], conFor: state.conFor || {}, consWhen: state.consWhen || null, tasks: state.tasks || [], tasksWhen: state.tasksWhen || null, jobs: jobsKept(state), jobsWhen: state.jobsWhen || null, jobsOwn: !!state.jobsOwn, subsOf: state.subsOf || null, team: state.team || null, teamWhen: state.teamWhen || null, name: state.fileName, t: Date.now() };
     persisting = persisting.then(() => docStore.set(key, data)).then((where) => {
       if (where) {
         if (persistFailed) toast('Your changes are kept on this device again', 4000);
@@ -3294,7 +3298,7 @@
     doc: null, bytes: null, origBytes: null, prebuilt: null, fileName: '', docKey: '', fileHandle: null, projectId: null, cloud: null, sync: null, savedInPlace: false, saveNote: '', dirty: false, undo: [], redo: [],
     others: [], pages: [], current: 0, textCache: {}, pageLabels: null, labelsEdited: false, bookmarks: null, bookmarksEdited: false, bmSel: null, sheetIndex: null, sheetRuns: [], scaleAsked: null,
     annots: [], importedIds: [], colFilter: {}, scales: { all: G.DEFAULT_SCALE, pages: {} }, flattened: [], revs: [], oldPdfs: new Map(), docFilesFromPdf: [], docFilesAdded: [], docFilesRemoved: [], docFilesEdits: {},
-    layers: [], layersDropped: [], activeLayer: '', ocConfig: null, schedules: [], schedulesWhen: null, trades: [], tradesWhen: null, cons: [], consWhen: null, conFor: {}, tasks: [], tasksWhen: null, jobs: [], jobsWhen: null, jobsOwn: false, team: null, teamWhen: null, inTeam: false,
+    layers: [], layersDropped: [], activeLayer: '', ocConfig: null, schedules: [], schedulesWhen: null, trades: [], tradesWhen: null, cons: [], consWhen: null, conFor: {}, tasks: [], tasksWhen: null, jobs: [], jobsWhen: null, jobsOwn: false, team: null, teamWhen: null, inTeam: false, subsOf: null,
     spaceTiers: null, spaceOrder: null, spaceLocFrom: null, matVis: {}, showIn: {}, spFold: [], itemTypes: {}, phases: { list: [], of: {} },
   });
   const AUTO_KEPT = ['seq', 'since', 'cost', 'last', 'savedAt', 'offered', 'noted'];
@@ -3349,6 +3353,7 @@
   /** The drawing on screen made ready to leave it: what's half done finished, its work kept on this device and (autosave) in its
    *  file. False: it has a question for you first. Nothing may come between this and park(). */
   async function leaveDrawing() {
+    if (snapDue) keepSnap();
     for (let k = 0; ; k++) {
       while (docBusy || working || auto.manual || yoursFirst()) await wait(60);
       const el = document.activeElement;
@@ -3543,7 +3548,7 @@
     updateUndoButtons();
     autoOffer();
     if (state.team) takeSnaps();
-    setTimeout(ownStudio);
+    setTimeout(atOpen);
     // changed on another device meanwhile? And what isn't in its file yet goes in
     Promise.resolve(auto.looking).then(() => (tabOn === t ? lookForNewer() : null)).then(() => tabOn === t && autoSoon(500));
     return true;
@@ -3561,7 +3566,7 @@
     return inTurn(() => (t && t === tabOn ? closeShown() : t && tabs.includes(t) ? closeKept(t) : false));
   }
   /** Work not in its file yet: markups, a schedule of the studio's, or the subcontractors. */
-  const toLose = (d) => !!(d.dirty && (d.annots.length || (d.jobs && d.jobs.length) || d.team));
+  const toLose = (d) => !!(d.dirty && (d.annots.length || jobsKept(d).length || d.team));
   const closeAnyway = (name) => confirm(`You have unsaved changes in ${name}. Close it anyway?\n\n(Your markups stay in this browser and come back when you reopen it.)`);
   function closeKept(t) {
     const k = t.kept;
@@ -3578,6 +3583,7 @@
     await savedFirst();
     if (bothChanged.asking) return false;
     if (toLose(state) && !closeAnyway(state.fileName)) return false;
+    if (snapDue) await keepSnap();
     if (saveTimer) await persistNow();
     await persisting;
     if (state.pickRoom) cancelPickRoom();
@@ -3615,6 +3621,7 @@
     updateTitle();
     if (dock) activateTab(dock, true);
     split.shown();
+    if (!next) closeJobs(), closeSubs();
     showStart(true);
     if (next && next.later) await showTab(next);
     return true;
@@ -28250,6 +28257,8 @@
       opened: Date.now(), handle: handle || null, cloud: state.cloud || null, sync: syncNote(), team: teamCard(),
     };
     if (prev && prev.unsynced) meta.unsynced = true;
+    const seen = prev || old.find((p) => p.name === meta.name); // (what's done on it, for its team: the file's saved since)
+    if (seen && seen.snap) Object.assign(meta, { snap: seen.snap, snapAt: seen.snapAt });
     const blob = new Blob([bytes], { type: 'application/pdf' });
     let ok = await projectsDB.put(meta, blob);
     if (!ok && meta.handle) {
@@ -28531,10 +28540,62 @@
   let studio = null, loose = [], making = false, staying = false; // loose: just started, with no drawing open
   let studioSeen = []; // the ones that were on screen, the last one first
   const studioData = { get list() { return state.doc && !making ? state.jobs : loose; }, set list(l) { if (state.doc && !making) state.jobs = l; else loose = l; }, get open() { return studioSeen.find((id) => this.list.some((j) => j.id === id)); }, set open(id) { studioSeen = [id, ...studioSeen.filter((x) => x !== id)]; } };
-  function openJobs() {
+  /** A drawing set on screen: what the studios are linked to (their own files aren't). */
+  const linkable = () => !!state.doc && !state.jobsOwn && !state.team;
+  /** The schedules to keep: not the board that's only the drawing's apartments so far. (d: a drawing, on screen or in its tab.) */
+  const jobsKept = (d) => (d.jobs || []).filter((j) => !j.plain);
+  async function openJobs() {
+    if (state.team && state.team.src.length && !(await subsDrawing())) return; // (from the subs' file: the drawing they're on)
     $('#studio').hidden = false;
     if (!studio) studio = new PE.studio.Studio($('#sd'), studioData, studioHost);
     else if (!making) studio.use(studioData.open);
+    // with no drawing open: which one; on a set with nothing scheduled yet: a schedule you have for these apartments
+    const s = studio, plain = () => !$('#studio').hidden && !s.card && linkable() && s.job && s.job.plain;
+    if (!state.doc) {
+      const l = await recentSets();
+      if (!state.doc && !s.job && !s.card) { s.sets = l; s.draw(); }
+      return;
+    }
+    s.sets = [];
+    const o = plain() && (await looseJob());
+    if (o && plain()) { s.offer = o; s.draw(); }
+  }
+  /** The drawing sets in Recent projects (not the studios' own files). */
+  async function recentSets() {
+    const out = [];
+    for (const p of await projectsDB.list()) {
+      if (p.team || (p.pages <= 1 && ((await docStore.get(p.id).catch(() => null)) || {}).jobsOwn)) continue;
+      out.push({ id: p.id, name: p.name, when: fmtWhen(p.opened) });
+      if (out.length === 6) break;
+    }
+    return out;
+  }
+  /** One of them opened, with its studio. */
+  async function openSet(id, then) {
+    closeJobs();
+    closeSubs();
+    await openProject(id);
+    if (linkable()) then();
+  }
+  /** A schedule in a file of its own on this device that has this set's apartments: { id, name, n, job } */
+  async function looseJob() {
+    const key = state.docKey, at = new Set(studioSpaces().map((x) => `${x.b}|${x.n}`.toLowerCase())), not = store.get('pe:notFor', {})[key] || [], seen = new Set();
+    let best = null;
+    const look = (name, l) => {
+      for (const j of (l || []).map(PE.studio.norm)) {
+        if (!j || seen.has(j.id) || not.includes(j.id)) continue;
+        seen.add(j.id);
+        const b = new Map(j.buildings.map((q) => [q.id, q.name])), n = j.places.filter((p) => at.has(`${b.get(p.b)}|${p.n}`.toLowerCase())).length;
+        if (n && n * 2 >= Math.min(j.places.length, at.size) && (!best || n > best.n)) best = { id: j.id, name: name.replace(/\.pdf$/i, ''), n, job: j };
+      }
+    };
+    for (const t of tabs) if (t !== tabOn && t.kept && t.kept.jobsOwn) look(t.kept.fileName, t.kept.jobs);
+    for (const p of await projectsDB.list()) {
+      if (p.team || p.id === state.projectId || p.pages > 1) continue;
+      const d = await docStore.get(p.id).catch(() => null);
+      if (d && d.jobsOwn) look(p.name, d.jobs);
+    }
+    return best;
   }
   function closeJobs() {
     if (making || staying) return; // (its own PDF is being opened, or the other device's changes come in: it stays up)
@@ -28610,12 +28671,12 @@
   function studioSpaces() {
     if (!state.doc) return [];
     const { byKey, parents } = spaceGroups(), kind = (x) => levelKind(tierName(x.tier)) || spaceKind(x.name), last = (g) => g.path[g.path.length - 1], all = [...byKey.values()].filter((g) => g.path.length), apts = all.filter((g) => kind(last(g)) === 'apt');
-    const l = (apts.length ? apts : all.filter((g) => !parents.has(g.key) && !['floor', 'bldg'].includes(kind(last(g))))).sort(((by) => (x, y) => by(x.path, y.path, x.spaces[0].page, y.spaces[0].page))(spaceSorter())), seen = new Set(), out = [];
+    const l = (apts.length ? apts : all.filter((g) => !parents.has(g.key) && !['floor', 'bldg'].includes(kind(last(g))))).sort(((by) => (x, y) => by(x.path, y.path, x.spaces[0].page, y.spaces[0].page))(spaceSorter())), seen = new Map(), out = [];
     for (const g of l) {
       const up = g.path.slice(0, -1).reverse(), fl = up.find((x) => kind(x) === 'floor'), b = up.find((x) => kind(x) === 'bldg'), f = fl && (floorFromInput(fl.name) || {}).key, n = last(g).name.trim().replace(/^(apartment|apt|unit)\b\.?\s*#?\s*(?=\S)/i, '');
-      const x = { n, f: /^F\d+$/.test(f || '') ? f.slice(1) : fl ? fl.name : 'Other', b: b ? b.name : reportProject() || baseName(), key: g.key }, k = JSON.stringify([x.b, x.n].map((t) => t.toLowerCase()));
-      if (!seen.has(k)) out.push(x);
-      seen.add(k);
+      const x = { n, f: /^F\d+$/.test(f || '') ? f.slice(1) : fl ? fl.name : 'Other', b: b ? b.name : reportProject() || baseName(), key: g.key, ids: g.spaces.map((a) => a.id) }, k = JSON.stringify([x.b, x.n].map((t) => t.toLowerCase())), had = seen.get(k);
+      if (had) had.ids.push(...x.ids);
+      else out.push(x), seen.set(k, x);
     }
     return out;
   }
@@ -28649,6 +28710,13 @@
   /** Those of a place on the schedule: its space's (or, typed in or from Excel, the one with its name in that building). */
   const scopesAt = (p, b) => { const { map, names } = studioScopes(); return map.get(p.key) || map.get(names.get(`${b}|${p.n}`.toLowerCase())) || new Map(); };
   const studioHost = {
+    linked: linkable, on: () => (linkable() ? state.fileName : ''), openSet: (id) => openSet(id, openJobs),
+    /** A schedule from a file of its own, kept with this drawing from now on (its phone numbers too: said first). */
+    async take(o) {
+      const ph = o.job.places.some((p) => p.ph.length);
+      return !ph || (await dialog({ title: `Keep ${o.name} in ${state.fileName}?`, html: '<p>It has tenants’ phone numbers in it: anyone you send this PDF to gets them too. A flattened copy, and sheets exported from Pages, leave them out.</p>', ok: 'Keep it here', focus: false })) ? o.job : null;
+    },
+    notThat(o) { const all = store.get('pe:notFor', {}); store.set('pe:notFor', { ...all, [state.docKey]: [...(all[state.docKey] || []), o.id] }); },
     tracked: () => !!state.doc && !state.jobsOwn, trades: () => tradeNames(),
     scopes: (p, b) => (state.doc && !making ? [...scopesAt(p, b).values()].map(({ items, tk, i, ...x }) => x) : []),
     /** Ticked in the studio: done (or not) in the matrix and on the drawing. list: [[place, building, scope id]]. → takes it back */
@@ -28746,8 +28814,14 @@
     const el = document.activeElement;
     if (el && el.closest && el.closest('#subs')) el.blur();
     $('#subs').hidden = true;
-    // ✕: back on the drawing it was opened from
-    if (back === true && state.team && subsBack && subsBack !== tabOn && tabs.includes(subsBack)) inTurn(() => showTab(subsBack));
+    // ✕: back on the drawing it was opened from (a team with nothing entered in it isn't kept)
+    const bare = state.team && !state.teamWhen && tabOn;
+    if (back === true && state.team && subsBack && subsBack !== tabOn && tabs.includes(subsBack)) {
+      inTurn(async () => {
+        await showTab(subsBack);
+        if (bare && bare !== tabOn && tabs.includes(bare)) closeKept(bare);
+      });
+    }
   }
   /** The matrix's model with everything in it but the rooms with nothing in them (for the studios). */
   function trackedModel() {
@@ -28785,19 +28859,68 @@
       return { id: s.id, name: s.name || 'Schedule', sheet: schedSheets(ts), n: its.filter((x) => x.work !== 'Demo').reduce((q, x) => q + x.n, 0) || markedOf(ts), ...(s.demo || its.some((x) => x.work === 'Demo') ? { old: 1 } : {}), types };
     }).sort((a, b) => cmCmp(a.name, b.name));
     const trades = [...new Set([...tradesInUse().values()])], cons = Object.fromEntries(Object.entries(state.conFor || {}).map(([k, c]) => [tradeWord(k), c]));
-    return { key: state.docKey, name: state.fileName, scheds, items: l, trades, cons };
+    return { key: state.docKey, name: state.fileName, scheds, items: l, trades, cons, ...(state.subsOf ? { of: state.subsOf } : {}) };
   }
-  const sameDwg = (d, x) => !!x && ((d.key && d.key === x.key) || (!!d.name && bare(d.name) === bare(x.name)) || (d.scheds || []).some((s) => (x.scheds || []).some((q) => (q.id || q) === (s.id || s))));
-  /** A drawing's snapshot into the team on screen. known: only one that's in it already. */
-  function takeSnap(snap, known) {
+  /** The team a drawing says it's in, as it's kept in the drawing. */
+  const teamRef = (x) => (x && typeof x === 'object' && x.id ? Object.fromEntries(['id', 'name', 'file', 'src'].map((k) => [k, String(x[k] || '')])) : null);
+  /** The team (of those on this device) a drawing is in: the one it says, else the one that has it. */
+  const teamFor = (l, x) => (x.of && l.find((q) => q.team && q.team === x.of.id)) || l.find((q) => (q.src || []).some((d) => sameDwg(d, x))) || null;
+  const sameDwg = (d, x) => !!x && ((!!x.of && !!x.of.src && d.id === x.of.src) || (d.key && d.key === x.key) || (!!d.name && bare(d.name) === bare(x.name)) || (d.scheds || []).some((s) => (x.scheds || []).some((q) => (q.id || q) === (s.id || s))));
+  /** A drawing's snapshot into the team on screen. known: only one that's in it already. at: when it was that way. */
+  function takeSnap(snap, known, at) {
     const t = state.team, i = t && snap ? t.src.findIndex((d) => sameDwg(d, snap)) : -1, old = i >= 0 ? t.src[i] : null;
     if (!t || !snap || (known && !old)) return;
     const [x] = PE.subs.norm({ id: 'x', src: [{ ...snap, id: old ? old.id : PE.subs.uid(), at: old ? old.at : '' }] }).src;
     if (old && PE.merge.same(old, x)) return;
-    x.at = new Date().toISOString();
+    x.at = at || new Date().toISOString();
     if (old) t.src[i] = x;
     else t.src.push(x);
-    subsKeep();
+    if (state.teamWhen) subsKeep(); // (nothing entered in it yet: nothing to keep)
+    return true;
+  }
+  /* What's done on a drawing goes to its team by itself: kept with the drawing in Recent projects a moment after each change,
+   * and taken from there when the team's file is opened, whether the drawing is open or not. */
+  let snapDue = 0;
+  function snapSoon() {
+    clearTimeout(snapDue);
+    snapDue = linkable() && state.inTeam && state.projectId ? setTimeout(keepSnap, 2500) : 0;
+  }
+  function keepSnap() {
+    clearTimeout(snapDue);
+    snapDue = 0;
+    return linkable() && state.inTeam && state.projectId && !docLoading ? projectsDB.patch(state.projectId, { snap: subsSnap(), snapAt: new Date().toISOString() }) : null;
+  }
+  async function takeKept() {
+    const t = state.team;
+    if (!t || !state.teamWhen) return;
+    const l = await projectsDB.list();
+    if (state.team !== t) return;
+    let n = 0;
+    for (const p of l) {
+      const d = p.snap && !p.team && t.src.find((q) => sameDwg(q, p.snap));
+      if (d && String(p.snapAt || '') > String(d.at || '') && takeSnap(p.snap, true, p.snapAt)) n++;
+    }
+    if (n && subs && subsShown()) subs.draw();
+  }
+  /** A drawing set on screen: the team it's in, if that's on this device. The drawing says which from then on, for the others. */
+  async function linkTeam() {
+    if (!linkable() || wins.other) return; // (a sheet pulled out into a window of its own: the main one does it)
+    const key = state.docKey, l = await subsTeams();
+    if (state.docKey !== key || !linkable()) return;
+    const x = teamFor(l.filter((q) => !q.bare), { key, name: state.fileName, scheds: state.schedules || [], of: state.subsOf });
+    if (!x) return;
+    state.inTeam = true;
+    const d = (x.src || []).find((q) => sameDwg(q, { key, name: state.fileName, scheds: state.schedules || [], of: state.subsOf })), of = x.team && d && d.id ? teamRef({ id: x.team, name: x.name, file: x.file, src: d.id }) : null;
+    if (!of || PE.merge.same(of, state.subsOf)) return;
+    const first = !state.subsOf || state.subsOf.id !== of.id;
+    state.subsOf = of;
+    if (first && autoOn() && canAuto() && !state.dirty) changed([]); // (into its file, for your other device; without autosave it goes with the next save)
+  }
+  /** A PDF just shown: its studio, if it's one's own file; a drawing's team. */
+  function atOpen() {
+    ownStudio();
+    if (state.team) takeKept();
+    else linkTeam();
   }
   /** Those left with a team's drawing since. */
   function takeSnaps() {
@@ -28807,27 +28930,34 @@
     }
   }
   function subsKeep() {
+    const first = !state.teamWhen;
     state.teamWhen = new Date().toISOString();
     changed([]);
+    if (first) rememberProject(state.origBytes || state.bytes, state.fileHandle); // (something's in it now: in Recent projects)
   }
   /** A team in few words, for Recent projects: which drawings are in it. */
-  const teamCard = () => (state.team ? { name: state.team.name, src: state.team.src.map((d) => ({ key: d.key || '', name: d.name, scheds: d.scheds.map((s) => s.id) })) } : null);
+  const teamCard = () => (state.team ? { team: state.team.id, name: state.team.name, src: state.team.src.map((d) => ({ id: d.id, key: d.key || '', name: d.name, scheds: d.scheds.map((s) => s.id) })) } : null);
   /** The teams on this device: the ones open in a tab, then the ones in Recent projects. */
   async function subsTeams() {
     const out = [], seen = new Set(), add = (id, team, o) => { if (team && !seen.has(id)) { seen.add(id); out.push({ id, ...team, ...o }); } };
-    for (const t of tabs) if (t.kept && t.kept.team) add(t.kept.projectId || `tab:${t.n}`, { name: t.kept.team.name, src: t.kept.team.src }, { t, when: 'Open now' });
-    for (const p of await projectsDB.list()) add(p.id, p.team, { when: fmtWhen(p.opened) });
+    for (const t of tabs) if (t.kept && t.kept.team) add(t.kept.projectId || `tab:${t.n}`, { team: t.kept.team.id, name: t.kept.team.name, src: t.kept.team.src }, { t, file: t.kept.fileName, bare: !t.kept.teamWhen, when: 'Open now' });
+    for (const p of await projectsDB.list()) add(p.id, p.team, { file: p.name, when: fmtWhen(p.opened) });
     return out;
   }
-  let subsList = [];
+  let subsList = [], subsSets = [];
   async function openSubs() {
+    if (wins.other) return void toast('Open it in the main PDFSmith window', 3000);
     if (!$('#subs').hidden || subsHold) return;
     if (state.draft) await finishDraft();
     if (state.doc && state.team) return showSubs();
     subsList = await subsTeams();
-    const snap = state.doc && subsSnap(), mine = snap && subsList.find((x) => (x.src || []).some((d) => sameDwg(d, snap)));
-    if (mine) state.inTeam = true;
+    if (!$('#subs').hidden || subsHold) return; // (tapped twice)
+    const snap = linkable() && subsSnap(), mine = snap && (teamFor(subsList, snap) || subsList.find((x) => bare(x.name) === bare(reportProject())));
+    if (snap && (mine || !state.subsOf)) state.inTeam = true;
     if (mine) return toTeam(mine, snap);
+    // a drawing with no team: one for it, right away (one it says it's in, that isn't on this device: asked for)
+    if (snap && !state.subsOf) return beginTeam(PE.subs.start(reportProject()), snap, true);
+    subsSets = state.doc ? [] : await recentSets();
     closeCompletion();
     showSubs();
   }
@@ -28845,12 +28975,14 @@
       closeCompletion();
       showSubs(subs && subs.team === state.team.id ? {} : { sub: null, tab: 'team' });
       subs.team = state.team.id;
+      takeKept();
     } finally {
       subsHold = false;
     }
   }
-  /** A new team: a PDF of its own to hold it, opened in its own tab. */
-  async function beginTeam(t, snap) {
+  /** A new team: a PDF of its own to hold it, opened in its own tab. itself: nobody asked for it, so it's kept once something's
+   *  entered in it. */
+  async function beginTeam(t, snap, itself) {
     const from = state.doc ? tabOn : null;
     subsHold = true;
     try {
@@ -28862,14 +28994,15 @@
       const bytes = new Uint8Array(await doc.save()), ok = await inTurn(async () => {
         const done = await openInTab(bytes, `${inFileName(title)}.pdf`);
         if (done !== true) return done;
-        Object.assign(state, { team: t, teamWhen: new Date().toISOString() });
+        Object.assign(state, { team: t, teamWhen: itself ? null : new Date().toISOString() });
         takeSnap(snap);
-        rememberProject(bytes, null);
+        if (!itself) rememberProject(bytes, null);
         return true;
       });
       if (ok !== true) return void toast('Couldn’t make the file for it. Try again', 5000);
       if (from) subsBack = from;
-      changed([]);
+      if (itself) updateTitle();
+      else changed([]);
       closeCompletion();
       showSubs({ sub: null, tab: 'team' });
       subs.team = t.id;
@@ -28946,8 +29079,23 @@
     // (with autosave on, it goes into its file by itself)
     unsaved: () => state.dirty && !(autoOn() && canAuto() && !auto.stuck), saveFile: () => ACTIONS.save(),
     look: () => { const r = openPref(); return { logo: r.logo, line: r.line }; },
-    drawing: () => (state.doc ? reportProject() : ''), project: () => (state.doc ? reportProject() : ''),
-    teams: () => subsList.map(({ id, name, when }) => ({ id, name, when })),
+    drawing: () => (linkable() ? reportProject() : ''), project: () => (linkable() ? reportProject() : ''),
+    teams: () => subsList.filter((x) => !x.bare).map(({ id, name, when }) => ({ id, name, when })),
+    sets: () => subsSets, openSet: (id) => openSet(id, openSubs),
+    /** The team this drawing is in, when its file isn't on this device. */
+    away: () => (linkable() && state.subsOf) || null,
+    find(cloud) { closeSubs(); ACTIONS[cloud ? 'cloud-open' : 'open'](); },
+    /** Just made for this set, with nothing entered in it: the teams you have, should the set belong to one of those. */
+    others: () => (state.team && !state.teamWhen ? subsList.filter((x) => !x.bare && x.team !== state.team.id).map(({ id, name }) => ({ id, name })).slice(0, 4) : []),
+    async join(id) {
+      const was = tabOn, back = subsBack, x = subsList.find((q) => q.id === id);
+      if (!x || !state.team.src[0]) return;
+      const { id: _, at, ...snap } = state.team.src[0];
+      await toTeam(x, snap);
+      if (tabOn === was) return;
+      subsBack = back;
+      if (tabs.includes(was)) await closeTab(was);
+    },
     begin: (t) => beginTeam(t, subsLeave()),
     openTeam: (id) => toTeam(subsList.find((x) => x.id === id), subsLeave()),
     async schedules() { if (await subsDrawing()) openSchedules(); },
@@ -29269,14 +29417,14 @@
     const punchWhere = (a) => { const path = spacePath(a); return { loc: punchLoc(a), above: [aboveText(path), path.work && `Work: ${path.work}`].filter(Boolean).join(' · ') }; };
     const phases = normPhases(state.phases);
     const tasks = state.tasks && (state.tasks.length || state.tasksWhen) ? { tasks: state.tasks, tasksWhen: state.tasksWhen || new Date().toISOString() } : null; // (all taken off: said so)
-    const itemsJson = Object.keys(state.itemTypes || {}).length || phases || tasks ? JSON.stringify({ v: 1, types: state.itemTypes || {}, ...(phases ? { phases } : {}), ...tasks }) : null;
+    const itemsJson = Object.keys(state.itemTypes || {}).length || phases || tasks || state.subsOf ? JSON.stringify({ v: 1, types: state.itemTypes || {}, ...(phases ? { phases } : {}), ...tasks, ...(state.subsOf ? { subs: state.subsOf } : {}) }) : null;
     // page labels and bookmarks: only when changed here (otherwise the file's own stay untouched)
     const pageLabels = state.labelsEdited ? state.pageLabels || null : undefined;
     const bookmarks = state.bookmarksEdited ? state.bookmarks || [] : undefined;
     const sheetIndexJson = state.sheetIndex ? JSON.stringify({ v: 1, last: state.sheetIndex, runs: state.sheetRuns || [] }) : undefined;
     // the schedules (none: taken out of the file, should it have had some)
     const schedulesJson = state.schedules && state.schedules.length ? JSON.stringify({ v: 1, when: state.schedulesWhen || new Date().toISOString(), list: state.schedules }) : null;
-    const studioJson = state.jobs && (state.jobs.length || state.jobsWhen) ? JSON.stringify({ v: 1, when: state.jobsWhen || new Date().toISOString(), ...(state.jobsOwn ? { own: true } : {}), list: state.jobs }) : null;
+    const jobs = jobsKept(state), studioJson = jobs.length || state.jobsWhen ? JSON.stringify({ v: 1, when: state.jobsWhen || new Date().toISOString(), ...(state.jobsOwn ? { own: true } : {}), list: jobs }) : null;
     const teamJson = state.team ? JSON.stringify({ v: 1, when: state.teamWhen || new Date().toISOString(), team: state.team }) : null;
     const tradesJson = state.trades && state.trades.length ? JSON.stringify({ v: 1, when: state.tradesWhen || new Date().toISOString(), list: state.trades }) : null;
     const consJson = state.cons && state.cons.length ? JSON.stringify({ v: 1, when: state.consWhen || new Date().toISOString(), list: state.cons, ...(Object.keys(state.conFor || {}).length ? { for: state.conFor } : {}) }) : null;
@@ -30170,7 +30318,7 @@
     return {
       annots: state.annots.map((a) => (a.type === 'space' && a.space && tiers[a.space.tier] ? { ...a, space: { ...a.space, tier: tiers[a.space.tier] } } : a)),
       tiers, locFrom: tiers[from] || from, spaceOrder: normSpaceOrder(state.spaceOrder), scales: state.scales,
-      trades: state.trades || [], cons: state.cons || [], conFor: state.conFor || {}, itemTypes: state.itemTypes || {}, phases: state.phases || null, schedules: state.schedules || [], tasks: state.tasks || [], jobs: state.jobs || [], team: state.team || null,
+      trades: state.trades || [], cons: state.cons || [], conFor: state.conFor || {}, itemTypes: state.itemTypes || {}, phases: state.phases || null, schedules: state.schedules || [], tasks: state.tasks || [], jobs: jobsKept(state), team: state.team || null, subsOf: state.subsOf || null,
       sheetIndex: state.sheetIndex || null, sheetRuns: state.sheetRuns || [], labels: state.pageLabels || null, bookmarks: state.bookmarks || null,
       files: docFiles().map((f) => ({ id: `${f.name}|${f.size}`, desc: f.desc || '' })),
       layers: (state.layers || []).map((l) => ({ ...l })),
@@ -30281,7 +30429,7 @@
     const now = new Date().toISOString();
     Object.assign(state, {
       spaceOrder: r.spaceOrder, scales: r.scales, trades: r.trades, tradesWhen: now, cons: r.cons, consWhen: now, conFor: r.conFor, itemTypes: r.itemTypes, phases: normPhases(r.phases) || { list: [], of: {} },
-      schedules: r.schedules.map(normSchedule).filter(Boolean), schedulesWhen: now, tasks: r.tasks.map(normTask).filter(Boolean), tasksWhen: now, jobs: (r.jobs || []).map(PE.studio.norm).filter(Boolean), jobsWhen: now, team: r.team ? PE.subs.norm(r.team) : null, teamWhen: now, sheetIndex: r.sheetIndex, sheetRuns: r.sheetRuns || [],
+      schedules: r.schedules.map(normSchedule).filter(Boolean), schedulesWhen: now, tasks: r.tasks.map(normTask).filter(Boolean), tasksWhen: now, jobs: (r.jobs || []).map(PE.studio.norm).filter(Boolean), jobsWhen: now, team: r.team ? PE.subs.norm(r.team) : null, teamWhen: now, subsOf: teamRef(r.subsOf), sheetIndex: r.sheetIndex, sheetRuns: r.sheetRuns || [],
     });
     schedVer++;
     setTimeout(studioAgain);
@@ -32354,6 +32502,7 @@
         IshSchedules: (o) => ({ ...o, list: schedulesTo(o.list, to) }),
         IshSheetIndex: (o) => (o.last ? { ...o, last: indexTo(o.last, to), runs: [] } : null),
         IshStudio: () => null, IshTeam: () => null,
+        IshItems: ({ subs, ...o }) => o, // (some sheets of a set aren't the set)
       },
     });
     return r.bytes;
@@ -33587,8 +33736,8 @@
   });
   document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && outboxCount && refreshOutboxUI());
   // leaving the app (another app, the Home screen, closing it): this drawing's last changes kept on the device now
-  document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && saveTimer && persistNow());
-  window.addEventListener('pagehide', () => saveTimer && persistNow());
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'hidden') return; if (saveTimer) persistNow(); if (snapDue) keepSnap(); });
+  window.addEventListener('pagehide', () => { if (saveTimer) persistNow(); if (snapDue) keepSnap(); });
   // and the browser asked to keep this device's work (not cleared to make room for other sites)
   try {
     if (navigator.storage && navigator.storage.persist) navigator.storage.persisted().then((on) => on || navigator.storage.persist()).catch(() => {});

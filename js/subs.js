@@ -108,7 +108,7 @@
       else {
         this.all = M.counts(t);
         const tabs = s ? [['scope', 'Scope'], ['sov', 'SOV'], ['req', 'Reqs']] : [['team', 'Team'], ['sched', 'Schedules'], ['pay', 'Sub reqs'], ['ours', 'Our G703']], on = s ? this.page : this.tab, body = this[`v_${on}`](s);
-        html = `<header class="sb-top">${s ? `<button type="button" class="sb-back" data-sb="back">‹ Team</button><button type="button" class="sb-ttl" data-sb="edit" title="Company, contact, contract"><b>${esc(byName(s))}</b><small>${esc([[s.csi, s.trade].filter(Boolean).join(' - '), s.date && `Contract ${mdy(s.date)}`].filter(Boolean).join(' · '))}</small></button>` : `<button type="button" class="sb-ttl" data-sb="job" title="The project and your contract with the owner"><b>${esc(t.name)}</b><small>Subcontractors</small></button>`}
+        html = `<header class="sb-top">${s ? `<button type="button" class="sb-back" data-sb="back">‹ Team</button><button type="button" class="sb-ttl" data-sb="edit" title="Company, contact, contract"><b>${esc(byName(s))}</b><small>${esc([[s.csi, s.trade].filter(Boolean).join(' - '), s.date && `Contract ${mdy(s.date)}`].filter(Boolean).join(' · '))}</small></button>` : `<button type="button" class="sb-ttl" data-sb="job" title="The project and your contract with the owner"><b>${esc(t.name)}</b><small>${t.src.length ? `Subcontractors · linked to ${esc(t.src.length === 1 ? t.src[0].name : `${t.src.length} drawing sets`)}` : 'Subcontractors'}</small></button>`}
           <nav class="cmp-seg" aria-label="Pages">${tabs.map(([k, n]) => `<button type="button" class="${k === on ? 'on' : ''}" data-sb="${s ? 'page' : 'tab'}" data-i="${k}">${n}</button>`).join('')}</nav><span class="grow"></span>${x}</header>
           <div class="tstrip" role="toolbar" aria-label="Subcontractor tools">${this[`s_${on}`](s)}</div><main class="sb-main">${body}</main>`;
       }
@@ -127,9 +127,14 @@
     tile(v, n, c = '') { return `<div class="sb-tile ${c}"><b>${v}</b><span>${n}</span></div>`; }
     pill(st) { return `<span class="sb-pill ${LOOK[st]}">${SAYS[st]}</span>`; }
     first() {
-      const h = this.host, files = h.teams(), d = h.drawing();
+      const h = this.host, files = h.teams(), d = h.drawing(), sets = h.sets(), away = h.away(), row = (act, i, ic, name, say) => `<button type="button" data-sb="${act}"${i ? ` data-i="${esc(i)}"` : ''}><i>${icon(ic)}</i><span><b>${esc(name)}</b>${esc(say)}</span></button>`;
+      // the team it's in is on another device
+      if (away) return `<main class="sb-start"><h2>This set’s subs are in ${esc(away.file || `${away.name} - Subcontractors.pdf`)}</h2><p>That file isn’t on this device yet. Open it once, and it’s linked here from then on.</p>
+        ${row('find', 'cloud', 'cloudfile', 'Open it from OneDrive / SharePoint', 'Where you saved it')}${row('find', '', 'folderopen', 'Open it from this device', 'If it’s in Files, or in a folder here')}${row('start', '', 'team', 'Start a new team for this set', 'If that file is gone')}</main>`;
+      // no drawing open: which one
+      const pick = sets.length ? `<h3>Which drawing set?</h3>${sets.map((q) => row('set', q.id, 'singlepage', q.name, q.when)).join('')}<h3>Or without a drawing</h3>` : '';
       return `<main class="sb-start"><h2>Your subs, what they have to do, and what to pay them</h2><p>Give each sub their scope and the schedules on the drawings. Their reqs are checked against what the Completion tracker shows is done, and your own G703 is made from it.</p>
-        <button type="button" data-sb="start"><i>${icon('team')}</i><span><b>${d ? `Start the team for ${esc(d)}` : 'Start a team'}</b>${d ? 'Its schedules and what’s done on it come in by themselves' : 'Type the subs, or bring them in from Excel'}</span></button>
+        ${pick}<button type="button" data-sb="start"><i>${icon('team')}</i><span><b>${d ? `Start the team for ${esc(d)}` : 'Start a team'}</b>${d ? 'Its schedules and what’s done on it come in by themselves' : 'Type the subs, or bring them in from Excel'}</span></button>
         ${files.map((f) => `<button type="button" data-sb="openteam" data-i="${esc(f.id)}"><i>${icon('folderopen')}</i><span><b>${d ? `Add this drawing to ${esc(f.name)}` : `Open ${esc(f.name)}`}</b>${d ? 'A team you have already' : esc(f.when || '')}</span></button>`).join('')}
         <p class="sb-quiet">It’s kept in a PDF of its own, not in your drawings, so sending a drawing never shows a contract. Save it in OneDrive to use it on your tablet and your PC.</p></main>`;
     }
@@ -139,7 +144,8 @@
     v_team() {
       const { t } = this, b = M.board(t), gaps = M.nobody(t), trades = this.open_();
       const gap = gaps.length ? `<button type="button" class="sb-gap" data-sb="tab" data-i="sched"><b>Nobody has this yet</b><span>${gaps.slice(0, 4).map(([s, d]) => `<b>${esc(s.name)}</b> (${d.map((q) => q[1].toLowerCase()).join(', ')})`).join(' · ')}${gaps.length > 4 ? ` and ${gaps.length - 4} more` : ''}</span><em>Give it to someone ›</em></button>` : M.schedules(t).length ? '<div class="sb-gap ok"><b>Every schedule on the drawings has someone on it</b></div>' : '';
-      return `<div class="sb-tiles">${this.tile(this.$(b.sum), 'in contracts')}${this.tile(this.$(b.paid), 'paid so far')}${this.tile(this.$(b.held), 'retainage held')}${this.tile(this.$(b.pay), 'to pay now', 'hot')}</div>${t.subs.length ? gap : ''}
+      const others = this.host.others();
+      return `${others.length ? `<div class="sb-offer"><span>Is this set part of a job you have already?</span>${others.map((q) => `<button type="button" class="sb-sm" data-sb="join" data-i="${esc(q.id)}">${esc(q.name)}</button>`).join('')}</div>` : ''}<div class="sb-tiles">${this.tile(this.$(b.sum), 'in contracts')}${this.tile(this.$(b.paid), 'paid so far')}${this.tile(this.$(b.held), 'retainage held')}${this.tile(this.$(b.pay), 'to pay now', 'hot')}</div>${t.subs.length ? gap : ''}
         <div class="sb-cards">${b.l.map(({ s, st, m, pay }) => { const own = M.has(t, s.id), g = m.g; return `<button type="button" class="sb-card" data-sb="sub" data-i="${s.id}"><header><b>${esc(s.name || 'No sub yet')}</b>${s.name ? this.pill(st) : '<span class="sb-pill red">No sub yet</span>'}</header><small>${esc([s.csi, s.trade].filter(Boolean).join(' - ') || 'No trade')}</small><div class="sb-chips">${own.length ? own.slice(0, 4).map(([x]) => `<span>${esc(x.name)}</span>`).join('') + (own.length > 4 ? `<span>${own.length - 4} more</span>` : '') : '<span class="off">No schedule</span>'}</div><div class="sb-bar"><i style="width:${m.sum > 0 ? Math.max(0, Math.min(100, (g / m.sum) * 100)) : 0}%"></i></div><footer><span>${m.sum ? `Billed ${this.$(g)} of ${this.$(m.sum)}` : s.signed ? `Contract ${this.$(s.signed)}` : 'No SOV yet'}</span><b>${pay ? `${this.$(pay)} to pay` : ''}</b></footer></button>`; }).join('')}
         ${trades.map((q) => `<button type="button" class="sb-card empty" data-sb="add" data-i="${esc(q)}"><header><b>${esc(q)}</b><span class="sb-pill red">No sub yet</span></header><small>${esc(csiOf(q))}</small><p>Tap to pick a sub</p></button>`).join('')}
         ${!t.subs.length && !trades.length ? `<button type="button" class="sb-card empty" data-sb="add"><header><b>Your first sub</b></header><p>Tap to add a company and its trade</p></button>` : ''}</div>`;
@@ -289,7 +295,10 @@
     on_req(id) { this.req = id || null; this.draw(); }
     on_app(id) { this.app = id; this.draw(); }
     on_count(id) { if (!this.open.delete(id)) this.open.add(id); this.draw(); }
-    async on_start() { const n = await this.host.dialog({ title: 'The job', fields: [{ name: 'name', label: 'Project', value: this.host.project() }, { name: 'owner', label: 'Owner (for the G703)', value: '' }], ok: 'Start' }); if (n && n.name.trim()) { const t = M.start(n.name.trim()); if (n.owner.trim()) t.owner = n.owner.trim(); await this.host.begin(t); } }
+    async on_start() { if (this.host.drawing()) return void (await this.host.begin(M.start(this.host.project()))); const n = await this.host.dialog({ title: 'The job', fields: [{ name: 'name', label: 'Project', value: this.host.project() }, { name: 'owner', label: 'Owner (for the G703)', value: '' }], ok: 'Start' }); if (n && n.name.trim()) { const t = M.start(n.name.trim()); if (n.owner.trim()) t.owner = n.owner.trim(); await this.host.begin(t); } }
+    on_set(id) { return this.host.openSet(id); }
+    on_find(i) { this.host.find(!!i); }
+    on_join(id) { return this.host.join(id); }
     on_openteam(id) { return this.host.openTeam(id); }
     async on_job() {
       const { t } = this, f = (name, label, value, o = {}) => ({ name, label, value: value || '', ...o });

@@ -4,7 +4,10 @@
  * A schedule: { id, name, phases: [{ id, name }], buildings: [{ id, name, super, phone }], days: [{ d, t: [[time, how many]] }],
  *   places: [{ id, b, n, f, ph: [], note, key, st: { phase: { s, d, t, e, u, by } } }],
  *   log: [{ id, at, who, p, ph, a, z, why, note, text }], scopes, okBy (and on a place sc): its checklist, js/studio-scopes.js }
- * (d: the day, e: the last day if it's several; t: from, u: until; by: who gave access; key: its space on the drawing.) */
+ * (d: the day, e: the last day if it's several; t: from, u: until; by: who gave access; key: its space on the drawing.)
+ * It follows the drawing it's kept with (follow, below): a place's on is its outline there, from what it was called there when
+ * last looked at, dwg that it came from there. The schedule's dwg: every apartment on the drawing goes in it (0: only in the
+ * buildings it has); off: the ones taken off it, not to come back; plain: just the drawing's apartments, nothing entered yet. */
 (function () {
   'use strict';
   const PE = (window.PE = window.PE || {});
@@ -35,14 +38,63 @@
     const sc = (o) => { const m = Object.entries(O(o)).map(([k, x]) => [k, { ...tick('done', O(x).done), ...tick('ok', O(x).ok), ...Object.fromEntries(['n', 'tr', 'w'].filter((q) => O(x)[q]).map((q) => [q, s(x[q])])) }]).filter(([, x]) => x.done || x.ok); return m.length ? { sc: Object.fromEntries(m) } : {}; };
     const scopes = l(j.scopes).filter((x) => x.id && x.name).map((x) => ({ id: s(x.id), name: s(x.name), trade: s(x.trade), ...(x.work ? { work: s(x.work) } : {}), ...(x.in ? { in: Object.fromEntries(Object.keys(O(x.in)).map((k) => [k, 1])) } : {}) }));
     const phases = l(j.phases).filter((h) => h.id).map((h) => ({ id: s(h.id), name: s(h.name) }));
-    const buildings = l(j.buildings).filter((b) => b.id).map((b) => ({ id: s(b.id), name: s(b.name), ...(b.super ? { super: s(b.super) } : {}), ...(b.phone ? { phone: s(b.phone) } : {}) })), has = new Set(buildings.map((b) => b.id));
+    const buildings = l(j.buildings).filter((b) => b.id).map((b) => ({ id: s(b.id), name: s(b.name), ...(b.super ? { super: s(b.super) } : {}), ...(b.phone ? { phone: s(b.phone) } : {}), ...(b.dwg ? { dwg: 1 } : {}) })), has = new Set(buildings.map((b) => b.id));
     for (const p of l(j.places)) if (p.id && p.b && !has.has(s(p.b))) { has.add(s(p.b)); buildings.push({ id: s(p.b), name: 'Building' }); } // (taken off on one device, a place in it changed on the other: kept)
     return {
-      id: s(j.id), name: s(j.name) || 'Schedule', ...(j.project ? { project: s(j.project) } : {}), ...(scopes.length ? { scopes } : {}), ...(j.okBy ? { okBy: s(j.okBy) } : {}), phases: phases.length ? phases : [{ id: 'p1', name: 'Phase 1' }], buildings,
+      id: s(j.id), name: s(j.name) || 'Schedule', ...(j.project ? { project: s(j.project) } : {}), ...(scopes.length ? { scopes } : {}), ...(j.okBy ? { okBy: s(j.okBy) } : {}), ...(j.dwg != null ? { dwg: j.dwg ? 1 : 0 } : {}), ...(j.off && Object.keys(O(j.off)).length ? { off: Object.fromEntries(Object.keys(j.off).map((k) => [k, 1])) } : {}), phases: phases.length ? phases : [{ id: 'p1', name: 'Phase 1' }], buildings,
       days: l(j.days).filter((q) => D.test(q.d) && Array.isArray(q.t)).map((q) => ({ d: q.d, t: q.t.filter((t) => Array.isArray(t) && T.test(t[0])).map((t) => [t[0], Math.max(1, +t[1] || 1)]) })).sort((a, b) => (a.d < b.d ? -1 : 1)),
-      places: l(j.places).filter((p) => p.id && p.b).map((p) => ({ id: s(p.id), b: s(p.b), n: s(p.n), f: s(p.f), ph: (Array.isArray(p.ph) ? p.ph : []).map(s).filter(Boolean), note: s(p.note), ...(p.key ? { key: s(p.key) } : {}), ...sc(p.sc), st: Object.fromEntries(Object.entries(p.st || {}).map(([k, x]) => [k, st(x)])) })),
+      places: l(j.places).filter((p) => p.id && p.b).map((p) => ({ id: s(p.id), b: s(p.b), n: s(p.n), f: s(p.f), ph: (Array.isArray(p.ph) ? p.ph : []).map(s).filter(Boolean), note: s(p.note), ...(p.key ? { key: s(p.key) } : {}), ...(p.on ? { on: s(p.on) } : {}), ...(p.from && typeof p.from === 'object' ? { from: { b: s(p.from.b), n: s(p.from.n), f: s(p.from.f) } } : {}), ...(p.dwg ? { dwg: 1 } : {}), ...sc(p.sc), st: Object.fromEntries(Object.entries(p.st || {}).map(([k, x]) => [k, st(x)])) })),
       log: l(j.log).filter((g) => g.id && g.at).map((g) => ({ id: s(g.id), at: s(g.at), who: s(g.who), ...(g.p ? { p: s(g.p) } : {}), ...(g.ph ? { ph: s(g.ph) } : {}), ...(g.text ? { text: s(g.text) } : { a: st(g.a), z: st(g.z) }), ...(g.n ? { n: s(g.n) } : {}), why: s(g.why), note: s(g.note) })).sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0)),
     };
+  }
+
+  /* ---------- following the drawing ---------- */
+  const low = (...t) => t.map((x) => String(x == null ? '' : x).trim().toLowerCase()).join('|');
+  /** An id made of its name: the same apartment brought in on the tablet and on the PC is one place. */
+  const tag = (t) => { let a = 5381, b = 52711; for (let i = 0; i < t.length; i++) { a = Math.imul(a, 33) ^ t.charCodeAt(i); b = Math.imul(b, 31) ^ t.charCodeAt(i); } return `d${(a >>> 0).toString(36)}${(b >>> 0).toString(36)}`; };
+  /** Nothing entered for it. */
+  const blank = (job, p) => !p.ph.length && !p.note && !p.sc && !Object.values(p.st || {}).some((x) => x && (x.s || x.d)) && !job.log.some((g) => g.p === p.id);
+  /** The schedule put as the drawing is now. l: its apartments, [{ b, n, f, key, ids }] (ids: their outlines). One that's
+   *  renamed there is renamed here (unless you've called it something else here), a new one comes in, and one that's gone goes if
+   *  nothing was entered for it. → { added, tied, changed } */
+  function follow(job, l) {
+    const was = JSON.stringify([job.places, job.buildings, job.dwg]), off = job.off || {}, got = new Map(), used = new Set();
+    const by = (f) => { const m = new Map(); for (const p of job.places) { const k = f(p); if (k && !m.has(k)) m.set(k, p); } return m; }, called_ = new Map(job.buildings.map((b) => [b.id, b.name]));
+    if (job.dwg == null) job.dwg = job.places.length && job.places.filter((p) => p.key).length * 2 >= job.places.length ? 1 : 0;
+    // which is which: by its outline, else by where it is, else by its name
+    const on = by((p) => p.on), key = by((p) => p.key), name = by((p) => low(called_.get(p.b), p.n));
+    for (const find of [(x) => x.ids.map((i) => on.get(i)).find((p) => p && !used.has(p)), (x) => key.get(x.key), (x) => name.get(low(x.b, x.n))]) for (const x of l) { const p = !got.has(x) && find(x); if (p && !used.has(p)) { got.set(x, p); used.add(p); } }
+    // the buildings: which of these each one on the drawing is; one renamed there
+    const home = new Map();
+    for (const [x, p] of got) if ((!p.from || low(p.from.b) === low(x.b)) && !home.has(low(x.b))) home.set(low(x.b), p.b);
+    for (const b of job.buildings) {
+      const m = [...got].filter(([, p]) => p.b === b.id && p.from), to = m.length ? low(m[0][0].b) : '';
+      if (to && !home.has(to) && m.every(([x, p]) => low(x.b) === to && low(p.from.b) !== to && low(p.from.b) === low(b.name))) { b.name = m[0][0].b; home.set(to, b.id); }
+    }
+    const make = (n) => {
+      const k = low(n), id = tag(`b|${k}`);
+      if (!home.has(k)) {
+        let b = job.buildings.find((q) => low(q.name) === k);
+        if (!b) job.buildings.push((b = { id: job.buildings.some((q) => q.id === id) ? uid() : id, name: n, dwg: 1 }));
+        home.set(k, b.id);
+      }
+      return home.get(k);
+    };
+    const tie = (p, x) => Object.assign(p, { key: x.key, on: x.ids.includes(p.on) ? p.on : x.ids[0], from: { b: x.b, n: x.n, f: x.f } });
+    for (const [x, p] of got) {
+      const f = p.from;
+      if (f && low(f.b) !== low(x.b)) p.b = make(x.b);
+      if (f && f.n !== x.n && p.n === f.n) p.n = x.n;
+      if (f && f.f !== x.f && p.f === f.f) p.f = x.f;
+      tie(p, x);
+    }
+    const all = (b) => { const its = l.filter((x) => low(x.b) === low(b)), n = its.filter((x) => got.has(x)).length; return !!job.dwg || (n > 0 && n * 2 >= its.length); };
+    const news = l.filter((x) => !got.has(x) && !x.ids.some((i) => off[i]) && !off[low(x.b, x.n)] && !off[`b|${low(x.b)}`] && all(x.b));
+    job.places = job.places.filter((p) => !p.dwg || used.has(p) || !blank(job, p));
+    for (const x of news) { const id = tag(`p|${low(x.b, x.n)}`); job.places.push(tie({ id: job.places.some((p) => p.id === id) ? uid() : id, b: make(x.b), n: x.n, f: x.f, ph: [], note: '', dwg: 1, st: {} }, x)); }
+    job.places = sorted(job.places);
+    job.buildings = job.buildings.filter((b) => !b.dwg || b.super || b.phone || job.places.some((p) => p.b === b.id));
+    return { added: news, tied: got.size, changed: JSON.stringify([job.places, job.buildings, job.dwg]) !== was };
   }
 
   /** What a schedule's files are called: 2026.12.28 - 45 Oak - Window Replacement Schedule. o: { day, project, place } */
@@ -91,7 +143,26 @@
       this.drag();
       this.use(data.open || (data.list[0] && data.list[0].id));
     }
+    /** The drawing it's kept with, as it is now. With no schedule yet: a board of all its apartments (not kept till something's
+     *  entered in it). */
+    sync() {
+      const h = this.host, l = h.linked && h.linked() ? h.spaces() : [];
+      if (!l.length) return;
+      const real = this.data.list.filter((j) => !j.plain), news = [];
+      if (!real.length) {
+        const j = { id: 'set', plain: 1, dwg: 1, name: 'Schedule', phases: this.phasesNew().map((q, i) => ({ ...q, id: `p${i + 1}` })), buildings: [], places: [], days: [], log: [] };
+        follow(j, l);
+        this.data.list = [j];
+        return;
+      }
+      this.data.list = real;
+      let n = 0;
+      for (const j of real) { const r = follow(j, l); if (r.changed) n++; news.push(...r.added.filter((x) => !news.includes(x))); }
+      if (n && h.save) h.save();
+      if (news.length) this.say(`${news.length > 4 ? plural(news.length, 'apartment') : news.map((x) => x.n).join(', ')} added, from the drawing`);
+    }
     use(id) {
+      this.sync();
       this.job = this.data.list.find((j) => j.id === id) || this.data.list[0] || null;
       this.data.open = this.job && this.job.id;
       this.sel.clear();
@@ -102,6 +173,7 @@
     idle() { return !this.card && !this.hand && !this.many && !this.root.querySelector('.sd-panel [data-sd="save"]'); }
     /** Changed from outside (another window, another device): the same one on screen, as it is now. */
     again() {
+      this.sync();
       const j = this.job && this.data.list.find((x) => x.id === this.job.id);
       if (!j) return this.use(this.data.open);
       if (this.idle()) this.draft = null;
@@ -157,7 +229,7 @@
       this.say('Taken back');
     }
     write(text) { this.job.log.push({ id: uid(), at: this.now(), who: this.me, text, why: '', note: '' }); this.last = null; }
-    keep() { if (this.host.save) this.host.save(); }
+    keep() { const j = this.job; if (j && j.plain && this.data.list.includes(j)) { delete j.plain; this.offer = null; } if (this.host.save) this.host.save(); }
     say(m, undo) { if (undo && this.last && this.host.offer) this.host.offer(m, 'Undo', () => this.undo()); else if (this.host.toast) this.host.toast(m); }
 
     /* ---------- drawing it ---------- */
@@ -167,12 +239,13 @@
       const { job, tab, root } = this, keep = [...root.querySelectorAll('[data-keep]')].map((e) => [e.dataset.keep, e.scrollTop, e.scrollLeft]);
       const seg = (on, l, k) => l.map(([v, n]) => `<button type="button" data-sd-${k}="${esc(v)}" class="${v === on ? 'on' : ''}">${esc(n)}</button>`).join('');
       const tool = (act, ic, name, title, on, prim) => `<button type="button" class="tbtn${prim ? ' primary' : ''}${on ? ' active' : ''}" data-sd="${act}" title="${title}"><i>${icon(ic)}</i><span>${name}</span></button>`, bar = '<span class="bar" aria-hidden="true"></span>';
+      const on = (this.host.on && this.host.on()) || '', of = job && job.plain && this.offer;
       const x = this.host.close ? '<button type="button" class="pv-x" data-sd="close" title="Close (Esc)" aria-label="Close">✕</button>' : '';
       if (!job) root.innerHTML = `<header class="sd-top"><b class="sd-name">Scheduling Studio</b><span class="grow"></span>${x}</header>${this.start()}${this.card ? this.sheet() : ''}`;
       else {
         root.innerHTML = `
         <header class="sd-top">
-          <button type="button" class="sd-name" data-sd="jobs" title="Your schedules: another one, a new one, its name"><b>${esc([job.project, job.name].filter(Boolean).join(' · '))}</b><i></i></button>
+          <button type="button" class="sd-name" data-sd="jobs" title="Your schedules: another one, a new one, its name"><span><b>${esc([job.project, job.name].filter(Boolean).join(' · '))}</b>${on ? `<small>Linked to ${esc(on)}</small>` : ''}</span><i></i></button>
           <span class="cmp-seg">${seg(tab, [['board', 'Board'], ['days', 'Days'], ['record', 'Record']], 'tab')}</span>
           <span class="grow"></span>${x}
         </header>
@@ -182,6 +255,7 @@
           ${tool('building', 'home', 'Building', 'Its name, and its super')}${tool('places', 'plus', 'Add places', 'Apartments, or any other space')}${bar}
           ${tool('excel', 'excel', 'Excel', 'Make an Excel file of it, or bring one in')}${tool('print', 'printer', 'Print', 'The board, the days and the record, as a PDF')}
         </div>
+        ${of ? `<div class="sd-offer"><span><b>${esc(of.name)}</b> has ${of.n === 1 ? 'one' : of.n} of these apartments already, with their dates.</span><button type="button" class="btn primary" data-sd="take">Use it for this set</button><button type="button" class="pv-x" data-sd="leave" title="No, start with this one" aria-label="No, start with this one">✕</button></div>` : ''}
         ${job.phases.length > 1 ? `<div class="sd-phases"><span>Phase</span><span class="cmp-seg">${seg(this.ph, job.phases.map((h) => [h.id, h.name]), 'ph')}</span></div>` : ''}
         ${tab === 'record' || !job.buildings.length ? '' : `<nav class="sd-blds" data-keep="blds">${job.buildings.map((b) => { const l = this.in(b.id), n = l.filter((p) => this.st(p).s === 'done').length; return `<button type="button" data-sd-b="${b.id}" class="${b.id === this.b ? 'on' : ''}"><b>${esc(b.name)}</b><span>${n} of ${l.length} done</span><i style="--n:${l.length ? n / l.length : 0}"></i></button>`; }).join('')}</nav>`}
         <div class="sd-body">${tab === 'board' ? this.board() : tab === 'days' ? this.week() : this.record()}${this.panel()}</div>
@@ -191,12 +265,13 @@
       if (this.host.drawn) this.host.drawn();
     }
     start() {
-      const n = this.host.spaces ? this.host.spaces().length : 0;
+      const n = this.host.spaces ? this.host.spaces().length : 0, sets = this.sets || [];
       return `<main class="sd-start"><h2>Who gets work, and when</h2><p>A board of your buildings and apartments, the days you have open, and a record of every change with its reason.</p>
+        ${sets.length ? `<h3>Which drawing set?</h3><div class="sd-sets">${sets.map((q) => `<button type="button" data-sd-set="${esc(q.id)}"><i>${icon('singlepage')}</i><span><b>${esc(q.name)}</b>${esc(q.when)}</span></button>`).join('')}</div><h3>Or without a drawing</h3>` : ''}
         <button type="button" data-sd="bring"><i>${icon('excel')}</i><span><b>Bring in an Excel schedule</b>A tab for each building, with its apartments, dates and colors, or a plain list</span></button>
         ${n ? `<button type="button" data-sd="fromdrawing"><i>${icon('space')}</i><span><b>From the spaces on this drawing</b>${n} drawn on it</span></button>` : ''}
         <button type="button" data-sd="fresh"><i>${icon('plus')}</i><span><b>Start a new one</b>Type the building, its floors and its apartments</span></button>
-        ${this.host.kept ? `<p class="sd-quiet">${esc(this.host.kept())}</p>` : ''}</main>`;
+        ${this.host.kept ? `<p class="sd-quiet">${this.host.linked && this.host.linked() && !n ? 'Draw the apartments as spaces and they’re here by themselves. ' : ''}${esc(this.host.kept())}</p>` : ''}</main>`;
     }
     board() {
       const l = this.in(this.b), { floors, cols } = rows(this.job, this.b), n = (s) => l.filter((p) => this.st(p).s === s).length, late = l.filter((p) => this.late(p)).length;
@@ -340,12 +415,12 @@
       if (c.k === 'unok' || c.k === 'scope') return this.scopeCard(c, box, field, B);
       if (c.k === 'phases') return box('Phases', `<p class="sd-quiet">Each phase has its own board: its own days, statuses and record.</p>${this.job.phases.map((h) => `<div class="sd-line"><label class="sd-f"><input type="text" data-sd-in="hname" data-h="${h.id}" value="${esc(h.name)}" aria-label="Phase name" /></label>${this.job.phases.length > 1 ? `<button type="button" class="linkish bad" data-sd-hgone="${h.id}">Remove</button>` : ''}</div>`).join('')}<p>${B('hadd', '+ Add a phase')}</p>`, B('uncard', 'Done', true));
       if (c.k === 'building') { const b = this.bld(this.b); return box('Building', `${field('Name', 'bname', b.name)}<div class="sd-two">${field('Super', 'bsuper', b.super, 'placeholder="Name"')}<label class="sd-f">Super’s phone<input type="tel" data-sd-in="bphone" value="${esc(b.phone || '')}" /></label></div><p class="sd-end"><button type="button" class="linkish bad" data-sd="bgone">Take this building off the schedule</button></p>`, B('uncard', 'Done', true)); }
-      if (c.k === 'jobs') return box('Schedules', `${this.data.list.map((j) => `<div class="sd-line${j === this.job ? ' on' : ''}"><button type="button" class="sd-jb" data-sd-job="${j.id}"><b>${esc([j.project, j.name].filter(Boolean).join(' · '))}</b><span>${plural(j.places.length, 'place')} in ${plural(j.buildings.length, 'building')}</span></button></div>`).join('')}<h4>This one</h4>${names()}<p class="sd-end">${B('newjob', '+ New schedule')}<button type="button" class="linkish bad" data-sd="jgone">Delete this schedule</button></p>`, B('uncard', 'Done', true));
-      if (c.k === 'excel') return box('Excel', `${names(true)}<div class="sd-start in"><button type="button" data-sd="make"><i>${icon('excel')}</i><span><b>Make an Excel file</b>A tab for each building, the open days, a list, the checklist, and every change with its reason</span></button><button type="button" data-sd="bring"><i>${icon('open')}</i><span><b>Bring in an Excel schedule</b>As a new schedule: this one stays as it is</span></button></div>`);
+      if (c.k === 'jobs') return box('Schedules', `${this.data.list.map((j) => `<div class="sd-line${j === this.job ? ' on' : ''}"><button type="button" class="sd-jb" data-sd-job="${j.id}"><b>${esc([j.project, j.name].filter(Boolean).join(' · '))}</b><span>${plural(j.places.length, 'place')} in ${plural(j.buildings.length, 'building')}</span></button></div>`).join('')}<h4>This one</h4>${names()}<p class="sd-end">${B('newjob', '+ New schedule')}${this.job.plain ? '' : '<button type="button" class="linkish bad" data-sd="jgone">Delete this schedule</button>'}</p>`, B('uncard', 'Done', true));
+      if (c.k === 'excel') return box('Excel', `${names(true)}<div class="sd-start in"><button type="button" data-sd="make"><i>${icon('excel')}</i><span><b>Make an Excel file</b>A tab for each building, the open days, a list, the checklist, and every change with its reason</span></button><button type="button" data-sd="bring"><i>${icon('open')}</i><span><b>Bring in an Excel schedule</b>${this.job.plain ? 'In place of this one: nothing’s entered in it yet' : 'As a new schedule: this one stays as it is'}</span></button></div>`);
       if (c.k === 'print') return box('Print', `${names(true)}${[['board', 'The board, a page for each building'], ['days', 'The days ahead, for the crew'], ...(this.checklist().length ? [['checks', 'The checklist: done and approved, with boxes for what isn’t']] : []), ['record', 'The record of changes'], ['phones', 'With phone numbers']].map(([k, n]) => `<label class="sd-check"><input type="checkbox" data-sd-in="pr" data-k="${k}"${c.on[k] ? ' checked' : ''} />${n}</label>`).join('')}${this.job.buildings.length > 1 ? `<label class="sd-f">Buildings<select data-sd-in="prb"><option value="">All of them</option>${this.job.buildings.map((b) => `<option value="${b.id}"${c.b === b.id ? ' selected' : ''}>${esc(b.name)}</option>`).join('')}</select></label>` : ''}`, B('uncard', 'Cancel') + B('printed', 'Preview', true));
       if (c.k === 'places') {
-        const n = this.host.spaces ? this.host.spaces().length : 0;
-        return box(this.job ? 'Add places' : 'New schedule', `${this.job ? '' : `<div class="sd-two">${field('Project', 'pp', c.p, 'placeholder="Its name or address"')}${field('What’s the work?', 'pj', c.j, 'placeholder="Window replacement"')}</div>`}${field('Building', 'pb', c.b, 'list="sd-bl" placeholder="Name or address"')}<datalist id="sd-bl">${this.job ? this.job.buildings.map((b) => `<option>${esc(b.name)}</option>`).join('') : ''}</datalist><div class="sd-two">${field('Floors', 'pf', c.f, 'placeholder="1-6"')}${field('Apartments on each', 'pl', c.l, 'placeholder="A-F"')}</div><label class="sd-f">Or type any places, a line each<textarea rows="3" data-sd-in="pt" placeholder="Lobby&#10;Boiler Room">${esc(c.x)}</textarea></label>${this.job && n ? `<p class="sd-end"><button type="button" class="linkish" data-sd="fromdrawing">Or take them from the spaces on this drawing (${n})</button></p>` : ''}`, `<span class="sd-quiet" data-made>${this.madeSays()}</span>${B('uncard', 'Cancel')}${B('padd', 'Add', true, !this.canAdd())}`);
+        const n = this.job && this.host.linked && this.host.linked() ? this.host.spaces().filter((x) => !this.job.places.some((p) => p.key === x.key || x.ids.includes(p.on))).length : 0;
+        return box(this.job ? 'Add places' : 'New schedule', `${this.job ? '' : `<div class="sd-two">${field('Project', 'pp', c.p, 'placeholder="Its name or address"')}${field('What’s the work?', 'pj', c.j, 'placeholder="Window replacement"')}</div>`}${field('Building', 'pb', c.b, 'list="sd-bl" placeholder="Name or address"')}<datalist id="sd-bl">${this.job ? this.job.buildings.map((b) => `<option>${esc(b.name)}</option>`).join('') : ''}</datalist><div class="sd-two">${field('Floors', 'pf', c.f, 'placeholder="1-6"')}${field('Apartments on each', 'pl', c.l, 'placeholder="A-F"')}</div><label class="sd-f">Or type any places, a line each<textarea rows="3" data-sd-in="pt" placeholder="Lobby&#10;Boiler Room">${esc(c.x)}</textarea></label>${this.job && n ? `<p class="sd-end"><button type="button" class="linkish" data-sd="fromdrawing">Or bring in the ones on the drawing that aren’t here (${n})</button></p>` : ''}`, `<span class="sd-quiet" data-made>${this.madeSays()}</span>${B('uncard', 'Cancel')}${B('padd', 'Add', true, !this.canAdd())}`);
       }
       return '';
     }
@@ -400,7 +475,7 @@
         sdDay: (v) => { const q = this.job.days.find((x) => x.d === v); this.card = { k: 'open', d: v, t: new Set(q ? q.t.map((x) => x[0]) : []), n: q && q.t[0] ? q.t[0][1] : 1 }; },
         sdCwhy: (v) => { c.why = v; }, sdWd: (v) => { c.wd.has(+v) ? c.wd.delete(+v) : c.wd.add(+v); }, sdCt: (v) => { c.t.has(v) ? c.t.delete(v) : c.t.add(v); }, sdCn: (v) => { c.n = +v; },
         sdCp: (v) => { c.on.has(v) ? c.on.delete(v) : c.on.add(v); c.msg = this.message(c); },
-        sdJob: (v) => { this.use(v); return false; },
+        sdJob: (v) => { this.use(v); return false; }, sdSet: (v) => { this.host.openSet(v); return false; },
         sdHgone: (v) => { const n = this.job.places.filter((p) => p.st[v] && p.st[v].s).length; this.sure(`Remove “${this.phase(v)}”?`, n ? `${plural(n, 'place')} on it. What’s in the record stays.` : '', 'Remove', () => { this.write(`Removed the phase ${this.phase(v)}`); this.job.phases = this.job.phases.filter((h) => h.id !== v); if (this.ph === v) this.ph = this.job.phases[0].id; this.keep(); this.draw(); }); return false; },
       };
       for (const k in PICK) if (has(k)) { if (PICK[k](d[k]) !== false) go(); return; }
@@ -437,8 +512,8 @@
         phases: () => { this.card = { k: 'phases' }; },
         hadd: () => { this.job.phases.push({ id: uid(), name: `Phase ${this.job.phases.length + 1}` }); this.keep(); },
         building: () => { if (!this.b) return this.acts().places(); this.card = { k: 'building' }; },
-        bgone: () => { const b = this.bld(this.b), n = this.in(b.id).length; this.sure(`Take ${b.name} off the schedule?`, `Its ${plural(n, 'place')} and their dates go with it. What’s in the record stays.`, 'Take it off', () => { this.keepNames(b.id); this.write(`Took ${b.name} off, with its ${plural(n, 'place')}`); this.job.buildings = this.job.buildings.filter((q) => q !== b); this.job.places = this.job.places.filter((p) => p.b !== b.id); this.b = this.job.buildings[0] ? this.job.buildings[0].id : null; this.sel.clear(); this.card = this.draft = this.hand = null; this.keep(); this.draw(); }); return false; },
-        gone: () => { const p = this.place([...this.sel][0]); this.sure(`Take ${p.n} off this schedule?`, 'What’s in the record stays.', 'Take it off', () => { this.keepNames(p.b, p.id); this.write(`Took ${p.n} off (${this.bld(p.b).name})`); this.job.places = this.job.places.filter((q) => q !== p); this.sel.clear(); this.draft = null; this.keep(); this.draw(); }); return false; },
+        bgone: () => { const b = this.bld(this.b), n = this.in(b.id).length; this.sure(`Take ${b.name} off the schedule?`, `Its ${plural(n, 'place')} and their dates go with it. What’s in the record stays.`, 'Take it off', () => { this.keepNames(b.id); this.offIt(this.in(b.id), b); this.write(`Took ${b.name} off, with its ${plural(n, 'place')}`); this.job.buildings = this.job.buildings.filter((q) => q !== b); this.job.places = this.job.places.filter((p) => p.b !== b.id); this.b = this.job.buildings[0] ? this.job.buildings[0].id : null; this.sel.clear(); this.card = this.draft = this.hand = null; this.keep(); this.draw(); }); return false; },
+        gone: () => { const p = this.place([...this.sel][0]); this.sure(`Take ${p.n} off this schedule?`, 'What’s in the record stays.', 'Take it off', () => { this.keepNames(p.b, p.id); this.offIt([p]); this.write(`Took ${p.n} off (${this.bld(p.b).name})`); this.job.places = this.job.places.filter((q) => q !== p); this.sel.clear(); this.draft = null; this.keep(); this.draw(); }); return false; },
         show: () => { this.host.go(this.place([...this.sel][0]).key); return false; },
         places: () => { this.card = { k: 'places', p: '', j: '', b: this.b ? this.bld(this.b).name : '', f: '', l: '', x: '' }; },
         padd: () => this.addPlaces(),
@@ -450,11 +525,15 @@
         make: () => { const name = this.fileName(); this.card = null; this.host.excel(this.job, name, this.checklist()); },
         bring: () => { this.card = null; this.host.bring().then((j) => { if (j) this.add(j); }); },
         fromdrawing: () => this.fromDrawing(),
+        take: () => { const o = this.offer; Promise.resolve(this.host.take(o)).then((j) => { if (!j) return; this.add(j); this.say(`${o.name} is kept in ${this.host.on()} now. Its old file stays as it was`); }); return false; },
+        leave: () => { this.host.notThat(this.offer); this.offer = null; },
         print: () => { this.card = { k: 'print', b: '', on: { board: true, days: true, checks: false, record: false, phones: true } }; },
         printed: () => { const { on, b } = c; if (!on.board && !on.days && !on.checks && !on.record) return this.say('Tick what to print'); const name = this.fileName(); this.card = null; this.host.print(this.job, { ...on, checks: on.checks && this.checklist(), b, today: this.today, ph: this.ph, name }); },
       };
     }
     sure(title, text, ok, fn) { Promise.resolve(this.host.sure ? this.host.sure(title, text, ok) : confirm(`${title}\n${text}`)).then((y) => y && fn()); }
+    /** Taken off here, still on the drawing: it doesn't come back by itself. */
+    offIt(l, b) { const off = { ...this.job.off }; for (const p of l) { if (p.on) off[p.on] = 1; if (p.from) off[low(p.from.b, p.from.n)] = 1; if (b && p.from) off[`b|${low(p.from.b)}`] = 1; } if (Object.keys(off).length) this.job.off = off; }
     /** The record goes on naming what's taken off. */
     keepNames(b, id) { for (const g of this.job.log) if (g.p && !g.n && (id ? g.p === id : (this.place(g.p) || {}).b === b)) g.n = `${this.place(g.p).n}, ${this.bld(b).name}`; }
     /** The day's boxes follow what was tapped; the rest of the panel stays where it is. */
@@ -530,16 +609,22 @@
     }
     /** The drawing's phases, if it has some. */
     phasesNew() { const l = (this.host.phases && this.host.phases()) || []; return (l.length ? l : ['Phase 1']).map((name) => ({ id: uid(), name })); }
-    begin(j) { this.data.list.push(j); this.job = j; this.data.open = j.id; this.ph = j.phases[0].id; this.b = j.buildings[0] ? j.buildings[0].id : null; this.tab = 'board'; this.sel.clear(); this.draft = this.hand = this.card = null; }
+    begin(j) { this.data.list = [...this.data.list.filter((q) => !q.plain), j]; this.offer = null; this.job = j; this.data.open = j.id; this.ph = j.phases[0].id; this.b = j.buildings[0] ? j.buildings[0].id : null; this.tab = 'board'; this.sel.clear(); this.draft = this.hand = this.card = null; }
     /** One brought in from Excel. */
-    add(j) { this.begin(norm(j)); this.keep(); this.draw(); this.say(`${plural(j.places.length, 'place')} in ${plural(j.buildings.length, 'building')} brought in`); }
+    add(j) {
+      this.begin(norm(j));
+      const h = this.host, l = h.linked && h.linked() ? h.spaces() : [], r = l.length ? follow(this.job, l) : { tied: 0, added: [] };
+      this.keep();
+      this.draw();
+      this.say(`${plural(j.places.length, 'place')} in ${plural(j.buildings.length, 'building')} brought in${r.tied ? `, ${r.tied === j.places.length ? 'all' : r.tied} linked to the drawing` : ''}${r.added.length ? `. From the drawing too: ${r.added.length > 4 ? `${r.added.length} more` : r.added.map((x) => x.n).join(', ')}` : ''}`);
+    }
     fromDrawing() {
-      const l = this.host.spaces(), by = new Map();
-      for (const s of l) by.set(s.b, [...(by.get(s.b) || []), s]);
       if (!this.job) this.begin({ id: uid(), name: 'Schedule', phases: this.phasesNew(), buildings: [], places: [], days: [], log: [] });
-      let n = 0;
-      for (const [b, q] of by) n += this.into(b, q);
-      this.b = this.job.buildings[0].id;
+      this.job.dwg = 1;
+      delete this.job.off;
+      const n = follow(this.job, this.host.spaces()).added.length;
+      if (n) this.write(`Added ${plural(n, 'place')} from the drawing`);
+      if (!this.job.buildings.some((b) => b.id === this.b)) this.b = this.job.buildings[0].id;
       this.card = null;
       this.keep();
       this.say(n ? `${plural(n, 'place')} from the drawing` : 'They were all there already');
@@ -614,5 +699,5 @@
     return l.map((p, i) => [p, i]).sort(([x, i], [y, j]) => b.indexOf(x.b) - b.indexOf(y.b) || rank(x.f) - rank(y.f) || (x.f === y.f ? 0 : x.f < y.f ? -1 : 1) || x.n.localeCompare(y.n, undefined, { numeric: true }) || i - j).map((q) => q[0]);
   }
 
-  PE.studio = { Studio, called, uid, norm, tidy, rows, sorted, stOf, ST, ORDER, when, sayDay, sayTime, sayFloor, day, iso, plus, plural };
+  PE.studio = { Studio, called, uid, norm, follow, tidy, rows, sorted, stOf, ST, ORDER, when, sayDay, sayTime, sayFloor, day, iso, plus, plural };
 })();

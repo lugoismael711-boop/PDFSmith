@@ -18,8 +18,7 @@ test(async (t) => {
     const its = PE.app.trackItems(); PE.app.setDone(its.filter((x) => x.old && /^a[012]/.test(x.a.id)), true); PE.app.setDone(its.filter((x) => !x.old && /^a[01]|^b0/.test(x.a.id)), true);
   });
 
-  await t.act('subs'); await t.wait(200); await shot('0-start'); t.ok(/Start the team for 34 Oak/.test(await t.see('#subs')), 'from a drawing with no team yet: start one for it');
-  await sb('start'); await put({ owner: 'Oak Owners LLC, 1 Main St' }); await ok(); await p.waitForSelector('.sb-cards'); await t.wait(400); await shot('1-team');
+  await t.act('subs'); await p.waitForSelector('.sb-cards'); t.ok(/34 Oak ?Subcontractors · linked to 34 Oak\.pdf/.test(await t.see('#subs')), 'from a drawing with no team yet: one’s started for it, and linked'); await t.wait(400); await shot('1-team');
   // the team: a sub for a trade on the drawings, the contractor named there already
   t.is([await t.run(() => PE.app.state.fileName), await text('.sb-card b:first-child'), (await team()).src[0].items.map((x) => [x.name, x.work, x.n, x.done])], ['34 Oak - Subcontractors.pdf', ['Windows', 'Electrical'], [['Type A', 'Demo', 12, 9], ['Type A', 'New', 12, 6], ['Type B', '', 4, 1], ['Light', '', 2, 0]]], 'a PDF of its own, with the trades on the drawing and what’s done on it');
   await sb('add', 'Windows'); t.is(await $('#dlg [name="name"]').inputValue(), 'Ace Windows', 'the contractor you have for that trade is filled in'); await put({ who: 'Ana Ruiz', phone: '555 0101', email: 'ana@example.com', signed: '$100,000', ret: '10', ins: '2027-12-31' }); await ok();

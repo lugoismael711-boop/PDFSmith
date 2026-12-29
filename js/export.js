@@ -68,6 +68,13 @@
     const doc = await PDFDocument.load(bytes, { ignoreEncryption: true });
     doc.getInfoDict().delete(PDFName.of('IshStudio')); // (the access schedule has tenants' phone numbers: not in a copy to send)
     doc.getInfoDict().delete(PDFName.of('IshTeam')); // (nor the subs' contracts and payments)
+    try {
+      // (nor which team it's in)
+      const k = PDFName.of('IshItems'), v = doc.getInfoDict().get(k), { subs, ...o } = v ? JSON.parse(v.decodeText()) : {};
+      if (subs) doc.getInfoDict().set(k, PDFHexString.fromText(JSON.stringify(o)));
+    } catch (e) {
+      doc.getInfoDict().delete(PDFName.of('IshItems'));
+    }
     const font = await doc.embedFont(StandardFonts.Helvetica);
     const bold = await doc.embedFont(StandardFonts.HelveticaBold);
     const faces = await embedFaces(doc, annots, font, bold);
