@@ -1,5 +1,5 @@
 /* Writes markups into a PDF with pdf-lib, and does page-level edits
- * (rotate / delete / append). */
+ * (turned, moved, taken out, brought in from another PDF). */
 (function () {
   'use strict';
   const PE = (window.PE = window.PE || {});
@@ -193,12 +193,13 @@
     return doc.save();
   }
 
-  async function rotatePage(bytes, index, delta) {
+  async function rotatePages(bytes, list, delta) {
     const doc = await PDFDocument.load(bytes, { ignoreEncryption: true });
-    const page = doc.getPage(index);
-    const cur = page.getRotation().angle || 0;
-    page.setRotation(degrees((((cur + delta) % 360) + 360) % 360));
-    turnRevs(doc, index, delta);
+    for (const index of list) {
+      const page = doc.getPage(index), cur = page.getRotation().angle || 0;
+      page.setRotation(degrees((((cur + delta) % 360) + 360) % 360));
+      turnRevs(doc, index, delta);
+    }
     return doc.save();
   }
 
@@ -250,30 +251,6 @@
         return none ? pics > 0 || drawn > 2000 : pics >= (width / 72) * (height / 72) * 60 * 60;
       } catch (e) { return none; }
     }).map((x) => x.page);
-  }
-
-  async function deletePage(bytes, index) {
-    const doc = await PDFDocument.load(bytes, { ignoreEncryption: true });
-    doc.removePage(index);
-    shiftRevs(doc, index, -1);
-    shiftFlat(doc, index, -1);
-    return doc.save();
-  }
-
-  async function appendPdf(bytes, otherBytes) {
-    const doc = await PDFDocument.load(bytes, { ignoreEncryption: true });
-    const other = await PDFDocument.load(otherBytes, { ignoreEncryption: true });
-    const copied = await doc.copyPages(other, other.getPageIndices());
-    copied.forEach((p) => doc.addPage(p));
-    return doc.save();
-  }
-
-  async function insertBlank(bytes, afterIndex, size) {
-    const doc = await PDFDocument.load(bytes, { ignoreEncryption: true });
-    doc.insertPage(afterIndex + 1, size);
-    shiftRevs(doc, afterIndex + 1, 1);
-    shiftFlat(doc, afterIndex + 1, 1);
-    return doc.save();
   }
 
   /** Pages with the same drawing as a sheet's (a typical floor's plan, once for each of its floors): the drawing is in the file
@@ -1391,7 +1368,7 @@
    * PDF itself, as an attached PDF ("Old sheets - Addendum 2.pdf": it opens in Bluebeam and Acrobat too), and the
    * record of what was swapped in the document info (IshRevisions).
    * ------------------------------------------------------------------ */
-  const REV_LIST = 'IshRevisions', REV_TAG = 'IshRev', REV_TO = 'IshTo';
+  const REV_LIST = 'IshRevisions', REV_TAG = 'IshRev', REV_TO = 'IshTo', FROM_KEY = 'IshFrom';
   const N = (k) => PDFName.of(k);
   function revsIn(doc) {
     const v = doc.getInfoDict().lookup(N(REV_LIST));
@@ -1598,6 +1575,172 @@
     const raws = annotsOf(doc, page).map((e) => e.raw);
     if (raws.length) setAnnots(doc, page, linkCopied(doc, page.ref, raws));
   };
+  /* ---------------- the file's sheets put in another order, taken out, or brought in from other PDFs ---------------- */
+  /** Bookmarked places (named destinations), form boxes and the reading order of pages that are gone: off the file, or
+   *  their drawings would stay in it. */
+  function forgetPages(doc, gone) {
+    const ctx = doc.context, cat = doc.catalog, refs = new Set(gone.map((p) => String(p.ref)));
+    const on = (v) => { // is it a place on one of them?
+      let d = ctx.lookup(v);
+      if (d instanceof PDFDict) d = d.lookup(N('D'));
+      return d instanceof PDFArray && d.size() > 0 && refs.has(String(d.get(0)));
+    };
+    const old = cat.lookup(N('Dests')), names = cat.lookup(N('Names'));
+    if (old instanceof PDFDict) for (const [k, v] of old.entries()) if (on(v)) old.delete(k);
+    const prune = (n, depth) => {
+      if (!(n instanceof PDFDict) || depth > 32) return;
+      const l = n.lookup(N('Names')), kids = n.lookup(N('Kids'));
+      if (l instanceof PDFArray) {
+        const keep = [];
+        for (let i = 0; i + 1 < l.size(); i += 2) if (!on(l.get(i + 1))) keep.push(l.get(i), l.get(i + 1));
+        n.set(N('Names'), ctx.obj(keep));
+      }
+      if (kids instanceof PDFArray) for (let i = 0; i < kids.size(); i++) prune(kids.lookup(i), depth + 1);
+    };
+    if (names instanceof PDFDict) prune(names.lookup(N('Dests')), 0);
+    const boxes = new Set(gone.flatMap((p) => annotsOf(doc, p)).filter((e) => subOf(e.d) === 'Widget').map((e) => String(e.raw)));
+    const form = cat.lookup(N('AcroForm'));
+    if (boxes.size && form instanceof PDFDict && form.lookup(N('Fields')) instanceof PDFArray) {
+      const left = (raw, depth) => {
+        if (boxes.has(String(raw))) return false;
+        const d = ctx.lookup(raw), kids = d instanceof PDFDict && depth < 32 ? d.lookup(N('Kids')) : null;
+        if (!(kids instanceof PDFArray) || !kids.size()) return true;
+        const keep = kids.asArray().filter((k) => left(k, depth + 1));
+        d.set(N('Kids'), ctx.obj(keep));
+        return keep.length > 0;
+      };
+      form.set(N('Fields'), ctx.obj(form.lookup(N('Fields')).asArray().filter((r) => left(r, 0))));
+    }
+    if (cat.get(N('OpenAction')) && on(cat.get(N('OpenAction')))) cat.delete(N('OpenAction'));
+    for (const k of ['StructTreeRoot', 'MarkInfo', 'Threads', 'Outlines']) cat.delete(N(k)); // (the bookmarks are written again from the app's list)
+  }
+  /** The pages in this order, in a page tree of their own: each keeps the size, turn and fonts it had from the old one. */
+  function setPages(doc, pages) {
+    const ctx = doc.context, root = ctx.nextRef();
+    for (const p of pages) {
+      for (const k of ['Resources', 'MediaBox', 'CropBox', 'Rotate']) {
+        const v = p.node.get(N(k)) || p.node.getInheritableAttribute(N(k));
+        if (v) p.node.set(N(k), v);
+      }
+    }
+    for (const p of pages) p.node.set(N('Parent'), root);
+    ctx.assign(root, PDFLib.PDFPageTree.withContext(ctx));
+    const tree = ctx.lookup(root);
+    tree.set(N('Kids'), ctx.obj(pages.map((p) => p.ref)));
+    tree.set(N('Count'), PDFNumber.of(pages.length));
+    doc.catalog.set(N('Pages'), root);
+    for (const p of pages) doc.pageMap.set(p.node, p);
+    doc.pageCount = pages.length;
+    doc.pageCache.invalidate();
+  }
+  /** The sheets are `order` now: a page there is (its number), a blank one ({ blank: [w, h] }), or one of another PDF ({ src, from }:
+   *  page `from` of others[src]).
+   *  files: { bytes, orig } (the drawing, and the file as it was opened, with other programs' own markups), changed alike.
+   *  others: [{ bytes, bare, mine }] — bare: without the markups that are read in (null: it has none); mine: the ones of those that
+   *  are this app's own (they're written again from the app's list; the other programs' go in `orig` as they are).
+   *  opts: { info: { IshSpaces: (its record) => as it should be, null: off the file }, labels, bookmarks, noFiles } — for a PDF of a few sheets.
+   *  Returns { bytes, orig, refs }: refs[src], a Map of each of those markups' place in its own PDF → { ref, nm } in `orig`. */
+  async function arrange(files, order, others, opts) {
+    const open = (b) => PDFDocument.load(b, { ignoreEncryption: true, updateMetadata: false });
+    others = others || [];
+    opts = opts || {};
+    const theirs = others.some((o) => o.bare && o.theirs), refs = others.map(() => new Map()), out = [];
+    const to = new Map(order.map((x, i) => [x, i]).filter(([x]) => typeof x === 'number'));
+    for (const [which, b] of [files.bytes, files.orig || (theirs ? files.bytes : null)].entries()) {
+      if (!b) {
+        out.push(null);
+        continue;
+      }
+      const doc = await open(b), ctx = doc.context, was = doc.getPages().slice(), gone = was.filter((_, i) => !to.has(i)), pages = [];
+      // a link to a sheet that's gone goes with it
+      if (gone.length) {
+        const cache = {};
+        for (const [i, page] of was.entries()) {
+          if (!to.has(i)) continue;
+          const l = annotsOf(doc, page), keep = l.filter(({ d }) => {
+            const at = goesTo(doc, d, cache);
+            if (at == null || at < 0 || to.has(at)) return true;
+            if (subOf(d) === 'Link') return false;
+            d.delete(N('Dest'));
+            d.delete(N('A'));
+            return true;
+          });
+          if (keep.length < l.length) setAnnots(doc, page, keep.map((e) => e.raw));
+        }
+        forgetPages(doc, gone);
+      }
+      const got = new Map(), used = new Set();
+      if (which && others.length) for (const p of was) for (const { d } of annotsOf(doc, p)) used.add(strText(d.lookup(N('NM'))));
+      for (const [src, o] of others.entries()) {
+        const want = order.filter((x) => x && x.src === src).map((x) => x.from), cache = {};
+        if (!want.length) continue;
+        const sd = await open(which || !o.bare ? o.bytes : o.bare), spot = (p) => { const i = order.findIndex((x) => x && x.src === src && x.from === p); return i < 0 ? null : i; };
+        if (which && o.mine && o.mine.length) dropAnnots(sd, o.mine);
+        for (const i of new Set(want)) {
+          const page = sd.getPage(i);
+          if (which) for (const { raw, d } of annotsOf(sd, page)) if (raw instanceof PDFRef) d.set(N(FROM_KEY), txt(String(raw)));
+          readyToCopy(sd, page, spot, cache);
+        }
+        const from = ctx.largestObjectNumber, idx = [...new Set(want)], copied = await doc.copyPages(sd, idx);
+        carryLayers(doc, sd, from);
+        idx.forEach((i, k) => {
+          const page = copied[k], c = page.node.lookup(N('Contents'));
+          page.node.delete(N('VP')); // (its scales are written from the app's own)
+          for (const raw of c instanceof PDFArray ? c.asArray() : [page.node.get(N('Contents'))]) { const st = ctx.lookup(raw); if (st && st.dict) st.dict.delete(N(FLAT_KEY)); }
+          for (const { raw, d } of annotsOf(doc, page)) {
+            const f = strText(d.lookup(N(FROM_KEY))), nm = strText(d.lookup(N('NM')));
+            d.delete(N(FROM_KEY));
+            if (!f) continue;
+            let own = nm;
+            for (let n = 2; own && used.has(own); n++) own = `${nm}-${n}`; // (a copy in the same PDF: each markup's name is its own)
+            if (own !== nm) d.set(N('NM'), txt(own));
+            if (own) used.add(own);
+            refs[src].set(f, { ref: String(raw), nm: own });
+          }
+          got.set(`${src}|${i}`, page);
+        });
+      }
+      for (const x of order) {
+        if (typeof x === 'number') pages.push(was[x]);
+        else if (x.blank) {
+          const page = PDFPage.create(doc);
+          page.setSize(...x.blank);
+          pages.push(page);
+        } else {
+          const page = got.get(`${x.src}|${x.from}`);
+          pages.push(pages.includes(page) ? twinPage(doc, page.node, () => true) : page);
+        }
+      }
+      setPages(doc, pages);
+      order.forEach((x, i) => x && x.src != null && relink(doc, pages[i]));
+      doc.catalog.delete(N('PageLabels')); // (written from the app's own when it's saved)
+      // the records kept by page
+      const revs = revsIn(doc), flats = flattenedIn(doc), at = (l) => l.filter((x) => to.has(x.page)).map((x) => ({ ...x, page: to.get(x.page) }));
+      if (revs.length) tidyRevs(doc, revs.map((r) => ({ ...r, sheets: at(r.sheets) })));
+      if (flats.length) setFlat(doc, flats.map((f) => ({ ...f, markups: at(f.markups || []) })).filter((f) => f.markups.length));
+      if (opts.info) {
+        const info = doc.getInfoDict();
+        for (const [k, fn] of Object.entries(opts.info)) {
+          const v = info.lookup(N(k));
+          let o = null;
+          try { o = v instanceof PDFString || v instanceof PDFHexString ? fn(JSON.parse(v.decodeText())) : null; } catch (e) { o = null; }
+          if (o) info.set(N(k), txt(JSON.stringify(o)));
+          else info.delete(N(k));
+        }
+      }
+      if (opts.noFiles) {
+        const names = doc.catalog.lookup(N('Names')), stay = new Set(revsIn(doc).map((r) => r.old));
+        const l = names instanceof PDFDict ? nameTree(names.lookup(N('EmbeddedFiles')), [], 0) : [];
+        updateEmbeddedFiles(doc, [], l.map((e) => e.text).filter((t) => !stay.has(t)), {});
+      }
+      if (opts.labels !== undefined) setPageLabels(doc, opts.labels);
+      if (opts.bookmarks !== undefined) setOutlines(doc, opts.bookmarks);
+      if (gone.length) sweep(doc);
+      out.push(await doc.save());
+    }
+    return { bytes: out[0], orig: out[1], refs };
+  }
+
   /** Swap sheets for newer ones, and add the ones the set doesn't have.
    *  files: { bytes, orig } — the drawing, and the file as it was opened (with other programs' own markups), changed alike.
    *  others: the new PDFs, [{ bytes, bare }] (bare: without its markups; those come in as markups of `bytes` only).
@@ -3322,5 +3465,5 @@
     return doc.save();
   }
 
-  PE.pdfio = { sanitize, addText, toRead, obsTag, indexReport, punchReport, openItemsReport, flatten, unflatten, annotate, extractMarkups, layerUse, extractViewports, rotatePage, deletePage, appendPdf, insertBlank, floorPages, swapSheets, putBackSheet, locked, newDocument, updateEmbeddedFiles, attachmentDescriptions, labelNumber, labelRanges, rangeLabel, setPageLabels, setOutlines };
+  PE.pdfio = { sanitize, addText, toRead, obsTag, indexReport, punchReport, openItemsReport, flatten, unflatten, annotate, extractMarkups, layerUse, extractViewports, rotatePages, floorPages, arrange, swapSheets, putBackSheet, locked, newDocument, updateEmbeddedFiles, attachmentDescriptions, labelNumber, labelRanges, rangeLabel, setPageLabels, setOutlines };
 })();

@@ -73,10 +73,12 @@
           <div id="pg-thumbs">
             <div class="dstrip">
               <div class="tstrip" role="toolbar" aria-label="Page tools">
-                <button type="button" class="tbtn" data-action="rotate-ccw" title="Rotate current page left"><i data-icon="rotl"></i><span>Turn left</span></button>
-                <button type="button" class="tbtn" data-action="rotate-cw" title="Rotate current page right"><i data-icon="rotr"></i><span>Turn right</span></button>
-                <button type="button" class="tbtn" data-action="append-pdf" title="Append pages from another PDF"><i data-icon="plus"></i><span>Add PDF</span></button>
-                <button type="button" class="tbtn danger" data-action="delete-page" title="Delete current page"><i data-icon="trash"></i><span>Delete</span></button>
+                <button type="button" class="tbtn" data-action="pick-sheets" title="Select several sheets, to export, copy, turn or delete them (Ctrl or Shift and a click does it too)"><i data-icon="selectmulti"></i><span>Select</span></button>
+                <button type="button" class="tbtn primary" data-action="paste-sheets" title="Paste the copied sheets after this one" hidden><i data-icon="paste"></i><span>Paste</span></button>
+                <button type="button" class="tbtn" data-action="rotate-ccw" title="Turn this sheet left (or the selected ones)"><i data-icon="rotl"></i><span>Turn left</span></button>
+                <button type="button" class="tbtn" data-action="rotate-cw" title="Turn this sheet right (or the selected ones)"><i data-icon="rotr"></i><span>Turn right</span></button>
+                <button type="button" class="tbtn" data-action="append-pdf" title="Add the pages of another PDF, or several. Or drag the files into this list, to where they go"><i data-icon="plus"></i><span>Add PDF</span></button>
+                <button type="button" class="tbtn danger" data-action="delete-page" title="Delete this sheet (or the selected ones)"><i data-icon="trash"></i><span>Delete</span></button>
                 <span class="bar" aria-hidden="true"></span>
                 <button type="button" class="tbtn" data-action="page-labels" title="Page labels: sheet numbers (A-101…) instead of 1, 2, 3"><i data-icon="tag"></i><span>Labels</span></button>
                 <button type="button" class="tbtn" data-action="auto-sheets" title="Auto Sheets: page labels, bookmarks and links from the title blocks, in one click"><i data-icon="autosheets"></i><span>Auto</span></button>
@@ -107,6 +109,7 @@
         </div>
         <div class="tab-body" data-body="sheets" hidden>
           <div class="sh-head">
+            <button type="button" class="btn small" data-action="pick-sheets" title="Select several sheets, to export, copy or delete them"><i data-icon="selectmulti"></i> <span>Select</span></button>
             <span class="cmp-seg sh-seg"><button type="button" data-sh-by="disc" class="on">By discipline</button><button type="button" data-sh-by="floor">By floor</button></span>
             <button class="btn small" data-action="auto-sheets" title="Auto Sheets: read the set again — and check each sheet's discipline and floor in the review"><i data-icon="autosheets"></i> Auto</button>
           </div>
@@ -453,6 +456,7 @@
 
       <!-- Viewer -->
       <section class="viewer-wrap">
+        <div id="drop-two" class="drop-two" hidden><div data-two="open"><b>Open it</b><span>in a tab of its own</span></div><div data-two="add"><b>Add its pages to</b><span></span></div></div>
         <div id="drop-hint" class="drop-hint">
           <div class="start">
             <div class="start-head">
@@ -1183,6 +1187,8 @@
   <script src="js/subs.js"></script>
   <script src="js/subs-files.js"></script>
   <script src="js/split.js"></script>
+  <script src="js/sheets.js"></script>
+  <script src="js/panes.js"></script>
   <script src="js/windows.js"></script>
   <script src="js/app.js"></script>
 </body>

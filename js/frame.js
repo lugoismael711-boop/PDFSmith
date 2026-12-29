@@ -151,7 +151,7 @@
     ]],
     ['document', 'Document', [
       ['action:read-scans', 'Read scanned sheets…'], ['action:auto-sheets', 'Auto Sheets…'], ['action:sheet-report', 'Index Report…'], ['action:page-labels', 'Page labels…'], ['action:typ-floors', 'Typical floors…'], ['action:new-revisions', 'New revisions…'], ['action:compare', 'Compare revisions…'], '-',
-      ['action:append-pdf', 'Append pages from a PDF…'], ['action:insert-blank', 'Insert blank page after this one'], ['action:rotate-ccw', 'Rotate left'], ['action:rotate-cw', 'Rotate right'], ['action:delete-page', 'Delete page'], '-',
+      ['action:pick-sheets', 'Select sheets…'], ['action:paste-sheets', 'Paste copied sheets after this one'], ['action:append-pdf', 'Add pages from a PDF…'], ['action:insert-blank', 'Insert blank page after this one'], ['action:rotate-ccw', 'Rotate left'], ['action:rotate-cw', 'Rotate right'], ['action:delete-page', 'Delete page'], '-',
       ['action:attachments', 'Attachments'], ['action:file-trades', 'Trades in this file…'], ['action:file-cons', 'Contractors in this file…'], ['action:reload-markups', 'Reload markups from the PDF…'], ['action:lengths-to-dimensions', 'Lengths into dimensions…'],
     ]],
     ['tools', 'Tools', [
@@ -174,7 +174,7 @@
     ]],
     ['help', 'Help', [['action:shortcuts', 'Keyboard shortcuts'], ['action:copy-link', 'Copy link to this app'], '@app-version']],
   ];
-  const ICONS = { 'action:autosave': 'save', 'action:view-single': 'singlepage', 'action:view-continuous': 'continuous', 'action:split': 'split', 'action:new-window': 'newwindow', 'action:append-pdf': 'plus', 'action:insert-blank': 'file', 'action:rotate-ccw': 'rotl', 'action:rotate-cw': 'rotr', 'action:delete-page': 'trash', 'action:clear-markups': 'trash', 'action:shortcuts': 'keyboard', 'action:full-keyboard': 'keyboard', 'action:fingers': 'hand' };
+  const ICONS = { 'action:autosave': 'save', 'action:view-single': 'singlepage', 'action:view-continuous': 'continuous', 'action:split': 'split', 'action:new-window': 'newwindow', 'action:pick-sheets': 'selectmulti', 'action:paste-sheets': 'paste', 'action:append-pdf': 'plus', 'action:insert-blank': 'file', 'action:rotate-ccw': 'rotl', 'action:rotate-cw': 'rotr', 'action:delete-page': 'trash', 'action:clear-markups': 'trash', 'action:shortcuts': 'keyboard', 'action:full-keyboard': 'keyboard', 'action:fingers': 'hand' };
 
   // the strip on the left: a panel each (its name is the panel's data-body in index.html)
   const PANELS = [

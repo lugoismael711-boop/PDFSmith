@@ -306,7 +306,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.99.83';
+  const APP_VERSION = '1.99.84';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -1017,27 +1017,13 @@
       // whole page is that page's scale
       if (fileVps && fileVps.length) {
         const have = new Set(state.annots.map((a) => a.id)), seen = new Set(state.importedIds || []);
-        const r2 = (n) => Math.round(n * 100) / 100;
         for (const v of fileVps) {
-          const pg = pages[v.page], unit = unitFrom(v.measure.unit);
-          if (!pg || !unit || !(v.measure.unitsPerPt > 0)) continue;
-          const sc = { unitsPerPt: v.measure.unitsPerPt, unit };
-          const pre = G.SCALE_PRESETS.find((p) => p.unit === unit && Math.abs(p.unitsPerPt - sc.unitsPerPt) / p.unitsPerPt < 1e-6);
-          sc.name = pre ? pre.name : v.measure.name || scaleName(sc);
-          if (v.full) {
-            // a box over the whole page: the page's scale (a drawing reopened here keeps the scales set on it)
-            if (!restored) state.scales.pages[v.page] = sc;
-            continue;
-          }
-          const id = `vp${v.page}-${v.k}`;
-          if (have.has(id) || seen.has(id)) continue;
-          const c0 = pg.vp.convertToViewportPoint(v.bbox[0], v.bbox[1]), c1 = pg.vp.convertToViewportPoint(v.bbox[2], v.bbox[3]);
-          state.annots.push({
-            id, type: 'viewport', page: v.page, points: [[r2(Math.min(c0[0], c1[0])), r2(Math.min(c0[1], c1[1]))], [r2(Math.max(c0[0], c1[0])), r2(Math.max(c0[1], c1[1]))]],
-            style: { ...DEFAULT_STYLES.viewport }, subject: 'Viewport', label: '', author: '', created: new Date().toISOString(), comment: '', status: '',
-            vp: { name: v.name || 'Viewport', scale: sc },
-          });
-          (state.importedIds = state.importedIds || []).push(id);
+          const x = viewportFrom(v, pages[v.page]);
+          // a box over the whole page: the page's scale (a drawing reopened here keeps the scales set on it)
+          if (x && x.scale && !restored) state.scales.pages[v.page] = x.scale;
+          if (!x || !x.mark || have.has(x.mark.id) || seen.has(x.mark.id)) continue;
+          state.annots.push(x.mark);
+          (state.importedIds = state.importedIds || []).push(x.mark.id);
         }
       }
       if (fileSpaces && Array.isArray(fileSpaces.spaces)) {
@@ -1047,11 +1033,7 @@
         const seen = new Set(state.importedIds || []);
         for (const sp of fileSpaces.spaces) {
           if (!sp || !sp.id || !Array.isArray(sp.points) || have.has(sp.id) || seen.has(sp.id) || sp.page >= pages.length) continue;
-          state.annots.push({
-            id: sp.id, type: 'space', page: sp.page, points: sp.points, style: { ...DEFAULT_STYLES.space, ...(sp.style || {}) },
-            space: { name: sp.name || 'Space', tier: +sp.tier || 0, ...(typeof sp.tie === 'string' && sp.tie ? { tie: sp.tie } : {}), ...(cleanWork(sp.work) ? { work: cleanWork(sp.work) } : {}), ...(sp.own ? { own: sp.own === 2 || sp.own === 3 ? sp.own : 1 } : {}), ...(sp.fin && typeof sp.fin === 'object' ? { fin: sp.fin } : {}), ...(sp.chk && typeof sp.chk === 'object' ? { chk: sp.chk } : {}) },
-            subject: 'Space', label: '', author: sp.author || '', created: sp.created || new Date().toISOString(), comment: '', status: '', ...(Array.isArray(sp.log) && sp.log.length ? { log: sp.log } : {}), ...(Array.isArray(sp.signs) && sp.signs.length ? { signs: sp.signs } : {}),
-          });
+          state.annots.push(spaceFrom(sp));
           (state.importedIds = state.importedIds || []).push(sp.id);
         }
         persist();
@@ -1086,6 +1068,27 @@
     if (!opts.keepAnnots && !opts.fresh) setTimeout(ownStudio);
     return true;
   }
+  /** A viewport of the PDF as its markup here ({ mark }); one over the whole page is that page's scale ({ scale }). */
+  function viewportFrom(v, pg) {
+    const unit = unitFrom(v.measure.unit);
+    if (!pg || !unit || !(v.measure.unitsPerPt > 0)) return null;
+    const sc = { unitsPerPt: v.measure.unitsPerPt, unit };
+    const pre = G.SCALE_PRESETS.find((p) => p.unit === unit && Math.abs(p.unitsPerPt - sc.unitsPerPt) / p.unitsPerPt < 1e-6);
+    sc.name = pre ? pre.name : v.measure.name || scaleName(sc);
+    if (v.full) return { scale: sc };
+    const c0 = pg.vp.convertToViewportPoint(v.bbox[0], v.bbox[1]), c1 = pg.vp.convertToViewportPoint(v.bbox[2], v.bbox[3]);
+    return { mark: {
+      id: `vp${v.page}-${v.k}`, type: 'viewport', page: v.page, points: [[r2(Math.min(c0[0], c1[0])), r2(Math.min(c0[1], c1[1]))], [r2(Math.max(c0[0], c1[0])), r2(Math.max(c0[1], c1[1]))]],
+      style: { ...DEFAULT_STYLES.viewport }, subject: 'Viewport', label: '', author: '', created: new Date().toISOString(), comment: '', status: '',
+      vp: { name: v.name || 'Viewport', scale: sc },
+    } };
+  }
+  /** A space as it's kept in the PDF, as its markup here. */
+  const spaceFrom = (sp) => ({
+    id: sp.id, type: 'space', page: sp.page, points: sp.points, style: { ...DEFAULT_STYLES.space, ...(sp.style || {}) },
+    space: { name: sp.name || 'Space', tier: +sp.tier || 0, ...(typeof sp.tie === 'string' && sp.tie ? { tie: sp.tie } : {}), ...(cleanWork(sp.work) ? { work: cleanWork(sp.work) } : {}), ...(sp.own ? { own: sp.own === 2 || sp.own === 3 ? sp.own : 1 } : {}), ...(sp.fin && typeof sp.fin === 'object' ? { fin: sp.fin } : {}), ...(sp.chk && typeof sp.chk === 'object' ? { chk: sp.chk } : {}) },
+    subject: 'Space', label: '', author: sp.author || '', created: sp.created || new Date().toISOString(), comment: '', status: '', ...(Array.isArray(sp.log) && sp.log.length ? { log: sp.log } : {}), ...(Array.isArray(sp.signs) && sp.signs.length ? { signs: sp.signs } : {}),
+  });
   /** The open drawing put on screen: its sheets, lists and bars, at this page. */
   function showDrawing(page) {
     $('#drop-hint').hidden = true;
@@ -1734,6 +1737,7 @@
       wrap.append(d);
       thumbObserver.observe(d);
     });
+    sheetPick.light();
   }
 
   async function renderThumb(i, canvas) {
@@ -1785,6 +1789,7 @@
     tabs: () => tabs, tabOn: () => tabOn, showTab: (t) => inTurn(() => showTab(t)),
     lit: () => updateToggleButtons(),
     canWindow, toWindow,
+    over: (e, w) => sheetPick.over(e, w), dropped: (t) => sheetPick.drop(t),
     /** What's half done finished, before the viewer goes to another sheet of this drawing. False: not now. */
     settle() {
       if (docBusy || state.drag || state.gesture) return false;
@@ -2262,6 +2267,7 @@
   const narrow = () => matchMedia('(max-width: 820px)').matches;
   let dock = '', dockLast = 'pages'; // the panel that's open ('': none), and the one before
   function closePanel(keep) {
+    sheetPick.end();
     $('#app').classList.add('no-dock');
     placeSelBar();
     dock = '';
@@ -16684,13 +16690,14 @@
   document.addEventListener('pointerdown', (e) => !sheetMenuEl.hidden && !sheetMenuEl.contains(e.target) && hideSheetMenu(), true);
   document.addEventListener('keydown', (e) => e.key === 'Escape' && hideSheetMenu(), true);
   /* a sheet in the Pages or Sheets list, a drawing's tab: dragged onto the drawing (with the mouse) it's beside the one there;
-   * right-clicked, or held with a finger, it says so */
+   * right-clicked, or held with a finger, it says so — and held, then moved, it's dragged */
   function takesOut(box, sel, what) {
     const menu = (from, e) => {
       const w = what(from);
       if (!w || !w.tab) return false;
       const rows = [['Open beside', () => split.add(w)]];
       if (canWindow()) rows.push(['Open in a new window', () => toWindow(w)]);
+      if (w.more) rows.push(...w.more());
       return menuRows(rows, e, { left: 0, right: innerWidth, top: 0, bottom: innerHeight });
     };
     let t = 0, held = false, at = null;
@@ -16698,12 +16705,22 @@
       held = false;
       const from = e.target.closest(sel);
       if (!from || e.target.closest('.dt-x')) return;
-      if (e.pointerType !== 'touch') return split.pull(e, () => what(from), from);
+      const finger = e.pointerType === 'touch';
+      if (!finger) split.pull(e, () => what(from), from);
+      if (e.pointerType === 'mouse') return;
       at = [e.clientX, e.clientY];
       clearTimeout(t);
-      t = setTimeout(() => (held = menu(from, { clientX: at[0], clientY: at[1] }) !== false), 550);
+      t = setTimeout(() => {
+        held = menu(from, { clientX: at[0], clientY: at[1] }) !== false;
+        if (held && finger) split.pull(e, () => what(from), from, true);
+      }, 550);
     });
-    box.addEventListener('pointermove', (e) => at && Math.hypot(e.clientX - at[0], e.clientY - at[1]) > 9 && clearTimeout(t));
+    box.addEventListener('pointermove', (e) => {
+      if (!at || Math.hypot(e.clientX - at[0], e.clientY - at[1]) <= 9) return;
+      clearTimeout(t);
+      if (held) hideSheetMenu();
+    });
+    box.addEventListener('touchmove', (e) => held && e.cancelable && e.preventDefault(), { passive: false }); // (dragged: the list stays)
     for (const k of ['pointerup', 'pointercancel']) box.addEventListener(k, () => { clearTimeout(t); at = null; });
     box.addEventListener('scroll', () => clearTimeout(t), true);
     box.addEventListener('click', (e) => {
@@ -16719,10 +16736,12 @@
       if (!held && !at) menu(from, e);
     });
   }
-  takesOut($('#thumbs'), '.thumb', (el) => ({ tab: tabOn, page: +el.dataset.page }));
-  takesOut($('#sh-list'), '.sh-row', (el) => ({ tab: tabOn, page: +el.dataset.shPage }));
+  const oneOf = (page) => ({ tab: tabOn, page, pages: sheetPick.withIt(page), more: () => sheetPick.rows(page) });
+  takesOut($('#thumbs'), '.thumb', (el) => oneOf(+el.dataset.page));
+  takesOut($('#sh-list'), '.sh-row', (el) => oneOf(+el.dataset.shPage));
+  const tabAt = (el) => (el.dataset.doc ? tabs.find((x) => x.n === +el.dataset.doc) : tabOn);
   takesOut($('#doctabs'), '.doctab', (el) => {
-    const t = el.dataset.doc ? tabs.find((x) => x.n === +el.dataset.doc) : tabOn;
+    const t = tabAt(el);
     return t && { tab: t, page: t === tabOn ? state.current : t.kept ? t.kept.view.page : 0 };
   });
   viewer.addEventListener('scroll', hideSheetMenu);
@@ -21751,6 +21770,7 @@
       }
     }
     box.innerHTML = h;
+    sheetPick.light();
   }
   /** The sheets' disciplines or floors changed (labels, the record): the panel and the tabs follow. */
   function sheetsChanged() {
@@ -22714,14 +22734,17 @@
   }
   /** Pages deleted or inserted: the record's sheets and links still go with their pages. */
   function shiftSheetIndex(at, delta) {
-    const rec = state.sheetIndex;
-    if (!rec) return;
-    const gone = (p) => delta < 0 && p === at;
-    const mv = (p) => (p >= at ? p + delta : p);
-    rec.sheets = rec.sheets.filter((x) => !gone(x.page)).map((x) => ({ ...x, page: mv(x.page), ...(x.same ? { same: x.same.filter((p) => !gone(p)).map(mv) } : {}) }));
-    rec.links = rec.links.filter((x) => !gone(x.page) && !gone(x.to)).map((x) => ({ ...x, page: mv(x.page), to: mv(x.to) }));
-    rec.left = (rec.left || []).filter((x) => !gone(x.page) && !gone(x.to)).map((x) => ({ ...x, page: mv(x.page), to: mv(x.to) }));
-    rec.unlinked = (rec.unlinked || []).filter((x) => !gone(x.page)).map((x) => ({ ...x, page: mv(x.page) }));
+    if (state.sheetIndex) Object.assign(state.sheetIndex, indexTo(state.sheetIndex, shiftTo(at, delta)));
+  }
+  /** Where a page is after one is deleted (delta -1 at `at`: null, it's gone) or put in (+1 at `at`). */
+  const shiftTo = (at, delta) => (p) => (delta < 0 && p === at ? null : p >= at ? p + delta : p);
+  /** The record of the sheets with its pages where they are now: to(page), null for one that's gone. */
+  function indexTo(rec, to) {
+    const own = (l, links) => (l || []).filter((x) => to(x.page) != null && !(links && x.to != null && to(x.to) == null)).map((x) => ({ ...x, page: to(x.page), ...(x.to != null ? { to: to(x.to) } : {}) }));
+    return {
+      ...rec, sheets: own(rec.sheets).map((x) => (x.same ? { ...x, same: x.same.map(to).filter((p) => p != null) } : x)).sort((a, b) => a.page - b.page),
+      links: own(rec.links, true), left: own(rec.left, true), unlinked: own(rec.unlinked),
+    };
   }
 
   /* ---------------- the Index Report: the sheets and the hyperlinks, as indexed and as they are now ---------------- */
@@ -23257,19 +23280,23 @@
   }
   /** Pages deleted or inserted: each schedule stays with its sheets. */
   function shiftSchedules(at, delta) {
-    const fix = (p) => (delta < 0 && p === at ? null : p >= at ? p + delta : p);
-    for (const s of state.schedules || []) {
-      s.pages = s.pages.map(fix).filter((p) => p != null);
-      s.parts = s.parts.map((p) => ({ ...p, page: fix(p.page) })).filter((p) => p.page != null);
-      if (s.take) s.take = s.take.map(fix).filter((p) => p != null);
+    schedulesTo(state.schedules || [], shiftTo(at, delta));
+    schedVer++;
+  }
+  /** These schedules with their pages where they are now: to(page), null for one that's gone. */
+  function schedulesTo(list, to) {
+    for (const s of list) {
+      s.pages = (s.pages || []).map(to).filter((p) => p != null);
+      s.parts = (s.parts || []).map((p) => ({ ...p, page: to(p.page) })).filter((p) => p.page != null);
+      if (s.take) s.take = s.take.map(to).filter((p) => p != null).sort((a, b) => a - b);
       if (s.take && !s.take.length) delete s.take;
       if (s.skip) {
         // the words left out of its count: with their sheets (gone with a sheet taken out)
-        s.skip = s.skip.map((k) => { const [pg, ...xy] = k.split('|'), q = fix(+pg); return q == null ? null : [q, ...xy].join('|'); }).filter(Boolean);
+        s.skip = s.skip.map((k) => { const [pg, ...xy] = k.split('|'), q = to(+pg); return q == null ? null : [q, ...xy].join('|'); }).filter(Boolean);
         if (!s.skip.length) delete s.skip;
       }
     }
-    schedVer++;
+    return list;
   }
   /** After the schedules changed: kept with the drawing (and saved into the PDF), the tags as they are now. */
   function schedChanged(opts) {
@@ -28493,7 +28520,7 @@
     async add(pdf, name, here, scale) {
       if (!here) return inTurn(() => fileNow(name, pdf, null, true));
       const first = state.pages.length;
-      await appendPdf(new File([pdf], name, { type: 'application/pdf' }));
+      await addPdfs([new File([pdf], name, { type: 'application/pdf' })]);
       if (state.pages.length <= first) return false; // (it said why)
       if (scale) state.scales.pages[first] = scale;
       changed();
@@ -29281,14 +29308,14 @@
   }
 
   const buildPdf = (flat) => during(() => buildNow(flat));
-  async function buildNow(flat) {
+  async function buildNow(flat, say) {
     while (docBusy) await new Promise((r) => setTimeout(r, 50)); // a flatten (or its undo) is still changing the file
     if (!state.doc) {
       toast('Open a PDF first');
       return null;
     }
     if (state.draft) await finishDraft();
-    toast('Saving…', 10000);
+    toast(say || 'Saving…', say ? 30000 : 10000);
     if (!flat) await keptHere();
     try {
       const vps = state.pages.map((p) => p.vp);
@@ -31982,21 +32009,43 @@
     toastAction(`Unflattened ${back.length} markup${back.length > 1 ? 's' : ''}: markups again`, 'Undo', undo, 6000);
   }
 
+  /* ---------------- the sheets: turned, taken out, moved, copied to another PDF, brought in from one ---------------- */
   const pageOp = (kind) => during(() => pageOpNow(kind));
   async function pageOpNow(kind) {
     if (!state.doc) return toast('Open a PDF first');
-    const i = state.current;
-    const pg = state.pages[i];
-    let bytes, orig = null;
-    // other programs' markups that are still untouched stay untouched through page edits
-    const untouched = state.annots.filter((a) => a.origin && originSig(a) === a.origin.sig);
+    const at = sheetPick.meant();
+    if (kind === 'delete-page') return deleteSheets(at);
+    const i = Math.max(...at);
+    if (kind === 'insert-blank') {
+      const v = state.pages[i].pdfPage.view, order = state.pages.map((_, p) => p);
+      order.splice(i + 1, 0, { blank: [v[2] - v[0], v[3] - v[1]] });
+      if (await putSheets(order, [], i + 1)) toastAction('Blank page added', 'Undo', undo);
+      return undefined;
+    }
+    return turnSheets(at, kind === 'rotate-cw' ? 90 : -90);
+  }
+  /** Nothing half done, and a file that can be changed. */
+  async function canChange(what) {
+    if (state.draft) await finishDraft();
+    while (docBusy) await wait(50);
+    if (!(await PE.pdfio.locked(state.bytes))) return true;
+    toast(`This is a protected PDF, so its sheets can't be ${what}. Print it to a new PDF, and open that one.`, 8000);
+    return false;
+  }
+  async function turnSheets(list, delta) {
+    if (!(await canChange('turned'))) return;
+    let res;
     try {
-      if (kind === 'rotate-cw' || kind === 'rotate-ccw') {
-        const delta = kind === 'rotate-cw' ? 90 : -90;
-        bytes = await PE.pdfio.rotatePage(state.bytes, i, delta);
-        if (state.origBytes) orig = await PE.pdfio.rotatePage(state.origBytes, i, delta);
-        const W = pg.vp.width, H = pg.vp.height;
-        const rot = ([x, y]) => (delta > 0 ? [H - y, x] : [y, W - x]);
+      res = { bytes: await PE.pdfio.rotatePages(state.bytes, list, delta), orig: state.origBytes ? await PE.pdfio.rotatePages(state.origBytes, list, delta) : null };
+    } catch (e) {
+      console.error(e);
+      return toast('Could not turn the sheet: ' + (e.message || e), 6000);
+    }
+    const ticked = sheetPick.kept();
+    await changeDoc(res, state.current, () => {
+      const untouched = state.annots.filter((a) => a.origin && originSig(a) === a.origin.sig);
+      for (const i of list) {
+        const { width: W, height: H } = state.pages[i].vp, rot = ([x, y]) => (delta > 0 ? [H - y, x] : [y, W - x]);
         for (const a of state.annots) {
           if (a.page !== i) continue;
           if (TEXT_TYPES.has(a.type)) {
@@ -32008,37 +32057,421 @@
             a.points = a.type === 'callout' ? [rot(a.points[0]), ...box] : box;
           } else mapGeom(a, rot);
         }
-      } else if (kind === 'delete-page') {
-        if (state.pages.length < 2) return toast("Can't delete the only page");
-        const n = state.annots.filter((a) => a.page === i).length;
-        if (!confirm(`Delete page ${i + 1}${n ? ` and its ${n} markup${n > 1 ? 's' : ''}` : ''}? This can't be undone.`)) return;
-        bytes = await PE.pdfio.deletePage(state.bytes, i);
-        if (state.origBytes) orig = await PE.pdfio.deletePage(state.origBytes, i);
-        state.annots = state.annots.filter((a) => a.page !== i);
-        state.annots.forEach((a) => a.page > i && a.page--);
-        shiftScales(i, -1);
-        pagesShifted(i, -1);
-      } else if (kind === 'insert-blank') {
-        const v = pg.pdfPage.view;
-        bytes = await PE.pdfio.insertBlank(state.bytes, i, [v[2] - v[0], v[3] - v[1]]);
-        if (state.origBytes) orig = await PE.pdfio.insertBlank(state.origBytes, i, [v[2] - v[0], v[3] - v[1]]);
-        state.annots.forEach((a) => a.page > i && a.page++);
-        shiftScales(i + 1, +1);
-        pagesShifted(i + 1, +1);
       }
+      untouched.forEach((a) => (a.origin.sig = originSig(a)));
+      return [];
+    });
+    if (ticked) sheetPick.put(ticked); // (another quarter turn is one more tap)
+  }
+
+  /** The drawing's sheets, as this says: a sheet it has (its page number), a blank one ({ blank: [w, h] }), or one of another PDF
+   *  ({ src, from }: page `from` of srcs[src], from sheetsFrom). Its markups, scales, labels, bookmarks, schedules and record go
+   *  with each sheet. One step for Undo. page: the one to show then. False: it couldn't be done (it said why). */
+  async function putSheets(order, srcs, page) {
+    if (!(await canChange('changed'))) return false;
+    const doc = state.doc;
+    let res;
+    try {
+      res = await PE.pdfio.arrange({ bytes: state.bytes, orig: state.origBytes }, order, srcs);
     } catch (e) {
       console.error(e);
-      return toast('Page operation failed: ' + (e.message || e));
+      toast('Could not change the sheets: ' + (e.message || e), 6000);
+      return false;
     }
-    untouched.forEach((a) => (a.origin.sig = originSig(a)));
-    state.undo = [];
-    state.redo = [];
-    state.sel = null;
-    state.multi = null;
-    delete state.colFilter.page; // the pages moved: the list's page filter no longer means the same sheets
-    state.dirty = true;
-    await openBytes(bytes, state.fileName, { keepAnnots: true, keepPage: kind === 'insert-blank' ? i + 1 : i });
-    afterPageEdit(orig);
+    if (state.doc !== doc) return false;
+    const step = state.undo[state.undo.length - 1];
+    const spots = new Map(order.map((x, i) => [x, i]).filter(([x]) => typeof x === 'number')), to = (p) => (spots.has(p) ? spots.get(p) : null);
+    try {
+      await changeDoc(res, page, () => {
+        const untouched = state.annots.filter((a) => a.origin && originSig(a) === a.origin.sig);
+        sheetsTo(order, to, srcs);
+        untouched.forEach((a) => (a.origin.sig = originSig(a)));
+        split.moved(to);
+        return [];
+      }, async () => {
+        for (const [k, s] of srcs.entries()) await takeIn(s, k, order, res.refs[k]);
+      });
+    } catch (e) {
+      console.error(e);
+      if (state.undo[state.undo.length - 1] !== step) {
+        await undo(); // (halfway: back to how it was)
+        state.redo = [];
+        updateUndoButtons();
+      }
+      toast(`Could not change the sheets, so they're as they were: ${e.message || e}`, 7000);
+      return false;
+    }
+    schedulesShown();
+    sheetsChanged();
+    return true;
+  }
+  /** What's kept by page, with the sheets in their new order: to(page) is where a sheet is now (null: gone). */
+  function sheetsTo(order, to, srcs) {
+    const labels = allLabels(), ids = new Set(state.importedIds || []);
+    // (a markup read from the file is known by its page and place in it: under its new page too, or it would come in twice)
+    for (const id of [...ids]) {
+      const m = /^(r|vp)(\d+)-(.+)$/.exec(id), p = m ? to(+m[2]) : null;
+      if (p != null) ids.add(`${m[1]}${p}-${m[3]}`);
+    }
+    state.importedIds = [...ids];
+    // links go to the same sheets as before (a link to a deleted sheet goes with it)
+    state.annots = state.annots.filter((a) => to(a.page) != null && !(a.type === 'link' && a.link && a.link.page != null && to(a.link.page) == null));
+    for (const a of state.annots) {
+      a.page = to(a.page);
+      if (a.type === 'link' && a.link && a.link.page != null) a.link = { ...a.link, page: to(a.link.page) };
+    }
+    state.scales.pages = Object.fromEntries(Object.entries(state.scales.pages).filter(([p]) => to(+p) != null).map(([p, s]) => [to(+p), s]));
+    state.scaleAsked = new Set([...(state.scaleAsked || [])].map(to).filter((p) => p != null));
+    if (state.sheetIndex) state.sheetIndex = indexTo(state.sheetIndex, to);
+    schedulesTo(state.schedules || [], to);
+    schedVer++;
+    viewHistory.length = 0;
+    if (state.pageLabels || srcs.some((s) => s.labels)) {
+      const said = (l, p) => (l != null && l !== String(p + 1) ? String(l) : '');
+      state.pageLabels = order.map((x, i) => (typeof x === 'number' ? said(labels[x], x) : x.src != null ? said((srcs[x.src].labels || [])[x.from], x.from) : '') || String(i + 1));
+      state.labelsEdited = true;
+    }
+    // the bookmarks: with their sheets; a list that went in the order of the sheets still does
+    const flat = (l) => l.flatMap((b) => [b, ...flat(b.items || [])]), had = state.bookmarks || [], at = (b) => { const f = flat([b]).find((x) => x.page != null && !x.url); return f ? f.page : null; };
+    const inOrder = (l) => l.every((b, i) => at(b) != null && (!i || at(b) >= at(l[i - 1])));
+    const sorted = had.length > 1 && inOrder(had);
+    let marks = marksTo(had, to);
+    if (sorted && !inOrder(marks) && marks.every((b) => at(b) != null)) marks.sort((a, b) => at(a) - at(b));
+    for (const [k, s] of srcs.entries()) {
+      const mine = marksTo(s.marks || [], (p) => { const i = order.findIndex((x) => x && x.src === k && x.from === p); return i < 0 ? null : i; });
+      if (!mine.length) continue;
+      const first = order.findIndex((x) => x && x.src === k), i = marks.findIndex((b) => at(b) != null && at(b) > first);
+      marks.splice(i < 0 ? marks.length : i, 0, ...mine);
+    }
+    if (had.length || marks.length) [state.bookmarks, state.bookmarksEdited, state.bmSel] = [marks, true, null];
+  }
+  /** Bookmarks with their pages where they are now; one whose page is gone goes, and the ones inside it move up. */
+  function marksTo(items, to) {
+    return items.flatMap((b) => {
+      const kids = b.items ? marksTo(b.items, to) : [], p = b.page != null && !b.url ? to(b.page) : b.page;
+      if (b.page != null && !b.url && p == null) return kids;
+      const { items: _, ...c } = b;
+      return [{ ...c, ...(p != null ? { page: p } : {}), ...(kids.length ? { items: kids } : {}) }];
+    });
+  }
+
+  /** A PDF whose sheets are wanted here: its markups, scales, labels, bookmarks, and what PDFSmith keeps in it. */
+  async function sheetsFrom(bytes, name) {
+    if (await PE.pdfio.locked(bytes)) throw new Error(`${name} is a protected PDF. Print it to a new PDF, and use that one`);
+    const doc = await loadPdfJs(bytes), own = (it) => !!(it.json && it.json.v === 1);
+    try {
+      const s = { bytes, name, n: doc.numPages, items: [], bare: null, vps: null, info: {} };
+      if (await hasMarkups(doc)) {
+        const ex = await PE.pdfio.extractMarkups(bytes);
+        [s.items, s.bare, s.vps] = [ex.items, ex.bytes, ex.viewports];
+      } else if (mayHaveViewports(bytes)) s.vps = await PE.pdfio.extractViewports(bytes).catch(() => null);
+      s.mine = s.items.filter(own).map((it) => it.ref).filter(Boolean);
+      s.theirs = s.items.some((it) => !own(it));
+      s.labels = await doc.getPageLabels().catch(() => null);
+      s.marks = await readOutline(doc).catch(() => []);
+      const meta = await doc.getMetadata().catch(() => null), c = (meta && meta.info && meta.info.Custom) || {};
+      for (const k of ['Spaces', 'Items', 'Schedules', 'SheetIndex', 'Trades', 'Contractors']) {
+        try { s.info[k] = c[`Ish${k}`] ? JSON.parse(c[`Ish${k}`]) : null; } catch (e) { s.info[k] = null; }
+      }
+      return s;
+    } finally {
+      doc.destroy();
+    }
+  }
+  /** What came with sheets brought in, once they're in the open drawing: srcs[k] of putSheets. */
+  async function takeIn(s, k, order, refs) {
+    const spots = new Map();
+    order.forEach((x, i) => x && x.src === k && spots.set(x.from, i));
+    const to = (p) => (spots.has(p) ? spots.get(p) : null), when = new Date().toISOString();
+    /* its markups, as they're read when a PDF is opened: each under its new page and place in this file */
+    const items = [];
+    for (const it of s.items) {
+      if (to(it.page) == null) continue;
+      const r = it.ref && refs.get(it.ref), j = it.json, o = { ...it, page: to(it.page), ...(r ? { ref: r.ref, nm: r.nm } : {}) };
+      if (it.st === 'Link') {
+        const t = it.linkPage != null ? it.linkPage : j && j.markup && j.markup.link ? j.markup.link.page : null;
+        if (t == null || to(t) == null) continue; // (its sheet isn't one of these)
+        o.linkPage = to(t);
+      }
+      if (j && j.ofRef && refs.has(j.ofRef)) o.json = { ...j, ofRef: refs.get(j.ofRef).ref };
+      items.push(o);
+    }
+    const vps = (s.vps || []).filter((v) => to(v.page) != null).map((v) => ({ ...v, page: to(v.page) })), scales = state.scales;
+    state.scales = { all: G.DEFAULT_SCALE, pages: {} };
+    importVps = vps;
+    let fresh, read;
+    try {
+      fresh = importMarkups(items, true);
+    } finally {
+      importVps = null;
+      read = state.scales;
+      state.scales = scales;
+    }
+    const unset = (x) => x.unit === G.DEFAULT_SCALE.unit && Math.abs(x.unitsPerPt - G.DEFAULT_SCALE.unitsPerPt) < 1e-12;
+    for (const p of spots.values()) {
+      const x = read.pages[p] || read.all;
+      if (!unset(x) || !unset(state.scales.all)) state.scales.pages[p] = clone(x); // (none of its own: not this drawing's either)
+    }
+    for (const v of vps) {
+      const x = viewportFrom(v, state.pages[v.page]);
+      if (x && x.scale) state.scales.pages[v.page] = x.scale;
+      else if (x) fresh.push(x.mark);
+    }
+    /* its spaces: on the levels of the same names here */
+    const sp = ((s.info.Spaces && s.info.Spaces.spaces) || []).filter((x) => x && x.id && Array.isArray(x.points) && to(x.page) != null);
+    if (sp.length) {
+      const level = levelsFor((s.info.Spaces.tiers || []).map(String), new Set(sp.map((x) => +x.tier || 0)), s.info.Spaces.locFrom);
+      fresh.push(...sp.map((x) => spaceFrom({ ...x, page: to(x.page), tier: level(+x.tier || 0) })));
+    }
+    /* each its own: an id that's taken (the same sheet, copied) is a new one, wherever it's named */
+    const taken = new Set([...state.annots.map((a) => a.id), ...(state.importedIds || [])]), named = new Map(fresh.filter((a) => taken.has(a.id)).map((a) => [a.id, uid()]));
+    if (named.size) fresh = JSON.parse(JSON.stringify(fresh), (_, v) => (typeof v === 'string' && named.has(v) ? named.get(v) : v));
+    const text = JSON.stringify(fresh), says = (w) => text.includes(JSON.stringify(w));
+    // a punch item with a number that's taken: the next one
+    const nos = new Set(state.annots.filter((a) => a.punch).map((a) => +a.punch.no));
+    let next = nextPunchNo();
+    for (const a of fresh.filter((q) => q.punch).sort((p, q) => p.punch.no - q.punch.no)) {
+      if (nos.has(+a.punch.no)) {
+        next = Math.max(next, 1 + fresh.reduce((m, q) => Math.max(m, (q.punch && +q.punch.no) || 0), 0));
+        a.punch = { ...a.punch, no: next++ };
+      }
+      nos.add(+a.punch.no);
+    }
+    state.annots.push(...fresh);
+    state.importedIds = [...new Set([...(state.importedIds || []), ...fresh.map((a) => a.id)])];
+    for (const a of fresh) {
+      if (a.layer && !layerOf(a.layer)) state.layers.push({ name: a.layer, visible: true });
+      const mk = a.fromSched ? markupTypeKey(a) : null;
+      if (mk && state.matVis[mk] == null) state.matVis = { ...state.matVis, [mk]: true };
+    }
+    // its photos and files are in the other PDF: kept on this device till they're saved in this one
+    for (const id of new Set(fresh.flatMap((a) => [a.media, ...(a.photos || []).map((p) => p.id)]).filter(Boolean))) {
+      const m = mediaStore.rec(id);
+      if (m && !m.local) await mediaStore.put(Object.assign(m, { id }));
+    }
+    /* what they need of the other PDF's lists */
+    const { Items: it, Schedules: sc, SheetIndex: ix, Trades: tr, Contractors: co } = s.info, keys = new Set(fresh.map((a) => (isTracked(a) ? markupTypeKey(a) : '')).filter(Boolean)), used = (key) => keys.has(key) || says(key);
+    if (it) {
+      for (const [key, d] of Object.entries(it.types || {})) if (!state.itemTypes[key] && used(key)) state.itemTypes = { ...state.itemTypes, [key]: d };
+      for (const [key, ph] of Object.entries((it.phases && it.phases.of) || {})) if (!phaseOf(key) && cleanPhase(ph) && used(key)) assignPhase(key, ph);
+      const tasks = (it.tasks || []).map(normTask).filter((t) => t && text.includes(`"${t.id}":`) && !(state.tasks || []).some((q) => q.id === t.id));
+      if (tasks.length) [state.tasks, state.tasksWhen] = [[...(state.tasks || []), ...tasks], when];
+    }
+    for (const [key, ph] of linePhases) if (!phaseOf(key) && cleanPhase(ph)) assignPhase(key, ph);
+    const add = (mine, theirs) => (theirs || []).map((x) => String(x || '').trim()).filter((x) => x && !(mine || []).some((q) => q.toLowerCase() === x.toLowerCase()) && says(x));
+    const trades = add(state.trades, tr && tr.list), cons = add(state.cons, co && co.list);
+    if (trades.length) [state.trades, state.tradesWhen] = [[...(state.trades || []), ...trades], when];
+    if (cons.length) [state.cons, state.consWhen] = [[...(state.cons || []), ...cons], when];
+    /* its schedules: the ones read from these sheets, and the ones their markups are from; one that's here already is on these too */
+    const theirs = ((sc && sc.list) || []).map(normSchedule).filter(Boolean), groupOf = (q) => q.group || q.id;
+    const want = new Set(theirs.filter((q) => q.parts.some((p) => to(p.page) != null) || (q.scope === 'sheet' && q.pages.some((p) => to(p) != null)) || says(q.id)).map(groupOf));
+    let some = false;
+    for (const q of theirs) {
+      const own = schedById(q.id);
+      if (!own && !want.has(groupOf(q))) continue;
+      schedulesTo([q], to);
+      if (!own) state.schedules = [...(state.schedules || []), q];
+      else {
+        if (own.scope === 'sheet') own.pages = [...new Set([...own.pages, ...q.pages])];
+        if (own.take && q.take) own.take = [...new Set([...own.take, ...q.take])].sort((a, b) => a - b);
+        if (q.skip) own.skip = [...new Set([...(own.skip || []), ...q.skip])];
+      }
+      some = true;
+    }
+    if (some) {
+      state.schedulesWhen = when;
+      schedVer++;
+      drawingTools();
+    }
+    if (ix && ix.last && state.sheetIndex) {
+      const r = indexTo(ix.last, to), rec = state.sheetIndex;
+      rec.sheets = [...rec.sheets, ...r.sheets].sort((a, b) => a.page - b.page);
+      for (const n of ['links', 'left', 'unlinked']) rec[n] = [...(rec[n] || []), ...(r[n] || [])];
+    }
+    spaceReindex();
+  }
+  /** The levels of another PDF's spaces, here: the one of that name, or a new one where it goes. Gives level(theirs) → ours. */
+  function levelsFor(theirs, used, loc) {
+    if (!theirs.length) theirs = [...DEFAULT_TIERS];
+    if (!state.spaceTiers && !state.annots.some((a) => a.type === 'space')) {
+      [state.spaceTiers, state.spaceLocFrom] = [theirs, loc != null ? +loc || 0 : null];
+      return (t) => Math.min(t, theirs.length - 1);
+    }
+    const key = (n) => String(n).trim().toLowerCase(), ours = [...spaceTiers()], at = new Map();
+    let last = -1, from = locFrom();
+    theirs.forEach((n, i) => {
+      let k = ours.findIndex((o) => key(o) === key(n));
+      if (k < 0) {
+        if (!used.has(i)) return;
+        k = last + 1;
+        ours.splice(k, 0, n);
+        for (const a of state.annots) if (a.type === 'space' && a.space && (+a.space.tier || 0) >= k) a.space.tier = (+a.space.tier || 0) + 1;
+        for (const [t, q] of at) if (q >= k) at.set(t, q + 1);
+        if (from >= k) from++;
+      }
+      at.set(i, k);
+      last = k;
+    });
+    if (ours.length !== spaceTiers().length) [state.spaceTiers, state.spaceLocFrom] = [ours, from];
+    return (t) => (at.has(t) ? at.get(t) : Math.min(t, ours.length - 1));
+  }
+
+  /** "A-101", "A-101 and A-102", "A-101 to A-105", "7 sheets". */
+  function sheetsSay(list, short) {
+    const n = list.map((p) => sheetNoOf(pageLabel(p)) || (pageLabel(p) === String(p + 1) ? `page ${p + 1}` : pageLabel(p))), run = list.every((p, i) => !i || p === list[i - 1] + 1);
+    if (n.some((x) => x.length > 24)) return list.length === 1 ? n[0].slice(0, 40).trim() : plural(n.length, 'sheet');
+    return n.length < 3 ? n.join(short ? ', ' : ' and ') : run ? `${n[0]} to ${n[n.length - 1]}` : n.length < 4 ? (short ? n.join(', ') : `${n.slice(0, -1).join(', ')} and ${n[n.length - 1]}`) : plural(n.length, 'sheet');
+  }
+  const cap1 = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+  async function deleteSheets(list) {
+    if (list.length >= state.pages.length) return toast(state.pages.length < 2 ? "Can't delete the only page" : 'That is every sheet. Leave at least one.', 5000);
+    const on = new Set(list), n = state.annots.filter((a) => on.has(a.page)).length, what = sheetsSay(list), ask = plural(list.length, 'sheet');
+    if (!confirm(`Delete ${what === ask ? what : list.length > 2 ? `${ask} (${what})` : what}${n ? ` and ${list.length > 1 ? 'their' : 'its'} ${plural(n, 'markup')}` : ''}?`)) return undefined;
+    const order = state.pages.map((_, i) => i).filter((i) => !on.has(i)), near = order.findIndex((i) => i >= (on.has(state.current) ? list[0] : state.current));
+    sheetPick.end();
+    if (await putSheets(order, [], near < 0 ? order.length - 1 : near)) toastAction(`${cap1(what)} deleted`, 'Undo', undo, 8000);
+    return undefined;
+  }
+  /** These sheets put before the sheet that's at `at` now (the length: after the last). */
+  async function moveSheets(list, at) {
+    const on = new Set(list), all = state.pages.map((_, i) => i), order = [...all.filter((i) => i < at && !on.has(i)), ...list, ...all.filter((i) => i >= at && !on.has(i))];
+    if (order.every((p, i) => p === i)) return undefined;
+    const what = sheetsSay(list);
+    sheetPick.end();
+    if (await putSheets(order, [], order.indexOf(on.has(state.current) ? state.current : list[0]))) toastAction(`${cap1(what)} moved`, 'Undo', undo, 6000);
+    return undefined;
+  }
+
+  /** A PDF of these sheets only: their markups, photos, spaces, scales, labels, bookmarks and the links between them.
+   *  Not in it: the other sheets, files attached to the drawing, and the studios (who's called when, contracts). */
+  async function sheetsPdf(list, say) {
+    const whole = readyPdf() || (await buildNow(false, say));
+    if (!whole) return null;
+    const to = (p) => { const i = list.indexOf(p); return i < 0 ? null : i; };
+    const said = list.map((p) => pageLabel(p)), named = state.pageLabels && said.some((l, i) => l !== String(list[i] + 1));
+    const r = await PE.pdfio.arrange({ bytes: whole }, list, [], {
+      noFiles: true, labels: named ? said : null, bookmarks: marksTo(state.bookmarks || [], to),
+      info: {
+        IshSpaces: (o) => ({ ...o, spaces: o.spaces.filter((x) => to(x.page) != null).map((x) => ({ ...x, page: to(x.page) })) }),
+        IshSchedules: (o) => ({ ...o, list: schedulesTo(o.list, to) }),
+        IshSheetIndex: (o) => (o.last ? { ...o, last: indexTo(o.last, to), runs: [] } : null),
+        IshStudio: () => null, IshTeam: () => null,
+      },
+    });
+    return r.bytes;
+  }
+  /** These sheets saved as a PDF of their own. */
+  const exportSheets = (list) => during(() => exportNow(list));
+  async function exportNow(list) {
+    if (!(await canChange('put in another PDF'))) return;
+    const what = sheetsSay(list, true), name = `${baseName().replace(/-markup$/i, '')} - ${what}.pdf`.replace(/[\\/:*?"<>|]+/g, ' ').replace(/ {2,}/g, ' ');
+    let to = null;
+    // (where it goes is asked first: a browser only asks right after a tap)
+    if (desk) {
+      if (!(to = await desk.saveDialog(name))) return;
+    } else if (window.showSaveFilePicker) {
+      try {
+        to = await window.showSaveFilePicker({ suggestedName: name, types: PDF_TYPES, id: 'ish-pdf' });
+      } catch (e) {
+        if (e && e.name === 'AbortError') return;
+        console.warn(e);
+      }
+    }
+    const there = to && (await tabOf({ handle: desk ? new DeskHandle(to.path, to.name) : to, key: '' }));
+    if (there) return toast(`${there === tabOn ? state.fileName : there.name} is open, so the sheets can't take its place. Save them under another name.`, 7000);
+    try {
+      const bytes = await sheetsPdf(list, `Making a PDF of ${plural(list.length, 'sheet')}…`);
+      if (!bytes) return;
+      if (desk) await desk.writeFile(to.path, bytes);
+      else if (to) {
+        const w = await to.createWritable();
+        await w.write(new Blob([bytes], { type: 'application/pdf' }));
+        await w.close();
+      }
+      sheetPick.end();
+      const saved = to ? to.name : name;
+      const open = () => inTurn(() => fileNow(saved, bytes, desk ? new DeskHandle(to.path, to.name) : to || null, true));
+      if (!to) await deliverFile(new Blob([bytes], { type: 'application/pdf' }), name, 'application/pdf', 'The sheets are ready');
+      toastAction(`${plural(list.length, 'sheet')} in ${saved}`, 'Open it', open, 8000);
+    } catch (e) {
+      console.error(e);
+      toast('Could not make the PDF: ' + (e.message || e), 6000);
+    }
+  }
+
+  /* copied sheets: a small PDF of them, pasted into this drawing or any other that's open */
+  let sheetClip = null; // { bytes, name, n, what, from: the tab }
+  const copySheets = (list, quiet) => during(async () => {
+    if (!(await canChange('copied'))) return false;
+    const what = sheetsSay(list), n = list.length;
+    let bytes = null;
+    try {
+      bytes = await sheetsPdf(list, `Copying ${plural(n, 'sheet')}…`);
+    } catch (e) {
+      console.error(e);
+      toast('Could not copy the sheets: ' + (e.message || e), 6000);
+    }
+    if (!bytes) return false;
+    sheetClip = { bytes, name: state.fileName, n, what };
+    state.clipboard = null; // (Ctrl+V: what was copied last)
+    updateUndoButtons();
+    sheetPick.end();
+    if (!quiet) toast(`${cap1(what)} copied. Open the other PDF${tabs.length > 1 ? "'s tab" : ''} and tap Paste in its Pages list`, 7000);
+    return true;
+  });
+  const pasteSheets = (at) => during(async () => {
+    if (!sheetClip) return toast('Copy some sheets first');
+    if (!state.doc) return toast('Open the PDF to paste them in first');
+    return bringIn([sheetClip], at == null ? 1 + Math.max(...sheetPick.meant()) : at, `${cap1(sheetClip.what)} pasted`);
+  });
+  /** The pages of these PDFs ({ bytes, name }), put before the sheet that's at `at` now. */
+  async function bringIn(files, at, say) {
+    const srcs = [], left = [];
+    for (const f of files) {
+      try {
+        srcs.push(await sheetsFrom(f.bytes, f.name));
+      } catch (e) {
+        console.error(e);
+        left.push(`Could not read ${f.name}: ${(e && e.message) || e}`);
+      }
+    }
+    if (!srcs.length) {
+      if (left.length) toast(left[0], 8000);
+      return false;
+    }
+    const order = state.pages.map((_, i) => i), n = srcs.reduce((t, s) => t + s.n, 0);
+    at = Math.max(0, Math.min(order.length, at));
+    order.splice(at, 0, ...srcs.flatMap((s, src) => Array.from({ length: s.n }, (_, from) => ({ src, from }))));
+    sheetPick.end();
+    if (!(await putSheets(order, srcs, at))) return false;
+    sheetPick.flash(at, n);
+    toastAction(left[0] || say || `${plural(n, 'page')} added from ${srcs.length > 1 ? `${srcs.length} PDFs` : srcs[0].name}`, 'Undo', undo, 8000);
+    return true;
+  }
+  /** PDF files added to the open drawing (with none open: the first is opened, the others are added to it). */
+  async function addPdfs(files, at) {
+    if (!files.length) return undefined;
+    if (!state.doc) return openFile(files[0]).then(() => (files.length > 1 && state.doc ? addPdfs(files.slice(1)) : undefined));
+    return during(async () => {
+      toast(`Adding ${files.length > 1 ? `${files.length} PDFs` : files[0].name}…`, 30000);
+      const list = [];
+      for (const f of files) list.push({ name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) });
+      return bringIn(list, at == null ? state.pages.length : at);
+    });
+  }
+  /** Sheets of the tab on screen copied into another tab's PDF, after its last sheet; that one is shown. */
+  async function sheetsToTab(t, list) {
+    if (!(await copySheets(list, true))) return;
+    if ((await inTurn(() => showTab(t))) === false || tabOn !== t) return;
+    await pasteSheets(state.pages.length);
+  }
+  /** Another tab's whole PDF, brought into the one on screen. */
+  async function tabToSheets(t, at) {
+    const here = tabOn, name = t.name;
+    if ((await inTurn(() => showTab(t))) === false || tabOn !== t) return;
+    const bytes = await during(() => canChange('copied').then((ok) => ok && buildNow(false, `Reading ${name}…`)));
+    await inTurn(() => showTab(here));
+    if (bytes && tabOn === here) await during(() => bringIn([{ bytes, name }], at));
   }
 
   /** After a page edit: the edited original becomes the file this project reopens from. */
@@ -32097,45 +32530,18 @@
     state.scales.pages = np;
   }
 
-  async function appendPdf(file) {
-    if (!state.doc) return openFile(file);
-    return during(() => appendNow(file));
-  }
-  async function appendNow(file) {
-    try {
-      const other = new Uint8Array(await file.arrayBuffer());
-      const bytes = await PE.pdfio.appendPdf(state.bytes, other);
-      const orig = state.origBytes ? await PE.pdfio.appendPdf(state.origBytes, other) : null;
-      const first = state.pages.length;
-      // the added sheets bring their own page labels and bookmarks (as when Bluebeam inserts pages)
-      let added = 0, theirLabels = null, theirMarks = null;
-      try {
-        const od = await pdfjsLib.getDocument({ data: other.slice(), isEvalSupported: false }).promise;
-        added = od.numPages;
-        theirLabels = await od.getPageLabels().catch(() => null);
-        theirMarks = await readOutline(od);
-        od.destroy();
-      } catch (e) { /* labels and bookmarks are a bonus */ }
-      if (added && (state.pageLabels || theirLabels)) {
-        state.pageLabels = [...allLabels(), ...Array.from({ length: added }, (_, k) => (theirLabels && theirLabels[k]) || String(first + k + 1))];
-        state.labelsEdited = true;
-      }
-      if (theirMarks && theirMarks.length) {
-        const shift = (items) => items.map((b) => ({ ...b, ...(b.page != null ? { page: b.page + first } : {}), ...(b.items ? { items: shift(b.items) } : {}) }));
-        state.bookmarks = [...(state.bookmarks || []), ...shift(theirMarks)];
-        state.bookmarksEdited = true;
-      }
-      state.undo = [];
-      state.redo = [];
-      state.dirty = true;
-      await openBytes(bytes, state.fileName, { keepAnnots: true, keepPage: first });
-      afterPageEdit(orig);
-      toast(`Appended ${file.name}`);
-    } catch (e) {
-      console.error(e);
-      toast('Could not append: ' + (e.message || e));
-    }
-  }
+  const sheetPick = PE.sheetPick({
+    state, toast,
+    deselect: () => select(null),
+    show: () => { if (dock !== 'pages' && dock !== 'sheets') activateTab('pages'); },
+    /** The sheets under a heading of the Sheets list. */
+    group: (key) => { const g = (shBy === 'floor' ? groupByFloor : groupByDisc)(sheetGroups()).find((x) => String(x.key) === key); return g ? g.rows.map((x) => x.page) : []; },
+    clip: () => sheetClip, paste: pasteSheets, copy: copySheets, export: exportSheets, delete: (l) => during(() => deleteSheets(l)), move: (l, at) => during(() => moveSheets(l, at)),
+    tabOn: () => tabOn, tabOf: tabAt, toTab: sheetsToTab, fromTab: tabToSheets,
+    add: addPdfs, open: async (files) => { for (const f of files.filter(opens)) await openFile(f); },
+    drawing: () => $('#drop-hint').hidden && $('#completion').hidden,
+  });
+  PE.panes({ read: (k) => store.get(k, 0), keep: (k, v) => store.set(k, v), moved: () => { placeSelBar(); if (state.doc) split.follow(); } });
 
   async function newBlank() {
     const bytes = new Uint8Array(await PE.pdfio.newDocument());
@@ -32229,6 +32635,7 @@
   /* ---------------- actions & UI wiring ---------------- */
   /** The panel of this name, open beside the left strip (another one there goes). */
   function activateTab(name, quiet) {
+    if (name !== 'pages' && name !== 'sheets') sheetPick.end();
     dock = dockLast = name;
     $('#app').classList.remove('no-dock');
     placeSelBar();
@@ -32311,6 +32718,8 @@
     'export-json': exportJSON,
     'import-json': () => (state.doc ? $('#json-input').click() : toast('Open a PDF first')),
     'append-pdf': () => $('#append-input').click(),
+    'pick-sheets': () => sheetPick.toggle(),
+    'paste-sheets': () => pasteSheets(),
     'typ-floors': () => openTypical(),
     'new-revisions': () => (state.doc ? $('#revs-input').click() : toast('Open your drawing first, then pick the new sheets')),
     'insert-blank': () => pageOp('insert-blank'),
@@ -32725,7 +33134,7 @@
     }
   });
 
-  $('#file-input').multiple = !isIOS; // (an iPad opens the one you tap at once; several would need a second tap)
+  $('#file-input').multiple = $('#append-input').multiple = !isIOS; // (an iPad opens the one you tap at once; several would need a second tap)
   if (isIOS) $('#file-input').accept += ',application/octet-stream'; // (or Files greys out the ones it has no name for, such as .dwg)
   $('#file-input').addEventListener('change', async (e) => {
     const files = [...e.target.files];
@@ -32733,7 +33142,7 @@
     for (const f of files) await openFile(f);
   });
   $('#append-input').addEventListener('change', (e) => {
-    if (e.target.files[0]) appendPdf(e.target.files[0]);
+    addPdfs([...e.target.files], sheetPick.on ? 1 + Math.max(...sheetPick.meant()) : null);
     e.target.value = '';
   });
   $('#revs-input').addEventListener('change', (e) => {
@@ -32770,13 +33179,20 @@
   const onDrop = (type, fn) => ['.viewer-wrap', '.docbar'].forEach((z) => $(z).addEventListener(type, fn));
   onDrop('dragover', (e) => {
     e.preventDefault();
+    if (e.currentTarget.matches('.viewer-wrap')) sheetPick.offer(e); // (into the PDF that's open, or in a tab of its own)
     hint.classList.add('dragging');
   });
-  onDrop('dragleave', () => hint.classList.remove('dragging'));
+  onDrop('dragleave', (e) => {
+    if (!e.currentTarget.contains(e.relatedTarget)) sheetPick.away();
+    hint.classList.remove('dragging');
+  });
   onDrop('drop', async (e) => {
     e.preventDefault();
+    const add = e.currentTarget.matches('.viewer-wrap') && sheetPick.offer(e) === 'add';
+    sheetPick.away();
     hint.classList.remove('dragging');
     const files = [...e.dataTransfer.files];
+    if (add) return sheetPick.give(files);
     const items = [...e.dataTransfer.items].filter((i) => i.kind === 'file');
     // (each one's handle asked for now: the drop is over after the first wait)
     const pdfs = files.map((f, k) => ({ f, h: items[k] && items[k].getAsFileSystemHandle ? items[k].getAsFileSystemHandle().catch(() => null) : null }))
@@ -33018,6 +33434,7 @@
       }
     }
     if (inField) return;
+    if (!state.draft && !state.sel && !hasMulti() && $('#completion').hidden && $('#print-preview').hidden && !$('#dlg').open && sheetPick.key(e, mod, key)) return e.preventDefault();
     // back to where you were before following a link (Alt+←, or Cmd+[ on a Mac)
     if (((e.altKey && e.key === 'ArrowLeft') || (mod && e.key === '[')) && viewHistory.length) {
       e.preventDefault();
@@ -33235,5 +33652,5 @@
   };
 
   // expose for debugging / automation
-  PE.app = { split, wins, clashSays, viewHome: home, openInMatrix, tabs: { list: () => tabs.map((t) => ({ name: t === tabOn ? state.fileName : t.name, on: t === tabOn, later: t.later, dirty: t === tabOn ? state.dirty : !!(t.kept && t.kept.dirty), asleep: !!(t.kept && !t.kept.doc) })), show: (i) => inTurn(() => showTab(tabs[i])), close: (i) => closeTab(tabs[i]), keep: () => keepTabs(), live: (n) => (TABS_LIVE = n), room: (n) => ((tabsRoom = n), inTurn(makeRoom)) }, revisions: { open: openRevisions, close: closeRevisions, rows: () => rv.rows, put: putRevisions, look: lookAt, of: revOf, toCheck, putBack: putOldBack }, joinSpaces, looseSpaces, pasteAt, nextName, spacePath, openItems, workFromTitle, planTitles, state, auto, autosave, lookForNewer, setAuto, photoList, openPreview, openMarkupPhotos, closeViewer, undo, tradeChoices, obsToMatrix, cmModel, setDone, exportCompletionExcel, editFileTrades, editFileCons, conChoices, lists: { said: saidDone, settle: settleSaid, read: async (bytes) => listBack(await loadPdfJs(bytes), 'x.pdf', bytes), take: (b) => (lists.push(b), takeLists()), waiting: () => lists.length }, roomLists: { open: openRoomLists, kinds: () => roomKinds().map((k) => ({ key: k.key, title: k.title, rooms: k.rooms.length, tasks: k.tasks.length })), kind: roomKind, items: () => taskItems().map((it) => ({ id: it.todo.id, text: it.todo.text, room: pathText(it.path), done: it.done, by: it.by })) }, openRoom, conLists: { open: openConLists, rows: () => cl.rows.map((r) => ({ con: r.con, n: r.n, acts: r.acts, late: r.late, name: r.file ? r.file.name : '' })), none: () => cl.none && { n: cl.none.n, acts: cl.none.acts }, data: conData }, changed, docSaved: () => docStore.get(state.docKey), keepNow: () => persistNow(), deskUpdateCheck, flushOutbox, showOutbox, openFromCloud, openBytes, openFile, save, saveAs, savePdf, buildPdf, sampleDrawing, setTool, setZoom, goToPage, exportCSV, exportExcel, activatePreset, select, selectMany, multiSel, flattenMarkups, unflattenOps, mediaStore, openCompletion, trackItems, activateTab, autoSheets, findSheets, pageWords, linkAt, followLink, goBack, titleCase, sheetNoOf, openSheetReport, sheetReportData, sheetGroups, floorsIn, floorTitle, floorCopy, makeFloors, openTypical, floorOf, disciplineOf, schedules: { list: () => state.schedules, fixing: () => tagReview && fixSpots(state.current).map((x) => `${x.off ? '-' : x.stray ? '?' : x.mark ? '+' : ''}${x.key}`), read: readScheduleIn, readTable: readTableAt, tagAt, open: openSchedules, startRead: startReadSchedule, kinds: SCHED_KINDS, tables: (id) => tablesOf(schedById(id)).map((t) => t.id) }, stamps: { list: allStamps, mine: () => myStamps, use: useStamp, current: currentStamp, standard: STD_STAMPS } };
+  PE.app = { sheets: { export: exportSheets, move: (l, at) => during(() => moveSheets(l, at)), copy: copySheets, paste: pasteSheets, pick: sheetPick, add: addPdfs, toTab: (i, l) => sheetsToTab(tabs[i], l), fromTab: (i, at) => tabToSheets(tabs[i], at) }, split, wins, clashSays, viewHome: home, openInMatrix, tabs: { list: () => tabs.map((t) => ({ name: t === tabOn ? state.fileName : t.name, on: t === tabOn, later: t.later, dirty: t === tabOn ? state.dirty : !!(t.kept && t.kept.dirty), asleep: !!(t.kept && !t.kept.doc) })), show: (i) => inTurn(() => showTab(tabs[i])), close: (i) => closeTab(tabs[i]), keep: () => keepTabs(), live: (n) => (TABS_LIVE = n), room: (n) => ((tabsRoom = n), inTurn(makeRoom)) }, revisions: { open: openRevisions, close: closeRevisions, rows: () => rv.rows, put: putRevisions, look: lookAt, of: revOf, toCheck, putBack: putOldBack }, joinSpaces, looseSpaces, pasteAt, nextName, spacePath, openItems, workFromTitle, planTitles, state, auto, autosave, lookForNewer, setAuto, photoList, openPreview, openMarkupPhotos, closeViewer, undo, tradeChoices, obsToMatrix, cmModel, setDone, exportCompletionExcel, editFileTrades, editFileCons, conChoices, lists: { said: saidDone, settle: settleSaid, read: async (bytes) => listBack(await loadPdfJs(bytes), 'x.pdf', bytes), take: (b) => (lists.push(b), takeLists()), waiting: () => lists.length }, roomLists: { open: openRoomLists, kinds: () => roomKinds().map((k) => ({ key: k.key, title: k.title, rooms: k.rooms.length, tasks: k.tasks.length })), kind: roomKind, items: () => taskItems().map((it) => ({ id: it.todo.id, text: it.todo.text, room: pathText(it.path), done: it.done, by: it.by })) }, openRoom, conLists: { open: openConLists, rows: () => cl.rows.map((r) => ({ con: r.con, n: r.n, acts: r.acts, late: r.late, name: r.file ? r.file.name : '' })), none: () => cl.none && { n: cl.none.n, acts: cl.none.acts }, data: conData }, changed, docSaved: () => docStore.get(state.docKey), keepNow: () => persistNow(), deskUpdateCheck, flushOutbox, showOutbox, openFromCloud, openBytes, openFile, save, saveAs, savePdf, buildPdf, sampleDrawing, setTool, setZoom, goToPage, exportCSV, exportExcel, activatePreset, select, selectMany, multiSel, flattenMarkups, unflattenOps, mediaStore, openCompletion, trackItems, activateTab, autoSheets, findSheets, pageWords, linkAt, followLink, goBack, titleCase, sheetNoOf, openSheetReport, sheetReportData, sheetGroups, floorsIn, floorTitle, floorCopy, makeFloors, openTypical, floorOf, disciplineOf, schedules: { list: () => state.schedules, fixing: () => tagReview && fixSpots(state.current).map((x) => `${x.off ? '-' : x.stray ? '?' : x.mark ? '+' : ''}${x.key}`), read: readScheduleIn, readTable: readTableAt, tagAt, open: openSchedules, startRead: startReadSchedule, kinds: SCHED_KINDS, tables: (id) => tablesOf(schedById(id)).map((t) => t.id) }, stamps: { list: allStamps, mine: () => myStamps, use: useStamp, current: currentStamp, standard: STD_STAMPS } };
 })();

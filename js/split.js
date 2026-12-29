@@ -218,6 +218,10 @@
       clearTimeout(marksT);
       marksT = setTimeout(() => panes.forEach((p) => p !== on && live(p) && marks(p)), 60);
     }
+    /** The sheets are in another order: each pane stays with its own (to(page): where it is now, null: gone). */
+    function moved(to) {
+      for (const p of panes) if (p !== on && live(p)) p.v.page = Math.max(0, to(p.v.page) != null ? to(p.v.page) : p.v.page - 1);
+    }
     /** The sheets drawn anew (a layer shown or hidden, a page turned, pages put in): the ones shown beside follow. */
     function again() {
       if (panes.length < 2 || busy) return;
@@ -532,8 +536,9 @@
     zone.hidden = true;
     document.body.append(ghost);
     wrap.append(zone);
-    function pull(e, what, from) {
-      if (!from || e.button !== 0 || (e.pointerType === 'touch' && !from.closest('.pane-head'))) return;
+    /** held: a finger that waited (one that didn't is scrolling the list). */
+    function pull(e, what, from, held) {
+      if (!from || e.button !== 0 || (e.pointerType === 'touch' && !held && !from.closest('.pane-head'))) return;
       const x0 = e.clientX, y0 = e.clientY, id = e.pointerId, pane = panes.find((p) => p.head.contains(from));
       let w = null, at = null;
       const out = (m) => m.clientX < -4 || m.clientY < -4 || m.clientX > innerWidth + 4 || m.clientY > innerHeight + 4;
@@ -545,26 +550,30 @@
           if (!w || !w.tab) return stop();
           try { from.setPointerCapture(id); } catch (x) { /* gone */ }
           const n = app.nameIn(w.tab, w.page);
-          ghost.innerHTML = `${IC('newwindow')}<b>${esc(n.no)}</b> ${esc(n.name)}`;
+          ghost.innerHTML = `${IC('newwindow')}${w.pages && w.pages.length > 1 ? `<b>${w.pages.length} sheets</b>` : `<b>${esc(n.no)}</b> ${esc(n.name)}`}<em></em>`;
           document.documentElement.classList.add('pulling');
         }
         m.preventDefault();
         ghost.hidden = false;
         ghost.style.transform = `translate(${clamp(m.clientX + 12, 0, innerWidth - 120)}px, ${clamp(m.clientY + 12, 0, innerHeight - 40)}px)`;
         const r = wrap.getBoundingClientRect(), over = m.clientX > r.left && m.clientX < r.right && m.clientY > r.top && m.clientY < r.bottom;
-        at = out(m) && app.canWindow() ? 'window' : over && !pane && panes.length < most() ? 'beside' : null;
-        ghost.classList.toggle('out', at === 'window');
+        // (onto the Pages list, or another PDF's tab: js/sheets.js has those)
+        const to = !out(m) && !pane ? app.over(m, w) : null, says = ghost.querySelector('em');
+        at = out(m) && app.canWindow() ? 'window' : to || (over && !pane && panes.length < most() ? 'beside' : null);
+        says.textContent = to ? to.say : '';
+        ghost.classList.toggle('out', at === 'window' || !!to);
         zone.hidden = at !== 'beside';
       };
       const stop = (m) => {
         for (const [t, f] of evs) document.removeEventListener(t, f, true);
         ghost.hidden = zone.hidden = true;
         document.documentElement.classList.remove('pulling');
-        if (!m || m.type !== 'pointerup' || !w) return;
+        if (!m || m.type !== 'pointerup' || !w) return app.dropped(null);
         // (the click that ends a drag isn't one)
         const eat = (c) => { c.stopPropagation(); c.preventDefault(); };
         window.addEventListener('click', eat, true);
         setTimeout(() => window.removeEventListener('click', eat, true), 60);
+        app.dropped(at);
         if (at === 'window') app.toWindow({ ...w, x: m.screenX, y: m.screenY });
         if (at === 'beside') add(w);
       };
@@ -575,7 +584,7 @@
     viewer.addEventListener('scroll', () => follow(), { passive: true });
     new ResizeObserver(() => panes.length > 1 && (place(), heads())).observe(wrap);
     return {
-      add, pull, changed, again, keep, shown, heads, end, follow: () => follow(),
+      add, pull, changed, again, moved, keep, shown, heads, end, follow: () => follow(),
       /** The button: another sheet beside this one; with several, back to this one alone. */
       toggle: () => (panes.length > 1 ? end() : add()),
       get n() { return panes.length > 1 ? panes.length : 1; },

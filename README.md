@@ -1026,7 +1026,7 @@ the punch list and every export. Open them with **Labels…** in the Pages panel
   [read](#reading-scanned-sheets) first, by themselves.
 - **Page by page:** every page in a list to type or fix (*COVER*, *A-101*…). An empty box goes back
   to the page number. **Reset to 1, 2, 3** removes the labels.
-- Deleting or inserting pages keeps each label with its sheet, and an appended PDF brings its own
+- Deleting, moving or inserting pages keeps each label with its sheet, and an appended PDF brings its own
   labels (and bookmarks). Undo works on labels.
 
 **Bookmarks** have their own panel on the left, under Pages.
@@ -1435,6 +1435,28 @@ Open another PDF and it gets a tab of its own, beside the one you have. Tap a ta
   installed from the browser: in a browser tab, those keys are the browser's).
 - An iPad has less memory than a PC, so a drawing you left a while ago may take a moment to come back.
 
+## Several sheets at once
+
+Take sheets out of a set, put them in another PDF, or delete them, several in one go.
+
+- **Select** is at the top of the **Pages** list (and the **Sheets** list, and in **Document**). Tap it, then tap the sheets. In the
+  Sheets list, the circle on a heading takes that whole discipline or floor. On the PC, **Ctrl** or **Shift** and a click does it
+  without the button.
+- **Export** saves them as a PDF of their own. The set stays as it is.
+- **Copy**, then go to the other PDF's tab and tap **Paste** in its Pages list: they go in after the sheet you're on. (Ctrl+C and
+  Ctrl+V work too.)
+- **Delete** takes them out, with their markups. **Undo** brings them back.
+- **Turn left** and **Turn right** turn the ones selected.
+- **Drag** them: up or down the Pages list to put them in another place, or onto another PDF's tab to copy them there. On the iPad,
+  hold a sheet for a moment, then drag. Held and let go, a menu comes up with the same choices.
+- **Bring PDFs into the open one:** drag the files into the Pages list, and the line shows where they go. Over the drawing, you
+  choose: **Open it** in a tab of its own, or **Add its pages** to the one that's open. **Add PDF** in the Pages list does it with a button.
+  Another drawing's tab can be dragged into the list too: all its sheets come in.
+- **What goes with a sheet:** its markups (Bluebeam's too), photos, punch items, spaces, scale, label, bookmarks, the schedules read
+  from it, and the links between the sheets you took. In the other PDF, a punch number that's taken becomes the next free one.
+- **What stays behind:** files attached to the drawing, the Scheduling Studio and the Subcontractor Studio. So an exported sheet can go to a sub.
+- A protected PDF can't be changed: print it to a new PDF first.
+
 ## CAD drawings (.dwg, .dxf)
 
 Open an AutoCAD drawing like any other: **Open**, drag it in, or double-click it (Windows: **Open with › PDFSmith**). It's
@@ -1525,6 +1547,8 @@ PDFSmith is laid out like the drawing programs you know, dark to start:
   Photos and Search. Tap one to open it, tap it again (or **✕**) to give the room back to the drawing. **[** closes and
   opens the last one, **]** Properties. The app remembers the one you left open. On a phone, the first button at the
   bottom brings them.
+- **Make a panel wider:** drag its right edge by the small handle. Pages then stand side by side. The Markups list gets taller the
+  same way, by its top edge. The size is kept on that device; tap the handle twice for the usual size.
 - **Properties open when you ask:** select a markup and tap the gear beside it (or right-click › Properties). Left open,
   the panel follows what you select.
 - **Tools on the right:** a small corner means there's more under it. Tap **Rectangle** and the ellipse, line, arrow,
