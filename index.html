@@ -465,6 +465,7 @@
                 <button class="btn" data-action="cloud-open">Open from OneDrive / SharePoint…</button>
                 <button class="btn" data-action="new">New blank sheet</button>
                 <button class="btn" data-action="studio">Scheduling Studio</button>
+                <button class="btn" data-action="subs">Subcontractor Studio</button>
                 <button class="btn" data-action="sample">Try a sample drawing</button>
               </div>
             </div>
@@ -844,6 +845,8 @@
 
   <div id="studio" class="pp" role="dialog" aria-modal="true" aria-label="Scheduling Studio" hidden><div id="sd"></div><input type="file" id="studio-xlsx" accept=".xlsx,.xlsm,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden /></div>
 
+  <div id="subs" class="pp" role="dialog" aria-modal="true" aria-label="Subcontractor Studio" hidden><div id="sb"></div><input type="file" id="subs-file" hidden /></div>
+
   <div id="print-preview" class="pp" role="dialog" aria-modal="true" aria-label="Print preview" hidden>
     <div class="wtop" id="pp-top">
       <div class="pp-bar">
@@ -1176,6 +1179,9 @@
   <script src="js/studio.js"></script>
   <script src="js/studio-scopes.js"></script>
   <script src="js/studio-files.js"></script>
+  <script src="js/subs-math.js"></script>
+  <script src="js/subs.js"></script>
+  <script src="js/subs-files.js"></script>
   <script src="js/split.js"></script>
   <script src="js/windows.js"></script>
   <script src="js/app.js"></script>

@@ -67,6 +67,7 @@
     const media = opts.media || new Map();
     const doc = await PDFDocument.load(bytes, { ignoreEncryption: true });
     doc.getInfoDict().delete(PDFName.of('IshStudio')); // (the access schedule has tenants' phone numbers: not in a copy to send)
+    doc.getInfoDict().delete(PDFName.of('IshTeam')); // (nor the subs' contracts and payments)
     const font = await doc.embedFont(StandardFonts.Helvetica);
     const bold = await doc.embedFont(StandardFonts.HelveticaBold);
     const faces = await embedFaces(doc, annots, font, bold);
@@ -1112,6 +1113,8 @@
     else if (opts.schedulesJson === null) doc.getInfoDict().delete(PDFName.of('IshSchedules'));
     if (opts.studioJson) doc.getInfoDict().set(PDFName.of('IshStudio'), txt(opts.studioJson));
     else if (opts.studioJson === null) doc.getInfoDict().delete(PDFName.of('IshStudio'));
+    if (opts.teamJson) doc.getInfoDict().set(PDFName.of('IshTeam'), txt(opts.teamJson));
+    else if (opts.teamJson === null) doc.getInfoDict().delete(PDFName.of('IshTeam'));
     // page labels and bookmarks, when they were changed in PDFSmith (else the file's own stay as they are)
     if (opts.pageLabels !== undefined) setPageLabels(doc, opts.pageLabels);
     if (opts.bookmarks !== undefined) setOutlines(doc, opts.bookmarks);

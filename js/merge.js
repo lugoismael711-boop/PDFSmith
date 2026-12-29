@@ -32,6 +32,8 @@
     jobs: (x) => x.id, buildings: (x) => x.id, places: (x) => x.id, days: (x) => x.d, scopes: (x) => x.id, // (the Scheduling Studio's)
     obs: (x) => (x.track && x.track.id) || `${x.trade || ''}|${x.con || ''}|${x.text || ''}`,
   };
+  const TEAM = new Set(['subs', 'lines', 'scope', 'items', 'reqs', 'own', 'apps']); // (the Subcontractor Studio's)
+  const keyFor = (k, c) => KEYS[k] || (c.path[0] === 'team' && TEAM.has(k) ? (x) => x.id : null);
   const QUIET = new Set(['doneAt', 'doneBy', 'closed', 'created', 'author', 'at', 'by', 'when', 'added', 'ed', 'locFrom', 'okBy']); // (both changed them: not worth asking about)
 
   /** One value. c: { path, clash(path, mine, theirs, fields) } */
@@ -41,7 +43,8 @@
     if (same(b, t)) return m;
     const k = c.path[c.path.length - 1];
     if (k === 'obs' && [b, m, t].every((v) => Array.isArray(v) && v.length === m.length)) return m.map((x, i) => three(b[i], x, t[i], step(c, i))); // (the same ones, some changed)
-    if (Array.isArray(m || t) && KEYS[k] && [b, m, t].every((v) => empty(v) || (Array.isArray(v) && v.every((x) => isObj(x) && KEYS[k](x))))) return threeList(b || [], m || [], t || [], KEYS[k], c);
+    const key = keyFor(k, c);
+    if (Array.isArray(m || t) && key && [b, m, t].every((v) => empty(v) || (Array.isArray(v) && v.every((x) => isObj(x) && key(x))))) return threeList(b || [], m || [], t || [], key, c);
     const booked = c.path[0] === 'jobs' && c.path[c.path.length - 2] === 'st'; // (a day and its time go together)
     if ([m, t].every((v) => isObj(v)) && (empty(b) || isObj(b)) && !c.whole && !booked) return threeObj(b || {}, m, t, c);
     if (!QUIET.has(k) && !c.path.includes('style') && !(k === 'name' && c.path.includes('photos'))) c.clash(c.path, m, t); // (its color or line: not worth asking about)
@@ -174,7 +177,7 @@
     const both = []; // (the ones made of the two)
     const ctx = (id, path) => ({ path, clash: (q, m, t, fields) => clashes.push({ id, path: id ? q.slice(1) : q, mine: clone(m), theirs: clone(t), ...(fields ? { fields } : {}) }) });
     // another program can save the PDF without what PDFSmith keeps in it besides its markups: that isn't you deleting it all
-    const spaces = (w) => w.annots.filter((a) => a.type === 'space'), OURS = ['itemTypes', 'trades', 'cons', 'schedules', 'tasks', 'jobs'];
+    const spaces = (w) => w.annots.filter((a) => a.type === 'space'), OURS = ['itemTypes', 'trades', 'cons', 'schedules', 'tasks', 'jobs', 'team'];
     if (!live && spaces(base).length && !spaces(theirs).length && OURS.every((k) => empty(theirs[k]))) {
       theirs = { ...theirs, ...Object.fromEntries([...OURS, 'conFor', 'phases', 'tiers', 'locFrom', 'spaceOrder', 'sheetIndex', 'sheetRuns'].map((k) => [k, base[k]])), annots: [...theirs.annots, ...spaces(base)] };
     }
@@ -237,6 +240,14 @@
     out.tasks = threeList(base.tasks || [], mine.tasks || [], there('tasks') || [], KEYS.tasks, ctx(null, ['tasks']));
     seen('jobs');
     out.jobs = threeList(base.jobs || [], mine.jobs || [], there('jobs') || [], KEYS.jobs, ctx(null, ['jobs']));
+    {
+      // the subcontractors: field by field; what each drawing showed, as it was looked at last
+      const w = [base.team, mine.team, there('team')].map((x) => x || null), src = new Map();
+      seen('team');
+      for (const x of w.flatMap((q) => (q && q.src) || [])) if (!src.has(x.id) || String(x.at || '') > String(src.get(x.id).at || '')) src.set(x.id, x);
+      const [b, m, t] = w.map((q) => q && Object.fromEntries(Object.entries(q).filter(([k]) => k !== 'src'))), got = three(b, m, t, ctx(null, ['team']));
+      out.team = got ? { ...got, src: [...src.values()] } : null;
+    }
     out.tiers = !same(base.tiers, mine.tiers) ? names(base.tiers, theirs.tiers, mine.tiers) : theirs.tiers || mine.tiers;
     out.locFrom = !same(base.locFrom, mine.locFrom) ? mine.locFrom : theirs.locFrom;
     const last = (k, when) => (when(mine[k]) >= when(theirs[k]) ? mine : theirs);
@@ -269,7 +280,7 @@
 
   /** One of a clash's two (or what you make of them) put in: into o, the thing it's in. */
   function choose(o, { path, fields }, v) {
-    const find = (l, name, k) => (typeof k === 'number' ? k : l.findIndex((x) => (KEYS[name] || ((y) => y.id))(x) === k));
+    const find = (l, name, k) => (typeof k === 'number' ? k : l.findIndex((x) => ((path[0] !== 'team' && KEYS[name]) || ((y) => y.id))(x) === k));
     for (const [i, k] of path.slice(0, -1).entries()) {
       o = Array.isArray(o) ? o[find(o, path[i - 1], k)] : o[k];
       if (!o) return;
@@ -291,7 +302,7 @@
     const list = (w) => new Map(w.annots.map((x) => [idOf(x), x])), A = list(a), B = list(b);
     if (A.size !== B.size) return false;
     for (const [id, x] of A) if (!B.has(id) || !sameMark(x, B.get(id))) return false;
-    return ['trades', 'cons', 'conFor', 'itemTypes', 'phases', 'schedules', 'tasks', 'jobs', 'tiers', 'locFrom', 'spaceOrder', 'sheetIndex', 'scales', 'labels', 'bookmarks', 'files'].every((k) => same(a[k], b[k]));
+    return ['trades', 'cons', 'conFor', 'itemTypes', 'phases', 'schedules', 'tasks', 'jobs', 'team', 'tiers', 'locFrom', 'spaceOrder', 'sheetIndex', 'scales', 'labels', 'bookmarks', 'files'].every((k) => same(a[k], b[k]));
   }
 
   PE.merge = { run, choose, same, sameMark, sameWork };

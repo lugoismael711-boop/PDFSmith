@@ -306,7 +306,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.99.82';
+  const APP_VERSION = '1.99.83';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -322,6 +322,7 @@
     tool: 'select',
     toolStyles: Object.fromEntries(Object.keys(DEFAULT_STYLES).map((k) => [k, { ...DEFAULT_STYLES[k], ...(savedStyles[k] || {}) }])),
     annots: [],
+    team: null, teamWhen: null, inTeam: false, // the subcontractors, in a PDF of their own (Completion › Subcontractor Studio…; js/subs.js)
     jobs: [], jobsWhen: null, jobsOwn: false, // who gets work when (Completion › Scheduling Studio…; js/studio.js)
     schedules: [], // the drawing's schedules and keynotes (Schedules › Schedules…): [{id, kind, name, cols, key, rows, scope…}]
     schedulesWhen: null,
@@ -775,6 +776,15 @@
     } catch (e) {
       fileStudio = null;
     }
+    // the subcontractors (the Subcontractor Studio's own file)
+    let fileTeam = null;
+    try {
+      const meta = await doc.getMetadata();
+      const js = meta && meta.info && meta.info.Custom && meta.info.Custom.IshTeam;
+      if (js) fileTeam = JSON.parse(js);
+    } catch (e) {
+      fileTeam = null;
+    }
     // the trades named in this file (kept in the file itself)
     let fileTrades = null;
     try {
@@ -914,6 +924,9 @@
       state.jobs = ((nowJ && nowJ.list) || []).map(PE.studio.norm).filter(Boolean);
       state.jobsWhen = (nowJ && nowJ.when) || null;
       state.jobsOwn = !!((fileStudio && fileStudio.own) || (myJ && myJ.own));
+      const mySb = saved && saved.team ? { when: saved.teamWhen || '', team: saved.team } : null, nowSb = fileTeam && fileTeam.team && (!mySb || String(fileTeam.when || '') > String(mySb.when)) ? fileTeam : mySb;
+      state.team = nowSb ? PE.subs.norm(nowSb.team) : null;
+      state.teamWhen = (nowSb && nowSb.when) || null;
       state.spaceTiers = (saved && saved.spaceTiers) || null;
       // the order of the spaces: this device's, or the PDF's — whichever was changed last
       const myO = normSpaceOrder(saved && saved.spaceOrder), fileO = normSpaceOrder(fileSpaces && fileSpaces.order);
@@ -952,7 +965,7 @@
       state.multi = null;
       state.colFilter = {};
       closeColFilter();
-      state.dirty = false;
+      state.dirty = !!(state.team && String(state.teamWhen || '') > String((fileTeam && fileTeam.when) || '')); // (contracts and payments that aren't in the file yet: still to save)
       let restored = state.annots.length;
       let added = 0, reread = 0;
       if (imported) {
@@ -3239,9 +3252,9 @@
     clearTimeout(saveTimer);
     saveTimer = null;
     if (!state.docKey || docLoading) return persisting;
-    if (state.projectId) projectsDB.patch(state.projectId, (state.cloud || state.fileHandle) && state.dirty ? { markups: nMarkups(), unsynced: true } : { markups: nMarkups() });
+    if (state.projectId) projectsDB.patch(state.projectId, (state.cloud || state.fileHandle) && state.dirty ? { markups: nMarkups(), unsynced: true, team: teamCard() } : { markups: nMarkups(), team: teamCard() });
     const docFiles = { added: state.docFilesAdded || [], removed: state.docFilesRemoved || [], edits: state.docFilesEdits || {} };
-    const key = state.docKey, data = { annots: state.annots, scales: state.scales, imported: state.importedIds || [], importVersion: IMPORT_VERSION, docFiles, spaceTiers: state.spaceTiers || null, spaceOrder: normSpaceOrder(state.spaceOrder), spaceLocFrom: state.spaceLocFrom != null ? state.spaceLocFrom : null, itemTypes: state.itemTypes || {}, phases: normPhases(state.phases), matVis: state.matVis || {}, showIn: state.showIn || {}, spFold: state.spFold || [], layers: state.layers, layersDropped: state.layersDropped, activeLayer: state.activeLayer, labels: state.labelsEdited ? state.pageLabels || false : null, bookmarks: state.bookmarksEdited ? state.bookmarks || [] : null, sheetIndex: state.sheetIndex || null, sheetRuns: state.sheetRuns || [], schedules: state.schedules || [], schedulesWhen: state.schedulesWhen || null, trades: state.trades || [], tradesWhen: state.tradesWhen || null, cons: state.cons || [], conFor: state.conFor || {}, consWhen: state.consWhen || null, tasks: state.tasks || [], tasksWhen: state.tasksWhen || null, jobs: state.jobs || [], jobsWhen: state.jobsWhen || null, jobsOwn: !!state.jobsOwn, name: state.fileName, t: Date.now() };
+    const key = state.docKey, data = { annots: state.annots, scales: state.scales, imported: state.importedIds || [], importVersion: IMPORT_VERSION, docFiles, spaceTiers: state.spaceTiers || null, spaceOrder: normSpaceOrder(state.spaceOrder), spaceLocFrom: state.spaceLocFrom != null ? state.spaceLocFrom : null, itemTypes: state.itemTypes || {}, phases: normPhases(state.phases), matVis: state.matVis || {}, showIn: state.showIn || {}, spFold: state.spFold || [], layers: state.layers, layersDropped: state.layersDropped, activeLayer: state.activeLayer, labels: state.labelsEdited ? state.pageLabels || false : null, bookmarks: state.bookmarksEdited ? state.bookmarks || [] : null, sheetIndex: state.sheetIndex || null, sheetRuns: state.sheetRuns || [], schedules: state.schedules || [], schedulesWhen: state.schedulesWhen || null, trades: state.trades || [], tradesWhen: state.tradesWhen || null, cons: state.cons || [], conFor: state.conFor || {}, consWhen: state.consWhen || null, tasks: state.tasks || [], tasksWhen: state.tasksWhen || null, jobs: state.jobs || [], jobsWhen: state.jobsWhen || null, jobsOwn: !!state.jobsOwn, team: state.team || null, teamWhen: state.teamWhen || null, name: state.fileName, t: Date.now() };
     persisting = persisting.then(() => docStore.set(key, data)).then((where) => {
       if (where) {
         if (persistFailed) toast('Your changes are kept on this device again', 4000);
@@ -3275,7 +3288,7 @@
     doc: null, bytes: null, origBytes: null, prebuilt: null, fileName: '', docKey: '', fileHandle: null, projectId: null, cloud: null, sync: null, savedInPlace: false, saveNote: '', dirty: false, undo: [], redo: [],
     others: [], pages: [], current: 0, textCache: {}, pageLabels: null, labelsEdited: false, bookmarks: null, bookmarksEdited: false, bmSel: null, sheetIndex: null, sheetRuns: [], scaleAsked: null,
     annots: [], importedIds: [], colFilter: {}, scales: { all: G.DEFAULT_SCALE, pages: {} }, flattened: [], revs: [], oldPdfs: new Map(), docFilesFromPdf: [], docFilesAdded: [], docFilesRemoved: [], docFilesEdits: {},
-    layers: [], layersDropped: [], activeLayer: '', ocConfig: null, schedules: [], schedulesWhen: null, trades: [], tradesWhen: null, cons: [], consWhen: null, conFor: {}, tasks: [], tasksWhen: null, jobs: [], jobsWhen: null, jobsOwn: false,
+    layers: [], layersDropped: [], activeLayer: '', ocConfig: null, schedules: [], schedulesWhen: null, trades: [], tradesWhen: null, cons: [], consWhen: null, conFor: {}, tasks: [], tasksWhen: null, jobs: [], jobsWhen: null, jobsOwn: false, team: null, teamWhen: null, inTeam: false,
     spaceTiers: null, spaceOrder: null, spaceLocFrom: null, matVis: {}, showIn: {}, spFold: [], itemTypes: {}, phases: { list: [], of: {} },
   });
   const AUTO_KEPT = ['seq', 'since', 'cost', 'last', 'savedAt', 'offered', 'noted'];
@@ -3340,7 +3353,7 @@
         if (HW.edit || padInkMarkup() || padTextMarkup()) placePad(); // what's written goes on the drawing
         closePad();
       }
-      for (const [id, close] of [['#schedules', closeSchedules], ['#sheet-report', closeSheetReport], ['#model', PE.model.hide], ['#studio', closeJobs], ['#compare', closeCompare], ['#revisions', closeRevisions], ['#typfloors', closeTypical], ['#as-review', closeReview], ['#con-lists', closeConLists], ['#room-lists', closeRoomLists], ['#print-preview', closePreview], ['#signoff', closeSignOff], ['#photo-viewer', closeViewer]]) if (!$(id).hidden) close();
+      for (const [id, close] of [['#schedules', closeSchedules], ['#sheet-report', closeSheetReport], ['#model', PE.model.hide], ['#studio', closeJobs], ['#subs', closeSubs], ['#compare', closeCompare], ['#revisions', closeRevisions], ['#typfloors', closeTypical], ['#as-review', closeReview], ['#con-lists', closeConLists], ['#room-lists', closeRoomLists], ['#print-preview', closePreview], ['#signoff', closeSignOff], ['#photo-viewer', closeViewer]]) if (!$(id).hidden) close();
       closeReview();
       closeSheetReport();
       closeCompletion();
@@ -3495,6 +3508,7 @@
       $('#toast').hidden = true;
     }
     if (state.doc) {
+      if (tabOn && !state.team && (state.inTeam || k.team)) tabOn.snap = subsSnap(); // (what's done on it now goes to the subs' file)
       if (!(await leaveDrawing())) return AGAIN;
       t.kept = null; // (first: park() closes the PDFs of the ones not shown)
       park();
@@ -3522,6 +3536,7 @@
     updateLinkBack();
     updateUndoButtons();
     autoOffer();
+    if (state.team) takeSnaps();
     setTimeout(ownStudio);
     // changed on another device meanwhile? And what isn't in its file yet goes in
     Promise.resolve(auto.looking).then(() => (tabOn === t ? lookForNewer() : null)).then(() => tabOn === t && autoSoon(500));
@@ -3539,8 +3554,8 @@
   function closeTab(t) {
     return inTurn(() => (t && t === tabOn ? closeShown() : t && tabs.includes(t) ? closeKept(t) : false));
   }
-  /** Work not in its file yet: markups, or a schedule of the studio's. */
-  const toLose = (d) => !!(d.dirty && (d.annots.length || (d.jobs && d.jobs.length)));
+  /** Work not in its file yet: markups, a schedule of the studio's, or the subcontractors. */
+  const toLose = (d) => !!(d.dirty && (d.annots.length || (d.jobs && d.jobs.length) || d.team));
   const closeAnyway = (name) => confirm(`You have unsaved changes in ${name}. Close it anyway?\n\n(Your markups stay in this browser and come back when you reopen it.)`);
   function closeKept(t) {
     const k = t.kept;
@@ -13508,7 +13523,7 @@
     pv.markupId = (ctx && ctx.markupId) || (items[0] && items[0].markupId) || null;
     pv.ids = [...new Set(items.map((x) => x.markupId).filter(Boolean))];
     $('#photo-viewer').hidden = false;
-    $('#photo-viewer').classList.toggle('over', !$('#completion').hidden); // opened from the matrix: on top of it
+    $('#photo-viewer').classList.toggle('over', !$('#completion').hidden || subsShown()); // opened from the matrix: on top of it
     showViewerItem();
     renderViewerDrawer();
     if (pvw.on && !touchUI) writeFocus();
@@ -16118,7 +16133,7 @@
     pp.kind = kind;
     $('#print-preview').hidden = false;
     if (kind === 'studio') pp.studio = forCon;
-    $('#pp-title').textContent = kind === 'studio' ? 'Schedule' : kind === 'complete' ? 'Completion report' : kind === 'pics' ? 'Picture report' : kind === 'sign' ? 'Signed page' : kind === 'open' ? 'Open items report' : kind === 'done' ? 'Before and after photos' : kind === 'week' ? 'Weekly progress' : kind === 'punch' ? 'Punch list — print preview' : kind === 'index' ? 'Sheet index — print preview' : 'Drawing with markups — print preview';
+    $('#pp-title').textContent = kind === 'studio' ? forCon.title || 'Schedule' : kind === 'complete' ? 'Completion report' : kind === 'pics' ? 'Picture report' : kind === 'sign' ? 'Signed page' : kind === 'open' ? 'Open items report' : kind === 'done' ? 'Before and after photos' : kind === 'week' ? 'Weekly progress' : kind === 'punch' ? 'Punch list — print preview' : kind === 'index' ? 'Sheet index — print preview' : 'Drawing with markups — print preview';
     const full = kind === 'complete' || kind === 'pics';
     if (kind === 'sign') pp.signs = forCon;
     if (full) {
@@ -28205,7 +28220,7 @@
     const prev = old.find((p) => p.id === id);
     const meta = {
       id, name: state.fileName, size: bytes.length, pages: state.pages.length, markups: nMarkups(),
-      opened: Date.now(), thumb: (prev && prev.thumb) || null, handle: handle || null, cloud: state.cloud || null, sync: syncNote(),
+      opened: Date.now(), thumb: (prev && prev.thumb) || null, handle: handle || null, cloud: state.cloud || null, sync: syncNote(), team: teamCard(),
     };
     if (prev && prev.unsynced) meta.unsynced = true;
     const blob = new Blob([bytes], { type: 'application/pdf' });
@@ -28503,18 +28518,25 @@
     $('#studio').hidden = true;
     if (!state.doc) loose = [];
   }
-  const studioAgain = () => { if (studio && !making && !$('#studio').hidden) studio.again(); };
+  const studioAgain = () => {
+    if (studio && !making && !$('#studio').hidden) studio.again();
+    if (subs && !subsHold && subsShown()) subs.use();
+  };
   /** A schedule in a PDF of its own: the studio is what you opened it for. */
-  const ownStudio = () => { if (state.doc && state.jobsOwn && state.jobs.length && !making && $('#studio').hidden && !inFront()) openJobs(); };
+  const ownStudio = () => {
+    if (!state.doc || inFront()) return;
+    if (state.team) { if (!subsHold && subsShown()) subs.use(); else if (!subsHold) { showSubs(subs && subs.team === state.team.id ? {} : { sub: null, tab: 'team' }); subs.team = state.team.id; } } else if (state.jobsOwn && state.jobs.length && !making && $('#studio').hidden) openJobs();
+  };
   /** The file read again with another device's changes: the studio stays up meanwhile (taps wait), and shows them. */
   async function underStudio(fn) {
-    if ($('#studio').hidden || making) return fn();
-    staying = $('#studio').inert = true;
+    const it = !$('#studio').hidden && !making ? $('#studio') : subsShown() && !subsHold ? $('#subs') : null;
+    if (!it) return fn();
+    staying = it.inert = true;
     try {
       return await fn();
     } finally {
-      staying = $('#studio').inert = false;
-      studio.again();
+      staying = it.inert = false;
+      studioAgain();
     }
   }
   function studioKey(e, mod) {
@@ -28578,14 +28600,7 @@
   function studioScopes() {
     const v = JSON.stringify([state.editVersion || 0, state.annots.length, store.get('pe:cmCols', {}), store.get('pe:cmFin', {}), state.trades || []]);
     if (scopeMemo && scopeMemo.annots === state.annots && scopeMemo.v === v) return scopeMemo;
-    const was = { ...cm }, map = new Map(), names = new Map();
-    let M;
-    Object.assign(cm, { filter: '', phase: '', trade: '', empties: false }); // (all of it, whatever the matrix is showing)
-    try {
-      M = cmModel(true);
-    } finally {
-      Object.assign(cm, was);
-    }
+    const map = new Map(), names = new Map(), M = trackedModel();
     const col = new Map(M.cols.map((c, i) => [c.key, { i, name: c.name }])), byTr = tradeSorter();
     for (const r of M.allRows) for (const it of r.items) {
       const c = col.get(it.ck), demo = it.work === 'Demo', id = it.ck + (demo ? '|demo' : ''), d = doneInfo(it);
@@ -28689,6 +28704,314 @@
     print(job, o) {
       const r = openPref();
       openPreview('studio', { name: o.name, pdf: () => PE.studio.pdf(job, { ...o, project: job.project || (state.jobsOwn ? '' : reportProject()), logo: r.logo, line: r.line }) });
+    },
+  };
+
+  /* ---- the Subcontractor Studio (js/subs.js): always in a PDF of its own. A contract or a payment never goes in a drawing's PDF.
+   * What the drawings show (their schedules, what's done on them) is copied into it each time it's opened from one. ---- */
+  let subs = null, subsHold = false, subsBack = null; // subsHold: its own file is being opened; subsBack: the tab it was opened from
+  const subsData = { get team() { return state.doc ? state.team : null; }, set team(t) { state.team = t; } };
+  function showSubs(o) {
+    $('#subs').hidden = false;
+    if (!subs) subs = new PE.subs.Studio($('#sb'), subsData, subsHost);
+    else subs.use(o);
+  }
+  function closeSubs(back) {
+    if (subsHold || staying) return;
+    const el = document.activeElement;
+    if (el && el.closest && el.closest('#subs')) el.blur();
+    $('#subs').hidden = true;
+    // ✕: back on the drawing it was opened from
+    if (back === true && state.team && subsBack && subsBack !== tabOn && tabs.includes(subsBack)) inTurn(() => showTab(subsBack));
+  }
+  /** The matrix's model with everything in it but the rooms with nothing in them (for the studios). */
+  function trackedModel() {
+    const was = { ...cm };
+    Object.assign(cm, { filter: '', phase: '', trade: '', empties: false });
+    try {
+      return cmModel(true);
+    } finally {
+      Object.assign(cm, was);
+    }
+  }
+  /** What the drawing on screen shows: its schedules, and what the Completion tracker counts on it, apartment by apartment. */
+  function subsSnap() {
+    const M = trackedModel(), col = new Map(M.cols.map((c) => [c.key, c.name])), kind = (x) => levelKind(tierName(x.tier)) || spaceKind(x.name), items = new Map(), sched = (it) => { const s = it.a && it.a.fromSched && schedById(it.a.fromSched.id); return s ? leadOf(s).id : ''; };
+    const blds = new Set(M.allRows.flatMap((r) => r.path.filter((x) => kind(x) === 'bldg').slice(-1).map((x) => x.name.trim().toLowerCase()))), where = (path) => {
+      if (!path.length) return ['Not in a space', '|none'];
+      const i = path.findIndex((x) => kind(x) === 'apt'), p = path.slice(0, i < 0 ? path.length : i + 1), b = p.filter((x) => kind(x) === 'bldg').pop(), n = p[p.length - 1].name.trim().replace(/^(apartment|apt|unit)\b\.?\s*#?\s*(?=\S)/i, '');
+      return [blds.size > 1 && b && b !== p[p.length - 1] ? `${n}, ${b.name.trim()}` : n, spKey(p)];
+    };
+    for (const r of M.allRows) {
+      const [n, key] = where(r.path);
+      for (const it of r.items) {
+        const demo = it.work === 'Demo', id = it.ck + (demo ? '|demo' : ''), s = sched(it), x = items.get(id) || items.set(id, { id, name: String(col.get(it.ck) || it.subject), trade: it.fin ? 'Finishes' : tradeWord(it.tk), tk: it.tk || '', work: demo ? 'Demo' : '', n: 0, done: 0, sched: [], at: new Map() }).get(id);
+        const a = x.at.get(key) || x.at.set(key, [n, 0, 0, key]).get(key);
+        x.n++; a[2]++;
+        if (it.done) { x.done++; a[1]++; }
+        if (s && !x.sched.includes(s)) x.sched.push(s);
+      }
+    }
+    const l = [...items.values()].map(({ at, ...x }) => ({ ...x, at: [...at.values()].sort((p, q) => cmCmp(p[0], q[0])) }));
+    for (const x of l) if (x.work === 'Demo') { const y = items.get(x.id.slice(0, -5)); if (y) l.find((q) => q.id === y.id).work = 'New'; }
+    const scheds = (state.schedules || []).filter((s) => leadOf(s) === s).map((s) => {
+      const ts = tablesOf(s), its = l.filter((x) => x.sched.includes(s.id)), marks = new Map(state.annots.filter((a) => a.fromSched).map((a) => [`${a.fromSched.id}|${a.fromSched.key}`, a]));
+      const types = boxItems(s, true).map((r) => { const a = marks.get(`${r.t.id}|${r.k}`), k = a ? markupTypeKey(a) : '', n = k ? String(col.get(k) || cmSubject(a)) : ''; return [r.tag, /^(type|tag|mark|no|symbol|item|id)\b/i.test(n) ? '' : n, k]; });
+      return { id: s.id, name: s.name || 'Schedule', sheet: schedSheets(ts), n: its.filter((x) => x.work !== 'Demo').reduce((q, x) => q + x.n, 0) || markedOf(ts), ...(s.demo || its.some((x) => x.work === 'Demo') ? { old: 1 } : {}), types };
+    }).sort((a, b) => cmCmp(a.name, b.name));
+    const trades = [...new Set([...tradesInUse().values()])], cons = Object.fromEntries(Object.entries(state.conFor || {}).map(([k, c]) => [tradeWord(k), c]));
+    return { key: state.docKey, name: state.fileName, scheds, items: l, trades, cons };
+  }
+  const sameDwg = (d, x) => !!x && ((d.key && d.key === x.key) || (!!d.name && bare(d.name) === bare(x.name)) || (d.scheds || []).some((s) => (x.scheds || []).some((q) => (q.id || q) === (s.id || s))));
+  /** A drawing's snapshot into the team on screen. known: only one that's in it already. */
+  function takeSnap(snap, known) {
+    const t = state.team, i = t && snap ? t.src.findIndex((d) => sameDwg(d, snap)) : -1, old = i >= 0 ? t.src[i] : null;
+    if (!t || !snap || (known && !old)) return;
+    const [x] = PE.subs.norm({ id: 'x', src: [{ ...snap, id: old ? old.id : PE.subs.uid(), at: old ? old.at : '' }] }).src;
+    if (old && PE.merge.same(old, x)) return;
+    x.at = new Date().toISOString();
+    if (old) t.src[i] = x;
+    else t.src.push(x);
+    subsKeep();
+  }
+  /** Those left with a team's drawing since. */
+  function takeSnaps() {
+    for (const t of tabs) {
+      if (t.snap) takeSnap(t.snap, true);
+      t.snap = null;
+    }
+  }
+  function subsKeep() {
+    state.teamWhen = new Date().toISOString();
+    changed([]);
+  }
+  /** A team in few words, for Recent projects: which drawings are in it. */
+  const teamCard = () => (state.team ? { name: state.team.name, src: state.team.src.map((d) => ({ key: d.key || '', name: d.name, scheds: d.scheds.map((s) => s.id) })) } : null);
+  /** The teams on this device: the ones open in a tab, then the ones in Recent projects. */
+  async function subsTeams() {
+    const out = [], seen = new Set(), add = (id, team, o) => { if (team && !seen.has(id)) { seen.add(id); out.push({ id, ...team, ...o }); } };
+    for (const t of tabs) if (t.kept && t.kept.team) add(t.kept.projectId || `tab:${t.n}`, { name: t.kept.team.name, src: t.kept.team.src }, { t, when: 'Open now' });
+    for (const p of await projectsDB.list()) add(p.id, p.team, { when: fmtWhen(p.opened) });
+    return out;
+  }
+  let subsList = [];
+  async function openSubs() {
+    if (!$('#subs').hidden || subsHold) return;
+    if (state.draft) await finishDraft();
+    if (state.doc && state.team) return showSubs();
+    subsList = await subsTeams();
+    const snap = state.doc && subsSnap(), mine = snap && subsList.find((x) => (x.src || []).some((d) => sameDwg(d, snap)));
+    if (mine) state.inTeam = true;
+    if (mine) return toTeam(mine, snap);
+    closeCompletion();
+    showSubs();
+  }
+  /** A team's own file on screen, with what the drawing shows put in it. */
+  async function toTeam(x, snap) {
+    const from = tabOn;
+    subsHold = true;
+    try {
+      if (state.doc) await savedFirst();
+      const r = await inTurn(() => (x.t && tabs.includes(x.t) ? showTab(x.t) : projectNow(x.id)));
+      if (r === false || !state.team) return void toast(`Couldn’t open ${x.name}. Open it from Files, then try again`, 6000);
+      if (from && from !== tabOn) subsBack = from;
+      takeSnap(snap);
+      takeSnaps();
+      closeCompletion();
+      showSubs(subs && subs.team === state.team.id ? {} : { sub: null, tab: 'team' });
+      subs.team = state.team.id;
+    } finally {
+      subsHold = false;
+    }
+  }
+  /** A new team: a PDF of its own to hold it, opened in its own tab. */
+  async function beginTeam(t, snap) {
+    const from = state.doc ? tabOn : null;
+    subsHold = true;
+    try {
+      const { PDFDocument, StandardFonts, rgb } = PDFLib, doc = await PDFDocument.create(), pg = doc.addPage([792, 612]), font = await doc.embedFont(StandardFonts.Helvetica), bold = await doc.embedFont(StandardFonts.HelveticaBold), say = (w, y, size, f, c) => pg.drawText(PE.pdfio.sanitize(w, f), { x: 54, y, size, font: f, color: c }), title = PE.subs.called(t);
+      say(title.slice(0, 60), 500, 26, bold, rgb(0.11, 0.13, 0.15));
+      say('This file holds your subcontractors, their contracts and their reqs. Open it in PDFSmith to see it and change it.', 474, 12, font, rgb(0.36, 0.4, 0.44));
+      say('Don’t send it out: use Print and Excel in the studio for what goes to a sub or to the owner.', 456, 12, font, rgb(0.36, 0.4, 0.44));
+      doc.setTitle(title);
+      const bytes = new Uint8Array(await doc.save()), ok = await inTurn(async () => {
+        const done = await openInTab(bytes, `${inFileName(title)}.pdf`);
+        if (done !== true) return done;
+        Object.assign(state, { team: t, teamWhen: new Date().toISOString() });
+        takeSnap(snap);
+        rememberProject(bytes, null);
+        return true;
+      });
+      if (ok !== true) return void toast('Couldn’t make the file for it. Try again', 5000);
+      if (from) subsBack = from;
+      changed([]);
+      closeCompletion();
+      showSubs({ sub: null, tab: 'team' });
+      subs.team = t.id;
+    } finally {
+      subsHold = false;
+    }
+  }
+  /** One of the team's drawings on screen (the one looked at last). False: it isn't on this device. */
+  async function subsDrawing(id) {
+    const l = state.team ? state.team.src : [], d = l.find((x) => x.id === id) || l.slice().sort((a, b) => (a.at < b.at ? 1 : -1))[0];
+    if (!d) {
+      toast('Open the drawing first, then open Subcontractor Studio from it (Completion menu)', 6000);
+      return false;
+    }
+    const isIt = (k) => sameDwg(d, { key: k.docKey || k.id, name: k.fileName || k.name, scheds: k.schedules || [] }), t = tabs.find((x) => x !== tabOn && x.kept && !x.kept.team && isIt(x.kept)), p = !t && (await projectsDB.list()).find((x) => !x.team && isIt(x));
+    if (!t && !p) {
+      toast(`Open ${d.name} first: it isn’t on this device yet`, 6000);
+      return false;
+    }
+    closeSubs();
+    await inTurn(() => (t ? showTab(t) : projectNow(p.id)));
+    return !!state.doc && !state.team;
+  }
+  const subsShown = () => !$('#subs').hidden;
+  function subsKey(e, mod) {
+    const ae = document.activeElement, typing = ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName) && ae.closest('#subs');
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      if (typing) ae.blur();
+      else if (!subs.back()) closeSubs(true);
+    } else if (mod && !typing && e.key.toLowerCase() === 'z') {
+      e.preventDefault();
+      subs.undo();
+    } else if (mod && e.key.toLowerCase() === 's') {
+      e.preventDefault();
+      if (typing) ae.blur();
+      if (state.doc) subs.on_savefile();
+    }
+  }
+  /** A PDF's words, page by page, in rows from the top: [[{ x0, x1, v }]] (an amount is always on its own) */
+  async function pdfRows(bytes) {
+    const doc = await loadPdfJs(bytes), out = [], AMT = /^\$?\(?-?\$?(\d{1,3}(,\d{3})+|\d+(?=\.\d\d\b))(\.\d\d)?\)?$/;
+    try {
+      for (let i = 1; i <= Math.min(doc.numPages, 40); i++) {
+        const p = await doc.getPage(i), w = layWords(p.getViewport({ scale: 1 }), await p.getTextContent().catch(() => ({ items: [] }))), cells = [];
+        for (const ph of w.phrases) {
+          if (ph.dir[0] < 0.99) continue;
+          const all = ph.tokens.every((k) => /^[-–$()%\d.,]+$/.test(k.t));
+          let run = null;
+          for (const k of ph.tokens) {
+            if (k.t === '$') { run = null; continue; }
+            if (!run || all || AMT.test(k.t) || run.amt) cells.push((run = { x0: k.box.x, x1: k.box.x + k.box.w, y: ph.base, h: ph.h, v: k.t, amt: AMT.test(k.t) }));
+            else { run.v += ` ${k.t}`; run.x1 = k.box.x + k.box.w; }
+          }
+        }
+        cells.sort((a, b) => a.y - b.y);
+        const rows = [];
+        for (const c of cells) { const r = rows[rows.length - 1]; if (r && Math.abs(c.y - r.y) < Math.max(3, c.h * 0.45)) r.l.push(c); else rows.push({ y: c.y, l: [c] }); }
+        out.push(rows.map((r) => r.l.sort((a, b) => a.x0 - b.x0).map(({ x0, x1, v }) => ({ x0, x1, v }))));
+      }
+    } finally {
+      doc.destroy();
+    }
+    return out;
+  }
+  /** The drawing it's opened from, now in the team's file: what it shows (none: there's no drawing open). */
+  const subsLeave = () => (state.doc && !state.team ? ((state.inTeam = true), subsSnap()) : null);
+  const subsPaper = { was: '', nodes: [], n: 0 };
+  const subsHost = {
+    toast: (m, ms) => toast(m, ms), offer: (m, label, fn) => toastAction(m, label, fn, 6000), dialog: (o) => dialog(o),
+    sure: (title, text, ok) => dialog({ title, html: text ? `<p>${esc(text)}</p>` : '', ok, focus: false }),
+    me: () => state.author || '', cons: () => (state.cons || []).slice(),
+    save: () => subsKeep(), close: () => closeSubs(true),
+    // (with autosave on, it goes into its file by itself)
+    unsaved: () => state.dirty && !(autoOn() && canAuto() && !auto.stuck), saveFile: () => ACTIONS.save(),
+    look: () => { const r = openPref(); return { logo: r.logo, line: r.line }; },
+    drawing: () => (state.doc ? reportProject() : ''), project: () => (state.doc ? reportProject() : ''),
+    teams: () => subsList.map(({ id, name, when }) => ({ id, name, when })),
+    begin: (t) => beginTeam(t, subsLeave()),
+    openTeam: (id) => toTeam(subsList.find((x) => x.id === id), subsLeave()),
+    async schedules() { if (await subsDrawing()) openSchedules(); },
+    async tracker(trade, key, src) {
+      if (!(await subsDrawing(src))) return;
+      if (key && key !== '|none') return openRoomAt(key);
+      const k = tradeKey(trade);
+      cm.trade = k && tradesInUse().has(k) ? k : '';
+      openCompletion(true);
+    },
+    pick(accept) {
+      return new Promise((done) => {
+        const f = $('#subs-file');
+        f.value = '';
+        f.accept = accept.split(',').concat(accept.includes('xlsx') ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : [], accept.includes('pdf') ? 'application/pdf' : []).join(',');
+        f.oncancel = () => done(null);
+        f.onchange = async () => {
+          const file = f.files[0];
+          if (!file) return done(null);
+          toast(`Reading ${file.name}…`, 20000);
+          const bytes = await file.arrayBuffer().then((b) => new Uint8Array(b), () => null);
+          $('#toast').hidden = true;
+          if (!bytes) toast(`${file.name} couldn’t be read`, 6000);
+          done(bytes && { name: file.name, bytes, file });
+        };
+        f.click();
+      });
+    },
+    pdfRows,
+    /** What a sub sent, kept in the team's file (its Attachments). */
+    async keep(f) {
+      const r = await fileFromFile(f.file);
+      if (!docFiles().some((x) => x.name === r.name && x.size === r.size)) {
+        state.docFilesAdded = [...(state.docFilesAdded || []), { media: r.id, name: r.name, type: r.type, size: r.size, added: r.added }];
+        docFilesChanged();
+      }
+      return { name: r.name, size: r.size };
+    },
+    async view(file) {
+      const i = docFiles().findIndex((f) => f.name === file.name && f.size === file.size);
+      if (i < 0) return void toast('It isn’t in this file any more');
+      // a PDF: its pages; anything else as it's shown among the attachments
+      const m = /\.pdf$/i.test(file.name) && (await mediaStore.load(docFiles()[i].media));
+      if (m) return void openPreview('studio', { name: file.name.replace(/\.pdf$/i, ''), pdf: async () => new Uint8Array(await m.blob.arrayBuffer()), title: file.name });
+      openViewer(docFileItems(), i);
+    },
+    async message(title, text, s) {
+      const ways = [...(s.phone ? [{ value: 'text', label: `Text ${s.phone}` }] : []), ...(s.email ? [{ value: 'mail', label: `Email ${s.email}` }] : []), ...(navigator.share ? [{ value: 'share', label: 'Share…' }] : []), { value: 'copy', label: 'Copy, to paste it' }];
+      const n = await dialog({ title, fields: [{ name: 'm', label: 'Message', type: 'textarea', rows: 6, value: text }, { name: 'how', label: 'Send it by', type: 'select', value: ways[0].value, options: ways }], ok: 'Send', focus: false });
+      if (!n) return;
+      if (n.how === 'mail') {
+        const url = `mailto:${s.email}?subject=${encodeURIComponent(title)}&body=${encodeURIComponent(n.m)}`;
+        if (window.PDFSmithDesktop) window.open(url);
+        else location.href = url;
+        return;
+      }
+      await studioHost.send(n.m, n.how, s.phone || '');
+      if (n.how === 'copy') toast('Copied: paste it in your message', 5000);
+    },
+    async excel(blob, name) {
+      await deliverFile(blob, `${inFileName(name)}.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Excel file ready');
+      toast('Excel file made');
+    },
+    print(name, pdf, title) { openPreview('studio', { name, pdf, title }); },
+    /** A PDF's pages, drawn in a box of the window: the form is the very one that prints. */
+    async pages(el, make) {
+      const W = Math.min(el.clientWidth || 800, 1100), v = JSON.stringify([state.team, W, subs && subs.a.id, openPref().logo.length, openPref().line]), n = ++subsPaper.n;
+      if (subsPaper.nodes.length) el.append(...subsPaper.nodes); // (what was there stays till the new one's ready)
+      if (subsPaper.was === v) return;
+      let doc = null;
+      try {
+        const nodes = [];
+        doc = await pdfjsLib.getDocument({ data: await make(), isEvalSupported: false }).promise;
+        for (let i = 1; i <= doc.numPages; i++) {
+          const p = await doc.getPage(i), v1 = p.getViewport({ scale: 1 }), vp = p.getViewport({ scale: (W / v1.width) * Math.min(2, window.devicePixelRatio || 1) }), c = document.createElement('canvas');
+          c.width = Math.floor(vp.width);
+          c.height = Math.floor(vp.height);
+          c.setAttribute('role', 'img');
+          c.setAttribute('aria-label', i === 1 ? 'Application for payment' : `Continuation sheet, page ${i}`);
+          await p.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
+          if (n !== subsPaper.n) return;
+          nodes.push(c);
+        }
+        for (const c of subsPaper.nodes) freeCanvas(c);
+        Object.assign(subsPaper, { was: v, nodes });
+        el.replaceChildren(...nodes);
+      } finally {
+        if (doc) doc.destroy();
+      }
     },
   };
 
@@ -28929,9 +29252,10 @@
     // the schedules (none: taken out of the file, should it have had some)
     const schedulesJson = state.schedules && state.schedules.length ? JSON.stringify({ v: 1, when: state.schedulesWhen || new Date().toISOString(), list: state.schedules }) : null;
     const studioJson = state.jobs && (state.jobs.length || state.jobsWhen) ? JSON.stringify({ v: 1, when: state.jobsWhen || new Date().toISOString(), ...(state.jobsOwn ? { own: true } : {}), list: state.jobs }) : null;
+    const teamJson = state.team ? JSON.stringify({ v: 1, when: state.teamWhen || new Date().toISOString(), team: state.team }) : null;
     const tradesJson = state.trades && state.trades.length ? JSON.stringify({ v: 1, when: state.tradesWhen || new Date().toISOString(), list: state.trades }) : null;
     const consJson = state.cons && state.cons.length ? JSON.stringify({ v: 1, when: state.consWhen || new Date().toISOString(), list: state.cons, ...(Object.keys(state.conFor || {}).length ? { for: state.conFor } : {}) }) : null;
-    return { ...pre, sheetIndexJson, schedulesJson, studioJson, tradesJson, consJson, media, docFiles: docFilesForSave(media), report: {}, layers: layersForSave(), spacesJson, spaceOf, punchWhere, detailsLineOf: markupDetailsLine, itemsJson, pageLabels, bookmarks, scaleViewports: viewportsForSave(), labelOf: pageLabel };
+    return { ...pre, sheetIndexJson, schedulesJson, studioJson, teamJson, tradesJson, consJson, media, docFiles: docFilesForSave(media), report: {}, layers: layersForSave(), spacesJson, spaceOf, punchWhere, detailsLineOf: markupDetailsLine, itemsJson, pageLabels, bookmarks, scaleViewports: viewportsForSave(), labelOf: pageLabel };
   }
   /** The layers for the file: names (renamed from what), shown or hidden, and the ones deleted here. */
   function layersForSave() {
@@ -29709,7 +30033,7 @@
   });
   const fromFile = (h, n) => ({ where: 'its folder', get: async () => ({ bytes: n.bytes, handle: h }), copy: (out) => saveAs(out) });
   /** Something open on top, or being typed: the drawing isn't changed under it. (The Completion matrix is drawn again.) */
-  const inFront = () => $('#dlg').open || ['#cam', '#photo-viewer', '#photo-editor', '#print-preview', '#con-lists', '#room-lists', '#signoff', '#stamps', '#stamp-studio', '#as-review', '#sheet-report', '#schedules', '#model', '#compare', '#revisions', '#typfloors', '#hw'].some((q) => !$(q).hidden) || (!$('#studio').hidden && (making || !studio || !studio.idle())) ||
+  const inFront = () => $('#dlg').open || ['#cam', '#photo-viewer', '#photo-editor', '#print-preview', '#con-lists', '#room-lists', '#signoff', '#stamps', '#stamp-studio', '#as-review', '#sheet-report', '#schedules', '#model', '#compare', '#revisions', '#typfloors', '#hw'].some((q) => !$(q).hidden) || (!$('#studio').hidden && (making || !studio || !studio.idle())) || (subsShown() && (subsHold || !subs || !subs.idle())) ||
     !!$('.cloud-modal:not([hidden])') || (document.activeElement && document.activeElement.matches('textarea, input[type="text"], input:not([type]), [contenteditable="true"]'));
   /** Whether another device changed the file since: the newer one is opened by itself (autosave on) or offered. */
   function lookForNewer() {
@@ -29821,7 +30145,7 @@
     return {
       annots: state.annots.map((a) => (a.type === 'space' && a.space && tiers[a.space.tier] ? { ...a, space: { ...a.space, tier: tiers[a.space.tier] } } : a)),
       tiers, locFrom: tiers[from] || from, spaceOrder: normSpaceOrder(state.spaceOrder), scales: state.scales,
-      trades: state.trades || [], cons: state.cons || [], conFor: state.conFor || {}, itemTypes: state.itemTypes || {}, phases: state.phases || null, schedules: state.schedules || [], tasks: state.tasks || [], jobs: state.jobs || [],
+      trades: state.trades || [], cons: state.cons || [], conFor: state.conFor || {}, itemTypes: state.itemTypes || {}, phases: state.phases || null, schedules: state.schedules || [], tasks: state.tasks || [], jobs: state.jobs || [], team: state.team || null,
       sheetIndex: state.sheetIndex || null, sheetRuns: state.sheetRuns || [], labels: state.pageLabels || null, bookmarks: state.bookmarks || null,
       files: docFiles().map((f) => ({ id: `${f.name}|${f.size}`, desc: f.desc || '' })),
       layers: (state.layers || []).map((l) => ({ ...l })),
@@ -29932,7 +30256,7 @@
     const now = new Date().toISOString();
     Object.assign(state, {
       spaceOrder: r.spaceOrder, scales: r.scales, trades: r.trades, tradesWhen: now, cons: r.cons, consWhen: now, conFor: r.conFor, itemTypes: r.itemTypes, phases: normPhases(r.phases) || { list: [], of: {} },
-      schedules: r.schedules.map(normSchedule).filter(Boolean), schedulesWhen: now, tasks: r.tasks.map(normTask).filter(Boolean), tasksWhen: now, jobs: (r.jobs || []).map(PE.studio.norm).filter(Boolean), jobsWhen: now, sheetIndex: r.sheetIndex, sheetRuns: r.sheetRuns || [],
+      schedules: r.schedules.map(normSchedule).filter(Boolean), schedulesWhen: now, tasks: r.tasks.map(normTask).filter(Boolean), tasksWhen: now, jobs: (r.jobs || []).map(PE.studio.norm).filter(Boolean), jobsWhen: now, team: r.team ? PE.subs.norm(r.team) : null, teamWhen: now, sheetIndex: r.sheetIndex, sheetRuns: r.sheetRuns || [],
     });
     schedVer++;
     setTimeout(studioAgain);
@@ -29985,6 +30309,10 @@
       const j = (state.jobs || []).find((q) => q.id === c.path[1]), in_ = (k, id) => ((j && j[k]) || []).find((q) => q.id === id), p = c.path[2] === 'places' && in_('places', c.path[3]), b = in_('buildings', p ? p.b : c.path[3]);
       what = [p && p.n, b && b.name, !p && !b && j && j.name].filter(Boolean).join(', ') || 'The schedule';
       field = c.path[c.path.length - 2] === 'st' ? 'When it’s scheduled' : { n: 'Name', note: 'About it', ph: 'Phone', super: 'Super', phone: 'Super’s phone', t: 'Start times' }[last] || '';
+    } else if (c.path[0] === 'team') {
+      const t = state.team || {}, at = (k, l) => { const i = c.path.indexOf(k); return i >= 0 && (l || []).find((q) => q.id === c.path[i + 1]); }, s = at('subs', t.subs), x = s ? at('lines', s.lines) || at('items', (s.scope || []).flatMap((h) => h.items)) : at('own', t.own), r = s ? at('reqs', s.reqs) : at('apps', t.apps), amt = r && s && s.lines.find((q) => c.path.includes(q.id));
+      what = [s ? PE.subs.byName(s) : c.path[1] === 'duty' ? (t.duty[c.path[2]] || {}).n || 'A schedule' : 'Our G703', r && `Req ${r.no}`, (x || amt) && (x || amt).t].filter(Boolean).join(', ');
+      field = { v: 'Value', a: 'They bill', b: 'Stored', e: 'We approve', f: c.path[1] === 'duty' ? 'Furnish' : 'Stored we approve', i: 'Install', r: 'Remove old', t: 'Description', s: 'Where it is', yn: 'Included', com: 'Comments', tie: 'Checked against', signed: 'Contract', ret: 'Retainage', to: 'Period to', no: 'Number', who: 'Contact', ins: 'Insurance runs out', paid: 'Paid' }[last] || '';
     } else if (c.path[0] === 'phases') what = markupName(c.path[2]);
     else if (c.path[0] === 'conFor' || c.path[0] === 'itemTypes') what = c.path[0] === 'conFor' ? `Trade: ${c.path[1]}` : markupName(c.path[1]);
     if (c.path[0] === 'scales') field = 'Scale';
@@ -29996,6 +30324,8 @@
       if (c.path[0] === 'scales') return v && v.name ? v.name : v ? scaleName(v) : 'None';
       if (c.path[0] === 'jobs' && c.path[c.path.length - 2] === 'st') return [PE.studio.ST[(v && v.s) || ''], PE.studio.when(v)].filter(Boolean).join(', ');
       if (v == null || v === '' || v === false) return 'Nothing';
+      if (c.path[0] === 'team' && typeof v === 'number') return last === 'ret' ? `${v}%` : last === 'no' ? String(v) : PE.subs.money(v, { cents: v % 1 !== 0 });
+      if (c.path[0] === 'team' && typeof v === 'string') return c.path[1] === 'duty' ? PE.subs.ANY[v] || PE.subs.byName(((state.team || {}).subs || []).find((s) => s.id === v) || {}) : /^\d{4}-\d\d-\d\d$/.test(v) ? PE.subs.mdy(v) : last === 's' ? { review: 'To review', ok: 'Approved', paid: 'Paid', draft: 'Draft', sent: 'Sent' }[v] || v : v;
       if (c.path[0] === 'jobs' && Array.isArray(v)) return v.map((x) => (Array.isArray(x) ? PE.studio.sayTime(x[0]) : x)).join(', ') || 'Nothing';
       if (v === true) return 'Yes';
       if (typeof v === 'string' || typeof v === 'number') return /^\d{4}-\d\d-\d\dT/.test(v) ? new Date(v).toLocaleDateString() : last === 'work' ? String(v).replace(/^./, (q) => q.toUpperCase()) : String(v);
@@ -32069,6 +32399,7 @@
     'sheet-report': () => openSheetReport(),
     schedules: () => openSchedules(),
     studio: () => openJobs(),
+    subs: () => openSubs(),
     'read-schedule': () => startReadSchedule(),
     'build-toolbox': () => buildToolbox(),
     takeoff: () => pickTakeoff(),
@@ -32615,6 +32946,7 @@
       if (!mod) return;
     }
     if (!$('#studio').hidden && $('#print-preview').hidden && !$('#dlg').open) return studioKey(e, mod);
+    if (subsShown() && subs && $('#print-preview').hidden && $('#photo-viewer').hidden && !$('#dlg').open) return subsKey(e, mod);
     if (!$('#room-lists').hidden && !$('#dlg').open) {
       const ae = document.activeElement, typing = ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName) && ae.closest('#room-lists');
       if (e.key === 'Escape') {

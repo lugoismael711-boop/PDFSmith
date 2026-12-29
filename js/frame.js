@@ -59,6 +59,7 @@
     'action:show-tags': ['showtags', 'Show Tags', 'Outline the tags a schedule has (A, B, 3E…) on the sheets — hover one (tap it on iPad) to see its row'],
     'action:completion': ['matrix', 'Completion', "Completion matrix: every space and what's in it (grab bars, cabinets…) — check things off as they're done"],
     'action:studio': ['studio', 'Scheduling', 'Scheduling Studio: who gives access and when. Apartments by building and floor, the days you have open, and a record of every change with its reason'],
+    'action:subs': ['team', 'Subcontractors', 'Subcontractor Studio: the team, their scope and their schedules, their SOV and their reqs, and the G703 for the owner made from it'],
     'action:obs-matrix': ['matrix', 'Observations to Matrix', "What your photos show, in the Completion matrix: each observation to check off in its room, under its trade"],
     'action:export-completion': ['excel', 'Matrix Excel', "The completion matrix as an Excel workbook: every space, what's in it, how much and what's done"],
     'action:open-report': ['printer', 'Open Items', "Open items report: what's still open on the completion list, with its photos and descriptions — a photo log, or a sheet for each trade"],
@@ -168,7 +169,7 @@
       ['action:spaces', 'Space list'], ['action:room-page', 'Room page'], ['action:space-levels', 'Levels…'],
     ]],
     ['completion', 'Completion', [
-      ['action:completion', 'Completion matrix…'], ['action:studio', 'Scheduling Studio…'], ['action:room-lists', 'Room checklists…'], ['action:obs-matrix', 'Photo observations to the matrix…'], '-', ['action:complete-report', 'Completion report…'], ['action:picture-report', 'Picture report…'], ['action:sign-off', 'Sign off a space…'], '-', ['action:open-report', 'Open items report…'], ['action:con-lists', 'One list per contractor…'], ['action:before-after', 'Before and after photos…'], ['action:week', 'Weekly progress…'], ['action:export-completion', 'Matrix to Excel'], '-',
+      ['action:completion', 'Completion matrix…'], ['action:studio', 'Scheduling Studio…'], ['action:subs', 'Subcontractor Studio…'], ['action:room-lists', 'Room checklists…'], ['action:obs-matrix', 'Photo observations to the matrix…'], '-', ['action:complete-report', 'Completion report…'], ['action:picture-report', 'Picture report…'], ['action:sign-off', 'Sign off a space…'], '-', ['action:open-report', 'Open items report…'], ['action:con-lists', 'One list per contractor…'], ['action:before-after', 'Before and after photos…'], ['action:week', 'Weekly progress…'], ['action:export-completion', 'Matrix to Excel'], '-',
       ['punch', 'New punch item'], ['action:punch-list', 'Punch list'], ['action:export-punch', 'Punch list to Excel'], ['action:punch-pdf', 'Punch list PDF…'],
     ]],
     ['help', 'Help', [['action:shortcuts', 'Keyboard shortcuts'], ['action:copy-link', 'Copy link to this app'], '@app-version']],

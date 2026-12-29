@@ -923,6 +923,44 @@ on your tablet and your PC (changes from both are put together). Opening that fi
 > The schedule has tenants' phone numbers in it, so **anyone you send that PDF to has them too**. Flattened copies and printed
 > reports of the drawing don't carry the schedule. **Print** in the studio has a box to leave the phone numbers out.
 
+## Subcontractor Studio: the team, their scope, and what to pay them
+
+**Completion › Subcontractor Studio…** (or the button on the start screen) keeps your subcontractors, what each one has to do, their
+contract and their reqs (applications for payment), and makes your own G702 and G703 for the owner.
+
+Open it from the drawing: its schedules and what the Completion tracker shows is done on it come in by themselves, each time.
+
+**Team.** A card for each trade on the drawings. Tap one to pick its sub: the company, contact, contract amount and retainage. Or
+**Bring in Excel**, a list with headings (Trade, Company, Contact, Phone, Email, Contract).
+
+**Schedules.** Every schedule read from the drawings, and who has it. **Furnish**, **Install** and **Remove old** can each be a
+different sub, or *Owner*, *Our own crew* or *Not needed*. What nobody has stands out until someone does.
+
+**A sub** has three pages:
+
+- **Scope**: sections and lines, each marked Y, N or N/A, with comments. **From the drawings** writes it from their schedules.
+  **Bring in my SOW** reads a Scope of Work workbook, and **Make the SOW** makes one.
+- **SOV**: their schedule of values, typed, brought in from Excel, or started **From schedules**. Each line can be tied to what the
+  tracker counts (*Type A, install* to the Type A windows). *Billed before* is for a job that's under way.
+- **Reqs**: **Bring in their req**, the PDF or Excel they sent. Its amounts go on their lines next to **what's actually done**. A
+  line that bills for more than is done stands out and is cut to what's done; tap the count to see which apartments are left, or give
+  what they asked. A scan can't be read: it's kept, and you type its amounts. **Send it back** makes a page for the sub: what was
+  approved, and why. **Approve** keeps it as it is, **Mark paid** takes the check number.
+
+**Sub reqs** is the pay list: what each one asks, what you pay, the retainage held, the papers that are missing (signed req, lien
+waiver, insurance) and the day to pay by. **Ask for it** writes the message to a sub whose req isn't in.
+
+**Our G703.** Your own schedule of values with the owner (from Excel, or **From the subs**), each line made of the subs' lines
+under it. It bills the same share of your value as they have approved; until a sub's req is settled, its lines use the tracker.
+Any amount can be typed over. **Print G703** makes the cover (G702 format) and the continuation sheet (G703 format); **Excel** has
+them with their formulas. **Mark as sent** keeps it as it went out, and the next one starts from it.
+
+> The layout is the usual one, but it isn't the AIA's own form. If your contract asks for that form, copy the amounts into it.
+> The certification wording is yours to type in **The job**.
+
+**Where it's kept.** In a PDF of its own, never in the drawing's, so sending a drawing never shows a contract or a payment. **Save**
+it in OneDrive to use it on your tablet and your PC (changes from both are put together). Opening that file opens the studio.
+
 ## Punch list
 
 - **New item:** tap **Punch** (the pin on the right, or Shift+O), then tap the spot that needs
