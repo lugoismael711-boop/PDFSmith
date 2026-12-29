@@ -126,7 +126,7 @@ then.
 
 - **Save without a connection:** PDFSmith builds the marked-up PDF and keeps it on the device,
   even if you close the app. The bottom bar shows **⏳ save waiting** and an **Offline** badge, and
-  the project card says *Save waiting for a connection*.
+  the project's line in the list says *Save waiting for a connection*.
 - **PDFs opened from OneDrive inside PDFSmith:** when the connection returns, a bar says the save
   is waiting — **Upload now** puts it in the same file, when you choose; with autosave off it never
   uploads by itself (not when the connection returns, not when you come back to the app). With
@@ -1400,8 +1400,9 @@ turn autosave off or on. PDFs you only look at are not written to.
 
 ## Recent projects
 
-When you open the app, it lists your recent projects with a thumbnail, page count, markup count and
-when you last opened each one. Tap one to continue where you left off, markups included. Each PDF is
+When you open the app, it lists your recent projects, a line each: the file's whole name, where it is (OneDrive, or its
+folder on a PC), pages, markups, size and when you last opened it. Tap a heading to sort by it, again to turn the order
+round; it's remembered. Tap a project to continue where you left off, markups included. Each PDF is
 stored in the app's storage on your device, so this works on iPad too. Nothing is uploaded. The
 **Projects** button (house icon) brings the list back at any time, and **×** removes a project from
 the list without touching the file itself. The app keeps up to 15 projects (about 400 MB), dropping

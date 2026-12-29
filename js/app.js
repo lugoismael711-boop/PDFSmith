@@ -306,7 +306,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.99.84';
+  const APP_VERSION = '1.99.85';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -28247,7 +28247,7 @@
     const prev = old.find((p) => p.id === id);
     const meta = {
       id, name: state.fileName, size: bytes.length, pages: state.pages.length, markups: nMarkups(),
-      opened: Date.now(), thumb: (prev && prev.thumb) || null, handle: handle || null, cloud: state.cloud || null, sync: syncNote(), team: teamCard(),
+      opened: Date.now(), handle: handle || null, cloud: state.cloud || null, sync: syncNote(), team: teamCard(),
     };
     if (prev && prev.unsynced) meta.unsynced = true;
     const blob = new Blob([bytes], { type: 'application/pdf' });
@@ -28272,7 +28272,6 @@
       await (p.unsynced && p.id !== joined ? putAside(p) : projectsDB.remove(p.id));
     }
     await pruneProjects();
-    if (!meta.thumb) makeProjectThumb(id);
     if (navigator.storage && navigator.storage.persist && !rememberNow.asked) {
       rememberNow.asked = true;
       navigator.storage.persist().catch(() => {});
@@ -28298,22 +28297,6 @@
     }
   }
 
-  async function makeProjectThumb(id) {
-    try {
-      const pg = state.pages[0];
-      const vp = pg.pdfPage.getViewport({ scale: 260 / pg.vp.width });
-      const c = document.createElement('canvas');
-      c.width = Math.round(vp.width);
-      c.height = Math.round(vp.height);
-      const ctx = c.getContext('2d');
-      ctx.fillStyle = '#fff';
-      ctx.fillRect(0, 0, c.width, c.height);
-      await pg.pdfPage.render(renderParams(ctx, vp)).promise;
-      await projectsDB.patch(id, { thumb: c.toDataURL('image/jpeg', 0.72) });
-      renderProjects();
-    } catch (e) { /* thumbnail is optional */ }
-  }
-
   function fmtWhen(t) {
     const d = new Date(t), now = new Date();
     const time = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
@@ -28326,17 +28309,32 @@
     const items = await projectsDB.list();
     const waiting = new Set((await outbox.list()).map((o) => o.projectId));
     renderProjects.items = items;
-    const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+    const folder = (p) => (p.handle && p.handle.deskPath ? String(p.handle.deskPath).split(/[\\/]/).slice(0, -1) : []);
+    const place = (p) => (p.cloud ? p.cloud.where || 'OneDrive' : folder(p).slice(-2).join(' › ')), some = items.some(place);
+    // the columns: what's in one, what it's sorted by, and which way first (the newest, the biggest)
+    const cols = [
+      ['name', 'Name', (p) => p.name, 1], ...(some ? [['where', 'Where', (p) => place(p) || 'This device', 1]] : []), ['pages', 'Pages', (p) => p.pages || 0, -1],
+      ['markups', 'Markups', (p) => p.markups || 0, -1], ['size', 'Size', (p) => p.size || 0, -1], ['opened', 'Last opened', (p) => p.opened || 0, -1],
+    ];
+    const [key, way] = store.get('pe:recentSort', ['opened', -1]), by = cols.find((c) => c[0] === key) || cols[cols.length - 1], dir = by[0] === key ? way : by[3];
+    const rows = items.slice().sort((a, b) => { const x = by[2](a), y = by[2](b); return dir * (typeof x === 'string' ? x.localeCompare(y, undefined, { numeric: true, sensitivity: 'base' }) : x - y) || b.opened - a.opened; });
+    const row = (p) => {
+      const wait = waiting.has(p.id) ? '⏳ Save waiting for a connection' : p.unsynced && autoOn() && p.id !== state.projectId ? 'Not in the file yet — open it to save' : '', at = place(p) || 'This device', path = folder(p).join('\\');
+      return `<tr class="proj-row${state.doc && p.id === state.projectId ? ' current' : ''}" data-proj-open="${esc(p.id)}">` +
+        `<td class="pl-name"><button type="button" title="Open ${esc(p.name)}"><i data-icon="singlepage"></i><span>${esc(p.name)}${wait ? `<span class="proj-wait">${wait}</span>` : ''}` +
+        `<span class="pl-more"><span>${esc(fmtWhen(p.opened))}</span>${[plural(p.pages || 0, 'page'), plural(p.markups || 0, 'markup'), fmtSize(p.size || 0), some ? esc(at) : ''].filter(Boolean).map((x) => `<span>${x}</span>`).join('')}</span></span></button></td>` +
+        (some ? `<td class="pl-where"${path ? ` title="${esc(path)}"` : ''}>${esc(at)}</td>` : '') +
+        `<td class="pl-n">${p.pages || 0}</td><td class="pl-n">${p.markups || 0}</td><td class="pl-n">${fmtSize(p.size || 0)}</td><td class="pl-when">${esc(fmtWhen(p.opened))}</td>` +
+        `<td class="pl-x"><button type="button" class="proj-remove" data-proj-remove="${esc(p.id)}" title="Remove from recent projects" aria-label="Remove ${esc(p.name)}">×</button></td></tr>`;
+    };
     $('#recent-list').innerHTML = items.length
-      ? items.map((p) => `<div class="proj-card${state.doc && p.id === state.projectId ? ' current' : ''}">` +
-          `<button class="proj-open" data-proj-open="${esc(p.id)}" title="Open ${esc(p.name)}">` +
-          `<div class="proj-thumb">${p.thumb ? `<img src="${p.thumb}" alt="" />` : '<i data-icon="file"></i>'}</div>` +
-          `<div class="proj-name">${p.cloud ? `<span class="cloud-tag">${esc(p.cloud.where || 'OneDrive')}</span>` : ''}${esc(p.name)}</div>` +
-          (waiting.has(p.id) ? '<div class="proj-wait">⏳ Save waiting for a connection</div>' : p.unsynced && autoOn() && p.id !== state.projectId ? '<div class="proj-wait">Not in the file yet — open it to save</div>' : '') +
-          `<div class="proj-meta">${plural(p.pages || 0, 'page')} · ${plural(p.markups || 0, 'markup')}</div>` +
-          `<div class="proj-date">${esc(fmtWhen(p.opened))}</div></button>` +
-          `<button class="proj-remove" data-proj-remove="${esc(p.id)}" title="Remove from recent projects" aria-label="Remove ${esc(p.name)}">×</button></div>`).join('')
+      ? `<table class="proj-list"><thead><tr>${cols.map(([k, name]) => `<th class="${{ name: 'pl-name', where: 'pl-where', opened: 'pl-when' }[k] || 'pl-n'}"${k === by[0] ? ` aria-sort="${dir > 0 ? 'ascending' : 'descending'}"` : ''}><button type="button" data-proj-sort="${k}" title="Sort by ${name.toLowerCase()}">${name}</button></th>`).join('')}<th class="pl-x"></th></tr></thead><tbody>${rows.map(row).join('')}</tbody></table>`
       : '<p class="muted small start-empty">No recent projects yet. PDFs you open will appear here, ready to pick up where you left off.</p>';
+    renderProjects.sort = (k) => {
+      const c = cols.find((x) => x[0] === k);
+      store.set('pe:recentSort', [k, k === by[0] ? -dir : c[3]]);
+      renderProjects();
+    };
     const total = items.reduce((n, p) => n + (p.size || 0), 0);
     const size = total < 1048576 ? `${Math.max(1, Math.round(total / 1024))} KB` : `${(total / 1048576).toFixed(total > 10485760 ? 0 : 1)} MB`;
     $('#recent-usage').textContent = items.length ? `${items.length} on this device · ${size}` : '';
@@ -33116,10 +33114,12 @@
       $('#dlg').close();
       return outbox.remove(od.dataset.outboxDiscard).then(refreshOutboxUI).then(renderProjects);
     }
+    const pr = e.target.closest('[data-proj-remove]'); // (in its row, which opens it)
+    if (pr) return removeProject(pr.dataset.projRemove);
     const po = e.target.closest('[data-proj-open]');
     if (po) return openProject(po.dataset.projOpen);
-    const pr = e.target.closest('[data-proj-remove]');
-    if (pr) return removeProject(pr.dataset.projRemove);
+    const ps = e.target.closest('[data-proj-sort]');
+    if (ps) return renderProjects.sort(ps.dataset.projSort);
     if (b && ACTIONS[b.dataset.action]) {
       // these change the selected markup: not while it's locked
       if (LOCK_GUARDED.has(b.dataset.action) && isLocked(selected())) return lockedNote();
