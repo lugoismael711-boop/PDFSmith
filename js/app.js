@@ -308,7 +308,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.99.87';
+  const APP_VERSION = '1.99.88';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});

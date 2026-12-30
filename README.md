@@ -1566,8 +1566,8 @@ PDFSmith is laid out like the drawing programs you know, dark to start:
   the panel follows what you select.
 - **Tools on the right:** a small corner means there's more under it. Tap **Rectangle** and the ellipse, line, arrow,
   polyline and polygon come up beside it; the button keeps the one you picked last. **Tools** in the menus has them all.
-- **Along the bottom:** the markups list, one sheet or all of them, fit page and width, Pan, Select and Select Multiple,
-  snapping, zoom, the sheet you're on, what the tool does, and the sheet's scale (tap it to change it).
+- **Along the bottom:** the markups list, one sheet or all of them, fit page and width, Pan, Select, Select Multiple and
+  Highlight Text, snapping, zoom, the sheet you're on, what the tool does, and the sheet's scale (tap it to change it).
 - **The tools of a window** (Completion, the reports, Schedules, the panels on the left, a photo…) are one strip along its
   top: a small picture and a name for each. When there are more than fit, the strip fades at that end: slide it sideways
   (on the PC, turn the mouse wheel over it). A small number on a tool is how many it has waiting; a small arrow, a
@@ -2146,8 +2146,8 @@ ones you draw. Each click is one **Undo** step.
 
 ## Highlighting text
 
-**Highlight Text** (the **A** with a band behind it, on the tools' strip at the right; **Tools › Highlight Text**; Shift+H) highlights the
-words themselves:
+**Highlight Text** (the **A** with a band behind it, on the bar at the bottom beside Select, and on the tools' strip at the right;
+**Tools › Highlight Text**; Shift+H) highlights the words themselves:
 
 - **Drag over the words**, with a finger, the Pencil or the mouse. Whole words are taken, line by line as they read, and the next
   column of notes stays out of it. Started in the margin, it takes the line from its first word. Turned lettering works too.
@@ -2159,7 +2159,7 @@ words themselves:
   button.
 
 The PDF gets a text highlight of its own kind, as Bluebeam's and Acrobat's are, and text highlights made there can be changed here.
-The freehand **Highlighter** (I) is under the same button (tap it again), for anything that isn't words.
+The freehand **Highlighter** (I) is under the button on the right (tap it again), for anything that isn't words.
 
 ## Writing notes by hand: Write
 

@@ -21,6 +21,11 @@ test(async (t) => {
   t.ok(await t.run(() => !!document.querySelector('#menu-tools [data-tool="texthl"]') && !!document.querySelector('#menu-tools [data-tool="highlight"]')), 'in the Tools menu, with the freehand Highlighter by it');
   await t.run(() => PE.app.setTool('select')); await t.p.keyboard.press('Shift+H');
   t.is(await t.run(() => PE.app.state.tool), 'texthl', 'Shift+H picks it');
+  await t.run(() => PE.app.setTool('select'));
+  const below = t.p.locator('.statusbar [data-tool="texthl"]');
+  t.is(await below.evaluate((b) => b.previousElementSibling.dataset.tool), 'selectbox', 'on the bar at the bottom too, after Select Multiple');
+  await below.scrollIntoViewIfNeeded(); await t.press(below); await t.wait(100);
+  t.ok(await below.evaluate((b) => PE.app.state.tool === 'texthl' && b.classList.contains('active') && !document.querySelector('.statusbar [data-tool="select"]').classList.contains('active')), '... a tap picks it and it lights up');
 
   let a = await drag(at(95, y(1)), at(145, y(1)));
   t.is([a && a.text, a && a.lines], ['WORK SHALL', 1], 'part of a line: its words, whole');
