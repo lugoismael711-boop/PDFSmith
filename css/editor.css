@@ -122,6 +122,20 @@ i[data-icon] { display: inline-grid; place-items: center; font-style: normal; }
 .bar-menu h3 { grid-column: 1 / -1; margin: 8px 10px 2px; color: var(--muted); font-size: 12.5px; font-weight: 600; }
 .bar-menu h3:first-child { margin-top: 3px; }
 .bar-menu.fly { min-width: 170px; }
+/* the highlighter's colors and thicknesses: under its button, and in Properties */
+.hl-pick { grid-column: 1 / -1; }
+.bar-menu .hl-pick { padding: 2px 4px 4px; }
+.hl-cs { display: grid; grid-template-columns: repeat(6, 36px); gap: 4px; }
+.hl-cs > *, .bar-menu .hl-cs > button { position: relative; width: 36px; height: 36px; min-height: 0; padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; }
+.hl-cs > *::before { content: ''; position: absolute; inset: 5px; border-radius: 50%; background: var(--c); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.25); }
+.hl-cs > .on { box-shadow: inset 0 0 0 2.5px var(--accent); }
+.hl-cs > .hl-other::before { background: var(--c, conic-gradient(#ff3d3d, #ffd600, #3ddc47, #00c2ff, #a64dff, #ff3d3d)); }
+.hl-cs input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; opacity: 0; cursor: pointer; }
+.hl-ws { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; max-width: 236px; margin-top: 8px; }
+.hl-ws button, .bar-menu .hl-ws button { display: flex; align-items: center; justify-content: center; height: 38px; min-height: 0; padding: 0 9px; border: 1px solid var(--border); border-radius: 8px; background: none; cursor: pointer; }
+.hl-ws button::before { content: ''; flex: 1; height: var(--t); border-radius: 2px; background: var(--c); }
+.bar-menu .hl-pick button.on::after { content: none; }
+.hl-ws button.on { border-color: var(--accent); box-shadow: inset 0 0 0 1.5px var(--accent); }
 
 /* ---------- layout: a strip of panels, the panel picked there, the drawing, a strip of tools ---------- */
 .main { --strip-l: 50px; --strip-r: 50px; display: grid; grid-template-columns: var(--strip-l) auto minmax(0, 1fr) var(--strip-r); min-height: 0; position: relative; }

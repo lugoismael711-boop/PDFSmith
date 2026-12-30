@@ -1567,7 +1567,7 @@ PDFSmith is laid out like the drawing programs you know, dark to start:
 - **Tools on the right:** a small corner means there's more under it. Tap **Rectangle** and the ellipse, line, arrow,
   polyline and polygon come up beside it; the button keeps the one you picked last. **Tools** in the menus has them all.
 - **Along the bottom:** the markups list, one sheet or all of them, fit page and width, Pan, Select, Select Multiple and
-  Highlight Text, snapping, zoom, the sheet you're on, what the tool does, and the sheet's scale (tap it to change it).
+  Select Text, snapping, zoom, the sheet you're on, what the tool does, and the sheet's scale (tap it to change it).
 - **The tools of a window** (Completion, the reports, Schedules, the panels on the left, a photo…) are one strip along its
   top: a small picture and a name for each. When there are more than fit, the strip fades at that end: slide it sideways
   (on the PC, turn the mouse wheel over it). A small number on a tool is how many it has waiting; a small arrow, a
@@ -2144,15 +2144,30 @@ ones you draw. Each click is one **Undo** step.
   the text there.
 - **Coming back:** bold, italic, Times and Courier set in Bluebeam come back into PDFSmith.
 
+## Copying text off a sheet
+
+**Select Text** (the **A** with a cursor, on the bar at the bottom beside Select; **Edit › Select Text**; Shift+T) picks words off the
+drawing to copy them:
+
+- **Drag over the words**, down the lines too, or **tap one word**. Nothing is drawn on the sheet.
+- **Copy** is beside them (or Ctrl+C). Paste them in any app, or in a comment or note here. A note's lines run on as one paragraph;
+  a heading or the next numbered note starts a new line. Copy a row of a table and its cells go into their own columns in Excel.
+- **Put it on the drawing** (in the message after Copy), or Ctrl+V over a sheet, pastes them there as a text box.
+- **Highlight**, beside Copy, highlights the same words.
+- Tap beside the words, or Esc, to let go of them. A scanned sheet has to be [read](#reading-scanned-sheets) first.
+
 ## Highlighting text
 
-**Highlight Text** (the **A** with a band behind it, on the bar at the bottom beside Select, and on the tools' strip at the right;
-**Tools › Highlight Text**; Shift+H) highlights the words themselves:
+**Highlight Text** (the **A** with a band behind it, on the tools' strip at the right; **Tools › Highlight Text**; Shift+H)
+highlights the words themselves:
 
 - **Drag over the words**, with a finger, the Pencil or the mouse. Whole words are taken, line by line as they read, and the next
   column of notes stays out of it. Started in the margin, it takes the line from its first word. Turned lettering works too.
 - **Tap a word** for just that one.
-- The tool stays on for the next. Its **color** is in Properties; it's kept for the next ones.
+- The tool stays on for the next.
+- **Colors and thickness** are under its button: eleven colors and any other, and thin (along the letters' foot), medium, thick
+  or extra thick. They're kept for the next ones, and the freehand Highlighter uses the same. To change one that's there, select it: they're in
+  Properties too.
 - The same words again: *Highlighted already*, with **Take it off**. More of the line over a highlight takes its place.
 - The words are in the **Markups list** (Label), in Properties and in the Excel export, so what you highlighted can be read as a list.
 - A **scanned sheet** is a picture: its words have to be [read](#reading-scanned-sheets) first, and the message that says so has the
@@ -2394,7 +2409,7 @@ on your other devices, and in Bluebeam's own search. The drawing looks just the 
 
 On iPad, **tap with two fingers to undo** and with three fingers to redo, on the drawing and when
 marking up a photo. **Help › Keyboard shortcuts** has the full list. The common ones are V select,
-P pen, Shift+H highlight text, W write (the handwriting pad), C cloud, T text, Q callout, S stamp, M length, Shift+R area,
+P pen, Shift+T select text, Shift+H highlight text, W write (the handwriting pad), C cloud, T text, Q callout, S stamp, M length, Shift+R area,
 O count, Ctrl+F find, Ctrl+Z undo and Ctrl+S save. With a shape half drawn (a space, an area, a polyline…), **Ctrl+Z**
 takes back its last point and **Ctrl+Y** puts it back. Shift-click adds a markup to the selection, and Ctrl+A selects
 every markup on the page. Shift+L places a legend. **Ctrl+← / Ctrl+→** go to the previous / next page,

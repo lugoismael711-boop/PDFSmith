@@ -238,7 +238,8 @@
     photopin: 'Photo Pin: tap the spot — take as many photos as you like, then ✓ Done · tap a pin to see its photos or add more, drag it to move it',
     space: 'Space: tap each corner like a polyline · tap the first corner, double-tap or ✓ Done to finish · it snaps to the walls',
     spacerect: 'Space: drag a rectangle over the room or area',
-    texthl: 'Highlight Text: drag over the words, down the lines too · tap a word for just that one · its color is in Properties',
+    texthl: 'Highlight Text: drag over the words, down the lines too · tap a word for just that one · its button has the colors and thicknesses',
+    seltext: 'Select Text: drag over the words, down the lines too, or tap one · then Copy',
     viewport: 'Viewport: drag a box around a detail drawn at its own scale — measurements you start inside it use that scale',
     legend: 'Legend: tap where it goes — it lists the markups on this sheet (or every sheet) with their symbol, count and quantity, and keeps up',
     link: 'Link: drag a box over a callout or a note, then pick the sheet it goes to · tap a link to select it: drag it to move it, a corner to resize it · with Select or Pan, a tap on a link goes to its sheet',
@@ -308,7 +309,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.99.88';
+  const APP_VERSION = '1.99.89';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -2930,6 +2931,7 @@
   function renderSel() {
     placeSelBar();
     placePtBar();
+    placeWordBar();
     for (const pg of state.pages) if (pg.layers && pg.layers.sel.firstChild) pg.layers.sel.innerHTML = '';
     const k = 1 / state.scale;
     const out = new Map(); // page -> what's drawn on it
@@ -2951,6 +2953,7 @@
       const a = selected();
       if (a && state.pages[a.page]) add(a.page, selSVG(a, k));
     }
+    if (wordsOn()) add(wordSel.page, `<g class="word-sel">${opsToSVG(G.shapeOps({ type: 'texthl', points: wordSel.points, style: WORD_STYLE }, {}))}</g>`);
     // the one the check card is at (New revisions)
     const ck = rc.id && state.annots.find((x) => x.id === rc.id);
     if (ck && state.pages[ck.page]) {
@@ -3181,6 +3184,7 @@
    *  pastes at the pointer: a click goes on picking). */
   function copySelection(byKey) {
     const list = selection();
+    if (!list.length && wordSel) return copyWords();
     if (!list.length) return toast('Select a markup first (a stamp, a cloud…), then Copy');
     state.clipboard = clone(list);
     state.clipCut = null;
@@ -3802,8 +3806,9 @@
     viewer.classList.toggle('tool-select', t === 'select');
     viewer.classList.toggle('tool-draw', t !== 'pan' && t !== 'select' && t !== 'eraser');
     viewer.classList.toggle('tool-eraser', t === 'eraser');
-    viewer.classList.toggle('tool-words', t === 'texthl');
-    if (t === 'texthl' && state.pages.length) pageWords(state.current).catch(() => {}); // (its words ready for the first drag)
+    viewer.classList.toggle('tool-words', t === 'texthl' || t === 'seltext');
+    if (t !== 'seltext') dropWords();
+    if ((t === 'texthl' || t === 'seltext') && state.pages.length) pageWords(state.current).catch(() => {}); // (its words ready for the first drag)
     if (t !== 'cutout') state.cutoutTarget = null;
     // Select and Select Multiple keep what's selected (one markup, or the group)
     if (t !== 'select' && t !== 'selectbox' && t !== 'cutout' && (state.sel || state.multi)) {
@@ -3873,7 +3878,7 @@
   /* ---------------- numbering: markups numbered as they're made (1, 2, 3…, RFI-001…) ---------------- */
   // Per tool (Properties › Number them): its format (# is the number, ### keeps 3 digits), where it starts and its
   // tag. The next number is worked out from the set, so an undo or a delete never leaves a gap or a twin.
-  const SEQ_NO = new Set([...G.NO_SEQ, 'eraser', 'select', 'selectbox', 'pan', 'write', 'calibrate']);
+  const SEQ_NO = new Set([...G.NO_SEQ, 'eraser', 'select', 'selectbox', 'seltext', 'pan', 'write', 'calibrate']);
   const seqOk = (t) => !!t && !SEQ_NO.has(t);
   const SEQ_TAGS = [['circle', '○ Circle'], ['delta', 'Delta'], ['hexagon', 'Hexagon'], ['box', 'Box']];
   state.seqs = store.get('pe:seqs', {}) || {};
@@ -17032,8 +17037,9 @@
       return;
     }
     if (MULTI_TOOLS.has(t)) return multiPointTap(i, p, e, snapped);
-    if (t === 'texthl') {
-      state.draft = { type: t, page: i, points: [], style: draftStyle(t), from: p, last: p, to: p, tol: reach(e, 6) / state.scale };
+    if (t === 'texthl' || t === 'seltext') {
+      dropWords();
+      state.draft = { type: 'texthl', sel: t === 'seltext', page: i, points: [], style: t === 'seltext' ? { ...WORD_STYLE } : draftStyle(t), from: p, last: p, to: p, tol: reach(e, 6) / state.scale };
       state.drag = { kind: 'draw', page: i, pointerId: e.pointerId, pointerType: e.pointerType };
       return pickWords(state.draft);
     }
@@ -17726,7 +17732,7 @@
   state.snap = store.get('pe:snap', { markup: true, drawing: true });
   state.repeatTool = store.get('pe:repeat', true);
   const SNAP_PX = 10;
-  const NO_SNAP_TOOLS = new Set(['pen', 'highlight', 'texthl', 'eraser', 'count', 'stamp', 'text', 'select', 'selectbox', 'pan', 'image', 'punch', 'photopin']);
+  const NO_SNAP_TOOLS = new Set(['pen', 'highlight', 'texthl', 'seltext', 'eraser', 'count', 'stamp', 'text', 'select', 'selectbox', 'pan', 'image', 'punch', 'photopin']);
   const CELL = 16;
   const cellKey = (gx, gy) => (gx + 4096) * 8192 + (gy + 4096);
   const contentIndex = new Map(); // page -> line segments of the PDF drawing, bucketed in a grid
@@ -18949,6 +18955,39 @@
     if (x.a) removeVertex(x.a, x.k);
     else dropDraftPoint(x.k);
   });
+  /* ---- words picked with Select Text: Copy and Highlight, beside them ---- */
+  const WORD_STYLE = { stroke: '#1f6feb', width: 0, opacity: 0.32 };
+  let wordSel = null; // { page, points (their boxes), text (as it's copied) }
+  const wordBar = document.createElement('div');
+  wordBar.className = 'sel-bar word-bar';
+  wordBar.hidden = true;
+  wordBar.setAttribute('role', 'toolbar');
+  wordBar.setAttribute('aria-label', 'Selected text');
+  wordBar.innerHTML = '<button type="button" data-word="copy" title="Copy the words (Ctrl+C)">Copy</button><button type="button" data-word="mark" title="Highlight these words, in the highlighter\'s color">Highlight</button>';
+  document.body.append(wordBar);
+  wordBar.addEventListener('mousedown', (e) => e.preventDefault());
+  /** Still there? (Not once the sheet's been turned, swapped or closed.) */
+  const wordsOn = () => !!wordSel && state.pages[wordSel.page] === wordSel.pg && wordSel.pg.words === wordSel.words;
+  function dropWords() {
+    if (!wordSel) return;
+    wordSel = null;
+    renderSel();
+  }
+  function placeWordBar() {
+    wordBar.hidden = true;
+    if (!wordSel || wordSel.copied) return; // (copied: it's out of the way of the next words)
+    if (!wordsOn()) return void (wordSel = null);
+    const pg = wordSel.pg, v = viewer.getBoundingClientRect();
+    if (!pg.svg || !pg.svg.getBoundingClientRect().width) return;
+    const b = G.bbox(wordSel.points), [x0, y0] = clientOf(wordSel.page, [b.x, b.y]), [x1, y1] = clientOf(wordSel.page, [b.x + b.w, b.y + b.h]);
+    if (x1 < v.left || x0 > v.right || y1 < v.top || y0 > v.bottom) return;
+    wordBar.hidden = false;
+    const w = wordBar.offsetWidth, h = wordBar.offsetHeight, gap = 12, y = y0 - gap - h >= v.top + 2 ? y0 - gap - h : y1 + gap + h <= v.bottom - 2 ? y1 + gap : v.top + 6;
+    wordBar.style.left = `${Math.round(Math.max(v.left + 6, Math.min(v.right - w - 6, (Math.max(x0, v.left) + Math.min(x1, v.right)) / 2 - w / 2)))}px`;
+    wordBar.style.top = `${Math.round(y)}px`;
+  }
+  viewer.addEventListener('scroll', placeWordBar);
+  window.addEventListener('resize', placeWordBar);
   viewer.addEventListener('scroll', placePtBar);
   window.addEventListener('resize', placePtBar);
   let selBarT = 0;
@@ -19196,6 +19235,10 @@
       // the settings these markups have (with several selected: any of them)
       const types = many ? [...new Set(many.map((x) => x.type))] : [tgt.type];
       const any = (k) => types.some(STYLE_FOR[k]);
+      P.width.max = types.includes('highlight') ? 60 : 20;
+      const hl = types.every(isHl);
+      $('#p-hl').hidden = !hl;
+      if (hl) $('#p-hl').innerHTML = hlHTML(types[0], s);
       P.stroke.value = s.stroke || '#000000';
       P.fillOn.checked = !!s.fill;
       P.fill.value = s.fill || '#ffffff';
@@ -19232,7 +19275,7 @@
       showField(P.font, any('font'));
       showField(P.dash, any('dash'));
       showField(P.width, any('width'));
-      showField(P.stroke, any('stroke'));
+      showField(P.stroke, any('stroke') && !hl);
       $('#p-pressure-wrap').hidden = !any('pressure');
       $('#p-pen-tidy').hidden = !(!a && !many && tgt.type === 'pen' && state.tool === 'pen' && penRunList().length);
       P.pressure.checked = s.pressure !== false;
@@ -19601,6 +19644,67 @@
   // re-arm undo grouping whenever the user starts a new interaction with a control
   $('#dock').addEventListener('pointerdown', () => (propUndoArmed = true));
   $('#dock').addEventListener('focusin', () => (propUndoArmed = true));
+
+  /* ---- the highlighter: its colors and thicknesses (Highlight Text and the freehand one alike), under its button and in Properties ---- */
+  const isHl = (t) => t === 'highlight' || t === 'texthl';
+  const HL_COLORS = [['#ffd600', 'Yellow'], ['#b6f000', 'Lime'], ['#3ddc47', 'Green'], ['#00c9a7', 'Teal'], ['#00c2ff', 'Sky blue'], ['#2f80ff', 'Blue'],
+    ['#a64dff', 'Purple'], ['#ff4fa3', 'Pink'], ['#ff3d3d', 'Red'], ['#ff9100', 'Orange'], ['#9e9e9e', 'Gray']];
+  const HL_SIZES = ['Thin', 'Medium', 'Thick', 'Extra thick'], HL_WIDTHS = [6, 14, 24, 40]; // (freehand, in points on the sheet)
+  // over words: from the letters' top to their foot, in letter heights from the line they stand on (thin: along their foot)
+  const HL_BANDS = [[-0.3, 0.26], [-0.86, 0.26], [-1.02, 0.42], [-1.2, 0.6]];
+  const hlBand = (s) => (HL_BANDS[s.band] ? s.band : 1);
+  /** Highlighted words' boxes, as high as another thickness has them. */
+  function banded(a, k) {
+    const [f0, f1] = HL_BANDS[hlBand(a.style)], [t0, t1] = HL_BANDS[k], at = (p, q, t) => [0, 1].map((n) => r2(p[n] + ((q[n] - p[n]) * (t - f0)) / (f1 - f0)));
+    return G.quadsOf(a).flatMap(([tl, tr, br, bl]) => [at(tl, bl, t0), at(tr, br, t0), at(tr, br, t1), at(tl, bl, t1)]);
+  }
+  function hlHTML(type, s) {
+    const c = String(s.stroke || '').toLowerCase(), known = HL_COLORS.some(([x]) => x === c), size = type === 'texthl' ? hlBand(s) : HL_WIDTHS.indexOf(+s.width);
+    return `<div class="hl-cs" role="group" aria-label="Color">${HL_COLORS.map(([x, name]) => `<button type="button" data-hl-color="${x}" style="--c:${x}" class="${x === c ? 'on' : ''}" title="${name}" aria-label="${name}" aria-pressed="${x === c}"></button>`).join('')}` +
+      `<label class="hl-other${known ? '' : ' on'}"${known ? '' : ` style="--c:${esc(c)}"`} title="Another color"><input type="color" data-hl-other aria-label="Another color" value="${esc(/^#[0-9a-f]{6}$/.test(c) ? c : '#ffd600')}" /></label></div>` +
+      `<div class="hl-ws" role="group" aria-label="Thickness" style="--c:${esc(c)}">${HL_SIZES.map((name, k) => `<button type="button" data-hl-size="${k}" style="--t:${[4, 9, 15, 22][k]}px" class="${k === size ? 'on' : ''}" title="${name}" aria-label="${name}" aria-pressed="${k === size}"></button>`).join('')}</div>`;
+  }
+  /** The tools under the highlighter's button have them too. again: something's picked there, it stays open. */
+  function hlFly(again) {
+    const m = $('#menu-fly'), on = isHl(state.tool), was = m.querySelector('.hl-pick');
+    m.classList.toggle('hl', on);
+    if (!on) return;
+    if (was) was.innerHTML = hlHTML(state.tool, propTarget().style);
+    else m.insertAdjacentHTML('beforeend', `<hr /><div class="hl-pick">${hlHTML(state.tool, propTarget().style)}</div>`);
+    if (again) lightTools();
+  }
+  /** A color ({ color }) or a thickness ({ size }) picked: for what's selected; with nothing selected, for the highlighter, either way it's used. */
+  function hlSet({ color, size }) {
+    const set = (type, s, a) => {
+      if (color) s.stroke = color;
+      if (size == null) return;
+      if (type === 'highlight') return void (s.width = HL_WIDTHS[size]);
+      if (a) a.points = banded(a, size);
+      s.band = size;
+    };
+    const tgt = propTarget();
+    if (!tgt) return;
+    if (tgt.a || tgt.many || tgt.item) applyProp((s, a) => set(a ? a.type : tgt.type, s, a), 'stroke');
+    else {
+      for (const t of ['highlight', 'texthl']) set(t, state.toolStyles[t]);
+      store.set('pe:toolStyles', state.toolStyles);
+      refreshProps();
+    }
+    if (menuFrom && isHl(state.tool)) hlFly(true);
+  }
+  document.addEventListener('input', (e) => {
+    if (!e.target.matches('[data-hl-other]')) return;
+    const box = e.target.closest('.hl-pick'), color = e.target.value;
+    // (the color window it's picked in belongs to this very input: its box isn't drawn again under it)
+    const keep = box.innerHTML && [...box.childNodes];
+    hlSet({ color });
+    box.replaceChildren(...keep);
+    box.querySelectorAll('[data-hl-color]').forEach((b) => b.classList.toggle('on', b.dataset.hlColor === color));
+    const other = box.querySelector('.hl-other');
+    other.classList.toggle('on', !HL_COLORS.some(([x]) => x === color));
+    other.style.setProperty('--c', color);
+    box.querySelector('.hl-ws').style.setProperty('--c', color);
+  });
 
   P.stroke.addEventListener('input', () => applyProp((s) => (s.stroke = P.stroke.value), 'stroke'));
   P.fillOn.addEventListener('change', () => applyProp((s) => (s.fill = P.fillOn.checked ? P.fill.value : null), 'fill'));
@@ -27471,9 +27575,83 @@
       const pt = (al, off) => [r2(ph.dir[0] * al + ph.n[0] * (ph.base + off * ph.h)), r2(ph.dir[1] * al + ph.n[1] * (ph.base + off * ph.h))];
       return [pt(a0, -0.86), pt(a1, -0.86), pt(a1, 0.26), pt(a0, 0.26)];
     });
+    if (!d.sel && hlBand(d.style) !== 1) d.points = banded({ points: d.points, style: {} }, hlBand(d.style));
     d.text = got.map(({ list }) => list.map((q) => q.t).join(' ')).join(' ');
+    d.got = got;
     if (state.draft === d) renderDraft();
   }
+  /** Words as they're copied: a note's lines run on, a new line where the sheet has one (a heading, the next note, a row further down), and a row's cells a tab apart, for Excel. */
+  function wordsSay(got) {
+    const rows = [];
+    for (const x of got) {
+      const r = rows[rows.length - 1], y = r && r[r.length - 1].ph;
+      if (y && Math.abs(x.ph.base - y.base) < Math.max(x.ph.h, y.h) * 0.3) r.push(x);
+      else rows.push([x]);
+    }
+    const say = (r) => r.map((x, k) => {
+      const y = k && r[k - 1].ph, wide = y && x.ph.a0 - y.a1 > Math.max(x.ph.h, y.h) * 1.8 && !LIST_MARK.test(y.text.trim());
+      return (k ? (wide ? '\t' : ' ') : '') + x.list.map((q) => q.t).join(' ');
+    }).join('');
+    const end = (r) => r[r.length - 1].ph.a1, left = Math.min(...rows.map((r) => r[0].ph.a0)), right = Math.max(...rows.map(end));
+    return rows.map((r, k) => {
+      if (!k) return say(r);
+      const was = rows[k - 1], a = was[0].ph, b = r[0].ph, h = Math.max(a.h, b.h);
+      const fresh = Math.abs(b.base - a.base) > h * 1.75 || Math.abs(a.h - b.h) > h * 0.15 || LIST_MARK.test(r[0].list[0].t) || end(was) < left + (right - left) * 0.72;
+      return (fresh ? '\n' : ' ') + say(r);
+    }).join('');
+  }
+  /* ---- Select Text: words picked off the sheet, to copy ---- */
+  function wordsPicked(d) {
+    wordSel = { page: d.page, pg: state.pages[d.page], words: state.pages[d.page].words, points: d.points, says: d.text, text: wordsSay(d.got) };
+    renderSel();
+  }
+  /** Put on the device's clipboard (at once: a browser takes it only during the tap). */
+  async function putText(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch (e) {
+      const f = document.createElement('textarea'), was = document.activeElement;
+      f.value = text;
+      f.style.cssText = 'position:fixed;left:0;top:0;opacity:0';
+      document.body.append(f);
+      f.select();
+      let ok = false;
+      try { ok = document.execCommand('copy'); } catch (x) { /* not here either */ }
+      f.remove();
+      if (was && was.focus) was.focus({ preventScroll: true });
+      return ok;
+    }
+  }
+  /** Copied: to paste in any app, in a note here, or on a sheet, where it's a text box. */
+  async function copyWords() {
+    const w = wordSel;
+    if (!w) return;
+    const wrote = putText(w.text), style = clone(state.toolStyles.text || DEFAULT_STYLES.text), fs = +style.fontSize || 12, says = w.text.replace(/\t/g, '   ');
+    const b = G.bbox(w.points), q = G.quadsOf(w)[0], tall = G.dist(q[0], q[3]) / (HL_BANDS[1][1] - HL_BANDS[1][0]);
+    const wide = Math.min(Math.max(...says.split('\n').map((l) => G.textWidth(l, fs, style.bold, style.italic, style.font))) + 14, Math.max(160, (Math.max(b.w, b.h) / tall) * fs * 1.1));
+    const box = newMarkup({ type: 'text', page: w.page, points: [[b.x, b.y], [b.x + wide, b.y + 8]], text: says, style });
+    fitTextBox(box);
+    state.clipboard = [box];
+    state.clipCut = null;
+    state.clipNew = state.clipList = false;
+    updateUndoButtons();
+    w.copied = true;
+    placeWordBar();
+    if (!(await wrote)) return dialog({ title: 'Copy the text', fields: [{ name: 'm', label: 'Text', type: 'textarea', value: w.text }], ok: 'Done', cancel: false });
+    toastAction(touchy() ? 'Copied. Paste it in any app, or in a note here' : 'Copied — Ctrl+V pastes it in any app, or here as a text box', 'Put it on the drawing', askPaste, 6000);
+  }
+  /** The words picked, highlighted: with the highlighter's color and thickness. */
+  function markWords() {
+    const w = wordSel, style = clone(state.toolStyles.texthl || DEFAULT_STYLES.texthl);
+    dropWords();
+    const a = newMarkup({ type: 'texthl', page: w.page, points: banded({ points: w.points, style: {} }, hlBand(style)), text: w.says, style });
+    commit(a);
+  }
+  wordBar.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-word]');
+    if (b && wordSel) (b.dataset.word === 'copy' ? copyWords : markWords)();
+  });
   /** The drag's done: its words highlighted. */
   async function wordsDone(d) {
     const pages = state.pages;
@@ -27485,15 +27663,17 @@
     if (!d.points.length) {
       const pw = pages[d.page].words;
       if (pw && noText(d.page, pw)) return toastAction('This sheet is a picture: its words have to be read first', 'Read scanned sheets', () => readScans(), 7000);
+      if (d.sel) return void (G.dist(d.from, d.to) > d.tol * 2 && toast('No words there', 2500)); // (a tap beside the words: none picked)
       return toastAction('No words there', 'Highlight freehand', () => setTool('highlight'), 4500);
     }
+    if (d.sel) return wordsPicked(d);
     // words highlighted already aren't done twice over (it'd only be darker): what this one covers whole, it takes the place of
     const covers = (a, b) => { // every box of b inside one of a's
-      const A = G.quadsOf(a);
-      return G.quadsOf(b).every((q) => { const c = [0, 1].map((k) => (q[0][k] + q[1][k] + q[2][k] + q[3][k]) / 4); return A.some((x) => q.every((v) => G.pointInPoly([v[0] + (c[0] - v[0]) * 0.1, v[1] + (c[1] - v[1]) * 0.1], x))); });
+      const whole = (x) => G.quadsOf({ points: banded(x, 1) }), A = whole(a); // (their letters, however thick it is)
+      return whole(b).every((q) => { const c = [0, 1].map((k) => (q[0][k] + q[1][k] + q[2][k] + q[3][k]) / 4); return A.some((x) => q.every((v) => G.pointInPoly([v[0] + (c[0] - v[0]) * 0.1, v[1] + (c[1] - v[1]) * 0.1], x))); });
     };
     const there = state.annots.filter((a) => a.page === d.page && a.type === 'texthl' && markupShown(a));
-    const alike = (a) => String(a.style.stroke).toLowerCase() === String(d.style.stroke).toLowerCase(), was = there.find((a) => alike(a) && covers(a, d));
+    const alike = (a) => String(a.style.stroke).toLowerCase() === String(d.style.stroke).toLowerCase() && hlBand(a.style) === hlBand(d.style), was = there.find((a) => alike(a) && covers(a, d));
     if (was) {
       return toastAction('Highlighted already', 'Take it off', () => {
         if (!state.annots.includes(was)) return;
@@ -32967,7 +33147,7 @@
 
   function showShortcuts() {
     const rows = [
-      ['V', 'Select'], ['H / hold Space', 'Pan'], ['P', 'Pen'], ['Shift+H', 'Highlight Text (drag over words)'], ['I', 'Highlighter (freehand)'], ['L', 'Line'], ['A', 'Arrow'],
+      ['V', 'Select'], ['H / hold Space', 'Pan'], ['P', 'Pen'], ['Shift+T', 'Select Text (then Ctrl+C)'], ['Shift+H', 'Highlight Text (drag over words)'], ['I', 'Highlighter (freehand)'], ['L', 'Line'], ['A', 'Arrow'],
       ['R', 'Rectangle'], ['E', 'Ellipse'], ['C / Shift+C', 'Cloud / Cloud+'], ['N', 'Polyline'], ['G', 'Polygon'],
       ['T', 'Text box'], ['Q', 'Callout'], ['S', 'Stamp'], ['Shift+P', 'Photo (take or choose one for the drawing)'], ['Shift+O', 'Punch item'], ['Shift+S', 'Space'], ['K', 'Calibrate'], ['Shift+K', 'Viewport (a detail at its own scale)'], ['Shift+L', 'Legend (a table of the markups)'], ['M / Shift+M', 'Length / Polylength'],
       ['Shift+A', 'Perimeter'], ['Shift+R / Shift+E', 'Area (polygon / rectangle)'], ['Shift+V', 'Volume'], ['D', 'Diameter'], ['U', 'Angle'], ['O', 'Count'], ['Enter / double-click', 'Finish polyline, area, count'],
@@ -33392,6 +33572,15 @@
       if (!m.hidden) fitMenu(m);
       return;
     }
+    // the highlighter's colors and thicknesses: its menu stays, to pick both
+    const hc = e.target.closest('[data-hl-color], [data-hl-size]');
+    if (hc) return hlSet(hc.dataset.hlColor ? { color: hc.dataset.hlColor } : { size: +hc.dataset.hlSize });
+    if (e.target.closest('.hl-other')) return;
+    const ht = menuFrom && e.target.closest('#menu-fly.hl [data-tool]');
+    if (ht) {
+      setTool(ht.dataset.tool);
+      return hlFly(true);
+    }
     const strip = e.target.closest('#strip-r [data-group]'), again = strip && strip === menuFrom;
     shutMenus();
     const panel = e.target.closest('.tab');
@@ -33429,7 +33618,10 @@
       const t = tb.dataset.tool || tb.dataset.toolBtn, more = strip && strip.classList.contains('more');
       if (!more || state.tool !== t) setTool(t); // (its button again: just what's under it)
       if (t === 'stamp' && state.doc) openStampPicker('tool'); // which stamp
-      if (more && !again && PE.frame.flyout(+strip.dataset.group)) openMenu(strip, $('#menu-fly'), true);
+      if (more && !again && PE.frame.flyout(+strip.dataset.group)) {
+        hlFly();
+        openMenu(strip, $('#menu-fly'), true);
+      }
     }
   });
 
@@ -33534,7 +33726,7 @@
     v: 'select', h: 'pan', p: 'pen', i: 'highlight', l: 'line', a: 'arrow', r: 'rect', e: 'ellipse', c: 'cloud',
     n: 'polyline', g: 'polygon', t: 'text', q: 'callout', s: 'stamp', k: 'calibrate', m: 'length', o: 'count',
     'shift+c': 'polycloud', 'shift+m': 'polylength', 'shift+a': 'perimeter', 'shift+r': 'area',
-    'shift+h': 'texthl', 'shift+e': 'arearect', 'shift+v': 'volume', d: 'diameter', u: 'angle', x: 'eraser', 'shift+d': 'dimension', 'shift+p': 'image', 'shift+o': 'punch', 'shift+s': 'space', w: 'write', 'shift+k': 'viewport', 'shift+l': 'legend',
+    'shift+h': 'texthl', 'shift+t': 'seltext', 'shift+e': 'arearect', 'shift+v': 'volume', d: 'diameter', u: 'angle', x: 'eraser', 'shift+d': 'dimension', 'shift+p': 'image', 'shift+o': 'punch', 'shift+s': 'space', w: 'write', 'shift+k': 'viewport', 'shift+l': 'legend',
   };
 
   const inFieldNow = () => /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
@@ -33749,6 +33941,7 @@
         const inList = document.activeElement && document.activeElement.closest && document.activeElement.closest('#markups');
         return inList ? selectListed() : selectAllOnPage(state.current);
       }
+      if (key === 'c' && wordSel) { e.preventDefault(); return copyWords(); }
       if (key === 'c' && selection().length) return copySelection(true);
       if (key === 'x' && selection().length) { e.preventDefault(); return cutSelection(true); }
       if (key === 'v' && state.clipboard) {
@@ -33780,6 +33973,7 @@
       if (spPick) return moving ? showCopied(null) : pickSpaces(false);
       if (spPair) return endPair();
       if (state.sel || hasMulti()) return select(null);
+      if (wordSel) return dropWords();
       if (hlAll) return endHighlight();
       return setTool('select');
     }

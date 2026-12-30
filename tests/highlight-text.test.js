@@ -21,11 +21,6 @@ test(async (t) => {
   t.ok(await t.run(() => !!document.querySelector('#menu-tools [data-tool="texthl"]') && !!document.querySelector('#menu-tools [data-tool="highlight"]')), 'in the Tools menu, with the freehand Highlighter by it');
   await t.run(() => PE.app.setTool('select')); await t.p.keyboard.press('Shift+H');
   t.is(await t.run(() => PE.app.state.tool), 'texthl', 'Shift+H picks it');
-  await t.run(() => PE.app.setTool('select'));
-  const below = t.p.locator('.statusbar [data-tool="texthl"]');
-  t.is(await below.evaluate((b) => b.previousElementSibling.dataset.tool), 'selectbox', 'on the bar at the bottom too, after Select Multiple');
-  await below.scrollIntoViewIfNeeded(); await t.press(below); await t.wait(100);
-  t.ok(await below.evaluate((b) => PE.app.state.tool === 'texthl' && b.classList.contains('active') && !document.querySelector('.statusbar [data-tool="select"]').classList.contains('active')), '... a tap picks it and it lights up');
 
   let a = await drag(at(95, y(1)), at(145, y(1)));
   t.is([a && a.text, a && a.lines], ['WORK SHALL', 1], 'part of a line: its words, whole');
@@ -77,11 +72,49 @@ test(async (t) => {
   t.ok(!a && /picture/.test(await t.toast()), 'a scan: its words have to be read first, and a button does it');
   await t.run(() => PE.app.goToPage ? PE.app.goToPage(0) : PE.app.setCurrent(0)); await t.wait(400);
 
-  // its color, for the next ones; its words in the list and in Properties
+  // its colors and thicknesses; its words in the list and in Properties
   await use();
-  await t.run(() => { const c = document.querySelector('#p-stroke'); c.value = '#76ff03'; c.dispatchEvent(new Event('input', { bubbles: true })); c.dispatchEvent(new Event('change', { bubbles: true })); });
+  // under its button: colors and thicknesses, for both highlighters; the menu stays while they're picked
+  const fly = t.p.locator('#menu-fly'), but = t.p.locator('#strip-r [data-tool="texthl"]');
+  const showFly = async () => { if (!(await fly.isVisible())) { await but.scrollIntoViewIfNeeded(); await t.press(but); await t.wait(150); } };
+  if (t.kind === 'phone') await t.run(() => document.querySelector('#app').classList.add('show-strip'));
+  await showFly();
+  t.is([await fly.locator('[data-hl-color]').count(), await fly.locator('[data-hl-size]').count(), await fly.locator('[data-hl-other]').count()], [11, 4, 1], 'its button: eleven colors and any other, four thicknesses');
+  await t.press(fly.locator('[data-hl-color="#3ddc47"]')); await t.press(fly.locator('[data-hl-size="0"]')); await t.wait(100);
+  t.ok(await fly.isVisible() && await fly.locator('[data-hl-color="#3ddc47"].on').count() && await fly.locator('[data-hl-size="0"].on').count(), 'picked: they\'re marked, and the menu stays');
+  t.is(await t.run(() => { const s = PE.app.state.toolStyles; return [s.texthl.stroke, s.texthl.band, s.highlight.stroke, s.highlight.width]; }), ['#3ddc47', 0, '#3ddc47', 6], '... for the words and for the freehand one');
   a = await drag(at(70, y(1)), at(145, y(1)));
-  t.is(a && a.color, '#76ff03', 'the color picked in Properties');
+  t.is(a && a.color, '#3ddc47', 'green');
+  t.ok(a && a.box.h > 4 && a.box.h < 7 && a.box.y > H - y(1) - 4, 'thin: along the letters\' foot');
+  t.ok(!(await fly.isVisible()), 'the drawing touched: the menu\'s gone');
+  // the one there, picked: the same in Properties
+  await t.run((id) => { PE.app.setTool('select'); PE.app.select(id); }, a.id);
+  await t.run(() => document.querySelector('#p-hl [data-hl-size="3"]').click()); await t.wait(100);
+  let m = (await marks()).at(-1); t.ok(m.box.h > 17 && m.box.h < 19, 'Properties: extra thick');
+  await t.run(() => document.querySelector('#p-hl [data-hl-size="1"]').click()); await t.wait(100);
+  m = (await marks()).at(-1); t.ok(Math.abs(m.box.y - (H - y(1) - 8.6)) < 1.5 && Math.abs(m.box.h - 11.2) < 0.2, '... medium: as high as the letters');
+  await t.run(() => document.querySelector('#p-hl [data-hl-color="#ff4fa3"]').click()); await t.wait(100);
+  t.is((await marks()).at(-1).color, '#ff4fa3', '... pink');
+  t.ok(await t.run(() => document.querySelector('#p-stroke').closest('label').hidden), '... one place for its color');
+  t.is(await t.run(() => PE.app.state.toolStyles.texthl.stroke), '#3ddc47', '... the next ones stay green');
+  await t.p.keyboard.press('Control+z'); await t.wait(100);
+  await clear();
+  // over the same words in another thickness: in its place
+  await t.run(() => { Object.assign(PE.app.state.toolStyles.texthl, { band: 1 }); }); await drag(at(70, y(1)), at(145, y(1)));
+  await t.run(() => { Object.assign(PE.app.state.toolStyles.texthl, { band: 2 }); }); await drag(at(70, y(1)), at(145, y(1)));
+  t.is((await marks()).map((x) => Math.round(x.box.h)), [14], 'the same words, thicker: one highlight, thicker');
+  await clear();
+  // freehand: as wide as its thickness
+  await t.run(() => PE.app.setTool('highlight')); await t.wait(50);
+  await t.run(() => document.querySelector('#p-hl [data-hl-size="3"]').click());
+  await t.drag(0, [420, 300], [520, 300], 6); await t.wait(150);
+  t.is(await t.run(() => PE.app.state.annots.filter((x) => x.type === 'highlight').map((x) => [x.style.stroke, x.style.width])), [['#3ddc47', 40]], 'freehand: extra thick, the same green');
+  await t.run(() => { PE.app.state.annots = PE.app.state.annots.filter((x) => x.type !== 'highlight'); PE.app.changed(); });
+  // any other color
+  await use();
+  await t.run(() => { const c = document.querySelector('#p-hl [data-hl-other]'); c.value = '#76ff03'; c.dispatchEvent(new Event('input', { bubbles: true })); document.querySelector('#p-hl [data-hl-size="1"]').click(); });
+  a = await drag(at(70, y(1)), at(145, y(1)));
+  t.is(a && a.color, '#76ff03', 'any other color');
   t.ok(await t.run(() => document.querySelector('#p-width').closest('label').hidden), 'no line width to set: it\'s as high as its line');
   await t.run((id) => { PE.app.setTool('select'); PE.app.select(id); }, a.id); await t.wait(100);
   t.is(await t.run(() => document.querySelector('#p-text').value), 'ALL WORK SHALL', 'picked: its words are in Properties');

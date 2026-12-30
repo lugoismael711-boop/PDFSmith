@@ -15,6 +15,7 @@
     pan: ['hand', 'Pan', 'Pan (H, or hold Space)'],
     pen: ['pen', 'Pen', 'Pen (P) — pressure-sensitive with a smart pen'],
     write: ['write', 'Write', 'Write (W) — tap where the note goes: write big on a pad and it\'s placed small and neat, or turned into text'],
+    seltext: ['seltext', 'Select Text', 'Select Text (Shift+T): drag over words on the sheet, or tap one, then Copy (Ctrl+C)'],
     texthl: ['texthl', 'Highlight Text', 'Highlight Text (Shift+H): drag over words and they\'re highlighted, line by line, or tap one word'],
     highlight: ['highlight', 'Highlighter', 'Highlighter (I): freehand, over anything'],
     eraser: ['eraser', 'Eraser', "Eraser (X) — drag over markups; a pen's eraser end works anytime"],
@@ -141,7 +142,7 @@
     ]],
     ['edit', 'Edit', [
       ['action:undo', 'Undo', 'Ctrl+Z'], ['action:redo', 'Redo', 'Ctrl+Y'], '-',
-      ['action:copy', 'Copy', 'Ctrl+C'], ['action:paste', 'Paste', 'Ctrl+V'], ['selectbox', 'Select Multiple'], ['action:select-all-page', 'Select all on this sheet', 'Ctrl+A'], ['action:find', 'Find…', 'Ctrl+F'], '-',
+      ['action:copy', 'Copy', 'Ctrl+C'], ['action:paste', 'Paste', 'Ctrl+V'], ['seltext', 'Select Text', 'Shift+T'], ['selectbox', 'Select Multiple'], ['action:select-all-page', 'Select all on this sheet', 'Ctrl+A'], ['action:find', 'Find…', 'Ctrl+F'], '-',
       ['action:flatten', 'Flatten…'], ['action:unflatten', 'Unflatten…'], ['action:clear-markups', 'Delete all markups…'],
     ]],
     ['view', 'View', [
