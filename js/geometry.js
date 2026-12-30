@@ -675,6 +675,12 @@
     return out.filter((x) => x.length);
   }
 
+  /** Highlighted words: a box of four corners for each line of them (its start's top, its end's top, its end's foot, its start's). */
+  function quadsOf(a) {
+    const p = a.points || [], out = [];
+    for (let k = 0; k + 3 < p.length; k += 4) out.push(p.slice(k, k + 4));
+    return out;
+  }
   /** A markup's look, small, in the box x, y, w, h: a legend's symbol for it. */
   function symbolOps(sm, x, y, w, h, paths, opacity) {
     const st = (sm && sm.style) || {}, t = sm && sm.type;
@@ -684,7 +690,7 @@
     const base = { stroke, width: wid, opacity: o, fill: null, fillOpacity: 1, dash: st.dash ? [wid * 3 + 1, wid * 2 + 1] : null, cap: 'round' };
     const r = { x, y, w, h }, mid = y + h / 2;
     const LINES = new Set(['line', 'arrow', 'length', 'polylength', 'polyline', 'dimension', 'pen', 'angle', 'perimeter', 'calibrate']);
-    if (t === 'highlight') paths.push({ ...base, width: h * 0.7, opacity: Math.min(o, 0.5), dash: null, cap: 'butt', cmds: [['M', x, mid], ['L', x + w, mid]], blend: 'multiply' });
+    if (t === 'highlight' || t === 'texthl') paths.push({ ...base, width: h * 0.7, opacity: Math.min(o, 0.5), dash: null, cap: 'butt', cmds: [['M', x, mid], ['L', x + w, mid]], blend: 'multiply' });
     else if (LINES.has(t)) {
       paths.push({ ...base, cmds: [['M', x, mid], ['L', x + w, mid]] });
       if (t === 'arrow' || t === 'dimension') paths.push({ ...base, dash: null, fill: stroke, fillOpacity: o, cmds: arrowCmds([x + w, mid], [x, mid], Math.max(3, h * 0.5)) });
@@ -818,6 +824,16 @@
           } else if (sp.length === 1) paths.push({ ...base, fill: null, cmds: [['M', sp[0][0], sp[0][1]], ['L', sp[0][0] + 0.01, sp[0][1]]] });
           else paths.push({ ...base, fill: null, cmds: smoothCmds(sp), blend: a.type === 'highlight' ? 'multiply' : null });
         }
+        break;
+      }
+      case 'texthl': {
+        // one shape of all its lines, all drawn the same way round: where two meet it's no darker
+        const cmds = [];
+        for (const q of quadsOf(a)) {
+          const turn = q.reduce((n, c, k) => n + c[0] * q[(k + 1) % 4][1] - q[(k + 1) % 4][0] * c[1], 0);
+          cmds.push(...polyCmds(turn < 0 ? q.slice().reverse() : q, true));
+        }
+        paths.push({ ...base, stroke: null, width: 0, dash: null, fill: stroke, fillOpacity: opacity, cmds, blend: 'multiply' });
         break;
       }
       case 'line':
@@ -1399,7 +1415,7 @@
   }
 
   const TYPE_NAMES = {
-    pen: 'Pen', highlight: 'Highlight', line: 'Line', arrow: 'Arrow', rect: 'Rectangle', ellipse: 'Ellipse',
+    pen: 'Pen', highlight: 'Highlight', texthl: 'Highlight Text', line: 'Line', arrow: 'Arrow', rect: 'Rectangle', ellipse: 'Ellipse',
     cloud: 'Cloud', polycloud: 'Cloud+', polyline: 'Polyline', polygon: 'Polygon', text: 'Text Box',
     callout: 'Callout', stamp: 'Stamp', length: 'Length', polylength: 'Polylength', perimeter: 'Perimeter',
     area: 'Area', count: 'Count', volume: 'Volume', diameter: 'Diameter', angle: 'Angle', dimension: 'Dimension',
@@ -1407,7 +1423,7 @@
   };
 
   PE.geo = {
-    dist, bbox, rectFrom, polyLength, polyArea, centroid, distToSeg, pointInPoly, textWidth, wrapText, simplify, strokesOf, fontCss, faceOf, tidyInk, inkLines,
+    dist, bbox, rectFrom, polyLength, polyArea, centroid, distToSeg, pointInPoly, textWidth, wrapText, simplify, strokesOf, quadsOf, fontCss, faceOf, tidyInk, inkLines,
     shapeOps, spaceLabel, spaceTag, spaceTags, markupBBox, hitTest, cmdsToD, flatten, measure, attachmentIcon, leaderExt, labelReach, PUNCH_COLORS, fmtLength, fmtArea, fmtVolume, fmtFtIn, parseLength, netArea,
     UNITS, SCALE_PRESETS, DEFAULT_SCALE, MEASURE_TYPES, TYPE_NAMES, stampLayout, STAMP_SIZES, headsOf, END_TYPES, HEADS, NO_SEQ, textX0,
   };

@@ -326,6 +326,7 @@ textarea { resize: vertical; width: 100%; }
 #pages .page { cursor: default; }
 #viewer.panning, #viewer.panning svg, #viewer.panning #pages { cursor: grabbing !important; }
 #viewer.tool-draw svg { cursor: crosshair; }
+#viewer.tool-words svg { cursor: text; }
 #viewer.tool-eraser svg { cursor: cell; }
 #viewer.tool-select svg { cursor: default; }
 #viewer svg .hover-target { cursor: move; }

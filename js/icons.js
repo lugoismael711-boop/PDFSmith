@@ -23,6 +23,7 @@
     hand: '<path d="M8 12V6a1.5 1.5 0 013 0v5M11 11V4.5a1.5 1.5 0 013 0V11M14 11V6a1.5 1.5 0 013 0v7c0 4-2.5 7-6 7s-5-2-6.5-4.5L3 12.5a1.5 1.5 0 012.5-1.5L8 14"/>',
     pen: '<path d="M4 20l1-4L16 5l3 3L8 19z"/><path d="M14 7l3 3"/>',
     highlight: '<path d="M9 14l-3 3v3h3l3-3"/><path d="M9 14l7-9 3 3-7 9z"/><path d="M3 21h18" opacity=".5" stroke-width="3"/>',
+    texthl: '<path d="M2 12h20" opacity=".42" stroke-width="11" stroke-linecap="butt"/><path d="M7.2 19L12 5l4.8 14M8.9 14.2h6.2"/>',
     eraser: '<path d="M16.5 3.5l4 4L10 18H6l-3-3z"/><path d="M11 9l4 4"/><path d="M10 21h11"/>',
     dimension: '<path d="M3 17h18"/><path d="M6.5 14L3 17l3.5 3M17.5 14L21 17l-3.5 3"/><rect x="7" y="5" width="10" height="6" rx="1"/>',
     panelleft: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/><path d="M4.5 8h3M4.5 11h3" opacity=".7"/>',

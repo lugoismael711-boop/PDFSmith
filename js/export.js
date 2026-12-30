@@ -530,7 +530,7 @@
   }
 
   const ANNOT_TYPE = {
-    pen: 'Ink', highlight: 'Ink', line: 'Line', arrow: 'Line', length: 'Line', rect: 'Square', ellipse: 'Circle',
+    pen: 'Ink', highlight: 'Ink', texthl: 'Highlight', line: 'Line', arrow: 'Line', length: 'Line', rect: 'Square', ellipse: 'Circle',
     cloud: 'Polygon', polycloud: 'Polygon', polygon: 'Polygon', area: 'Polygon', polyline: 'PolyLine',
     polylength: 'PolyLine', perimeter: 'PolyLine', text: 'FreeText', callout: 'FreeText', stamp: 'Stamp', count: 'Circle',
     volume: 'Polygon', diameter: 'Circle', angle: 'PolyLine', dimension: 'Line', image: 'Stamp', attachment: 'FileAttachment',
@@ -873,6 +873,12 @@
           case 'pen':
           case 'highlight':
             d.InkList = PE.geo.strokesOf({ points: pts, breaks: a.breaks }).map(flat);
+            break;
+          case 'texthl':
+            // (its corners in the order Acrobat and Bluebeam write them: top left, top right, bottom left, bottom right)
+            d.QuadPoints = PE.geo.quadsOf({ points: pts }).flatMap((q) => flat([q[0], q[1], q[3], q[2]]));
+            delete d.BS;
+            if (!contents) contents = a.text || ''; // the words, where there's no note
             break;
           case 'dimension': {
             // a line whose caption is the typed value (shown by Bluebeam and Acrobat)
@@ -1265,7 +1271,7 @@
       for (const e of entries) {
         if (!e.d || e.d.has(N('IRT'))) continue;
         const st = subtypeOf(e.d);
-        if (!IMPORTABLE.has(st) || ((st === 'Stamp' || st === 'Link') && !e.d.has(N(APP_KEY)))) continue;
+        if (!IMPORTABLE.has(st) || ((st === 'Stamp' || st === 'Link') && !e.d.has(N(APP_KEY))) || (st === 'Highlight' && !quadsIn(e.d))) continue;
         if (e.key && keep.has(e.key)) continue;
         if (e.key && patched.has(e.key)) {
           repliesGone.add(e.key);
@@ -1818,7 +1824,7 @@
         const copied = plan.swap.some((x) => x !== w && x.src === w.src && x.from === w.from) ? twinPage(doc, sheet.node, () => true) : sheet;
         const stay = annotsOf(doc, page).filter((e) => !ofDrawing(e.d));
         // markups this app can't change (another program's sticky notes, stamps) follow the drawing when it moved
-        if (w.map) for (const { d } of stay) if (!IMPORTABLE.has(subOf(d)) || (subOf(d) === 'Stamp' && !d.has(N(APP_KEY)))) moveRect(doc.context, d, w.map);
+        if (w.map) for (const { d } of stay) if (!IMPORTABLE.has(subOf(d)) || (subOf(d) === 'Stamp' && !d.has(N(APP_KEY))) || (subOf(d) === 'Highlight' && !quadsIn(d))) moveRect(doc.context, d, w.map);
         putDrawing(doc, page, copied, stay.map((e) => e.raw), plan.rev.id);
         if (w.tag) writeFloor(doc, page, w.tag, font);
       }
@@ -2075,7 +2081,14 @@
    * (and their popups / replies) removed, so they are not drawn twice.
    * Other programs' links, form fields and unsupported markups are left untouched (PDFSmith's own links come back).
    * ------------------------------------------------------------------ */
-  const IMPORTABLE = new Set(['Square', 'Circle', 'Line', 'PolyLine', 'Polygon', 'Ink', 'FreeText', 'Stamp', 'FileAttachment', 'Link']);
+  const IMPORTABLE = new Set(['Square', 'Circle', 'Line', 'PolyLine', 'Polygon', 'Ink', 'Highlight', 'FreeText', 'Stamp', 'FileAttachment', 'Link']);
+
+  /** A text highlight's lines, four corners each, or null when it doesn't say (one like that stays in the PDF as it is). */
+  function quadsIn(d) {
+    const q = d.lookup(PDFName.of('QuadPoints'));
+    const l = q instanceof PDFArray ? q.asArray().map((x) => (x instanceof PDFNumber ? x : d.context.lookup(x))) : [];
+    return l.length >= 8 && l.length % 8 === 0 && l.every((x) => x instanceof PDFNumber) ? l.map((x) => x.asNumber()) : null;
+  }
 
   async function extractMarkups(bytes) {
     const doc = await PDFDocument.load(bytes, { ignoreEncryption: true, updateMetadata: false });
@@ -2155,6 +2168,8 @@
       if (js) { try { json = JSON.parse(js); } catch (e) { json = null; } }
       if (st === 'Stamp' && !json) return null; // keep other programs' image stamps as they are
       if (st === 'Link' && !(json && json.markup && json.markup.type === 'link')) return null; // and their links
+      const quads = st === 'Highlight' ? quadsIn(d) : null;
+      if (st === 'Highlight' && !quads) return null; // (it doesn't say where it is: left as it is)
       const bs = look(d, 'BS');
       const border = nums(look(d, 'Border'));
       let width = bs instanceof PDFDict ? numOf(look(bs, 'W')) : border ? border[2] : undefined;
@@ -2182,6 +2197,7 @@
         l: nums(look(d, 'L')),
         cl: nums(look(d, 'CL')),
         ink: ink ? ink.map((s) => nums(s) || []) : null,
+        quads,
         le,
         cloud: be instanceof PDFDict && nameOf(look(be, 'S')) === 'C',
         color: nums(look(d, 'C')),

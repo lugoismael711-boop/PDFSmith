@@ -15,7 +15,8 @@
     pan: ['hand', 'Pan', 'Pan (H, or hold Space)'],
     pen: ['pen', 'Pen', 'Pen (P) — pressure-sensitive with a smart pen'],
     write: ['write', 'Write', 'Write (W) — tap where the note goes: write big on a pad and it\'s placed small and neat, or turned into text'],
-    highlight: ['highlight', 'Highlight', 'Highlighter (I)'],
+    texthl: ['texthl', 'Highlight Text', 'Highlight Text (Shift+H): drag over words and they\'re highlighted, line by line, or tap one word'],
+    highlight: ['highlight', 'Highlighter', 'Highlighter (I): freehand, over anything'],
     eraser: ['eraser', 'Eraser', "Eraser (X) — drag over markups; a pen's eraser end works anytime"],
     line: ['line', 'Line', 'Line (L) — Shift snaps 45°'],
     arrow: ['arrow', 'Arrow', 'Arrow (A)'],
@@ -155,7 +156,7 @@
       ['action:attachments', 'Attachments'], ['action:file-trades', 'Trades in this file…'], ['action:file-cons', 'Contractors in this file…'], ['action:reload-markups', 'Reload markups from the PDF…'], ['action:lengths-to-dimensions', 'Lengths into dimensions…'],
     ]],
     ['tools', 'Tools', [
-      '#Draw', ['pen'], ['write'], ['highlight'], ['eraser'],
+      '#Draw', ['pen'], ['write'], ['texthl'], ['highlight'], ['eraser'],
       '#Shapes and clouds', ['line'], ['arrow'], ['rect'], ['ellipse'], ['polyline'], ['polygon'], ['cloud'], ['polycloud'],
       '#Text', ['text'], ['callout'], ['stamp'], ['legend'],
       '#Measure', ['length'], ['polylength'], ['dimension'], ['perimeter'], ['area'], ['arearect'], ['volume'], ['count'], ['diameter'], ['angle'], ['calibrate'], ['viewport'],
@@ -183,7 +184,7 @@
   ];
   // the strip on the right: a button for each kind of tool — the one used last; its corner says there are more (null: a line)
   const GROUPS = [
-    ['text'], ['pen', 'write', 'eraser'], ['highlight'], ['callout'], ['cloud', 'polycloud'], ['rect', 'ellipse', 'line', 'arrow', 'polyline', 'polygon'], ['stamp'], ['photopin', 'image', 'action:add-photo'], ['punch'], null,
+    ['text'], ['pen', 'write', 'eraser'], ['texthl', 'highlight'], ['callout'], ['cloud', 'polycloud'], ['rect', 'ellipse', 'line', 'arrow', 'polyline', 'polygon'], ['stamp'], ['photopin', 'image', 'action:add-photo'], ['punch'], null,
     ['length', 'polylength', 'dimension', 'perimeter'], ['area', 'arearect', 'volume'], ['count', 'legend'], ['angle', 'diameter'], ['calibrate', 'viewport'], null,
     ['space', 'spacerect'],
   ];

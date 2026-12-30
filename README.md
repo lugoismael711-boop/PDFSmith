@@ -91,7 +91,7 @@ the program its version.
 | Area | What you get |
 | --- | --- |
 | **Viewing** | **One sheet at a time** (how a drawing opens; **swipe left or right to change sheets**, with two fingers on a touchpad or a finger on the screen; ‹ ›, **Ctrl+← / →**, arrow keys and Page Up/Down do too; **two fingers up and down on a touchpad, and the mouse wheel, zoom** there, about the pointer, like Bluebeam) or continuous scrolling (**View › Continuous**). **Pinch on a trackpad** to zoom with your fingers; press the wheel and drag to pan, anywhere. Hide either side panel with the toolbar buttons at each end or the `[` and `]` keys; the drawing refits to the space. Page thumbnails, fit width/page, Ctrl+wheel zoom around the cursor, pan (Space/H/middle mouse), light and dark themes |
-| **Markups** | Text boxes and callouts in **bold**, *italic*, and Helvetica, Times or Courier (Properties › Font, B, I; Bluebeam keeps them), aligned left, center or right. Lines, arrows, polylines and dimensions with the **ends** you pick (arrows, dots, ticks…), and markups **numbered** as you make them (1, 2, 3… or RFI-001…); see [Line ends, alignment and numbering](#line-ends-text-alignment-and-numbered-markups). Pen, **Write** (a pad to write notes big and place them small and neat, or turn handwriting into text; see [Writing notes by hand](#writing-notes-by-hand-write)), highlighter, line, arrow, rectangle, ellipse, revision cloud, Cloud+ (polygon cloud), polyline, polygon, text box, callout, **stamps**: 20 standard ones (Approved, Approved as Noted, Revise and Resubmit, Rejected, Submittal Review with its checkboxes…) and your own, made in the **Stamp Studio** (see [Stamps](#stamps)). **Dimension** (Shift+D) draws a dimension line with arrows: when you lift the pen, a box opens to type its value (such as `8'-6"`) or leave it blank. Tap a selected dimension again to change the value |
+| **Markups** | Text boxes and callouts in **bold**, *italic*, and Helvetica, Times or Courier (Properties › Font, B, I; Bluebeam keeps them), aligned left, center or right. Lines, arrows, polylines and dimensions with the **ends** you pick (arrows, dots, ticks…), and markups **numbered** as you make them (1, 2, 3… or RFI-001…); see [Line ends, alignment and numbering](#line-ends-text-alignment-and-numbered-markups). Pen, **Write** (a pad to write notes big and place them small and neat, or turn handwriting into text; see [Writing notes by hand](#writing-notes-by-hand-write)), **Highlight Text** (drag over words; see [Highlighting text](#highlighting-text)), freehand highlighter, line, arrow, rectangle, ellipse, revision cloud, Cloud+ (polygon cloud), polyline, polygon, text box, callout, **stamps**: 20 standard ones (Approved, Approved as Noted, Revise and Resubmit, Rejected, Submittal Review with its checkboxes…) and your own, made in the **Stamp Studio** (see [Stamps](#stamps)). **Dimension** (Shift+D) draws a dimension line with arrows: when you lift the pen, a box opens to type its value (such as `8'-6"`) or leave it blank. Tap a selected dimension again to change the value |
 | **Measurement** | Calibrate from a known dimension or pick a preset scale (architectural, engineering, metric), per page or all pages; measuring on a sheet with no scale asks for one, like Bluebeam. **Viewports** give a detail drawn at another scale its own scale (see [Viewports](#viewports-details-at-another-scale)), saved in the PDF for Bluebeam. Length, polylength, perimeter, area (polygon or rectangle), volume (area × depth, in cubic yards for imperial), diameter (with circle area), angle and count. Cutouts subtract openings from areas and volumes. Feet-inches output to 1/16" |
 | **Editing** | Select, move, reshape with vertex handles, nudge with arrow keys, copy and paste where you tap (see [Moving, copying and pasting](#moving-copying-and-pasting)), duplicate, undo/redo, color, fill, line width, opacity, dash, font size. **Select several at once** (**Select Multiple**, Shift-click, Ctrl+A) to move, restyle, delete or flatten them together, **Lock** markups so they can't be moved or changed by accident, and **Flatten** markups into the drawing; see [Selecting several markups](#selecting-several-markups), [Locking markups](#locking-markups) and [Flatten](#flatten) |
 | **Markups list** | Sortable and filterable table with subject, sheet/page label, label, measurement, author, date, status and comment, plus live totals. **Column filters** like Bluebeam's: tick the subjects, pages, colors, statuses… to show, and **Select all** selects every markup the list shows; see [Picking markups from the list](#picking-markups-from-the-list) |
@@ -2144,6 +2144,23 @@ ones you draw. Each click is one **Undo** step.
   the text there.
 - **Coming back:** bold, italic, Times and Courier set in Bluebeam come back into PDFSmith.
 
+## Highlighting text
+
+**Highlight Text** (the **A** with a band behind it, on the tools' strip at the right; **Tools › Highlight Text**; Shift+H) highlights the
+words themselves:
+
+- **Drag over the words**, with a finger, the Pencil or the mouse. Whole words are taken, line by line as they read, and the next
+  column of notes stays out of it. Started in the margin, it takes the line from its first word. Turned lettering works too.
+- **Tap a word** for just that one.
+- The tool stays on for the next. Its **color** is in Properties; it's kept for the next ones.
+- The same words again: *Highlighted already*, with **Take it off**. More of the line over a highlight takes its place.
+- The words are in the **Markups list** (Label), in Properties and in the Excel export, so what you highlighted can be read as a list.
+- A **scanned sheet** is a picture: its words have to be [read](#reading-scanned-sheets) first, and the message that says so has the
+  button.
+
+The PDF gets a text highlight of its own kind, as Bluebeam's and Acrobat's are, and text highlights made there can be changed here.
+The freehand **Highlighter** (I) is under the same button (tap it again), for anything that isn't words.
+
 ## Writing notes by hand: Write
 
 Writing small on a plan with a finger or the Pencil comes out hard to read. **Write** (under **Pen**
@@ -2377,7 +2394,7 @@ on your other devices, and in Bluebeam's own search. The drawing looks just the 
 
 On iPad, **tap with two fingers to undo** and with three fingers to redo, on the drawing and when
 marking up a photo. **Help › Keyboard shortcuts** has the full list. The common ones are V select,
-P pen, W write (the handwriting pad), C cloud, T text, Q callout, S stamp, M length, Shift+R area,
+P pen, Shift+H highlight text, W write (the handwriting pad), C cloud, T text, Q callout, S stamp, M length, Shift+R area,
 O count, Ctrl+F find, Ctrl+Z undo and Ctrl+S save. With a shape half drawn (a space, an area, a polyline…), **Ctrl+Z**
 takes back its last point and **Ctrl+Y** puts it back. Shift-click adds a markup to the selection, and Ctrl+A selects
 every markup on the page. Shift+L places a legend. **Ctrl+← / Ctrl+→** go to the previous / next page,
@@ -2410,7 +2427,7 @@ in either view. **Alt+←** goes back after following a link to another sheet.
 
 - Bluebeam keeps a count as its own grouped object. Counts saved from here open as separate
   numbered circles, each with "Count n of N" in its comment.
-- Bluebeam sticky notes, its own image stamps, text highlights/strikeouts and its own count markups
+- Bluebeam sticky notes, its own image stamps, underlined and struck-out text and its own count markups
   open as view-only. They stay in the PDF and are saved back unchanged.
 - Photos and files added in Bluebeam open in PDFSmith when they are file attachments in the PDF.
   Images placed with Bluebeam's own tools are view-only here (see above).

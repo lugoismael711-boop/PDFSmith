@@ -168,6 +168,7 @@
   const DEFAULT_STYLES = {
     pen: { stroke: '#e53935', width: 2, opacity: 1, pressure: true },
     highlight: { stroke: '#ffd600', width: 14, opacity: 0.5 },
+    texthl: { stroke: '#ffd600', width: 0, opacity: 0.5 },
     line: { stroke: '#e53935', width: 2, opacity: 1 },
     arrow: { stroke: '#e53935', width: 2, opacity: 1 },
     rect: { stroke: '#e53935', width: 2, opacity: 1, fill: null, fillOpacity: 0.3 },
@@ -237,6 +238,7 @@
     photopin: 'Photo Pin: tap the spot — take as many photos as you like, then ✓ Done · tap a pin to see its photos or add more, drag it to move it',
     space: 'Space: tap each corner like a polyline · tap the first corner, double-tap or ✓ Done to finish · it snaps to the walls',
     spacerect: 'Space: drag a rectangle over the room or area',
+    texthl: 'Highlight Text: drag over the words, down the lines too · tap a word for just that one · its color is in Properties',
     viewport: 'Viewport: drag a box around a detail drawn at its own scale — measurements you start inside it use that scale',
     legend: 'Legend: tap where it goes — it lists the markups on this sheet (or every sheet) with their symbol, count and quantity, and keeps up',
     link: 'Link: drag a box over a callout or a note, then pick the sheet it goes to · tap a link to select it: drag it to move it, a corner to resize it · with Select or Pan, a tap on a link goes to its sheet',
@@ -306,7 +308,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.99.86';
+  const APP_VERSION = '1.99.87';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -612,7 +614,7 @@
     });
   }
 
-  const IMPORT_SUBTYPES = new Set(['Square', 'Circle', 'Line', 'PolyLine', 'Polygon', 'Ink', 'FreeText', 'Stamp', 'FileAttachment']);
+  const IMPORT_SUBTYPES = new Set(['Square', 'Circle', 'Line', 'PolyLine', 'Polygon', 'Ink', 'Highlight', 'FreeText', 'Stamp', 'FileAttachment']);
   async function hasMarkups(doc) {
     for (let i = 1; i <= doc.numPages; i++) {
       const anns = await (await doc.getPage(i)).getAnnotations();
@@ -1217,6 +1219,15 @@
         const hl = /highlight/i.test(it.subj) || (op < 0.75 && style.width >= 6);
         return (it.ink || []).map((s) => pairs(s)).filter((p) => p.length).map((pts) => ({ ...base, type: hl ? 'highlight' : 'pen', points: pts, style: { ...style }, subject: it.subj || (hl ? 'Highlight' : 'Pen') }));
       }
+      case 'Highlight': {
+        // each line's four corners: across its top then across its foot (as most write them), or round it
+        const q = pairs(it.quads), pts = [];
+        for (let k = 0; k + 3 < q.length; k += 4) {
+          const [a, b, c, d] = q.slice(k, k + 4), across = (b[0] - a[0]) * (d[0] - c[0]) + (b[1] - a[1]) * (d[1] - c[1]) > 0;
+          pts.push(a, b, ...(across ? [d, c] : [c, d]));
+        }
+        return one('texthl', pts, { style: { stroke: pdfColor(it.color) || '#ffd600', width: 0, opacity: op }, subject: it.subj || 'Highlight' });
+      }
       case 'Stamp':
         return one('stamp', box(false));
       case 'FileAttachment': {
@@ -1345,7 +1356,8 @@
           if (m.type === 'legend') points = (() => { const r = it.rect; const a = pg.vp.convertToViewportPoint(r[0], r[1]), b = pg.vp.convertToViewportPoint(r[2], r[3]); return [[Math.min(a[0], b[0]), Math.min(a[1], b[1])].map(r2)]; })();
           if (m.type === 'stamp' || m.type === 'image' || m.type === 'attachment') points = (() => { const r = it.rect; const a = pg.vp.convertToViewportPoint(r[0], r[1]), b = pg.vp.convertToViewportPoint(r[2], r[3]); return [[Math.min(a[0], b[0]), Math.min(a[1], b[1])], [Math.max(a[0], b[0]), Math.max(a[1], b[1])]].map((p) => p.map(r2)); })();
           const comment = MEASURE_SET.has(m.type) ? (it.contents || '').split('\n').slice(1).join('\n') : m.type === 'text' || m.type === 'callout' || m.type === 'stamp' ? m.comment
-            : m.type === 'image' ? String(it.contents || '').replace(/\r\n?/g, '\n').replace(/\n?Space: [^\n]*$/, '') : it.contents;
+            : m.type === 'image' ? String(it.contents || '').replace(/\r\n?/g, '\n').replace(/\n?Space: [^\n]*$/, '')
+              : m.type === 'texthl' && it.contents === (m.text || '') ? '' : it.contents;
           res = [{
             ...m, points, holes, subject: it.subj || m.subject, author: it.author || m.author, comment: comment == null ? m.comment : comment,
             text: m.type === 'text' || m.type === 'callout' ? g.text : m.text,
@@ -2383,7 +2395,7 @@
       }
       const g = geo(a);
       const svg = a.type === 'image' ? photoFrameSVG(a, g) : opsToSVG(g.ops, a.id);
-      if (a.type === 'highlight') hl += svg;
+      if (a.type === 'highlight' || a.type === 'texthl') hl += svg; // (under the ink: the letters stay black)
       else main += svg;
       if (hasBadge(a)) withPhotos.push(a);
     }
@@ -2904,7 +2916,7 @@
   }
 
   function handlePoints(a) {
-    if (a.type === 'pen' || a.type === 'highlight' || a.type === 'legend') return [];
+    if (a.type === 'pen' || a.type === 'highlight' || a.type === 'texthl' || a.type === 'legend') return [];
     if (a.type === 'image' || a.type === 'viewport' || a.type === 'link') return photoCorners(a);
     if (a.type === 'punch' || a.type === 'photopin') return [];
     return a.points;
@@ -3006,7 +3018,7 @@
     if (!pg) return;
     const ops = G.shapeOps(expandDraft(d), { scale: scaleFor(d.page, d), preview: true });
     const svg = opsToSVG(ops);
-    if (d.type === 'highlight') pg.layers.hlDraft.innerHTML = svg;
+    if (d.type === 'highlight' || d.type === 'texthl') pg.layers.hlDraft.innerHTML = svg;
     else pg.layers.draft.innerHTML = svg;
     if (MULTI_TOOLS.has(d.type) || d.clickMode) {
       const k = 1 / state.scale;
@@ -3790,6 +3802,8 @@
     viewer.classList.toggle('tool-select', t === 'select');
     viewer.classList.toggle('tool-draw', t !== 'pan' && t !== 'select' && t !== 'eraser');
     viewer.classList.toggle('tool-eraser', t === 'eraser');
+    viewer.classList.toggle('tool-words', t === 'texthl');
+    if (t === 'texthl' && state.pages.length) pageWords(state.current).catch(() => {}); // (its words ready for the first drag)
     if (t !== 'cutout') state.cutoutTarget = null;
     // Select and Select Multiple keep what's selected (one markup, or the group)
     if (t !== 'select' && t !== 'selectbox' && t !== 'cutout' && (state.sel || state.multi)) {
@@ -4076,7 +4090,7 @@
    *  its lift never came — what it drew is kept (dropTouch: one a finger drew is let go). */
   function closeOpenStroke(dropTouch, onlyType) {
     const dg = state.drag, d = state.draft;
-    if (!dg || dg.kind !== 'draw' || !d || d.clickMode || (d.type !== 'pen' && d.type !== 'highlight')) return;
+    if (!dg || dg.kind !== 'draw' || !d || d.clickMode || (d.type !== 'pen' && d.type !== 'highlight' && d.type !== 'texthl')) return;
     if (onlyType && dg.pointerType !== onlyType) return;
     state.drag = null;
     state.draft = null;
@@ -4174,6 +4188,7 @@
   }
 
   async function finishDrag(d, p) {
+    if (d.type === 'texthl') return wordsDone(d);
     const tiny = G.dist(d.points[0], p) < 3 / state.scale;
     if (d.type === 'pen' || d.type === 'highlight') {
       notePenRun(place(newMarkup(d)));
@@ -8497,7 +8512,7 @@
    * per grab bar…); finishes are checked off on the space itself. */
   const CM_SKIP_TYPES = new Set(['space', 'calibrate', 'punch', 'photopin', 'image', 'attachment', 'viewport', 'legend', 'link']);
   // markups still named after their tool (Pen, Text Box, Length…) are notes and measurements: their columns start hidden
-  const CM_QUIET_TYPES = ['pen', 'highlight', 'text', 'callout', 'dimension', 'length', 'polylength', 'perimeter', 'area', 'volume', 'diameter', 'angle', 'line', 'arrow', 'polyline'];
+  const CM_QUIET_TYPES = ['pen', 'highlight', 'texthl', 'text', 'callout', 'dimension', 'length', 'polylength', 'perimeter', 'area', 'volume', 'diameter', 'angle', 'line', 'arrow', 'polyline'];
   /** A room's finishes, for who tracks them: off (finOn) until one is written in the file, or ticked in Columns…; then
    *  every room (a space with no spaces inside it) is expected to have it. */
   const FINISHES = [['floor', 'Floor finish'], ['wall', 'Wall finish'], ['base', 'Base'], ['ceiling', 'Ceiling']];
@@ -16556,7 +16571,7 @@
    * what you see is dragged by its outline, so the drawing can still be scrolled — or held for a moment first: that picks
    * up whatever is there. */
   const CLOSED_TYPES = new Set(['space', 'polygon', 'polycloud', 'area', 'volume', 'perimeter']);
-  const BOXY_TYPES = new Set(['rect', 'ellipse', 'cloud', 'text', 'callout', 'stamp', 'image', 'attachment', 'legend', 'pen', 'highlight', 'diameter']);
+  const BOXY_TYPES = new Set(['rect', 'ellipse', 'cloud', 'text', 'callout', 'stamp', 'image', 'attachment', 'legend', 'pen', 'highlight', 'texthl', 'diameter']);
   function grabs(a, p, e, held) {
     const g = geo(a), b = g.bbox, tol = reach(e, 5) / state.scale, inBox = p[0] >= b.x && p[0] <= b.x + b.w && p[1] >= b.y && p[1] <= b.y + b.h;
     const closed = CLOSED_TYPES.has(a.type), inside = closed ? G.pointInPoly(p, a.points) : BOXY_TYPES.has(a.type) && inBox;
@@ -17017,6 +17032,11 @@
       return;
     }
     if (MULTI_TOOLS.has(t)) return multiPointTap(i, p, e, snapped);
+    if (t === 'texthl') {
+      state.draft = { type: t, page: i, points: [], style: draftStyle(t), from: p, last: p, to: p, tol: reach(e, 6) / state.scale };
+      state.drag = { kind: 'draw', page: i, pointerId: e.pointerId, pointerType: e.pointerType };
+      return pickWords(state.draft);
+    }
     if (DRAG_TOOLS.has(t)) {
       if (d && d.clickMode && d.page === i) {
         if (d.type === 'spacerect') p = snapBox(i, boxFrom(d.points[0]), pagePoint(e, i), e) || p;
@@ -17464,6 +17484,9 @@
             else if (q.length > 2 && last.length > 2) last[2] = Math.max(last[2], q[2]);
           }
         }
+      } else if (d.type === 'texthl') {
+        if (dg && dg.kind === 'draw') { d.to = p; pickWords(d); }
+        return;
       } else if (d.type === 'count') {
         return;
       } else if (MULTI_TOOLS.has(d.type)) {
@@ -17703,7 +17726,7 @@
   state.snap = store.get('pe:snap', { markup: true, drawing: true });
   state.repeatTool = store.get('pe:repeat', true);
   const SNAP_PX = 10;
-  const NO_SNAP_TOOLS = new Set(['pen', 'highlight', 'eraser', 'count', 'stamp', 'text', 'select', 'selectbox', 'pan', 'image', 'punch', 'photopin']);
+  const NO_SNAP_TOOLS = new Set(['pen', 'highlight', 'texthl', 'eraser', 'count', 'stamp', 'text', 'select', 'selectbox', 'pan', 'image', 'punch', 'photopin']);
   const CELL = 16;
   const cellKey = (gx, gy) => (gx + 4096) * 8192 + (gy + 4096);
   const contentIndex = new Map(); // page -> line segments of the PDF drawing, bucketed in a grid
@@ -18046,6 +18069,8 @@
       case 'pen':
       case 'highlight':
         if (P.length) { pt(P[0]); pt(P[P.length - 1]); }
+        break;
+      case 'texthl': // (nothing on it to measure from)
         break;
       case 'count':
       case 'punch':
@@ -19112,12 +19137,12 @@
   const STYLE_FOR = {
     stroke: (t) => t !== 'punch', // a pin's colour is its status
     fill: (t) => FILL_TYPES.has(t),
-    width: (t) => t !== 'calibrate' && t !== 'punch' && t !== 'photopin',
+    width: (t) => t !== 'calibrate' && t !== 'punch' && t !== 'photopin' && t !== 'texthl',
     font: (t) => FONT_TYPES.has(t),
     face: (t) => t === 'text' || t === 'callout',
     align: (t) => t === 'text' || t === 'callout',
     ends: (t) => G.END_TYPES.has(t),
-    dash: (t) => !['text', 'stamp', 'count', 'highlight', 'punch', 'photopin'].includes(t),
+    dash: (t) => !['text', 'stamp', 'count', 'highlight', 'texthl', 'punch', 'photopin'].includes(t),
     pressure: (t) => t === 'pen',
     depth: (t) => t === 'volume',
   };
@@ -19251,7 +19276,7 @@
       P.comment.placeholder = a.punch ? 'What needs to be fixed?' : described ? 'Describe this photo…' : 'Add a note…';
       if (document.activeElement !== P.text) P.text.value = a.text || '';
       P.status.value = a.status || '';
-      $('#p-text-wrap').hidden = !(TEXT_TYPES.has(a.type) || a.type === 'dimension');
+      $('#p-text-wrap').hidden = !(TEXT_TYPES.has(a.type) || a.type === 'dimension' || (a.type === 'texthl' && a.text));
       $('#to-dimension-row').hidden = a.type !== 'length';
       const m = G.measure(a, scaleFor(a.page, a));
       const mb = $('#p-measure');
@@ -21619,7 +21644,7 @@
     return fl && fl.key === `F${f0}` ? floorTitle(s, f) : s;
   }
   // what's marked for tracking (a count, an outline named Vanity, a length of Base): not a note, a cloud, a stamp, a bare line
-  const NOT_THING = new Set(['pen', 'highlight', 'text', 'callout', 'cloud', 'polycloud', 'stamp', 'arrow', 'dimension', 'angle']);
+  const NOT_THING = new Set(['pen', 'highlight', 'texthl', 'text', 'callout', 'cloud', 'polycloud', 'stamp', 'arrow', 'dimension', 'angle']);
   const isThing = (a) => isTracked(a) && !a.punch && !a.fromRev && !NOT_THING.has(a.type) && !(CM_QUIET_TYPES.includes(a.type) && cmSubject(a) === G.TYPE_NAMES[a.type]);
   /** A typical sheet's spaces on the page of one of its floors (x: { at, f, f0 }): the building's are the same building, the rest that
    *  floor's own. ties: the ones that were one space on its sheets (Demo and New, or Plumbing's), by floor. */
@@ -26730,7 +26755,7 @@
         a.type === 'count' ? raw.count : null, a.type === 'angle' ? n4(raw.angle) : null,
         m ? scaleFor(a.page, a).name || scaleName(scaleFor(a.page, a)) : '',
         a.style.stroke || '', r.author, r.date ? new Date(r.date) : null, r.status, r.comment,
-        a.type === 'text' || a.type === 'callout' || a.type === 'stamp' || a.type === 'dimension' ? a.text || '' : '',
+        a.type === 'text' || a.type === 'callout' || a.type === 'stamp' || a.type === 'dimension' || a.type === 'texthl' ? a.text || '' : '',
         r.trades, ...(withCon ? [r.cons] : []), r.photos || null, r.photoNames, r.photoDescs,
         ...(withDetails ? detailCells(holdsDetails(a) ? detailsOf(a) : {}) : []),
         ...schedCells(a),
@@ -27357,6 +27382,131 @@
     return best;
   }
   const spanOf = (ph, from, to) => { const x = charAlong(ph, from); return spanBox(ph, x, Math.max(charAlong(ph, to), x + ph.h * 0.3)); };
+  /* ---- Highlight Text: the words a drag goes over, whole ones, as they read ----
+   * It starts at the first word the drag meets, and goes along its line, or line by line down (or up) its own column: the
+   * notes beside it, and other lettering on the sheet, stay out of it. */
+  const LIST_MARK = /^(?:\(?[\dA-Z]{1,3}[.):]|\(\w{1,3}\)|[-*•●▪◦·–—])$/i; // "3." or "B)" out in front of a note
+  const tokenAt = (ph, tk) => [charAlong(ph, tk.k), charAlong(ph, tk.k + tk.t.length)];
+  /** The word at a point (or within tol of it): { ph, al, tk }, its line, how far along it the point is, and the word; or null. */
+  function wordNear(phrases, p, tol) {
+    let best = null, bd = Infinity;
+    for (const ph of phrases) {
+      const b = ph.box;
+      if (p[0] < b.x - tol || p[0] > b.x + b.w + tol || p[1] < b.y - tol || p[1] > b.y + b.h + tol) continue;
+      const al = p[0] * ph.dir[0] + p[1] * ph.dir[1], ac = p[0] * ph.n[0] + p[1] * ph.n[1] - ph.base;
+      const off = Math.max(-0.82 * ph.h - ac, ac - 0.22 * ph.h, 0);
+      if (off > tol) continue;
+      for (const tk of ph.tokens) {
+        const [a0, a1] = tokenAt(ph, tk), d = Math.hypot(Math.max(a0 - al, al - a1, 0), off);
+        // (the space between two words of a line is the line's; of two at one spot, the smaller lettering)
+        if (d <= tol && (d < bd - 1e-6 || (d < bd + 1e-6 && best && ph.h < best.ph.h))) { bd = d; best = { ph, al, tk }; }
+      }
+    }
+    return best;
+  }
+  /** The words from `at` to a point, line by line: [{ ph, list: its words }]. */
+  function wordsTo(phrases, at, to) {
+    const { ph, al, tk } = at, [dx, dy] = ph.dir, [nx, ny] = ph.n, toAl = to[0] * dx + to[1] * dy, ac = to[0] * nx + to[1] * ny;
+    const same = phrases.filter((x) => x.dir[0] * dx + x.dir[1] * dy > 0.9995);
+    const level = (x, y) => Math.abs(x.base - y.base) < Math.max(x.h, y.h) * 0.3, apart = (x, y) => Math.max(x.a0 - y.a1, y.a0 - x.a1);
+    // a line as it reads: its pieces close together, and the number in front of a note
+    const lineOf = (seeds) => {
+      const row = seeds.slice(), near = same.filter((x) => level(x, seeds[0]) && !row.includes(x));
+      for (let k = 0; k < row.length; k++) {
+        for (const x of near) {
+          if (row.includes(x)) continue;
+          const [first] = x.a0 < row[k].a0 ? [x] : [row[k]];
+          if (apart(x, row[k]) <= Math.max(x.h, row[k].h) * (LIST_MARK.test(first.text.trim()) ? 8 : 1.8)) row.push(x);
+        }
+      }
+      return row.sort((x, y) => x.a0 - y.a0);
+    };
+    const top = (row) => Math.min(...row.map((x) => x.base - 0.82 * x.h)), foot = (row) => Math.max(...row.map((x) => x.base + 0.22 * x.h));
+    const down = ac > ph.base - ph.h * 0.3, way = down ? 1 : -1, rows = [lineOf([ph])];
+    let lo = Math.min(...rows[0].map((x) => x.a0)), hi = Math.max(...rows[0].map((x) => x.a1));
+    for (;;) {
+      const cur = rows[rows.length - 1], big = Math.max(...cur.map((x) => x.h));
+      let next = null;
+      for (const x of same) {
+        const d = (x.base - cur[0].base) * way;
+        if (d < Math.min(x.h, big) * 0.5 || d > Math.max(x.h, big) * 5 || level(x, cur[0]) || Math.min(x.a1, hi) <= Math.max(x.a0, lo)) continue;
+        if (!next || d < (next.base - cur[0].base) * way) next = x;
+      }
+      if (!next) break;
+      const row = lineOf(same.filter((x) => level(x, next) && Math.min(x.a1, hi) > Math.max(x.a0, lo)));
+      if (down ? ac < (foot(cur) + top(row)) / 2 : ac > (top(cur) + foot(row)) / 2) break; // (not there yet)
+      rows.push(row);
+      lo = Math.min(lo, ...row.map((x) => x.a0));
+      hi = Math.max(hi, ...row.map((x) => x.a1));
+    }
+    // the last word is in it once the drag is a little way into it, not at its first touch
+    const reached = (x, a0, a1, on) => { const by = Math.min(x.h * 0.25, (a1 - a0) / 2); return on ? a0 + by < toAl : a1 - by > toAl; };
+    const pick = (row, ok) => row.map((x) => ({ ph: x, list: x.tokens.filter((q) => ok(x, q, ...tokenAt(x, q))) })).filter((x) => x.list.length);
+    if (rows.length === 1) {
+      // along the one line (as far as it's dragged, over what else stands on it, while the drag is by that line)
+      const on = toAl >= al, by = Math.abs(ac - (ph.base - ph.h * 0.3)) < ph.h * 1.5;
+      return pick(by ? same.filter((x) => level(x, ph)).sort((x, y) => x.a0 - y.a0) : rows[0], (x, q, a0, a1) => q === tk || ((on ? a1 > al : a0 < al) && reached(x, a0, a1, on)));
+    }
+    const end = rows.length - 1, out = rows.map((row, k) => pick(row, (x, q, a0, a1) => q === tk || (k === 0 ? (down ? a1 > al : a0 < al) : k === end ? reached(x, a0, a1, down) : true)));
+    return (down ? out : out.reverse()).flat();
+  }
+  /** The words under a drag so far, on the draft: their boxes, and what they say. */
+  function pickWords(d) {
+    const pg = state.pages[d.page], pw = pg && pg.words;
+    if (!pw) {
+      // (read as it's needed, the first time on a sheet)
+      if (pg && !d.asked) { d.asked = true; pageWords(d.page).then(() => state.draft === d && pickWords(d)).catch(() => {}); }
+      return;
+    }
+    if (!d.at) {
+      // the first word on the way there, however fast it went
+      const [x0, y0] = d.last, n = Math.min(400, Math.max(1, Math.ceil(G.dist(d.last, d.to) / Math.max(0.5, d.tol * 0.5))));
+      for (let k = 0; k <= n && !d.at; k++) d.at = wordNear(pw.phrases, [x0 + ((d.to[0] - x0) * k) / n, y0 + ((d.to[1] - y0) * k) / n], d.tol);
+      d.last = d.to;
+      if (!d.at) return;
+    }
+    const got = wordsTo(pw.phrases, d.at, d.to);
+    d.points = got.flatMap(({ ph, list }) => {
+      const a0 = tokenAt(ph, list[0])[0] - ph.h * 0.06, a1 = Math.max(tokenAt(ph, list[list.length - 1])[1], a0 + ph.h * 0.3) + ph.h * 0.06;
+      const pt = (al, off) => [r2(ph.dir[0] * al + ph.n[0] * (ph.base + off * ph.h)), r2(ph.dir[1] * al + ph.n[1] * (ph.base + off * ph.h))];
+      return [pt(a0, -0.86), pt(a1, -0.86), pt(a1, 0.26), pt(a0, 0.26)];
+    });
+    d.text = got.map(({ list }) => list.map((q) => q.t).join(' ')).join(' ');
+    if (state.draft === d) renderDraft();
+  }
+  /** The drag's done: its words highlighted. */
+  async function wordsDone(d) {
+    const pages = state.pages;
+    if (!pages[d.page].words) {
+      await pageWords(d.page).catch(() => {});
+      if (pages !== state.pages) return;
+    }
+    if (!d.points.length) pickWords(d);
+    if (!d.points.length) {
+      const pw = pages[d.page].words;
+      if (pw && noText(d.page, pw)) return toastAction('This sheet is a picture: its words have to be read first', 'Read scanned sheets', () => readScans(), 7000);
+      return toastAction('No words there', 'Highlight freehand', () => setTool('highlight'), 4500);
+    }
+    // words highlighted already aren't done twice over (it'd only be darker): what this one covers whole, it takes the place of
+    const covers = (a, b) => { // every box of b inside one of a's
+      const A = G.quadsOf(a);
+      return G.quadsOf(b).every((q) => { const c = [0, 1].map((k) => (q[0][k] + q[1][k] + q[2][k] + q[3][k]) / 4); return A.some((x) => q.every((v) => G.pointInPoly([v[0] + (c[0] - v[0]) * 0.1, v[1] + (c[1] - v[1]) * 0.1], x))); });
+    };
+    const there = state.annots.filter((a) => a.page === d.page && a.type === 'texthl' && markupShown(a));
+    const alike = (a) => String(a.style.stroke).toLowerCase() === String(d.style.stroke).toLowerCase(), was = there.find((a) => alike(a) && covers(a, d));
+    if (was) {
+      return toastAction('Highlighted already', 'Take it off', () => {
+        if (!state.annots.includes(was)) return;
+        if (was.locked) return lockedNote();
+        pushUndo();
+        state.annots = state.annots.filter((a) => a !== was);
+        changed([was.page]);
+      }, 4500);
+    }
+    const bare = (a) => !a.locked && !a.comment && !a.status && !a.punch && !(a.photos || []).length && !(a.log || []).length;
+    const under = there.filter((a) => bare(a) && covers(d, a));
+    place(newMarkup(d), under.length ? () => { state.annots = state.annots.filter((a) => !under.includes(a)); } : null);
+  }
   function findWords(phrases) {
     const out = [], st = fnd.stacks;
     phrases.forEach((ph, n) => {
@@ -27387,7 +27537,7 @@
     if (a.type === 'space') return [a.space && a.space.name];
     if (a.type === 'link') return [];
     const say = (x) => [x.desc, ...(x.obs || []).map((o) => o && o.text)];
-    return [a.text, a.subtext, a.vp && a.vp.name, a.label, a.comment, ...say(a), ...(a.photos || []).flatMap(say)];
+    return [a.type === 'texthl' ? '' : a.text, a.subtext, a.vp && a.vp.name, a.label, a.comment, ...say(a), ...(a.photos || []).flatMap(say)];
   }
   function findMarks() {
     const is = fnd.marks, ann = state.annots, v = state.editVersion || 0;
@@ -31895,7 +32045,7 @@
   function checkName(a) {
     const note = String(a.comment || '').split('\n')[0].trim();
     if (a.punch) return `Punch ${a.punch.no}${note ? `: ${note}` : ''}`;
-    const kind = a.subject || G.TYPE_NAMES[a.type] || 'Markup', said = a.label || (['text', 'callout', 'stamp'].includes(a.type) ? String(a.text || '').split('\n')[0] : '') || note;
+    const kind = a.subject || G.TYPE_NAMES[a.type] || 'Markup', said = a.label || (['text', 'callout', 'stamp', 'texthl'].includes(a.type) ? String(a.text || '').split('\n')[0] : '') || note;
     return said && said !== kind ? `${kind}: ${said}` : kind;
   }
   function openCheck(id) {
@@ -32817,7 +32967,7 @@
 
   function showShortcuts() {
     const rows = [
-      ['V', 'Select'], ['H / hold Space', 'Pan'], ['P', 'Pen'], ['I', 'Highlighter'], ['L', 'Line'], ['A', 'Arrow'],
+      ['V', 'Select'], ['H / hold Space', 'Pan'], ['P', 'Pen'], ['Shift+H', 'Highlight Text (drag over words)'], ['I', 'Highlighter (freehand)'], ['L', 'Line'], ['A', 'Arrow'],
       ['R', 'Rectangle'], ['E', 'Ellipse'], ['C / Shift+C', 'Cloud / Cloud+'], ['N', 'Polyline'], ['G', 'Polygon'],
       ['T', 'Text box'], ['Q', 'Callout'], ['S', 'Stamp'], ['Shift+P', 'Photo (take or choose one for the drawing)'], ['Shift+O', 'Punch item'], ['Shift+S', 'Space'], ['K', 'Calibrate'], ['Shift+K', 'Viewport (a detail at its own scale)'], ['Shift+L', 'Legend (a table of the markups)'], ['M / Shift+M', 'Length / Polylength'],
       ['Shift+A', 'Perimeter'], ['Shift+R / Shift+E', 'Area (polygon / rectangle)'], ['Shift+V', 'Volume'], ['D', 'Diameter'], ['U', 'Angle'], ['O', 'Count'], ['Enter / double-click', 'Finish polyline, area, count'],
@@ -33384,7 +33534,7 @@
     v: 'select', h: 'pan', p: 'pen', i: 'highlight', l: 'line', a: 'arrow', r: 'rect', e: 'ellipse', c: 'cloud',
     n: 'polyline', g: 'polygon', t: 'text', q: 'callout', s: 'stamp', k: 'calibrate', m: 'length', o: 'count',
     'shift+c': 'polycloud', 'shift+m': 'polylength', 'shift+a': 'perimeter', 'shift+r': 'area',
-    'shift+e': 'arearect', 'shift+v': 'volume', d: 'diameter', u: 'angle', x: 'eraser', 'shift+d': 'dimension', 'shift+p': 'image', 'shift+o': 'punch', 'shift+s': 'space', w: 'write', 'shift+k': 'viewport', 'shift+l': 'legend',
+    'shift+h': 'texthl', 'shift+e': 'arearect', 'shift+v': 'volume', d: 'diameter', u: 'angle', x: 'eraser', 'shift+d': 'dimension', 'shift+p': 'image', 'shift+o': 'punch', 'shift+s': 'space', w: 'write', 'shift+k': 'viewport', 'shift+l': 'legend',
   };
 
   const inFieldNow = () => /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
