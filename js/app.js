@@ -309,7 +309,7 @@
     return out;
   }
 
-  const APP_VERSION = '1.99.89';
+  const APP_VERSION = '1.99.90';
 
   /* ---------------- state ---------------- */
   const savedStyles = store.get('pe:toolStyles', {});
@@ -2158,7 +2158,7 @@
 
   function updateViewModeButtons() {
     const single = state.viewMode === 'single', b = $('[data-action=view-mode]');
-    b.innerHTML = `<i data-icon="${single ? 'singlepage' : 'continuous'}"></i>`;
+    b.innerHTML = `<i data-icon="${single ? 'singlepage' : 'continuous'}"></i><span class="nm">${single ? 'One Sheet' : 'Continuous'}</span>`;
     b.title = single ? 'One sheet at a time — tap to scroll all of them' : 'All the sheets, one under another — tap for one at a time';
     b.setAttribute('aria-label', b.title);
     PE.icons.hydrate(b);
@@ -2280,7 +2280,7 @@
   }
 
   /* ---------------- the panel beside the left strip: one at a time ---------------- */
-  const narrow = () => matchMedia('(max-width: 820px)').matches;
+  const narrow = () => matchMedia('(max-width: 820px)').matches, phone = () => matchMedia('(max-width: 600px)').matches;
   let dock = '', dockLast = 'pages'; // the panel that's open ('': none), and the one before
   function closePanel(keep) {
     sheetPick.end();
@@ -33418,6 +33418,7 @@
     'cloud-signout': () => (PE.cloud.configured() ? PE.cloud.signOut() : toast('Not signed in to Microsoft')),
     home: () => showStart(true),
     'close-start': () => showStart(false),
+    bars: () => PE.bars.arrange(),
     labels: () => PE.frame.setNames(!PE.frame.names),
     'fit-width': () => setZoom('fit-width'),
     'fit-page': () => setZoom('fit-page'),
@@ -33532,8 +33533,8 @@
     if (menuFrom) menuFrom.classList.remove('open');
     menuFrom = null;
   }
-  /** Its menu under the button (beside it: the tools' strip), all of it inside the window. */
-  function openMenu(b, m, beside) {
+  /** Its menu under the button (of a toolbar: toward the drawing), all of it inside the window. */
+  function openMenu(b, m) {
     shutMenus();
     menuFrom = b;
     b.classList.add('open');
@@ -33541,10 +33542,11 @@
     m.scrollTop = 0;
     updateToggleButtons();
     lightTools();
-    const r = b.getBoundingClientRect(), vw = document.documentElement.clientWidth, w = m.offsetWidth;
-    m.style.left = `${Math.round(Math.max(8, Math.min(beside ? r.left - w - 6 : r.left, vw - w - 8)))}px`;
-    m.style.top = `${Math.round(beside ? Math.max(8, Math.min(r.top, innerHeight - m.offsetHeight - 8)) : r.bottom + 2)}px`;
-    $('#menu-shade').hidden = !!beside; // (a tool is picked already: the next touch draws)
+    const r = b.getBoundingClientRect(), vw = document.documentElement.clientWidth, w = m.offsetWidth, h = m.offsetHeight, bar = b.closest('[data-side]'), side = bar ? bar.dataset.side : '';
+    const x = { r: r.left - w - 6, l: r.right + 6 }[side], y = { r: r.top, l: r.top, b: r.top - h - 6 }[side];
+    m.style.left = `${Math.round(Math.max(8, Math.min(x == null ? r.left : x, vw - w - 8)))}px`;
+    m.style.top = `${Math.round(y == null ? r.bottom + 2 : Math.max(8, Math.min(y, innerHeight - h - 8)))}px`;
+    $('#menu-shade').hidden = !!bar; // (a tool is picked already: the next touch draws)
     if (m.id === 'menu-app') defaultAppItem();
   }
   const barMenu = (b) => openMenu(b, $(`#menu-${b.dataset.menu}`));
@@ -33581,7 +33583,7 @@
       setTool(ht.dataset.tool);
       return hlFly(true);
     }
-    const strip = e.target.closest('#strip-r [data-group]'), again = strip && strip === menuFrom;
+    const strip = e.target.closest('[data-side] :is([data-group], [data-solo])'), again = strip && strip === menuFrom;
     shutMenus();
     const panel = e.target.closest('.tab');
     if (panel) return togglePanel(panel.dataset.tab);
@@ -33618,9 +33620,9 @@
       const t = tb.dataset.tool || tb.dataset.toolBtn, more = strip && strip.classList.contains('more');
       if (!more || state.tool !== t) setTool(t); // (its button again: just what's under it)
       if (t === 'stamp' && state.doc) openStampPicker('tool'); // which stamp
-      if (more && !again && PE.frame.flyout(+strip.dataset.group)) {
+      if (more && !again && PE.frame.flyout(strip.dataset.solo || +strip.dataset.group)) {
         hlFly();
-        openMenu(strip, $('#menu-fly'), true);
+        openMenu(strip, $('#menu-fly'));
       }
     }
   });
@@ -34025,6 +34027,16 @@
   /* ---------------- init ---------------- */
   setLook(store.get('pe:look', 'dark') === 'light' ? 'light' : 'dark', true);
   $('#markups').classList.toggle('collapsed', !store.get('pe:list', false) || narrow());
+  PE.bars.start({
+    toast, toastAction, shut: shutMenus,
+    lit: () => { updateToggleButtons(); updateUndoButtons(); lightTools(); lightDock(); },
+    arranging: (on) => {
+      shutMenus();
+      if (narrow() && dock) closePanel(true);
+      if (phone()) $('#app').classList.toggle('show-strip', on);
+      updateToggleButtons();
+    },
+  });
   if (store.get('pe:dock', '') && !narrow()) activateTab(store.get('pe:dock', ''), true);
   PE.icons.hydrate();
   setViewMode(store.get('pe:view', 'single'), true);

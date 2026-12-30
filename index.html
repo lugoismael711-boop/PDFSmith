@@ -41,8 +41,10 @@
       <button id="st-auto" class="st-pill auto" data-action="autosave" hidden></button>
     </div>
 
+    <!-- A toolbar under the drawings' tabs: there once a tool is dragged to it (js/bars.js) -->
+    <nav class="hbar top none" id="bar-t" data-side="t" aria-label="Tools at the top"></nav>
     <div class="main">
-      <nav class="strip left" id="strip-l" aria-label="Panels"></nav>
+      <nav class="strip left" id="strip-l" data-side="l" aria-label="Panels"></nav>
       <!-- The panel picked in the strip on the left: one at a time -->
       <aside class="panel" id="dock">
         <div class="dock-head"><b id="dock-name"></b><button data-action="close-panel" title="Close" aria-label="Close this panel">✕</button></div>
@@ -568,7 +570,7 @@
         <div id="rev-card" class="rev-card" role="status" hidden></div>
       </section>
 
-      <nav class="strip right" id="strip-r" aria-label="Tools"></nav>
+      <nav class="strip right" id="strip-r" data-side="r" aria-label="Tools"></nav>
     </div>
 
     <!-- Markups list -->
@@ -614,23 +616,23 @@
     </section>
 
     <!-- Along the bottom: the list, the view, picking, the sheets, and what the tool in hand does -->
-    <footer class="statusbar">
+    <footer class="statusbar hbar" id="bar-b" data-side="b">
       <button class="tb phone-only" data-action="panels" title="Panels" aria-label="Panels"><i data-icon="panelleft"></i></button>
-      <button class="tb" data-action="toggle-markups" title="Markups list" aria-label="Markups list"><i data-icon="list"></i></button>
+      <button class="tb" data-bar="action:toggle-markups" data-action="toggle-markups" title="Markups list" aria-label="Markups list"><i data-icon="list"></i></button>
       <span class="sep"></span>
-      <button class="tb" data-action="view-mode"><i data-icon="singlepage"></i></button>
-      <button class="tb" data-action="split" title="Split screen: another sheet beside this one" aria-label="Split screen"><i data-icon="split"></i></button>
-      <button class="tb" data-action="fit-page" title="Fit page" aria-label="Fit page"><i data-icon="fitpage"></i></button>
-      <button class="tb" data-action="fit-width" title="Fit width (Ctrl+0)" aria-label="Fit width"><i data-icon="fitwidth"></i></button>
+      <button class="tb" data-bar="action:view-mode" data-action="view-mode"><i data-icon="singlepage"></i></button>
+      <button class="tb" data-bar="action:split" data-action="split" title="Split screen: another sheet beside this one" aria-label="Split screen"><i data-icon="split"></i></button>
+      <button class="tb" data-bar="action:fit-page" data-action="fit-page" title="Fit page" aria-label="Fit page"><i data-icon="fitpage"></i></button>
+      <button class="tb" data-bar="action:fit-width" data-action="fit-width" title="Fit width (Ctrl+0)" aria-label="Fit width"><i data-icon="fitwidth"></i></button>
       <span class="sep"></span>
-      <button class="tb tool" data-tool="pan" title="Pan (H, or hold Space)" aria-label="Pan"><i data-icon="hand"></i></button>
-      <button class="tb tool" data-tool="select" title="Select (V) — Shift-click adds more, Ctrl+A selects the whole page" aria-label="Select"><i data-icon="select"></i></button>
-      <button class="tb tool" data-tool="selectbox" title="Select Multiple: drag a box around markups (or spaces) or tap each one — then move, restyle, delete or flatten them together" aria-label="Select Multiple"><i data-icon="selectmulti"></i></button>
-      <button class="tb tool" data-tool="seltext" title="Select Text (Shift+T): drag over words on the sheet, or tap one, then Copy (Ctrl+C)" aria-label="Select Text"><i data-icon="seltext"></i></button>
+      <button class="tb tool" data-bar="pan" data-tool="pan" title="Pan (H, or hold Space)" aria-label="Pan"><i data-icon="hand"></i></button>
+      <button class="tb tool" data-bar="select" data-tool="select" title="Select (V) — Shift-click adds more, Ctrl+A selects the whole page" aria-label="Select"><i data-icon="select"></i></button>
+      <button class="tb tool" data-bar="selectbox" data-tool="selectbox" title="Select Multiple: drag a box around markups (or spaces) or tap each one — then move, restyle, delete or flatten them together" aria-label="Select Multiple"><i data-icon="selectmulti"></i></button>
+      <button class="tb tool" data-bar="seltext" data-tool="seltext" title="Select Text (Shift+T): drag over words on the sheet, or tap one, then Copy (Ctrl+C)" aria-label="Select Text"><i data-icon="seltext"></i></button>
       <span class="sep"></span>
-      <button class="tb" data-action="snap-drawing" title="Snap to the drawing: points jump to line ends and edges in the PDF (hold Alt to pause)" aria-label="Snap to the drawing"><i data-icon="snapdrawing"></i></button>
+      <button class="tb" data-bar="action:snap-drawing" data-action="snap-drawing" title="Snap to the drawing: points jump to line ends and edges in the PDF (hold Alt to pause)" aria-label="Snap to the drawing"><i data-icon="snapdrawing"></i></button>
       <span class="sep"></span>
-      <span class="st-zoom">
+      <span class="st-zoom" data-bar="w:zoom">
         <button class="tb" data-action="zoom-out" title="Zoom out (Ctrl -)" aria-label="Zoom out"><i data-icon="minus"></i></button>
         <select class="zoom-select" title="Zoom">
           <option value="fit-width">Fit width</option><option value="fit-page">Fit page</option>
@@ -642,13 +644,17 @@
         <span id="st-zoom" hidden>100%</span>
       </span>
       <span class="sep"></span>
-      <button class="tb" data-action="prev-page" title="Previous sheet (Page Up)" aria-label="Previous sheet"><i data-icon="chevleft"></i></button>
-      <span class="st-page"><input id="page-input" type="number" min="1" value="1" aria-label="Sheet" /> of <span id="page-count">0</span></span>
-      <button class="tb" data-action="next-page" title="Next sheet (Page Down)" aria-label="Next sheet"><i data-icon="chevright"></i></button>
-      <span class="st-say"><b id="st-tool"></b><span id="st-hint" class="muted"></span></span>
-      <span id="st-cursor" class="mono"></span>
-      <span id="st-size"></span>
-      <button id="st-scale" title="The scale of this sheet — tap to change it">Scale: —</button>
+      <span class="st-turn" data-bar="w:page">
+        <button class="tb" data-action="prev-page" title="Previous sheet (Page Up)" aria-label="Previous sheet"><i data-icon="chevleft"></i></button>
+        <span class="st-page"><input id="page-input" type="number" min="1" value="1" aria-label="Sheet" /> of <span id="page-count">0</span></span>
+        <button class="tb" data-action="next-page" title="Next sheet (Page Down)" aria-label="Next sheet"><i data-icon="chevright"></i></button>
+      </span>
+      <span class="st-info">
+        <span class="st-say"><b id="st-tool"></b><span id="st-hint" class="muted"></span></span>
+        <span id="st-cursor" class="mono"></span>
+        <span id="st-size"></span>
+        <button id="st-scale" title="The scale of this sheet — tap to change it">Scale: —</button>
+      </span>
     </footer>
   </div>
   <div id="menu-shade" class="menu-shade" hidden></div>
@@ -1175,6 +1181,7 @@
   <script src="js/config.js"></script>
   <script src="js/cloud.js"></script>
   <script src="js/frame.js"></script>
+  <script src="js/bars.js"></script>
   <script src="js/keyboard.js"></script>
   <script src="js/speech.js"></script>
   <script src="js/scan.js"></script>

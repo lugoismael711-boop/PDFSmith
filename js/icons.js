@@ -31,6 +31,8 @@
     panelright: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/><path d="M16.5 8h3M16.5 11h3" opacity=".7"/>',
     singlepage: '<rect x="6" y="3" width="12" height="18" rx="1"/><path d="M9 8h6M9 11h6M9 14h4"/>',
     continuous: '<rect x="6" y="2" width="12" height="9" rx="1"/><rect x="6" y="13" width="12" height="9" rx="1"/>',
+    bars: '<rect x="3" y="3.5" width="18" height="17" rx="1.5"/><path d="M3 7.5h18M3 16.5h18M7 7.5v9M17 7.5v9"/>',
+    zoomin: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21M7.8 10.5h5.4M10.5 7.8v5.4"/>',
     split: '<rect x="3" y="4" width="18" height="16" rx="1.5"/><path d="M12 4v16"/>',
     splitrows: '<rect x="3" y="4" width="18" height="16" rx="1.5"/><path d="M3 12h18"/>',
     newwindow: '<path d="M10 5H4.5v14.5H19V14"/><path d="M14 4h6v6M20 4l-8.5 8.5"/>',

@@ -1,5 +1,6 @@
 /* The app's frame, laid out the way Bluebeam users know it: menus along the top, a strip of panels on the left, a strip of
- * tools on the right. One catalog (T) names every tool and command, so each reads the same wherever it sits. */
+ * tools on the right (js/bars.js: dragged to where they're wanted). One catalog (T) names every tool and command, so each
+ * reads the same wherever it sits. */
 (function () {
   'use strict';
   const PE = (window.PE = window.PE || {});
@@ -117,6 +118,7 @@
     'action:snap-markup': ['snapmarkup', 'Snap Markup', 'Snap to markups: points jump to corners, ends and edges of existing markups'],
     'action:snap-drawing': ['snapdrawing', 'Snap Drawing', 'Snap to drawing: points jump to line ends and edges in the PDF (hold Alt to pause)'],
     'action:repeat-tool': ['repeat', 'Repeat Tool', 'Repeat tool: keep the tool after placing a markup (off = back to Select)'],
+    'action:bars': ['bars', 'Arrange Toolbars', 'Every tool and command, to drag onto the toolbar you want: top, bottom, left or right'],
     'action:labels': ['labels', 'Tool Names', 'Show the names under the tools and panels, or icons only'],
     'action:theme': ['theme', 'Dark', 'Dark or light'],
     'action:export-excel': ['excel', 'Excel', 'Export markup summary to Excel'],
@@ -147,7 +149,7 @@
     ]],
     ['view', 'View', [
       ['action:view-single', 'One sheet at a time'], ['action:view-continuous', 'Continuous'], ['action:split', 'Split screen'], ['action:new-window', 'Open in a new window', '', 'off'], ['action:fit-page', 'Fit page'], ['action:fit-width', 'Fit width', 'Ctrl+0'], '-',
-      ['action:toggle-markups', 'Markups list'], ['action:labels', 'Tool names'], ['action:theme', 'Dark'], '-',
+      ['action:toggle-markups', 'Markups list'], ['action:bars', 'Arrange toolbars…'], ['action:labels', 'Tool names'], ['action:theme', 'Dark'], '-',
       ['action:show-spaces', 'Spaces on the drawing'], ['action:show-materials', 'Materials on the drawing'], ['action:show-here', "What's Here"], ['action:show-links', 'Links'], ['action:floor-tabs', 'Floor tabs'], ['action:show-tags', 'Schedule tags'], '-',
       ['action:snap-markup', 'Snap to markups'], ['action:snap-drawing', 'Snap to the drawing'], ['action:repeat-tool', 'Repeat the tool'],
     ]],
@@ -230,24 +232,47 @@
   /** A tool is picked (here, in a menu, with its key): its button shows it. */
   function use(tool) {
     const k = GROUPS.findIndex((g) => g && g.includes(tool));
-    if (k < 0 || shown(k) === tool) return;
+    if (k < 0 || shown(k) === tool || (PE.bars && PE.bars.has(tool))) return; // (one with a button of its own lights that one)
     last[k] = tool;
     write('pe:strip', last);
-    fill(document.querySelector(`#strip-r [data-group="${k}"]`), tool);
+    fill(document.querySelector(`[data-group="${k}"]`), tool);
   }
-  /** What's under a button of the tools' strip, to pick from: false when it's just that one. */
+  /** What's under a button of a toolbar (its group, or that tool alone), to pick from: false when it's just that one. */
   function flyout(k) {
-    const g = GROUPS[k];
-    if (g.length < 2) return false;
+    const g = GROUPS[k] || [k];
+    if (g.length < 2 && !hasMore(k)) return false;
     $('menu-fly').innerHTML = g.map((id) => rowHTML([id])).join('');
     PE.icons.hydrate($('menu-fly'));
     return true;
+  }
+
+  /** Tools with something to pick under a button of their own: the highlighters' colors and thicknesses. */
+  const hasMore = (id) => id === 'texthl' || id === 'highlight';
+  /** Everything in the menus that has a picture, for a toolbar: [heading, [{ id, icon, name, tip }]], the tools first. */
+  function commands() {
+    const out = [], seen = new Set(['action:bars']);
+    for (const [id, name, rows] of [...MENUS].sort((a, b) => (b[0] === 'tools') - (a[0] === 'tools'))) {
+      let list = [];
+      if (id !== 'tools') out.push([name, list]);
+      for (const row of rows) {
+        if (typeof row === 'string') {
+          if (row[0] === '#') out.push([row.slice(1), (list = [])]);
+          continue;
+        }
+        const [c, text] = row, t = T[c], ic = ICONS[c] || (t && t[0]);
+        if (!ic || seen.has(c)) continue;
+        seen.add(c);
+        list.push({ id: c, icon: ic, name: t ? t[1] : text.replace('…', ''), tip: t ? t[2] : text.replace('…', '') });
+      }
+    }
+    return out.filter(([, list]) => list.length);
   }
 
   function setNames(on) {
     PE.frame.names = !!on;
     write('pe:names', !!on);
     $('app').classList.toggle('names', !!on);
+    if (PE.bars) PE.bars.fit();
   }
 
   function build() {
@@ -255,14 +280,14 @@
     $('menus').innerHTML = MENUS.map(([id, name]) => `<button type="button" class="mb" data-menu="${id}" aria-haspopup="menu">${name}</button>`).join('');
     $('menu-box').innerHTML = MENUS.map(([id, name, rows]) => `<div class="menu bar-menu${id === 'tools' ? ' grid' : ''}" id="menu-${id}" role="menu" aria-label="${name}" hidden>${rows.map(rowHTML).join('')}</div>`).join('') +
       '<div class="menu bar-menu fly" id="menu-fly" role="menu" hidden></div>';
-    $('strip-l').innerHTML = PANELS.map(([id, ic, name]) => `<button type="button" class="tb tab" data-tab="${id}" title="${name}" aria-label="${name}" aria-pressed="false">${icon(ic)}<span class="nm">${name}</span></button>`).join('');
-    $('strip-r').innerHTML = GROUPS.map((g, k) => (g ? `<button type="button" class="tb tool${g.length > 1 ? ' more' : ''}" data-group="${k}"></button>` : '<hr />')).join('');
-    GROUPS.forEach((g, k) => g && fill(document.querySelector(`#strip-r [data-group="${k}"]`), shown(k)));
+    $('strip-l').innerHTML = PANELS.map(([id, ic, name]) => `<button type="button" class="tb tab" data-bar="panel:${id}" data-tab="${id}" title="${name}" aria-label="${name}" aria-pressed="false">${icon(ic)}<span class="nm">${name}</span></button>`).join('');
+    $('strip-r').innerHTML = GROUPS.map((g, k) => (g ? `<button type="button" class="tb tool${g.length > 1 ? ' more' : ''}" data-bar="g:${g[0]}" data-group="${k}"></button>` : '<hr />')).join('');
+    GROUPS.forEach((g, k) => g && fill(document.querySelector(`[data-group="${k}"]`), shown(k)));
     setNames(read('pe:names', false));
     PE.icons.hydrate($('menu-box'));
     PE.icons.hydrate($('strip-l'));
   }
 
-  PE.frame = { use, flyout, setNames, names: false, toolName: (t) => (T[t] ? T[t][1] : ''), panelName: (id) => (PANELS.find((p) => p[0] === id) || [])[2] || '' };
+  PE.frame = { use, flyout, setNames, names: false, parts: { T, GROUPS, PANELS }, commands, hasMore, toolName: (t) => (T[t] ? T[t][1] : ''), panelName: (id) => (PANELS.find((p) => p[0] === id) || [])[2] || '' };
   build(); // (before js/app.js, which finds its buttons there)
 })();

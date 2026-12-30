@@ -1572,7 +1572,23 @@ PDFSmith is laid out like the drawing programs you know, dark to start:
   top: a small picture and a name for each. When there are more than fit, the strip fades at that end: slide it sideways
   (on the PC, turn the mouse wheel over it). A small number on a tool is how many it has waiting; a small arrow, a
   choice (*Phase*, *Trade*); a tool that's on is lit.
-- **View › Tool names** puts a name under every button. **View › Dark** (or the moon at the top) changes to light and back.
+- **View › Tool names** puts a name under every button at the sides. **View › Dark** (or the moon at the top) changes to
+  light and back.
+- **Any tool can go on any side:** see below.
+
+### Your own toolbars: drag the tools where you want them
+
+- **Drag a tool** from its toolbar to another one, or along the same one: on the PC with the mouse; on the iPad and iPhone,
+  **hold it a moment, then drag**. A line shows where it goes. All four sides take tools: left, right, bottom, and the top,
+  which gets its toolbar when you drop the first one there. **Undo** is in the message that comes up.
+- **From a menu too:** open **Edit**, **Tools**, **Completion**… and drag a command that has a picture onto a toolbar. A tool
+  that's under another one's corner (Eraser, under Pen) can be dragged out the same way, for a button of its own.
+- **A full toolbar grows:** another column at the sides, another row at the top and the bottom, so nothing is cut off. On an
+  iPhone the top and bottom ones stay one row and slide sideways, or they'd cover too much of the sheet.
+- **View › Arrange toolbars…** lists every tool and command. Drag them to any side (or tap one to put it at the top); drag one
+  from a toolbar back into the list to take it off. **Usual toolbars** puts everything back the way it came. **Done** closes it.
+- The zoom and the sheet number go along the top or the bottom only: they're too wide for the sides.
+- It's kept on that device, so the iPad and the PC can each have their own.
 
 ### Snapping and repeat
 
